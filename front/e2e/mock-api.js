@@ -105,12 +105,21 @@ export function replayAnswer() {
   ]
 }
 
-/** Open the workbench sidebar on a tab ('章节' | '反诈' | '科普' | '笔记'). */
-/** Open the workspace rail settings menu or a scoped 「更多」 menu (e.g. step card actions). */
+/** Open the workspace rail settings dialog directly. */
+export async function openSettings(page) {
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  if (!(await dialog.isVisible())) {
+    await page.locator('.workspace-rail__settings').click()
+  }
+}
+
+/** Open a scoped 「更多」 menu (e.g. step card actions), or fall back to opening settings directly. */
 export async function openMore(page, label = '更多') {
-  const button = label === '更多'
-    ? page.locator('.workspace-rail__settings')
-    : page.getByRole('button', { name: label, exact: true }).first()
+  if (label === '更多') {
+    await openSettings(page)
+    return
+  }
+  const button = page.getByRole('button', { name: label, exact: true }).first()
   if ((await button.getAttribute('aria-expanded')) !== 'true') await button.click()
 }
 

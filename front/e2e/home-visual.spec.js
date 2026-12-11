@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { MockApi, openMore } from './mock-api.js'
+import { MockApi, openSettings } from './mock-api.js'
 
 const KEY = 'gongjing.home-visual:v1'
 async function openHome(page) {
@@ -33,9 +33,11 @@ test('desktop shows the sculpture without the retired animation switch', async (
   await openHome(page)
   await expect(page.locator('.layer--sculpture .sculpture')).toHaveCount(1)
   await expect(page.locator('.home-companion')).toHaveCount(0)
-  await openMore(page)
+  await expect(page.locator('.workspace-rail__docs')).toBeVisible()
+  await expect(page.locator('.workspace-rail__theme')).toBeVisible()
+  await expect(page.locator('.workspace-rail__settings')).toBeVisible()
+  await expect(page.getByRole('menu', { name: '设置菜单' })).toHaveCount(0)
   await expect(page.getByText(/首页动效/)).toHaveCount(0)
-  await expect(page.getByRole('menuitem', { name: '设置', exact: true })).toBeVisible()
 })
 
 test('homepage detection boxes pop up around the mouse at random and clear when it leaves', async ({ page }) => {
@@ -89,8 +91,7 @@ test('the homepage opens the project demo from the top bar in a new tab', async 
   await expect(video).toHaveURL(destination)
   await video.close()
   await expect(page).toHaveURL(home)
-  await openMore(page)
-  await page.getByRole('menuitem', { name: '设置', exact: true }).click()
+  await openSettings(page)
   await expect(page.locator('.topbar .btn--demo')).toBeVisible()
   await page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭设置', exact: true }).click()
   await expect(demo).toBeVisible()

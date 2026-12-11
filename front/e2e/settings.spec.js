@@ -1,9 +1,8 @@
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
-import { MockApi, openMore } from './mock-api.js'
+import { MockApi, openSettings } from './mock-api.js'
 
-const SETTINGS_BTN = '.workspace-rail__menu [role="menuitem"]:has-text("设置"):not(:has-text("出题设置"))'
 const RAIL_SETTINGS_TRIGGER = '.workspace-rail__settings'
 
 async function start(page) {
@@ -16,8 +15,7 @@ async function start(page) {
 
 test('设置是原生模态框，三个分类和浏览器历史都可用', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await expect(settings).toBeVisible()
   expect(await settings.evaluate(node => node.matches(':modal'))).toBe(true)
@@ -47,8 +45,7 @@ test('设置是原生模态框，三个分类和浏览器历史都可用', async
 
 test('点击设置弹窗外侧会关闭并恢复入口焦点', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await expect(settings).toBeVisible()
   await page.mouse.click(4, 4)
@@ -75,8 +72,7 @@ test('本地运行默认使用渐进观看，用户可切换视频推理架构',
 
 test('模型 tab 显示字段并保存', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await expect(page.getByRole('textbox', { name: '默认模型', exact: true })).toBeVisible()
   await page.locator('#set-LLM_MODEL').fill('deepseek-chat')
   await page.locator('.settings-actions .btn--dark').click()
@@ -90,8 +86,7 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   await page.setViewportSize({ width: 390, height: 844 })
   const mock = await start(page)
   mock.settingsValues.DASHSCOPE_API_KEY = { configured: true, source: 'env' }
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const form = page.getByRole('dialog', { name: '设置', exact: true })
   await form.locator('details.settings-drawer > summary', { hasText: '语音转写' }).click()
   const asr = form.getByRole('region', { name: '语音转写' })
@@ -175,16 +170,14 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
 
 test('账号 tab 显示平台账号', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.locator('.settings-tab', { hasText: '平台账号' }).click()
   await expect(page.locator('.account-card__name', { hasText: 'B 站' })).toBeVisible()
 })
 
 test('密钥已配置显示状态，输入新值保存', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await expect(page.locator('#set-LLM_API_KEY')).toHaveAttribute('placeholder', /已配置/)
   await page.locator('#set-LLM_API_KEY').fill('sk-new')
   await page.locator('.settings-actions .btn--dark').click()
@@ -196,8 +189,7 @@ test('密钥已配置显示状态，输入新值保存', async ({ page }) => {
 test('保存失败显示错误反馈', async ({ page }) => {
   const mock = await start(page)
   mock.settingsError = '模型名不能为空'
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.locator('#set-LLM_MODEL').fill('x')
   await page.locator('.settings-actions .btn--dark').click()
   await expect(page.locator('.settings-body .field-error')).toBeVisible()
@@ -205,8 +197,7 @@ test('保存失败显示错误反馈', async ({ page }) => {
 
 test('Escape 关闭面板', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await expect(page.locator('.settings-page')).toBeVisible()
   await page.keyboard.press('Escape')
   await expect(page.locator('.settings-page')).not.toBeVisible()
@@ -215,20 +206,17 @@ test('Escape 关闭面板', async ({ page }) => {
 
 test('关闭后丢弃未保存密钥和 Cookie，焦点回到入口', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.locator('#set-LLM_API_KEY').fill('unsubmitted-test-secret')
   await page.keyboard.press('Escape')
-  await expect(page.locator(RAIL_SETTINGS_TRIGGER)).toBeFocused() // back to 「更多」, which opened it
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await expect(page.locator(RAIL_SETTINGS_TRIGGER)).toBeFocused()
+  await openSettings(page)
   await expect(page.locator('#set-LLM_API_KEY')).toHaveValue('')
   await page.getByRole('tab', { name: '平台账号' }).click()
   await page.getByRole('button', { name: '手动粘贴 Cookie' }).first().click()
   await page.locator('.paste-cookie textarea').fill('SESSDATA=unsubmitted-test-cookie')
   await page.keyboard.press('Escape')
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.getByRole('tab', { name: '平台账号' }).click()
   await expect(page.locator('.paste-cookie')).toHaveCount(0)
   expect(await page.evaluate(() => JSON.stringify(localStorage))).not.toContain('unsubmitted-test')
@@ -237,8 +225,7 @@ test('关闭后丢弃未保存密钥和 Cookie，焦点回到入口', async ({ p
 
 test('清除本地密钥和保存后重新打开', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.locator('#set-LLM_API_KEY').fill('test-local-key')
   await page.locator('.settings-actions .btn--dark').click()
   await expect(page.locator('.settings-saved')).toBeVisible()
@@ -247,8 +234,7 @@ test('清除本地密钥和保存后重新打开', async ({ page }) => {
   await expect(page.locator('#set-LLM_API_KEY')).toHaveAttribute('placeholder', '未配置')
   expect(mock.requests.filter((r) => r.method === 'PUT' && r.path === '/api/settings').at(-1).body.clear).toContain('LLM_API_KEY')
   await page.keyboard.press('Escape')
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await expect(page.locator('#set-LLM_API_KEY')).toHaveAttribute('placeholder', '未配置')
 })
 
@@ -260,8 +246,7 @@ test('关闭设置取消二维码会话，包括迟到的创建响应', async ({
     await held
     await route.fulfill({ json: { id: 'late-login', state: 'waiting', qr: 'data:image/png;base64,', expires_in: 120 } })
   })
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await page.getByRole('tab', { name: '平台账号' }).click()
   const sent = page.waitForRequest((req) => req.url().endsWith('/api/accounts/bilibili/login'))
   await page.locator('.account-card').first().getByRole('button', { name: '扫码登录', exact: true }).click()
@@ -274,8 +259,7 @@ test('关闭设置取消二维码会话，包括迟到的创建响应', async ({
 test('公开站点不显示服务端配置，键盘可以切换分类', async ({ page }) => {
   const mock = await start(page)
   mock.publicDemo = true
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   await expect(page.locator('.settings-readonly')).toContainText('模型由站点管理')
   await expect(page.locator('#set-LLM_API_KEY')).toHaveCount(0)
   await page.getByRole('tab', { name: '云端 API' }).focus()
@@ -295,8 +279,7 @@ for (const [width, theme] of [[1440, 'light'], [360, 'light'], [360, 'dark']]) {
     await page.addInitScript((value) => localStorage.setItem('gongjing.theme', value), theme)
     await start(page)
     await expect(page).toHaveTitle(/帧寻|Gong|井/i)
-    await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+    await openSettings(page)
     await expect(page.locator('#set-LLM_MODEL')).toBeVisible()
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
     expect(await page.locator('.settings-page').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
@@ -310,21 +293,19 @@ test.describe('设置面板正常动画', () => {
   test.use({ reducedMotion: 'no-preference' })
   test('打开后焦点进入面板并在关闭时归还入口', async ({ page }) => {
     await start(page)
-    await openMore(page)
-    await page.locator(SETTINGS_BTN).click()
+    await openSettings(page)
     const close = page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '关闭设置', exact: true })
     await expect(close).toBeFocused()
     await page.keyboard.press('Shift+Tab')
     await expect(page.getByRole('dialog', { name: '设置', exact: true }).getByRole('button', { name: '使用文档', exact: true })).toBeFocused()
     await page.keyboard.press('Escape')
-    await expect(page.locator(RAIL_SETTINGS_TRIGGER)).toBeFocused() // back to 「更多」, which opened it
+    await expect(page.locator(RAIL_SETTINGS_TRIGGER)).toBeFocused()
   })
 })
 
 test('从预设配置文本和视觉模型，测试后一起保存', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const panel = page.getByRole('dialog', { name: '设置', exact: true })
   const text = panel.getByRole('region', { name: '文本模型' })
   const textProvider = text.locator('#set-LLM_PRESET')
@@ -384,8 +365,7 @@ test('从预设配置文本和视觉模型，测试后一起保存', async ({ pa
 
 test('切换服务地址清除未保存密钥和上一配置的能力结果', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const text = page.getByRole('region', { name: '文本模型' })
   const key = text.locator('#set-LLM_API_KEY')
   await key.fill('test-old-draft-key')
@@ -411,8 +391,7 @@ test('切换服务地址清除未保存密钥和上一配置的能力结果', as
 test('本机 Ollama 可以清除之前保存的云端密钥', async ({ page }) => {
   const mock = await start(page)
   mock.settingsValues.LLM_API_KEY = { configured: true, local_configured: true, source: 'local' }
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const text = page.getByRole('region', { name: '文本模型' })
   await text.getByRole('button', { name: '本地 Ollama', exact: true }).click()
   await expect(text.locator('#set-LLM_BASE_URL')).toHaveValue('http://localhost:11434')
@@ -428,8 +407,7 @@ test('本机 Ollama 可以清除之前保存的云端密钥', async ({ page }) =
 
 test('用途分配中的去一键安装本地模型按钮切换到本地 Ollama 与环境页签', async ({ page }) => {
   await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const dialog = page.getByRole('dialog', { name: '设置', exact: true })
   await dialog.getByRole('tab', { name: '用途分配' }).click()
   await expect(page).toHaveURL(/#\/settings\/routing$/)
@@ -453,8 +431,7 @@ test('学习工作台右上角设置入口统一打开主设置弹窗', async ({
 
 test('千问 AI 平台支持一键切换 DeepSeek 文本与 Qwen3-VL 视觉并复用单密钥', async ({ page }) => {
   const mock = await start(page)
-  await openMore(page)
-  await page.locator(SETTINGS_BTN).click()
+  await openSettings(page)
   const dialog = page.getByRole('dialog', { name: '设置', exact: true })
   const text = dialog.getByRole('region', { name: '文本模型' })
   await text.getByRole('button', { name: '千问 AI 平台（按量）', exact: true }).click()

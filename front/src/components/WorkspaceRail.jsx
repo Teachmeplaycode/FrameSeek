@@ -1,10 +1,8 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { createPortal } from 'react-dom'
+import React, { useLayoutEffect, useRef, useState } from 'react'
 import Glyph from './Glyph'
-import { IconBook, IconSearch, IconSettings, IconTheme, IconUser } from './Icons'
+import { IconBook, IconSearch, IconSettings, IconTheme } from './Icons'
 import { THEME_LABEL } from '../lib/theme'
 import { formatShortcut } from '../lib/platform'
-import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import '../styles/workspace-rail.css'
 
 const DESTINATIONS = [
@@ -25,15 +23,10 @@ export default function WorkspaceRail({
   onCycleTheme,
   onOpenDocs,
   onOpenSearch,
-  publicDemo = false,
 }) {
   const destinations = hideHome ? DESTINATIONS.filter((item) => item.id !== 'home') : DESTINATIONS
-  const [menuOpen, setMenuOpen] = useState(false)
   const [indicator, setIndicator] = useState({ top: 0, height: 50 })
   const [ready, setReady] = useState(false)
-  const triggerRef = useRef(null)
-  const panelRef = useRef(null)
-  const originRef = useRef(null)
   const navRef = useRef(null)
   const itemRefs = useRef({})
   const hasMountedRef = useRef(false)
@@ -63,43 +56,6 @@ export default function WorkspaceRail({
       window.removeEventListener('resize', measure)
     }
   }, [active])
-
-  useLayoutEffect(() => {
-    if (menuOpen && panelRef.current) {
-      return animateWindowFrom(panelRef.current, originRef.current, 160)
-    }
-    return undefined
-  }, [menuOpen])
-
-  useEffect(() => {
-    if (!menuOpen) return undefined
-    const away = (e) => {
-      if (!triggerRef.current?.contains(e.target) && !panelRef.current?.contains(e.target)) {
-        setMenuOpen(false)
-      }
-    }
-    const key = (e) => {
-      if (e.key === 'Escape') {
-        setMenuOpen(false)
-        triggerRef.current?.focus()
-      }
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
-        const items = [...(panelRef.current?.querySelectorAll('[role^="menuitem"]') || [])]
-        if (!items.length) return
-        const at = items.indexOf(document.activeElement)
-        const next = items[(at + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length]
-        next?.focus()
-        e.preventDefault()
-      }
-    }
-    document.addEventListener('pointerdown', away)
-    document.addEventListener('keydown', key)
-    panelRef.current?.querySelector('[role^="menuitem"]')?.focus()
-    return () => {
-      document.removeEventListener('pointerdown', away)
-      document.removeEventListener('keydown', key)
-    }
-  }, [menuOpen])
 
   const themeLabel = `主题：${THEME_LABEL[themeChoice] || '跟随系统'}`
   const activeKnown = destinations.some((item) => item.id === active)
@@ -163,81 +119,44 @@ export default function WorkspaceRail({
             <span className="workspace-rail__label">搜索</span>
           </button>
         ) : null}
+        {onOpenDocs ? (
+          <button
+            type="button"
+            className="workspace-rail__button workspace-rail__docs"
+            title="使用文档"
+            aria-label="使用文档"
+            aria-haspopup="dialog"
+            onClick={(e) => onOpenDocs(e.currentTarget)}
+          >
+            <IconBook size={19} className="workspace-rail__icon" />
+            <span className="workspace-rail__label">文档</span>
+          </button>
+        ) : null}
+        {onCycleTheme ? (
+          <button
+            type="button"
+            className="workspace-rail__button workspace-rail__theme btn--theme"
+            title={`${themeLabel}（点击切换）`}
+            aria-label={themeLabel}
+            onClick={(e) => onCycleTheme(e.currentTarget)}
+          >
+            <IconTheme size={19} className="workspace-rail__icon" />
+            <span className="workspace-rail__label">{THEME_LABEL[themeChoice] || '主题'}</span>
+          </button>
+        ) : null}
         <button
-          ref={triggerRef}
           type="button"
           className="workspace-rail__button workspace-rail__settings"
           title="设置"
           aria-label="设置"
-          aria-haspopup="menu"
-          aria-expanded={menuOpen}
-          aria-current={settingsOpen || menuOpen ? 'page' : undefined}
-          onClick={(e) => {
-            if (!menuOpen) originRef.current = captureWindowOrigin(e.currentTarget)
-            setMenuOpen((v) => !v)
-          }}
+          aria-haspopup="dialog"
+          aria-current={settingsOpen ? 'page' : undefined}
+          onClick={(e) => onOpenSettings?.('model', e.currentTarget)}
         >
           <IconSettings size={20} className="workspace-rail__icon" />
           <span className="workspace-rail__label">设置</span>
         </button>
       </div>
-      {menuOpen ? createPortal(
-        <div
-          ref={panelRef}
-          className="more-menu__panel workspace-rail__menu"
-          role="menu"
-          aria-label="设置菜单"
-          onClick={(e) => {
-            const item = e.target.closest('[role^="menuitem"]')
-            if (item && !item.hasAttribute('data-keep-open')) {
-              setMenuOpen(false)
-            }
-          }}
-        >
-          <button
-            type="button"
-            role="menuitem"
-            className="more-menu__item"
-            aria-haspopup="dialog"
-            onClick={() => onOpenDocs?.(triggerRef.current)}
-          >
-            <IconBook size={14} /> 文档
-          </button>
-          <button
-            type="button"
-            role="menuitem"
-            className="more-menu__item"
-            aria-haspopup="dialog"
-            onClick={() => onOpenSettings?.('model', triggerRef.current)}
-          >
-            <IconSettings size={14} /> 设置
-          </button>
-          {publicDemo ? null : (
-            <button
-              type="button"
-              role="menuitem"
-              className="more-menu__item"
-              aria-haspopup="dialog"
-              onClick={() => onOpenSettings?.('accounts', triggerRef.current)}
-            >
-              <IconUser size={14} /> 账号
-            </button>
-          )}
-          <button
-            type="button"
-            role="menuitem"
-            className="more-menu__item btn--theme"
-            data-keep-open
-            title={`${themeLabel}（点击切换）`}
-            aria-label={themeLabel}
-            onClick={(e) => onCycleTheme?.(e.currentTarget)}
-          >
-            <IconTheme size={14} />
-            <span className="btn--theme__label">{themeLabel}</span>
-          </button>
-        </div>,
-        document.body,
-      ) : null}
     </nav>
   )
 }

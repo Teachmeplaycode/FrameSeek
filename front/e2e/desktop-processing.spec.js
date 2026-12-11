@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { MockApi, openMore, video } from './mock-api.js'
+import { MockApi, openSettings, video } from './mock-api.js'
 
 async function openProcessing(page, { total = 80, theme = 'light', title = 'Blender 地形建模：从轮廓到材质的完整操作流程与细节讲解', chapters, question } = {}) {
   await page.addInitScript(theme => {
@@ -76,8 +76,7 @@ test('desktop: the analysis card still receives SSE while the settings modal is 
   await emit(page, frames(0, 24))
   const activity = page.locator('.import-activity__source')
   await expect(activity).toContainText('画面 24/80')
-  await openMore(page)
-  await page.getByRole('menuitem', { name: '设置', exact: true }).click()
+  await openSettings(page)
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await expect(settings).toBeVisible()
   await emit(page, [...frames(24, 56), { type: 'transcript', status: 'done', count: 12 }, done(80)], 0, true)
