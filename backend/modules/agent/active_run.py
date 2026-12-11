@@ -846,7 +846,7 @@ async def run_active_agent(
         )
         yield tool_ev("locate", "completed", result_count=len(found))
 
-    attachments = await asyncio.to_thread(attached_parts, images or [], located)
+    attachments = await asyncio.to_thread(attached_parts, images or [], located, frame_path=job.frame_path)
 
     vid_dur = float(job.video.duration or 0.0)
     max_rounds, inspect_cap, max_auto_advances, is_dynamic = compute_adaptive_budgets(vid_dur)

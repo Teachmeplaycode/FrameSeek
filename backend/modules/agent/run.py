@@ -510,7 +510,7 @@ def build_messages(job: FrameJob, frames: list, question: str, history: list[dic
     # [scope, the attachments, the pre-look, the question] with one — the pre-look frames are only
     # known after the zoom tools run, so they arrive here as ready-made parts (`prelook`).
     question_part = {"type": "text", "text": f"问题：{question}"}
-    attachments = attached_parts(images or [], located)
+    attachments = attached_parts(images or [], located, frame_path=job.frame_path)
     final = ([{"type": "text", "text": scope}, question_part, *attachments] if prelook is None
              else [{"type": "text", "text": scope}, *attachments, *prelook, question_part])
     return [{"role": "system", "content": SYSTEM_PROMPT},
@@ -530,19 +530,31 @@ def located_text(i: int, matches: list) -> str:
     return LOCATED_NOTE.format(i=i, matches="；".join(one(m) for m in matches))
 
 
-def attached_parts(images: list, located: dict | None = None) -> list[dict]:
+def attached_parts(images: list, located: dict | None = None, *, frame_path=None) -> list[dict]:
     """The person's own pictures, after the question: the note on what they are, then each one,
-    each followed by the frames that look most like it (`located`: path → matches)."""
+    each followed by the frames that look most like it (`located`: path → matches) and paired
+    high-res local crops for sub-frame hits (always alongside, never replacing, the full keyframes)."""
     parts = []
     readable = [p for p in images if Path(p).is_file()]
     if readable:
         parts.append({"type": "text", "text": ATTACHED_NOTE.format(n=len(readable))})
+    crop_budget = locate.MAX_REFINEMENT_CROPS
     for i, path in enumerate(readable, 1):
         data = base64.b64encode(Path(path).read_bytes()).decode("ascii")
         parts.append({"type": "text", "text": f"你的截图 {i}"})
         parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{data}"}})
-        if (located or {}).get(str(path)):
-            parts.append({"type": "text", "text": located_text(i, located[str(path)])})
+        matches = (located or {}).get(str(path))
+        if matches:
+            parts.append({"type": "text", "text": located_text(i, matches)})
+            if frame_path is not None and crop_budget > 0:
+                crops = locate.build_refinement_crops(matches, frame_path, max_crops=crop_budget)
+                for m, crop_b64 in crops:
+                    parts.append({
+                        "type": "text",
+                        "text": f"局部放大 · 帧 {frame_no(m.slot.index)} · {clock(m.slot.time)}（对应区域，原完整帧见上文）",
+                    })
+                    parts.append({"type": "image_url", "image_url": {"url": f"data:image/jpeg;base64,{crop_b64}"}})
+                crop_budget -= len(crops)
     return parts
 
 
@@ -552,10 +564,13 @@ async def locate_shots(job: FrameJob, images: list) -> dict:
 
     slots = [s for s in job.in_time_order() if s.status == "ok" and job.frame_path(s.index).is_file()]
     captions = job.screentext.segments if job.screentext else []
+    cache_dir = job.root / ".locate_cache"
     found = {}
     for path in [p for p in images if Path(p).is_file()]:
         text = await asyncio.to_thread(locate.read_text, path)
-        matches = await asyncio.to_thread(locate.rank, text, path, slots, job.frame_path, captions)
+        matches = await asyncio.to_thread(
+            locate.rank, text, path, slots, job.frame_path, captions, cache_dir=cache_dir,
+        )
         if matches:
             found[str(path)] = matches
     return found
@@ -844,7 +859,8 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
                    stdout="\n".join(located_text(i, located[str(p)]) for i, p in enumerate(
                        [p for p in images if Path(p).is_file()], 1) if str(p) in located) or "没有找到明显相像的画面",
                    data={"matches": [{"frame": m.slot.index, "time": round(m.slot.time, 1), "score": round(m.score, 2),
-                                      "shared": m.shared} for m in found]})
+                                      "shared": m.shared,
+                                      **({"bbox": [round(v, 3) for v in m.bbox]} if m.bbox else {})} for m in found]})
         yield tool("locate", "completed", result_count=len(found))
 
     model = client.config.model

@@ -544,25 +544,56 @@ class AgentTools:
 
     @staticmethod
     def _label(source: str) -> str:
-        return "〔字幕〕" if source == "screen" else ""
+        if source == "screen":
+            return "〔字幕〕"
+        if source == "keyframe":
+            return "〔画面〕"
+        return ""
 
-    async def search_transcript(self, query: str = "") -> ToolResult:
+    async def search_transcript(self, query: str = "", expanded_keywords: str = "") -> ToolResult:
         from . import text_search
+        from .search_engine import SearchHit, SparseKeyframeIndex, rrf_fuse
 
         texts = self._texts()
-        if not texts:
+        kf_index = SparseKeyframeIndex.from_job(self.job)
+        if not texts and len(kf_index) == 0:
             return ToolResult("这个视频没有语音转写，也没有识别到画面文字。", "没有转写")
         q_clean = str(query or "").strip()
         if not text_search.has_query_terms(q_clean):
             return ToolResult("请给出要搜索的关键词。", "没有关键词", error=True)
-        ranked = text_search.rank_timed_texts(texts, q_clean, top_k=MAX_HITS, apart=text_search.DEFAULT_APART)
+        q_full = f"{q_clean} {expanded_keywords}".strip() if expanded_keywords else q_clean
+        text_ranked = text_search.rank_timed_texts(
+            texts, q_full, top_k=MAX_HITS * 2 if len(kf_index) > 0 else MAX_HITS, apart=text_search.DEFAULT_APART
+        ) if texts else []
+        if len(kf_index) > 0:
+            asr_hits = [
+                SearchHit(
+                    start=h.start,
+                    end=h.end,
+                    text=h.text,
+                    source=h.source,
+                    score=h.score,
+                    raw_score=h.score,
+                    channels=("asr",),
+                )
+                for h in text_ranked
+            ]
+            kf_hits = kf_index.search(q_clean, expanded_keywords=expanded_keywords, top_k=MAX_HITS * 2)
+            ranked = rrf_fuse([("asr", asr_hits), ("keyframe", kf_hits)], top_k=MAX_HITS)
+        else:
+            ranked = text_ranked
         if not ranked:
             terms = [t for t in re.split(r"[\s,，、。;；]+", q_clean) if t] or [q_clean]
             return ToolResult(f"语音转写和画面文字里都没有找到「{' '.join(terms)}」。注意识别可能有错字，可以换个说法再搜。", "0 处")
         ranked.sort(key=lambda h: h.start)
         lines = [f"[{clock(h.start)}] {self._label(h.source)}{h.text}" for h in ranked]
+        legend = ""
+        if any(h.source == "screen" for h in ranked):
+            legend = "\n（〔字幕〕表示画面上的字，其余是语音转写）"
+        elif any(h.source == "keyframe" for h in ranked):
+            legend = "\n（〔画面〕表示已抽关键帧索引，其余是语音转写）"
         return ToolResult(
-            "\n".join(lines) + ("\n（〔字幕〕表示画面上的字，其余是语音转写）" if any(h.source == "screen" for h in ranked) else ""),
+            "\n".join(lines) + legend,
             f"{len(ranked)} 处",
             len(ranked),
             data={"query": query, "hits": [{"t": h.start, "text": h.text, "source": h.source, "score": h.score} for h in ranked]},

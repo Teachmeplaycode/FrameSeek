@@ -902,37 +902,82 @@ class ActiveVideoTools:
             if ch_blob:
                 corpus.append((cs, min(ce, cs + 4.0), ch_blob, "chapter", f"[{clock(cs)}–{clock(ce)}] 〔章节〕{ch.get('title', '')}"))
 
+        from .search_engine import SearchHit, SparseKeyframeIndex, rrf_fuse
+
+        kf_index_full = SparseKeyframeIndex.from_job(self.job)
+        kf_entries_in_range = [e for e in kf_index_full.entries if a - 0.2 <= e.time <= b + 0.2]
+        kf_index = SparseKeyframeIndex(kf_entries_in_range) if kf_entries_in_range else SparseKeyframeIndex([])
+
         ranked_hits = text_search.rank_timed_texts(
             corpus,
             q_clean,
-            top_k=k,
+            top_k=k * 2 if len(kf_index) > 0 else k,
             apart=text_search.DEFAULT_APART,
             source_boost={"chapter": 1.08},
-        )
-        if not ranked_hits:
+        ) if corpus else []
+
+        ranked_clusters: list[dict] = []
+        if len(kf_index) > 0:
+            asr_hits = [
+                SearchHit(
+                    start=h.start,
+                    end=max(h.start, h.end),
+                    text=h.text,
+                    source=h.source,
+                    score=h.score,
+                    raw_score=h.score,
+                    channels=("asr",),
+                    meta={"payload": str(h.payload), "neighbors": list(h.suppressed_neighbors)},
+                )
+                for h in ranked_hits
+            ]
+            kf_hits = kf_index.search(q_clean, top_k=k * 2)
+            fused_hits = rrf_fuse([("asr", asr_hits), ("keyframe", kf_hits)], top_k=k)
+            for hit in fused_hits:
+                if hit.source == "keyframe":
+                    snippets = [f"[{fine_clock(hit.start)}] 〔关键帧〕{hit.text}"]
+                    w_start, w_end = hit.start, max(hit.start, hit.end)
+                else:
+                    snippets = [str(hit.meta.get("payload") or f"[{fine_clock(hit.start)}] {hit.text}")]
+                    w_start, w_end = hit.start, max(hit.start, hit.end)
+                    for nb in hit.meta.get("neighbors") or []:
+                        if abs(nb.start - hit.start) <= 3.0 and len(snippets) < 4:
+                            nb_snip = str(nb.payload)
+                            if nb_snip not in snippets:
+                                snippets.append(nb_snip)
+                            w_start = min(w_start, nb.start)
+                            w_end = max(w_end, nb.end)
+                ranked_clusters.append({
+                    "start": round(w_start, 2),
+                    "end": round(w_end, 2),
+                    "score": round(hit.score, 4),
+                    "snippets": snippets,
+                    "channels": list(hit.channels),
+                })
+        else:
+            for hit in ranked_hits:
+                snippets = [str(hit.payload)]
+                w_start, w_end = hit.start, max(hit.start, hit.end)
+                for nb in hit.suppressed_neighbors:
+                    if abs(nb.start - hit.start) <= 3.0 and len(snippets) < 4:
+                        nb_snip = str(nb.payload)
+                        if nb_snip not in snippets:
+                            snippets.append(nb_snip)
+                        w_start = min(w_start, nb.start)
+                        w_end = max(w_end, nb.end)
+                ranked_clusters.append({
+                    "start": round(w_start, 2),
+                    "end": round(w_end, 2),
+                    "score": round(hit.score, 2),
+                    "snippets": snippets,
+                })
+
+        if not ranked_clusters:
             msg = (
                 f"【零图像开销 · 时间轴探路】在 {fine_clock(a)}–{fine_clock(b)} 的语音转写、屏幕文字与章节中未找到「{q_clean}」。"
                 f"（ASR/OCR 可能有同音异字，可换同义词重试，或直接用 step_forward 浏览画面。）"
             )
             return ToolResult(msg, f"探路「{q_clean[:12]}」· 0 处", 0, images=[], data={"query": q_clean, "start": a, "end": b, "candidates": []})
-
-        ranked_clusters: list[dict] = []
-        for hit in ranked_hits:
-            snippets = [str(hit.payload)]
-            w_start, w_end = hit.start, max(hit.start, hit.end)
-            for nb in hit.suppressed_neighbors:
-                if abs(nb.start - hit.start) <= 3.0 and len(snippets) < 4:
-                    nb_snip = str(nb.payload)
-                    if nb_snip not in snippets:
-                        snippets.append(nb_snip)
-                    w_start = min(w_start, nb.start)
-                    w_end = max(w_end, nb.end)
-            ranked_clusters.append({
-                "start": round(w_start, 2),
-                "end": round(w_end, 2),
-                "score": round(hit.score, 2),
-                "snippets": snippets,
-            })
 
         top_clusters = sorted(ranked_clusters, key=lambda c: c["start"])
 
