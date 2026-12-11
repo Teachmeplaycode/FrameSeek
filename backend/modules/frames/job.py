@@ -96,7 +96,7 @@ def use_sequential_sampling(explicit: bool | None = None) -> bool:
         return True
     if order_pref in ("coarse", "coarse_first", "binary"):
         return False
-    return video_agent_mode(env) != "classic"
+    return video_agent_mode(env) in ("sequential", "two_stage")
 
 
 @dataclass
@@ -213,6 +213,8 @@ class FrameJob:
     # ---- sampling -----------------------------------------------------------------------
     async def run(self, indexes: list[int] | None = None, *, sequential: bool | None = None) -> None:
         targets = set(indexes) if indexes is not None else {s.index for s in self.slots}
+        if sequential is None and (self.video.extra.get("sampling") or {}).get("swarm"):
+            sequential = False
         sequential = use_sequential_sampling(sequential)
         base_order = sequential_first(self.slots) if sequential else coarse_first(len(self.slots))
         order = [i for i in base_order if i in targets]

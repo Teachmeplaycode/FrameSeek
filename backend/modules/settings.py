@@ -67,7 +67,7 @@ def settings() -> dict[str, str]:
             **os.environ, **(overlay.get() or {})}
 
 
-DEFAULT_AGENT_MODE = "two_stage"
+DEFAULT_AGENT_MODE = "classic"
 
 
 def video_agent_mode(config: dict[str, str] | None = None) -> str:
@@ -79,6 +79,8 @@ def video_agent_mode(config: dict[str, str] | None = None) -> str:
         return "sequential"
     if mode in ("two_stage", "twostage", "active", "blind_review"):
         return "two_stage"
+    if mode in ("swarm", "parallel"):
+        return "swarm"
     return "classic"
 
 
@@ -239,18 +241,95 @@ SETTINGS_GROUPS: list[dict] = [
          "hint": "默认 0.3；基准测试用 0 让两次结果更接近。"},
         {"name": "AGENT_MODE", "label": "视频推理架构", "type": "select", "default": DEFAULT_AGENT_MODE,
          "options": [
-             {"value": "classic", "label": "渐进观看"},
+             {"value": "classic", "label": "渐进观看（默认）"},
              {"value": "sequential", "label": "顺序增量观看"},
-             {"value": "two_stage", "label": "顺序增量观看 + 独立复核（默认）"},
+             {"value": "two_stage", "label": "顺序增量观看 + 独立复核"},
+             {"value": "swarm", "label": "蜂群并行观看"},
          ],
-         "hint": "保存后对下一次问答生效。顺序模式沿时间轴分段看，独立复核会再核对一遍全片。"
-                 "顺序模式需要开启视觉，并使用支持工具调用的文本模型。"},
+         "hint": "保存后对下一次问答生效。顺序模式沿时间轴分段看，独立复核会再核对一遍全片，蜂群模式派出多个子代理并行预览各时间片并由独立验证代理汇总。"
+                 "顺序与蜂群模式需要开启视觉，并使用支持工具调用的文本模型。"},
+        {"name": "SWARM_SHARDS", "label": "蜂群时间切片数", "type": "number", "default": "4",
+         "min": 2, "max": 6, "step": 1, "integer": True,
+         "hint": "蜂群模式最多切分的时间片数量（2–6）。"},
+        {"name": "SWARM_CONCURRENCY", "label": "蜂群最大并发数", "type": "number", "default": "4",
+         "min": 1, "max": 6, "step": 1, "integer": True,
+         "hint": "同时运行的子代理上限；使用本机 Ollama 时会自动退避为 1 以防显存溢出。"},
+        {"name": "SWARM_MIN_DURATION", "label": "蜂群触发最小时长（秒）", "type": "number", "default": "90",
+         "min": 10, "max": 3600, "step": 1,
+         "hint": "短于该时长的视频自动回退顺序模式，避免额外切片开销。"},
+        {"name": "SWARM_WORKER_ROUNDS", "label": "蜂群子代理最大轮数", "type": "number", "default": "1",
+         "min": 1, "max": 4, "step": 1, "integer": True,
+         "hint": "单个时间片子代理最多执行的精细取证轮次（默认 1 轮以节省 Token）。"},
+        {"name": "SWARM_WORKER_MODEL", "label": "蜂群子代理轻量模型", "type": "text",
+         "hint": "留空沿用主模型；可指定更快的同服务模型专用于分片并行预览。"},
         {"name": "DECISION", "label": "本机决策模型", "type": "select", "default": "on",
          "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
          "hint": "过滤搜索结果、拦截注入、判断是否查资料；关闭后退回简单规则。"},
         {"name": "BROWSER", "label": "浏览器查证", "type": "select", "default": "on",
          "options": [{"value": "on", "label": "需要时启动"}, {"value": "off", "label": "关闭"}],
          "hint": "控制 AI 回答中的浏览器查证，不影响平台扫码登录。"},
+        {"name": "RECIPE_ENABLED", "label": "抄作业节点图与 Blender 联动", "type": "select", "default": "0",
+         "options": [{"value": "0", "label": "关闭（默认）"}, {"value": "1", "label": "开启"}],
+         "hint": "开启后允许「抄作业」技能提取 Blender / ComfyUI / UE 节点图，并启用 Blender Bridge 插件联动。"},
+        {"name": "RECIPE_MODEL", "label": "抄作业专用模型", "type": "text",
+         "hint": "留空沿用主文本模型。"},
+        {"name": "RECIPE_THINKING", "label": "抄作业思考模式", "type": "select", "default": "auto",
+         "options": [{"value": "auto", "label": "自动"}, {"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}]},
+        {"name": "BLENDER_BRIDGE_PORT", "label": "Blender Bridge 端口", "type": "number", "default": "19685",
+         "min": 1024, "max": 65535, "step": 1, "integer": True,
+         "hint": "本地 Blender 帧寻 Bridge 插件监听端口，默认 19685。"},
+        {"name": "LLM_WEB", "label": "全局联网检索", "type": "select", "default": "on", "advanced": True,
+         "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
+         "hint": "关闭后所有问答、科普核查与学习出题均不发起外部网页搜索。"},
+        {"name": "SCREENTEXT", "label": "画面文字识别 (OCR)", "type": "select", "default": "on", "advanced": True,
+         "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
+         "hint": "关闭后导入视频时跳过画面文字识别。"},
+        {"name": "OCR_BACKEND", "label": "OCR 识别引擎", "type": "select", "default": "", "advanced": True,
+         "options": [
+             {"value": "", "label": "自动（macOS 用 Vision / 其他用 RapidOCR）"},
+             {"value": "vision", "label": "Apple Vision（macOS）"},
+             {"value": "rapidocr", "label": "RapidOCR"},
+         ]},
+        {"name": "ACTIVE_DYNAMIC_STEPS", "label": "主动观看动态步长", "type": "select", "default": "on", "advanced": True,
+         "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
+         "hint": "顺序/两阶段观看时根据镜头变化动态调整每步推进跨度。"},
+        {"name": "ACTIVE_STREAM_COT", "label": "流式输出推理过程", "type": "select", "default": "on", "advanced": True,
+         "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}]},
+        {"name": "ACTIVE_EARLY_STOP_MIN_DURATION", "label": "早停最小时长（秒）", "type": "number",
+         "min": 0, "max": 3600, "step": 1, "advanced": True,
+         "hint": "留空使用默认策略；超过该时长后才允许主动观看提前收尾。"},
+        {"name": "STAGE2_GLOBAL_FRAMES", "label": "独立复核全局帧数", "type": "number", "default": "12",
+         "min": 4, "max": 20, "step": 1, "integer": True, "advanced": True,
+         "hint": "两阶段复核时抽取的全片概览帧数量（4–20）。"},
+        {"name": "INSTRUMENTS", "label": "视觉测量仪器工具", "type": "select", "default": "on", "advanced": True,
+         "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
+         "hint": "允许模型调用运动测量、局部计数与颜色/画面校准仪器。"},
+        {"name": "EXPERIENCE_FILE", "label": "经验库 JSON 路径", "type": "text", "advanced": True,
+         "hint": "指向由 scripts/experience.py 蒸馏的经验文件；留空不注入经验。"},
+        {"name": "EXPERIENCE_SELECT", "label": "经验筛选策略", "type": "select", "default": "top2", "advanced": True,
+         "options": [{"value": "top2", "label": "仅注入最相关的 2 类（默认）"}, {"value": "all", "label": "注入全部经验"}]},
+        {"name": "CALIBRATION_FILE", "label": "校准参数文件路径", "type": "text", "advanced": True,
+         "hint": "可选的视觉校准配置文件路径。"},
+        {"name": "LLM_MAX_IMAGES", "label": "单次请求最大图片数", "type": "number",
+         "min": 1, "max": 64, "step": 1, "integer": True, "advanced": True},
+        {"name": "LLM_MAX_OUTPUT", "label": "单次回答最大输出 Token", "type": "number",
+         "min": 256, "max": 65536, "step": 1, "integer": True, "advanced": True},
+        {"name": "LLM_MAX_TOOL_ROUNDS", "label": "Agent 最大工具调用轮数", "type": "number",
+         "min": 1, "max": 30, "step": 1, "integer": True, "advanced": True},
+        {"name": "LLM_MAX_TRANSCRIPT_CHARS", "label": "转写上下文字符上限", "type": "number",
+         "min": 1000, "max": 200000, "step": 500, "integer": True, "advanced": True},
+        {"name": "LLM_MAX_SCREEN_CHARS", "label": "画面文字上下文字符上限", "type": "number",
+         "min": 1000, "max": 200000, "step": 500, "integer": True, "advanced": True},
+        {"name": "FRAME_FFMPEG_SLOTS", "label": "FFmpeg 抽帧并发槽位", "type": "number",
+         "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
+        {"name": "OCR_SLOTS", "label": "OCR 任务并发槽位", "type": "number",
+         "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
+        {"name": "OCR_READ_SLOTS", "label": "OCR 单帧识别并发槽位", "type": "number",
+         "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
+        {"name": "STREAM_SCAN_SLOTS", "label": "视频流扫描并发槽位", "type": "number",
+         "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
+        {"name": "ALCEDO_CLI_SLOTS", "label": "Alcedo 下载并发槽位", "type": "number",
+         "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
     ]},
     {"id": "routing", "label": "功能分流", "fields": [
         {"name": "ROUTE_CHAT", "label": "视频问答与核查", "type": "select", "default": "auto",

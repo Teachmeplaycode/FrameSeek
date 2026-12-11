@@ -13,7 +13,8 @@ from ..concurrency import ffmpeg_threads
 from ..video_source import Stream
 
 FRAME_WIDTH = 640
-DETAIL_WIDTH = 3840  # retain 1080p / 4K source pixels for small UI text; never upscale
+PAUSE_WIDTH = 1280   # balanced medium-res inspection frame for Swarm workers; never upscale
+DETAIL_WIDTH = 3840  # retain 1080p / 4K source pixels for small UI text & crop_and_zoom; never upscale
 
 
 @dataclass
@@ -54,7 +55,7 @@ async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float 
         "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before,
         "-ss", f"{max(0.0, time_sec):.3f}", "-threads", threads, i, url,
         "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2",
-        "-threads", threads, "-q:v", "2" if width > FRAME_WIDTH else "4", str(tmp),
+        "-threads", threads, "-q:v", "2" if width > PAUSE_WIDTH else "4", str(tmp),
     ]
     from ..subproc import no_window_kwargs
 

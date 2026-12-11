@@ -266,8 +266,72 @@ async def _ask(job, complete: Completer, lines: list[str], duration: float, fram
     return steps, kind_of(output)
 
 
+async def _swarm_ask(job, complete: Completer, transcript, screentext, duration: float) -> tuple[list[dict], str] | None:
+    """Parallel shard step extraction when `AGENT_MODE=swarm` or imported with `swarm=True`, deduplicating overlap boundaries."""
+    from .agent.state import observation_similarity
+    from .agent.swarm_run import plan_shards, resolve_swarm_concurrency
+    from .frames import sampling
+    from .settings import video_agent_mode
+
+    use_swarm = video_agent_mode() == "swarm" or bool(sampling.saved(job.video).get("swarm"))
+    if not use_swarm or duration <= 0:
+        return None
+    shards = plan_shards(job, duration)
+    if len(shards) < 2:
+        return None
+    limit, _ = resolve_swarm_concurrency(None, len(shards))
+    gate = asyncio.Semaphore(limit)
+    ctx_terms = getattr(job, "context_terms", None)
+
+    async def run_one(shard):
+        t_sub = [s for s in transcript if shard.start_sec - 0.5 <= s.start <= shard.end_sec + 0.5]
+        s_sub = [c for c in screentext if shard.start_sec - 0.5 <= c.start <= shard.end_sec + 0.5]
+        sub_lines = timed_lines(t_sub, s_sub)
+        if not sub_lines:
+            return [], ""
+        async with gate:
+            try:
+                out = await complete(messages(
+                    job.video.title, sub_lines, shard.end_sec,
+                    shard.start_sec if shard.index > 1 else 0, context_terms=ctx_terms,
+                ))
+            except Exception:  # noqa: BLE001
+                return [], ""
+        parsed = [
+            s for s in parse(out, duration)
+            if shard.start_sec - 1.0 <= s["time"] <= shard.end_sec + 1.0
+        ]
+        return parsed, (kind_of(out) if out.strip() else "")
+
+    results = await asyncio.gather(*(run_one(s) for s in shards))
+    chosen_kind = next((k for _, k in results if k), "operation")
+    merged: list[dict] = []
+    for sub_steps, _ in results:
+        for step in sub_steps:
+            dup = next(
+                (prev for prev in merged[-4:]
+                 if abs(step["time"] - prev["time"]) <= 3.5
+                 and (step["action"] == prev["action"] or observation_similarity(step["action"], prev["action"]) >= 0.60)),
+                None,
+            )
+            if dup is not None:
+                if len(step.get("detail", "")) > len(dup.get("detail", "")):
+                    dup["detail"] = step["detail"]
+                continue
+            merged.append(step)
+    merged.sort(key=lambda s: s["time"])
+    return merged, chosen_kind
+
+
 async def build(job, complete: Completer, sharp: Sharp | None = None, recognize=None, *, visual: bool = True) -> dict:
     """Build cards from available video evidence, attach the supporting frames, and cache."""
+    from .llm.vision import use_vision_cache
+
+    with use_vision_cache(getattr(job, "root", None)):
+        return await _build_inner(job, complete, sharp, recognize, visual=visual)
+
+
+async def _build_inner(job, complete: Completer, sharp: Sharp | None = None, recognize=None, *, visual: bool = True) -> dict:
     transcript = job.transcript.segments if job.transcript else []
     screentext = job.screentext.segments if job.screentext else []
     material = {"transcript": len(transcript), "screentext": len(screentext)}
@@ -283,7 +347,11 @@ async def build(job, complete: Completer, sharp: Sharp | None = None, recognize=
             return save(job.root, {"status": "empty", "steps": [], "message": message})
         material["frames"] = available_frames
     duration = job.video.duration or 0
-    steps, kind = await _ask(job, complete, lines, duration, frames)
+    swarmed = await _swarm_ask(job, complete, transcript, screentext, duration) if lines else None
+    if swarmed is not None:
+        steps, kind = swarmed
+    else:
+        steps, kind = await _ask(job, complete, lines, duration, frames)
     if not steps and not frames and visual:
         # the speech can carry nothing to list (a tutorial shown silently over a song, its captions burnt
         # into the picture) while the keyframes still show every step: look at them before giving up
@@ -297,13 +365,14 @@ async def build(job, complete: Completer, sharp: Sharp | None = None, recognize=
                 grounded.append({**step, "time": frame.time, "frame": frame.index})
         steps = sorted(grounded, key=lambda step: step["time"])
     else:
-        for _ in range(ROUNDS - 1):
-            reached = max((s["time"] for s in steps), default=0)
-            if not steps or not duration or reached >= duration * (1 - SHORT_OF_END):
-                break
-            if not (more := await _rest(job, complete, reached, duration, kind)):
-                break
-            steps += more
+        if swarmed is None:
+            for _ in range(ROUNDS - 1):
+                reached = max((s["time"] for s in steps), default=0)
+                if not steps or not duration or reached >= duration * (1 - SHORT_OF_END):
+                    break
+                if not (more := await _rest(job, complete, reached, duration, kind)):
+                    break
+                steps += more
         for step in steps:
             step["frame"] = nearest_frame(job.slots, step["time"])
     if not steps:

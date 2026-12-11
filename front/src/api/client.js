@@ -241,6 +241,16 @@ export function uploadImages(files, { task = '', onProgress, signal } = {}) {
   })
 }
 
+/** Resolve a link's metadata (title, duration, parts) without starting frame sampling. */
+export function resolveLink(url, { part = null, signal } = {}) {
+  return linkRequest('/api/links/resolve', {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ url, ...(part != null ? { part } : {}) }),
+    signal,
+  })
+}
+
 /** Resolve a link and start remote frame sampling. Returns { job_id, session_id, video, slots, coverage }. */
 export function createLinkJob(url, { task = '', sampling = null, sessionId, sourceOrder, signal } = {}) {
   return linkRequest('/api/link-jobs', {
@@ -548,3 +558,32 @@ export const notesImageUrl = (jobId) => `${notesExportUrl(jobId)}?image=1&t=${Da
 
 /** A picture set's text, picture by picture: { status, items: [{ index, lines }] }. */
 export const fetchPictureTexts = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/texts`, { signal })
+
+// ---- Study authoritative question sources & Anki deck import -----------------------------
+
+export const listStudySources = ({ signal } = {}) => linkRequest('/api/study/sources', { signal })
+
+export const saveStudySourcePack = (pack) => linkRequest('/api/study/sources/packs', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(pack),
+})
+
+export const importStudyAnki = (file, { name = '', license = 'User Imported Anki Deck' } = {}) => {
+  const form = new FormData()
+  form.append('file', file)
+  if (name) form.append('name', name)
+  if (license) form.append('license', license)
+  return linkRequest('/api/study/sources/import-anki', { method: 'POST', body: form })
+}
+
+export const deleteStudySourcePack = (packId) => linkRequest(`/api/study/sources/packs/${encodeURIComponent(packId)}`, {
+  method: 'DELETE',
+})
+
+export const searchStudySources = (payload, { signal } = {}) => linkRequest('/api/study/sources/search', {
+  method: 'POST',
+  headers: { 'Content-Type': 'application/json' },
+  body: JSON.stringify(payload),
+  signal,
+})

@@ -5,7 +5,7 @@ import StepGroup, { SkillBlock } from './StepGroup'
 import { Replay, ViewFrames } from './StepDetail'
 import Glyph from './Glyph'
 import MathText from './MathText'
-import { IconArrowRight, IconBook, IconCheck, IconCopy, IconRefresh } from './Icons'
+import { CommandIcon, IconArrowRight, IconBook, IconCheck, IconCopy, IconRefresh } from './Icons'
 import { fmtElapsed, fmtTime, frameNo } from '../lib/format'
 import { host, isVisibleStep, stepKind } from '../lib/steps'
 import EvidenceSummary, { useCiteChips } from './EvidenceSummary'
@@ -210,7 +210,7 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
       <div className="msg msg--user">
         <div className="bubble bubble--user">
           {command ? <div className="message-command" data-command={command.key}>
-            <Glyph name={command.glyph} className="command-glyph" />
+            <CommandIcon name={command.icon} size={14} />
             <span>{command.kind === 'skill' ? '技能' : '任务'}</span><strong>/{command.key}</strong>
           </div> : null}
           <Attachments frames={message.attachments} />

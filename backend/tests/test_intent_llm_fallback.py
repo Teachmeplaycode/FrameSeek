@@ -362,3 +362,100 @@ def test_deferred_cleanup_failure_is_observed_without_exposing_provider_error(mo
         assert not intent._CLIENT_CLEANUPS and not failures
 
     asyncio.run(go())
+
+
+def test_parse_label_strips_think_blocks_and_prefers_final_valid_label():
+    # Closed <think> or prefill </think> containing distractor labels must not win
+    assert intent._parse_label("<think>Maybe tutorial or fraud?</think>\ncontent") == "content"
+    assert intent._parse_label("用户问的是 tutorial 还是闲聊？</think>\nchat") == "chat"
+    # Truncated unclosed <think> (e.g. cut off at max_tokens=8) must return None rather than a distractor
+    assert intent._parse_label("<think>用户问的是 tutorial 还是") is None
+    # Standalone final label line wins over earlier prose distractors or trailing parenthetical notes
+    assert intent._parse_label("虽然提到了 tutorial 按钮，但实际在问整条视频真假\nscience") == "science"
+    assert intent._parse_label("science\n（注：不需要按 tutorial 拆解）") == "science"
+    assert intent._parse_label("类别：verify") == "verify"
+    assert intent._parse_label("**`fraud`**.") == "fraud"
+    # Multiple whole-word labels in single-line prose take the last valid label instead of min(found)
+    assert intent._parse_label("not tutorial or fraud, the kind is content.") == "content"
+
+
+def test_intent_classification_passes_think_false_to_ollama_local_and_cloud_clients(monkeypatch):
+    from modules.llm import OllamaClient
+    from modules.llm.routing import FallbackClient
+    from modules.llm.vision import VisionRouter
+
+    # 1. Native OllamaClient (/api/chat) receives think=False and strips any residual <think> tags
+    ollama_bodies = []
+
+    def ollama_handler(request):
+        ollama_bodies.append(json.loads(request.content))
+        lines = "\n".join([
+            json.dumps({"message": {"thinking": "忽略 tutorial 干扰", "content": "<think>not fraud</think>content"}, "done": False}),
+            json.dumps({"message": {"content": ""}, "done": True, "prompt_eval_count": 22, "eval_count": 3, "done_reason": "stop"}),
+        ])
+        return httpx.Response(200, text=lines)
+
+    ollama_cfg = LLMConfig("http://127.0.0.1:11434", "qwen3.5:9b", "", provider="ollama")
+    monkeypatch.setattr("modules.llm.create_client",
+                        lambda _cfg: OllamaClient(ollama_cfg, transport=httpx.MockTransport(ollama_handler)))
+    got = asyncio.run(intent.classify("这段视频主要讲了什么"))
+    assert (got.kind, got.how) == ("content", "主模型回退")
+    assert ollama_bodies[0]["think"] is False and ollama_bodies[0]["options"]["num_predict"] == 8
+
+    # 2. Local Ollama OpenAI-compatible /v1/chat/completions (:11434/v1) gets think=False + reasoning_effort="none"
+    local_v1_bodies = []
+    local_v1_cfg = LLMConfig("http://localhost:11434/v1", "qwen3.5:9b", "local", provider="openai", preset="custom")
+    monkeypatch.setattr(
+        "modules.llm.create_client",
+        lambda _cfg: ChatClient(local_v1_cfg, transport=httpx.MockTransport(lambda req: (
+            local_v1_bodies.append(json.loads(req.content)),
+            httpx.Response(200, text=sse({"choices": [{"delta": {"content": "tutorial"}, "finish_reason": "stop"}]})),
+        )[1])),
+    )
+    got = asyncio.run(intent.classify("第几秒点了哪个按钮"))
+    assert (got.kind, got.how) == ("tutorial", "主模型回退")
+    assert local_v1_bodies[0]["think"] is False and local_v1_bodies[0]["reasoning_effort"] == "none"
+
+    # 3. Qwen / DashScope compatible endpoint gets enable_thinking=False
+    qwen_bodies = []
+    qwen_cfg = LLMConfig("https://maas.qianwenaiapi.com/compatible-mode/v1", "qwen3-vl-plus", "sk-q",
+                         provider="openai", preset="qwen")
+    monkeypatch.setattr(
+        "modules.llm.create_client",
+        lambda _cfg: ChatClient(qwen_cfg, transport=httpx.MockTransport(lambda req: (
+            qwen_bodies.append(json.loads(req.content)),
+            httpx.Response(200, text=sse({"choices": [{"delta": {"content": "verify"}, "finish_reason": "stop"}]})),
+        )[1])),
+    )
+    got = asyncio.run(intent.classify("85 种药的说法有出处吗"))
+    assert (got.kind, got.how) == ("verify", "主模型回退")
+    assert qwen_bodies[0]["enable_thinking"] is False
+
+    # 4. vLLM preset gets chat_template_kwargs.enable_thinking=False
+    vllm_bodies = []
+    vllm_cfg = LLMConfig("http://localhost:8000/v1", "Qwen/Qwen3.5-9B", "", provider="openai", preset="vllm")
+    monkeypatch.setattr(
+        "modules.llm.create_client",
+        lambda _cfg: ChatClient(vllm_cfg, transport=httpx.MockTransport(lambda req: (
+            vllm_bodies.append(json.loads(req.content)),
+            httpx.Response(200, text=sse({"choices": [{"delta": {"content": "fraud"}, "finish_reason": "stop"}]})),
+        )[1])),
+    )
+    got = asyncio.run(intent.classify("他让扫码进群是不是骗局"))
+    assert (got.kind, got.how) == ("fraud", "主模型回退")
+    assert vllm_bodies[0]["chat_template_kwargs"] == {"enable_thinking": False}
+
+    # 5. Strict OpenAI preset wrapped in VisionRouter + FallbackClient forwards think=False without unknown OpenAI keys
+    openai_bodies = []
+    openai_cfg = LLMConfig("https://api.openai.com/v1", "gpt-4.1-mini", "sk-o", provider="openai", preset="openai")
+    openai_chat = ChatClient(openai_cfg, transport=httpx.MockTransport(lambda req: (
+        openai_bodies.append(json.loads(req.content)),
+        httpx.Response(200, text=sse({"choices": [{"delta": {"content": "chat"}, "finish_reason": "stop"}]})),
+    )[1]))
+    wrapped = VisionRouter(FallbackClient(openai_chat, openai_chat), None)
+    try:
+        got = asyncio.run(intent.classify("你好", client=wrapped))
+        assert (got.kind, got.how) == ("chat", "主模型回退")
+        assert not {"think", "enable_thinking", "thinking", "chat_template_kwargs"} & openai_bodies[0].keys()
+    finally:
+        asyncio.run(wrapped.aclose())

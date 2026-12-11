@@ -11,10 +11,22 @@ def test_new_imports_default_to_a_bounded_automatic_plan():
     short = sampling.plan(None, 180)
     assert (short.preset, short.frames, short.shots) == ("auto", 48, True)
     assert short.ocr_fps == 0
-    for seconds in (600, 1123, 3732, 7200, 36000, 86400):
+    for seconds, expected_frames, expected_cap in (
+        (600, 64, 88),
+        (1123, 75, 99),
+        (2245, 90, 114),
+        (2481, 99, 123),
+        (3600, 128, 144),
+    ):
         plan = sampling.plan(None, seconds)
-        assert plan.preset == "auto" and plan.frames == 48
-        assert plan.shots is False and plan.cap == 48
+        assert (plan.preset, plan.frames, plan.shots, plan.cap, plan.ocr_fps) == (
+            "auto", expected_frames, True, expected_cap, 0
+        )
+        assert seconds / plan.frames <= 28.5
+    for seconds in (3732, 7200, 36000, 86400):
+        plan = sampling.plan(None, seconds)
+        assert plan.preset == "auto" and plan.frames == 128
+        assert plan.shots is False and plan.cap == 128
         assert plan.ocr_fps == 0
 
 

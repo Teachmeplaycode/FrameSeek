@@ -24,15 +24,20 @@ def default_video_mode(monkeypatch, tmp_path):
 
 
 def test_frame_sampling_uses_default_and_honors_an_explicit_order(default_video_mode, monkeypatch):
-    assert active_run.active_mode() == "two_stage"
+    assert active_run.active_mode() == "classic"
+    assert not use_sequential_sampling()
+    monkeypatch.setenv("FRAME_SAMPLING_ORDER", "sequential")
     assert use_sequential_sampling()
+    monkeypatch.setenv("AGENT_MODE", "sequential")
     monkeypatch.setenv("FRAME_SAMPLING_ORDER", "coarse")
     assert not use_sequential_sampling()
     assert use_sequential_sampling(True)
 
 
 @pytest.mark.parametrize("command", [None, "总结", "时间线"])
-def test_whole_video_entry_uses_two_stage(default_video_mode, tmp_path, monkeypatch, command):
+def test_whole_video_entry_uses_classic_by_default_and_sequential_when_selected(
+    default_video_mode, tmp_path, monkeypatch, command,
+):
     observed = []
 
     async def active(job, client, question, **kwargs):
@@ -44,11 +49,42 @@ def test_whole_video_entry_uses_two_stage(default_video_mode, tmp_path, monkeypa
     question = compose_question(command, "概括这段视频的主要内容")
     client = SimpleNamespace(config=SimpleNamespace(tools_supported=True))
 
+    async def first_tool():
+        async with aclosing(run.run_agent(job, client, question, command=command)) as events:
+            async for event in events:
+                if event["type"] == "tool_call.started":
+                    return event["tool_name"]
+
+    assert asyncio.run(first_tool()) == "frames.select"
+    assert observed == []
+
+    monkeypatch.setenv("AGENT_MODE", "sequential")
+
     async def collect():
         return [event async for event in run.run_agent(job, client, question, command=command)]
 
     assert asyncio.run(collect())[-1]["type"] == "run.completed"
-    assert observed == [(question, "two_stage", command)]
+    assert observed == [(question, "sequential", command)]
+
+
+def test_disabling_composer_swarm_switch_falls_back_to_classic_default(default_video_mode, tmp_path, monkeypatch):
+    monkeypatch.setenv("AGENT_MODE", "swarm")
+
+    async def unexpected(*args, **kwargs):
+        pytest.fail("turning off composer swarm must fall back to classic default without Stage 2 blind review")
+        yield
+
+    monkeypatch.setattr(active_run, "run_active_agent", unexpected)
+    job = make_job(tmp_path / "video", ["ok", "ok"])
+    client = SimpleNamespace(config=SimpleNamespace(tools_supported=True))
+
+    async def first_tool():
+        async with aclosing(run.run_agent(job, client, "概括这段视频的主要内容", swarm=False)) as events:
+            async for event in events:
+                if event["type"] == "tool_call.started":
+                    return event["tool_name"]
+
+    assert asyncio.run(first_tool()) == "frames.select"
 
 
 @pytest.mark.parametrize(("question", "options", "capability"), [

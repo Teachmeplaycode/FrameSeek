@@ -81,3 +81,41 @@ def test_paraformer_reuses_plain_pool_with_the_result_timeout(monkeypatch):
     assert len(requests) == 3 and requests[-1].url.host == "result.example"
     assert requests[-1].extensions["timeout"]["read"] == 60
     assert "Authorization" not in requests[-1].headers
+
+
+def test_untimed_180s_monster_paragraph_splits_proportionally_under_12s():
+    clauses = [
+        f"第{i:02d}步我们先在左侧大纲视图检查网格命名与层级结构，确认父子级缩放都已经归零对齐。"
+        for i in range(1, 31)
+    ]
+    clauses.extend([
+        "接下来进入核心操作，选中底座模型再添加布尔差集修改器，吸取切割柱体把定位凹槽挖出来。",
+        *(
+            f"随后在第{i:02d}小节继续调整倒角段数与法线平滑角度，观察高光过渡是否干净自然没有黑面。"
+            for i in range(32, 61)
+        ),
+    ])
+    full_text = "".join(clauses)
+    assert len(full_text) >= 2000
+    result = {"transcripts": [{"sentences": [
+        {"begin_time": 0, "end_time": 180000, "text": full_text, "words": []},
+    ]}]}
+    got = paraformer.segments(result)
+    assert len(got) >= 16
+    assert got[0]["start"] == 0.0 and got[-1]["end"] == 180.0
+    for prev, cur in zip(got, got[1:]):
+        assert prev["start"] < prev["end"] <= cur["start"] < cur["end"]
+    assert all(0 < s["end"] - s["start"] <= paraformer.MAX_SECONDS for s in got)
+    target = next(s for s in got if "布尔差集修改器" in s["text"])
+    mid = (target["start"] + target["end"]) / 2.0
+    assert abs(mid - 91.5) <= 6.0
+
+
+def test_untimed_180s_unpunctuated_and_slow_speech_still_bounded_by_max_seconds():
+    unpunctuated = "这里我们一直在连续讲解材质节点连接方式以及粗糙度贴图色彩空间改成非彩色模式的细节" * 40
+    slow_unpunctuated = "慢慢拖动时间轴观察关键帧曲线切线斜率变化" * 7
+    for txt in (unpunctuated, slow_unpunctuated):
+        pieces = paraformer.split({"begin_time": 0, "end_time": 180000, "text": txt, "words": []})
+        assert len(pieces) >= 15
+        assert pieces[0][0] == 0.0 and pieces[-1][1] == 180.0
+        assert all(0 < end - start <= paraformer.MAX_SECONDS for start, end, _ in pieces)

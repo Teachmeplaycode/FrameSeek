@@ -8,7 +8,7 @@ export const STUDY_SOURCE_MODE_CHOICES = [
   { id: 'material_only', label: '仅基于当前视频/资料出题', hint: '完全依据当前视频或讲义素材生成（默认）' },
   { id: 'prefer_authoritative', label: '优先匹配权威题源，不足由 AI 补充', hint: '优先召回本地真题池/Anki/Codeforces 公开题源' },
 ]
-export const DEFAULT_STUDY_PREFS = Object.freeze({ types: [], model: 'frameseek', count: '8', sourceMode: 'material_only' })
+export const DEFAULT_STUDY_PREFS = Object.freeze({ types: [], model: 'frameseek', count: '8', sourceMode: 'material_only', allowVariants: false })
 
 export const STUDY_MODEL_CHOICES = [
   { id: 'frameseek', label: '帧寻默认', hint: '复用主站模型配置' },
@@ -98,7 +98,8 @@ export function normalizeStudyPrefs(raw = {}) {
   const sourceMode = typeof input.sourceMode === 'string' && VALID_SOURCE_MODES.has(input.sourceMode)
     ? input.sourceMode
     : DEFAULT_STUDY_PREFS.sourceMode
-  return { types, model, count, sourceMode }
+  const allowVariants = Boolean(input.allowVariants)
+  return { types, model, count, sourceMode, allowVariants }
 }
 
 export function loadStudyPrefs(storage = typeof localStorage !== 'undefined' ? localStorage : null) {

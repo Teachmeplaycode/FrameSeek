@@ -47,7 +47,7 @@ from modules.decide import Decider
 from modules.decide import enabled as decision_enabled
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage, exact
 from modules.store import SessionStore
-from modules.settings import overlay as settings_overlay, vault as settings_vault, settings as all_settings, SETTINGS_GROUPS, write_local
+from modules.settings import overlay as settings_overlay, vault as settings_vault, settings as all_settings, SETTINGS_GROUPS, video_agent_mode, write_local
 from modules import cv_compat as cv_io, local_config
 from modules.local_config import SettingsUpdate
 from modules.llm.vision import VisionRouter, answer_client
@@ -172,6 +172,7 @@ class AgentRequest(BaseModel):
     scope: dict = {"type": "all"}  # {"type": "all"} or {"type": "frames", "frames": [index, ...]}
     web: bool = True     # composer switch: may the model search the web for this question
     papers: bool = True  # composer switch: may it search papers
+    swarm: bool | None = None  # composer switch: override AGENT_MODE to swarm (True) or two_stage (False)
     history: bool = True  # send earlier turns along; the eval runner turns it off so questions don't influence each other
     images: list[str] = []  # pictures the person attached (POST /api/link-jobs/{id}/attachments), by id
     session_id: str | None = Field(default=None, min_length=1, max_length=80)
@@ -549,7 +550,9 @@ async def health(request: Request, deep: int = 0):
                "model": model, "vision": vision_enabled(),
                "public": visitors.enabled(), **(member_service.status() if visitors.enabled() else {})}
     if not visitors.enabled():
-        payload["routing"] = routing_summary(all_settings())
+        env = all_settings()
+        payload["routing"] = routing_summary(env)
+        payload["agent_mode"] = video_agent_mode(env)
     return payload
 
 
@@ -614,7 +617,7 @@ app.include_router(notes_service.router)
 async def extra_frame(job_id: str, name: str):
     """A frame read on demand by view_frames (补看), for the timeline and the zoom view."""
     get_job(job_id)  # 404 for a session that isn't the asker's (public demo)
-    if not re.fullmatch(r"\d{8}(?:-hd)?\.jpg", name):  # -hd: read at full width for a note's figure
+    if not re.fullmatch(r"\d{8}(?:-(?:hd|md))?\.jpg", name):  # -hd: full width; -md: 1280px Swarm pause frame
         raise HTTPException(404, "没有这张画面")
     path = DATA_DIR / job_id / "extra" / name
     if not path.is_file() or DATA_DIR.resolve() not in path.resolve().parents:
@@ -1428,7 +1431,9 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
         if keep:
             user = {"frames": frames or [], "images": [
                 {"id": i, "url": f"/api/link-jobs/{job.id}/attachments/{i}.jpg"} for i in attached],
-                "web": body.web, "papers": body.papers, **({"command": body.command} if body.command else {}),
+                "web": body.web, "papers": body.papers,
+                **({"swarm": body.swarm} if body.swarm is not None else {}),
+                **({"command": body.command} if body.command else {}),
                     **({"question_count": body.question_count} if quiz_command else {})}
             if grouped:
                 user_id = store.add_turn_message(session_id, "user", body.question,
@@ -1452,7 +1457,7 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                 checked_events = run_chat_quiz(job, client, body.question, body.question_count, discussion, vision_enabled())
             else:
                 agent_events = run_agent(job, client, question, frames=frames, history=history, decider=get_decider(),
-                                         web=body.web, papers=body.papers, framed=framed,
+                                         web=body.web, papers=body.papers, swarm=body.swarm, framed=framed,
                                          images=[DATA_DIR / job.id / "attachments" / f"{i}.jpg" for i in attached],
                                          **({"command": body.command} if body.command else {}))
                 checked_events = with_evidence(agent_events, job, question)

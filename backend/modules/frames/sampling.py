@@ -2,14 +2,15 @@
 
 Four presets, chosen on the import screen, plus optional overrides from its "高级" panel:
 
-  auto      48 keyframes, shot fill only for short videos
+  auto      48–128 keyframes scaled by duration, shot fill up to 1 hour (#214)
   quick     32 keyframes, no shot fill
   standard  48–64 keyframes, a frame for every shot up to 128
   fine      64–128 keyframes (about one a second), shot fill up to 256
 
-More keyframes mostly help browsing the timeline: the agent looks closer on demand (view_frames,
-replay), and a question still sends at most LLM_MAX_IMAGES frames. Whole-video OCR requires an
-explicit positive rate. The plan is saved with the session (video.extra["sampling"]) for retries.
+More keyframes reduce blind spots on 10–60 min tutorials while keeping multi-hour lectures bounded;
+the agent looks closer on demand (view_frames, replay), and a question still sends at most
+LLM_MAX_IMAGES frames. Whole-video OCR requires an explicit positive rate. The plan is saved with
+the session (video.extra["sampling"]) for retries.
 """
 from __future__ import annotations
 
@@ -19,7 +20,9 @@ from .job import frame_count
 
 MAX_FRAMES = 256
 OCR_RATES = (0, 0.5, 1, 2)  # frames per second read for on-screen text; 0 = off
-LONG_VIDEO = 360  # the auto preset skips shot fill past this duration
+SHORT_VIDEO = 360           # <= 6 min: 48 uniform keyframes + full shot fill up to 128
+MID_VIDEO = 1200            # 6–20 min: 64–80 uniform keyframes + bounded shot fill
+LONG_VIDEO = 3600           # 20–60 min: 80–128 uniform keyframes + lightweight shot fill; > 1h skips shot scan
 
 
 @dataclass
@@ -31,14 +34,31 @@ class Plan:
     ocr_fps: float = 0  # on-screen text rate; 0 = not read
 
     ocr_mode: str = "server"  # old API clients retain server processing
+    swarm: bool = False       # frontend Swarm mode switch at import time
 
     def as_dict(self) -> dict:
-        return asdict(self)
+        out = asdict(self)
+        if not self.swarm:
+            out.pop("swarm", None)
+        return out
+
+
+def _auto_plan(duration: float) -> Plan:
+    """Smoothly scale uniform keyframes (48 -> 128) and keep lightweight shot fill up to 1 hour (#214)."""
+    if duration <= SHORT_VIDEO:
+        return Plan("auto", 48, True, 128)
+    if duration <= MID_VIDEO:
+        frames = min(80, max(64, round(duration / 15)))
+        return Plan("auto", frames, True, min(128, frames + 24))
+    if duration <= LONG_VIDEO:
+        frames = min(128, max(80, round(duration / 25)))
+        return Plan("auto", frames, True, min(144, frames + 24))
+    return Plan("auto", 128, False, 128)
 
 
 def _preset(name: str, duration: float) -> Plan:
     if name == "auto":
-        return Plan("auto", 48, duration <= LONG_VIDEO, 128)
+        return _auto_plan(duration)
     if name == "quick":
         return Plan("quick", 32, False, 32)
     if name == "fine":
@@ -67,6 +87,8 @@ def plan(spec: dict | None, duration: float) -> Plan:
         rate = None
     if rate in OCR_RATES:
         p.ocr_fps = rate
+    if isinstance(spec.get("swarm"), bool):
+        p.swarm = spec["swarm"]
     p.cap = max(p.frames, p.cap) if p.shots else p.frames
     return p
 

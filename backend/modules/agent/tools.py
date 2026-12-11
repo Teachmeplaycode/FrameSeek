@@ -26,7 +26,12 @@ from modules.decide import questions as dq
 
 from . import browser, papers, skills, web
 
-MAX_VIEW = 6          # frames per view_frames call
+DEFAULT_VIEW = 6      # default HD frames per view_frames call (#214)
+MAX_VIEW = 8          # max HD frames per view_frames call (#214)
+VIEW_WIDTH = slowmo.VIEW_WIDTH
+MAX_CLIP_VIEW_SPAN = 60.0
+SHORT_VIEW_HALF_WINDOW = 5.0
+_DEFAULT_GRAB_FRAME = grab_frame
 MAX_READ_CHARS = 4000
 MAX_HITS = 12
 MAX_WEB_RESULTS = 10
@@ -68,6 +73,32 @@ def parse_time(value) -> float | None:
     return None
 
 
+_LABEL_STAMP_RE = re.compile(r"(?:·|\[)\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?)")
+
+
+def sort_timed_images(images: list[tuple[str, Path]]) -> list[tuple[str, Path]]:
+    """Sort `(label, path)` frames in strict ascending timestamp order while keeping untimed diagrams after them (#214)."""
+    if len(images) <= 1:
+        return list(images)
+    keyed: list[tuple[int, float, int, tuple[str, Path]]] = []
+    for idx, pair in enumerate(images):
+        label = str(pair[0] or "")
+        m = _LABEL_STAMP_RE.search(label)
+        t = parse_time(m.group(1)) if m else None
+        if t is not None:
+            keyed.append((0, t, idx, pair))
+        else:
+            keyed.append((1, 0.0, idx, pair))
+    keyed.sort(key=lambda item: (item[0], item[1], item[2]))
+    out: list[tuple[str, Path]] = []
+    seen: set[tuple[str, Path]] = set()
+    for _, _, _, pair in keyed:
+        if pair not in seen:
+            seen.add(pair)
+            out.append(pair)
+    return out
+
+
 DEFINITIONS = [
     {"type": "function", "function": {
         "name": "search_transcript",
@@ -94,16 +125,16 @@ DEFINITIONS = [
         "parameters": {"type": "object", "properties": {}}}},
     {"type": "function", "function": {
         "name": "view_frames",
-        "description": f"在某个时间段内均匀截取更多画面来看细节（最多 {MAX_VIEW} 张）。已有的关键帧间隔太大、看不清某段发生了什么时使用。",
+        "description": f"在某个时间段内单次连续解码截取高清画面看细节（默认 {DEFAULT_VIEW} 张、最多 {MAX_VIEW} 张 {VIEW_WIDTH}p，按时间升序标注精确秒数）。已有的关键帧间隔太大、看不清界面菜单或某段操作时使用。",
         "parameters": {"type": "object", "properties": {
             "start": {"type": "string", "description": "开始时间，秒数或 mm:ss"},
             "end": {"type": "string", "description": "结束时间，秒数或 mm:ss"},
-            "count": {"type": "integer", "description": f"截取几张，1 到 {MAX_VIEW}"}}, "required": ["start", "end"]}}},
+            "count": {"type": "integer", "description": f"截取几张，1 到 {MAX_VIEW}，默认 {DEFAULT_VIEW}"}}, "required": ["start", "end"]}}},
     {"type": "function", "function": {
         "name": "replay",
         "description": f"慢放复看一小段（最长 {int(slowmo.MAX_SPAN)} 秒）：在这段里每秒取多帧（最多 {slowmo.MAX_FRAMES} 帧，"
-                       "例如 1 秒取 15 帧），按时间顺序拼成一张网格图，用来看清动作的先后、怎么发生的、细微的变化。"
-                       "要先根据转写、字幕或已有画面确定大概在哪几秒，再复看那几秒；用户说慢放、逐帧、复看时用。",
+                       "例如 1 秒取 15 帧），按时间升序逐帧发送独立画面并标注精确时间（mm:ss.ss），用来看清动作的先后与细微变化。"
+                       "先根据转写、字幕或已有画面定位到具体几秒再复看；用户说慢放、逐帧、复看时用。",
         "parameters": {"type": "object", "properties": {
             "start": {"type": "string", "description": "开始时间，秒数（可带小数，如 12.5）或 mm:ss"},
             "end": {"type": "string", "description": "结束时间；和开始相同时复看前后各半秒"},
@@ -238,6 +269,7 @@ class AgentTools:
     def __init__(self, job: FrameJob, grab=None, decider=None, llm=None):
         self.job = job
         self.llm = llm  # drives browse; None: browse is unavailable
+        self._custom_grab = grab is not None
         self.grab = grab or grab_frame
         self.hd: list | None = None  # the platform's sharper tracks, asked for once (sharp())
         self.decider = decider  # modules.decide.Decider, or None: results go to the model unscreened
@@ -515,21 +547,26 @@ class AgentTools:
         return "〔字幕〕" if source == "screen" else ""
 
     async def search_transcript(self, query: str = "") -> ToolResult:
+        from . import text_search
+
         texts = self._texts()
         if not texts:
             return ToolResult("这个视频没有语音转写，也没有识别到画面文字。", "没有转写")
-        terms = [t for t in re.split(r"[\s,，、。;；]+", query.strip()) if t]
-        if not terms:
+        q_clean = str(query or "").strip()
+        if not text_search.has_query_terms(q_clean):
             return ToolResult("请给出要搜索的关键词。", "没有关键词", error=True)
-        score = lambda x: sum(t.lower() in x[2].lower() for t in terms)  # noqa: E731
-        hits = sorted((x for x in texts if score(x)), key=lambda x: -score(x))[:MAX_HITS]
-        if not hits:
+        ranked = text_search.rank_timed_texts(texts, q_clean, top_k=MAX_HITS, apart=text_search.DEFAULT_APART)
+        if not ranked:
+            terms = [t for t in re.split(r"[\s,，、。;；]+", q_clean) if t] or [q_clean]
             return ToolResult(f"语音转写和画面文字里都没有找到「{' '.join(terms)}」。注意识别可能有错字，可以换个说法再搜。", "0 处")
-        hits.sort(key=lambda x: x[0])
-        lines = [f"[{clock(x[0])}] {self._label(x[3])}{x[2]}" for x in hits]
-        return ToolResult("\n".join(lines) + ("\n（〔字幕〕表示画面上的字，其余是语音转写）" if any(x[3] == "screen" for x in hits) else ""),
-                          f"{len(hits)} 处", len(hits),
-                          data={"query": query, "hits": [{"t": x[0], "text": x[2], "source": x[3]} for x in hits]})
+        ranked.sort(key=lambda h: h.start)
+        lines = [f"[{clock(h.start)}] {self._label(h.source)}{h.text}" for h in ranked]
+        return ToolResult(
+            "\n".join(lines) + ("\n（〔字幕〕表示画面上的字，其余是语音转写）" if any(h.source == "screen" for h in ranked) else ""),
+            f"{len(ranked)} 处",
+            len(ranked),
+            data={"query": query, "hits": [{"t": h.start, "text": h.text, "source": h.source, "score": h.score} for h in ranked]},
+        )
 
     async def read_transcript(self, start=0, end=None) -> ToolResult:
         texts = self._texts()
@@ -600,9 +637,13 @@ class AgentTools:
         a, b = max(0.0, min(a, duration)), max(0.0, min(b, duration))
         return (a, b) if a <= b else (b, a)
 
-    async def _grab_at(self, t: float, out: Path) -> bool:
+    def _uses_default_grabber(self) -> bool:
+        return not self._custom_grab and grab_frame is _DEFAULT_GRAB_FRAME
+
+    async def _grab_at(self, t: float, out: Path, *, width: int | None = None) -> bool:
+        use_width = width is not None and self._uses_default_grabber()
         for stream in [s for s in self.job.video.streams if not s.expired()]:
-            result = await self.grab(stream, t, out)
+            result = await (grab_frame(stream, t, out, width=width) if use_width else self.grab(stream, t, out))
             if result.ok:
                 return True
             if result.kind != "forbidden":
@@ -764,35 +805,75 @@ class AgentTools:
                 return False
         return False
 
-    async def view_frames(self, start=0, end=None, count=4) -> ToolResult:
+    async def _decode_view_clip(self, clip_plan: slowmo.Plan, times: list[float], paths: list[Path]) -> None:
+        """Decode all requested `view_frames` moments in one continuous 960p ffmpeg pass (#214)."""
+        import shutil
+
+        clip_dir = self.job.root / "extra" / f".clip-{clip_plan.key}"
+        shutil.rmtree(clip_dir, ignore_errors=True)
+        try:
+            got = await self._clip(clip_plan, clip_dir)
+            if not got and await self._refresh():
+                got = await self._clip(clip_plan, clip_dir)
+            if not got:
+                return
+            decoded = sorted(clip_dir.glob("[0-9][0-9].jpg"))
+            for src, dst in zip(decoded, paths):
+                if not dst.is_file():
+                    src.replace(dst)
+        finally:
+            shutil.rmtree(clip_dir, ignore_errors=True)
+
+    async def view_frames(self, start=0, end=None, count=DEFAULT_VIEW) -> ToolResult:
         a, b = self._range(start, end)
         try:
             n = max(1, min(MAX_VIEW, int(count)))
         except (TypeError, ValueError):
-            n = 4
-        times = [round(a + (b - a) * (i + 0.5) / n, 2) for i in range(n)] if b > a else [a]
+            n = DEFAULT_VIEW
+        vid_dur = float(self.job.video.duration or 0.0)
+        if b <= a and n > 1 and vid_dur > 0:
+            a = max(0.0, round(a - SHORT_VIEW_HALF_WINDOW, 2))
+            b = min(vid_dur, round(b + SHORT_VIEW_HALF_WINDOW, 2))
+        clip_plan, times = slowmo.view_plan(a, b, n, width=VIEW_WIDTH) if b > a else (None, [round(a, 2)])
+        times = sorted(dict.fromkeys(times))
         folder = self.job.root / "extra"
         folder.mkdir(parents=True, exist_ok=True)
-        paths = [folder / f"{int(t * 100):08d}.jpg" for t in times]
+        paths = [folder / f"{int(round(t * 100)):08d}.jpg" for t in times]
+
+        if (
+            self._uses_default_grabber()
+            and clip_plan is not None
+            and 0 < (b - a) <= MAX_CLIP_VIEW_SPAN
+            and sum(not p.is_file() for p in paths) >= 2
+        ):
+            await self._decode_view_clip(clip_plan, times, paths)
 
         async def fetch(t: float, p: Path) -> bool:
-            return p.is_file() or await self._grab_at(t, p)  # earlier calls may have the frame already
+            return p.is_file() or await self._grab_at(t, p, width=VIEW_WIDTH)
 
         ok = await asyncio.gather(*(fetch(t, p) for t, p in zip(times, paths)))
         if not all(ok) and await self._refresh():
             ok = await asyncio.gather(*(fetch(t, p) for t, p in zip(times, paths)))
-        images = [(f"画面 · {clock(t)}", p) for t, p, good in zip(times, paths, ok) if good]
+        picked_pairs = sorted(
+            ((t, p) for t, p, good in zip(times, paths, ok) if good),
+            key=lambda item: item[0],
+        )
+        images = [(f"画面 · {fine_clock(t)}", p) for t, p in picked_pairs]
         note = ""
         if not images:
             # The source is gone (an upload already deleted) or unreachable: use the sampled frames in range.
-            nearby = [s for s in self.job.in_time_order() if s.status == "ok" and a - 1 <= s.time <= b + 1
-                      and self.job.frame_path(s.index).is_file()][:MAX_VIEW]
-            images = [(f"画面 · {clock(s.time)}", self.job.frame_path(s.index)) for s in nearby]
+            nearby = sorted(
+                [s for s in self.job.in_time_order() if s.status == "ok" and a - 1 <= s.time <= b + 1
+                 and self.job.frame_path(s.index).is_file()][:MAX_VIEW],
+                key=lambda s: s.time,
+            )
+            images = [(f"画面 · {fine_clock(s.time)}", self.job.frame_path(s.index)) for s in nearby]
             note = "无法重新读取视频，以下是这一段已有的关键帧" if images else "无法读取这一段的画面"
         stamps = "、".join(label.split(" · ")[1] for label, _ in images)
-        text = f"{note + '：' if note else ''}{clock(a)}–{clock(b)} 共 {len(images)} 张画面（{stamps}），见下一条消息。" if images else note
-        data = {"start": a, "end": b, "times": [label.split(" · ")[1] for label, _ in images], "fallback": bool(note)}
+        text = f"{note + '：' if note else ''}{fine_clock(a)}–{fine_clock(b)} 共 {len(images)} 张高清画面（按时间升序：{stamps}），见下一条消息。" if images else note
+        data = {"start": a, "end": b, "times": [label.split(" · ")[1] for label, _ in images], "fallback": bool(note),
+                "width": VIEW_WIDTH if (images and not note) else 640}
         if images and not note:  # freshly read frames, for the timeline and the zoom view (fallback ones are keyframes already)
-            data |= {"secs": [t for t, good in zip(times, ok) if good],
-                     "frames": [f"/api/link-jobs/{self.job.id}/extra/{p.name}" for p, good in zip(paths, ok) if good]}
+            data |= {"secs": [t for t, _ in picked_pairs],
+                     "frames": [f"/api/link-jobs/{self.job.id}/extra/{p.name}" for _, p in picked_pairs]}
         return ToolResult(text, f"{clock(a)}–{clock(b)} · {len(images)} 张", len(images), images, error=not images, data=data)

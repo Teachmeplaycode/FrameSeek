@@ -58,13 +58,133 @@ def squeeze(wav: Path, out: Path) -> Path:
     return out
 
 
+MAX_UNTIMED_CHARS = 180
+_STRONG_PUNCT_RE = re.compile(r"[。！？；!?;]+|\.(?=\s|$)|[\r\n]+")
+_CLAUSE_TOKEN_RE = re.compile(r"[^，、,：:。！？；!?;.\r\n]+(?:[，、,：:。！？；!?;.\r\n]+|$)|\S+")
+_ASCII_WORD_RE = re.compile(r"[A-Za-z0-9]+")
+_CJK_CHAR_RE = re.compile(r"[\u4e00-\u9fff]")
+
+
+def _speech_weight(piece: str) -> float:
+    cjk = len(_CJK_CHAR_RE.findall(piece))
+    words = sum(max(1.0, len(m.group(0)) * 0.35) for m in _ASCII_WORD_RE.finditer(piece))
+    strong = 0.6 if _STRONG_PUNCT_RE.search(piece) else (0.3 if re.search(r"[，、,：:]", piece) else 0.0)
+    return max(0.4, cjk + words + strong)
+
+
+def _subdivide_long_clause(clause: str, max_chars: int) -> list[str]:
+    text = clause.strip()
+    if len(text) <= max_chars:
+        return [text] if text else []
+    # Prefer breaking on whitespace when ASCII words are present; otherwise slice cleanly by char budget.
+    if " " in text:
+        out, cur = [], ""
+        for tok in text.split(" "):
+            if not tok:
+                continue
+            cand = f"{cur} {tok}".strip() if cur else tok
+            if cur and len(cand) > max_chars:
+                out.append(cur)
+                cur = tok
+            else:
+                cur = cand
+            while len(cur) > max_chars:
+                out.append(cur[:max_chars])
+                cur = cur[max_chars:].lstrip()
+        if cur:
+            out.append(cur)
+        return out
+    return [text[i:i + max_chars].strip() for i in range(0, len(text), max_chars) if text[i:i + max_chars].strip()]
+
+
+def _split_untimed(start: float, end: float, text: str) -> list[tuple[float, float, str]]:
+    """Proportionally split an untimed ASR paragraph by punctuation and spoken weight into <= MAX_SECONDS pieces."""
+    span = max(0.0, end - start)
+    raw_clauses = [m.group(0).strip() for m in _CLAUSE_TOKEN_RE.finditer(text) if m.group(0).strip()]
+    if not raw_clauses:
+        return [(start, end, text)]
+    total_raw_weight = sum(_speech_weight(c) for c in raw_clauses)
+    clauses: list[str] = []
+    for c in raw_clauses:
+        c_dur = span * (_speech_weight(c) / total_raw_weight) if span > 0 and total_raw_weight > 0 else 0.0
+        if len(c) > MAX_UNTIMED_CHARS or c_dur > MAX_SECONDS:
+            needed_parts = max(2, math.ceil(c_dur / (MAX_SECONDS * 0.88))) if c_dur > MAX_SECONDS else 2
+            char_budget = max(4, min(MAX_UNTIMED_CHARS, math.ceil(len(c) / needed_parts)))
+            clauses.extend(_subdivide_long_clause(c, char_budget))
+        else:
+            clauses.append(c)
+
+    # Second pass: subdivide any individual piece whose proportional weight still exceeds MAX_SECONDS.
+    if span > MAX_SECONDS and len(clauses) >= 1:
+        for _ in range(3):
+            total_check = sum(_speech_weight(c) for c in clauses) or 1.0
+            refined: list[str] = []
+            changed = False
+            for c in clauses:
+                if len(c) >= 4 and span * (_speech_weight(c) / total_check) > MAX_SECONDS:
+                    half = max(2, math.ceil(len(c) / 2))
+                    parts = _subdivide_long_clause(c, half)
+                    if len(parts) > 1:
+                        refined.extend(parts)
+                        changed = True
+                        continue
+                refined.append(c)
+            clauses = refined
+            if not changed:
+                break
+
+    weights = [_speech_weight(c) for c in clauses]
+    total_w = sum(weights) or 1.0
+    grouped: list[tuple[str, float]] = []
+    buf: list[str] = []
+    buf_w = 0.0
+    buf_chars = 0
+    for clause, w in zip(clauses, weights):
+        cand_dur = span * ((buf_w + w) / total_w) if span > 0 else 0.0
+        if buf and (cand_dur > MAX_SECONDS or buf_chars + len(clause) > MAX_UNTIMED_CHARS):
+            grouped.append(("".join(buf).strip(), buf_w))
+            buf, buf_w, buf_chars = [], 0.0, 0
+        buf.append(clause + (" " if clause[-1].isascii() and clause[-1] in ",.;:!?" else ""))
+        buf_w += w
+        buf_chars += len(clause)
+        cur_dur = span * (buf_w / total_w) if span > 0 else 0.0
+        if (_STRONG_PUNCT_RE.search(clause[-2:]) and cur_dur >= MAX_SECONDS * 0.45) or cur_dur >= MAX_SECONDS * 0.92:
+            grouped.append(("".join(buf).strip(), buf_w))
+            buf, buf_w, buf_chars = [], 0.0, 0
+    if buf:
+        grouped.append(("".join(buf).strip(), buf_w))
+
+    if len(grouped) <= 1:
+        return [(start, end, text)]
+    pieces: list[tuple[float, float, str]] = []
+    acc = 0.0
+    t_prev = start
+    final_total = sum(w for _, w in grouped) or 1.0
+    for idx, (seg_text, w) in enumerate(grouped):
+        acc += w
+        t_next = end if idx == len(grouped) - 1 else round(start + span * (acc / final_total), 3)
+        t_next = max(t_prev, min(end, t_next))
+        if seg_text:
+            pieces.append((round(t_prev, 3), round(t_next, 3), seg_text))
+        t_prev = t_next
+    return pieces
+
+
 def split(sentence: dict) -> list[tuple[float, float, str]]:
     """One sentence as (start, end, text) pieces of at most about MAX_SECONDS, cut after punctuation."""
     start, end = sentence["begin_time"] / 1000, sentence["end_time"] / 1000
     text = (sentence.get("text") or "").strip()
+    if not text:
+        return []
     words = sentence.get("words") or []
-    if end - start <= MAX_SECONDS or not words:
-        return [(start, end, text)] if text else []
+    span = end - start
+    if not words:
+        has_internal_strong = bool(len(text) > 1 and _STRONG_PUNCT_RE.search(text[:-1].rstrip()))
+        if len(text) > MAX_UNTIMED_CHARS or (span > MAX_SECONDS and (len(text) >= 48 or span > 24.0 or has_internal_strong)):
+            return _split_untimed(start, end, text)
+        return [(start, end, text)]
+    if span <= MAX_SECONDS:
+        return [(start, end, text)]
     pieces, current, begun = [], "", None
     for w in words:
         if begun is None:

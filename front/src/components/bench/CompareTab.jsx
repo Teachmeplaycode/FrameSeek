@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { buildCompare, createLinkJob, getCompare, getLinkJob, getRelated, linkFrameUrl, listSessions } from '../../api/client'
+import { buildCompare, checkCompare, createLinkJob, getCompare, getLinkJob, getRelated, linkFrameUrl, listSessions } from '../../api/client'
 import { fmtClock } from '../../lib/format'
 import Working from '../Working'
 import CompareTable from './CompareTable'
@@ -25,6 +25,7 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
   const selectedCount = picked.length + Number(includeBase)
   const [result, setResult] = useState(null)
   const [error, setError] = useState('')
+  const [checkState, setCheckState] = useState(null)
   const startedHere = useRef(false)
   const busy = Boolean(run)
   const [related, setRelated] = useState(null)
@@ -142,6 +143,31 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
     if (s) setPicked((p) => (p.includes(s.id) || p.length >= maxOthers ? p : [...p, s.id]))
   }
 
+  const selectedUrls = (() => {
+    const urls = []
+    if (includeBase) {
+      const baseUrl = base?.url || video?.url
+      if (baseUrl && /^https?:\/\//i.test(baseUrl)) urls.push(baseUrl)
+    }
+    for (const id of picked) {
+      const item = choices.find((x) => x.id === id)
+      if (item?.url && /^https?:\/\//i.test(item.url)) urls.push(item.url)
+    }
+    return [...new Set(urls)]
+  })()
+
+  const runCompareCheck = async () => {
+    if (selectedUrls.length < 2) return
+    setCheckState({ busy: true, data: null, error: '' })
+    try {
+      const data = await checkCompare(selectedUrls)
+      setCheckState({ busy: false, data, error: '' })
+    } catch (err) {
+      setCheckState({ busy: false, data: null, error: err.message || '主题预检失败' })
+    }
+  }
+
+  useEffect(() => { setCheckState(null) }, [picked, includeBase, jobId])
   useEffect(() => { onBusy?.(busy || Boolean(importing)) }, [busy, importing]) // eslint-disable-line react-hooks/exhaustive-deps
   const jump = (v, cell) => (v.id === activeId ? onSeek?.(cell.time) : onOpenSession?.(v.id, cell.time))
   const compareError = error || (result?.status === 'empty' ? result.message : '')
@@ -211,9 +237,35 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
             </section>
           ) : null}
           {busy ? <Working label="正在对照这几个教程" hint="没整理步骤的先整理，再把同一个操作对成一行。一般半分钟到一分钟。" /> : null}
-          <button type="button" className="btn btn--dark" onClick={start} disabled={busy || selectedCount < 2}>
-            {busy ? '对照中…（可能要半分钟）' : selectedCount >= 2 ? `对照这 ${selectedCount} 个教程` : includeBase ? '先选一个教程' : '先选两个教程'}
-          </button>
+          {checkState?.data ? (
+            <div className="compare-check" role="status" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border-default)', marginBottom: '0.75rem', fontSize: 'var(--fs-body-sm)' }}>
+              <strong>
+                {checkState.data.same === true ? `主题一致：${checkState.data.topic || '讲的是同一任务'}`
+                  : checkState.data.same === false ? '提示：这几个教程可能不是同一个主题'
+                    : '暂无法确定主题是否一致'}
+              </strong>
+              {checkState.data.message ? <p className="caption muted" style={{ margin: '0.25rem 0 0' }}>{checkState.data.message}</p> : null}
+              {Array.isArray(checkState.data.items) && checkState.data.items.length ? (
+                <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+                  {checkState.data.items.map((it) => (
+                    <li key={it.url} className="caption muted">{it.title || it.url}：{it.about || it.error || '已读取'}</li>
+                  ))}
+                </ul>
+              ) : null}
+            </div>
+          ) : checkState?.error ? (
+            <p className="caption muted" role="alert">{checkState.error}</p>
+          ) : null}
+          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+            <button type="button" className="btn btn--dark" onClick={start} disabled={busy || selectedCount < 2}>
+              {busy ? '对照中…（可能要半分钟）' : selectedCount >= 2 ? `对照这 ${selectedCount} 个教程` : includeBase ? '先选一个教程' : '先选两个教程'}
+            </button>
+            {selectedUrls.length >= 2 ? (
+              <button type="button" className="btn btn--ghost" onClick={runCompareCheck} disabled={busy || checkState?.busy}>
+                {checkState?.busy ? '预检主题中…' : '预检主题一致性'}
+              </button>
+            ) : null}
+          </div>
           <p className="caption muted">算一次提问。</p>
         </div>
       )}

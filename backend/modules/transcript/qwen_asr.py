@@ -3,7 +3,9 @@ from __future__ import annotations
 
 import asyncio
 import base64
+from difflib import SequenceMatcher
 import json
+import re
 from pathlib import Path
 
 import httpx
@@ -117,13 +119,77 @@ def _word_identity(word: dict) -> tuple:
     return word["begin_time"], word["end_time"], word["text"].strip()
 
 
+_NORM_CHAR_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+_LEADING_TRIM_RE = re.compile(r"^[\s,，、。！？；;：:.!?]+")
+
+
+def _norm_with_map(text: str) -> tuple[str, list[int]]:
+    chars, indices = [], []
+    for idx, ch in enumerate(text):
+        if _NORM_CHAR_RE.match(ch):
+            chars.append(ch.lower())
+            indices.append(idx)
+    return "".join(chars), indices
+
+
+def _untimed_uncovered_suffix(sentence: dict, completed: list[dict]) -> dict | None:
+    """Trim or drop overlapping same-start finals when word-level timestamps are absent (#213)."""
+    cur = sentence
+    for earlier in completed:
+        text = cur.get("text")
+        e_text = earlier.get("text")
+        s_start, s_end = cur.get("begin_time"), cur.get("end_time")
+        e_start, e_end = earlier.get("begin_time"), earlier.get("end_time")
+        if (not isinstance(text, str) or not isinstance(e_text, str)
+                or type(s_start) not in (int, float) or type(s_end) not in (int, float)
+                or type(e_start) not in (int, float) or type(e_end) not in (int, float)):
+            continue
+        if abs(s_start - e_start) > 2500 and min(s_end, e_end) - max(s_start, e_start) <= 0:
+            continue
+        s_norm, s_map = _norm_with_map(text)
+        e_norm, _ = _norm_with_map(e_text)
+        if not s_norm or not e_norm:
+            continue
+        if len(s_norm) <= len(e_norm) and len(s_norm) >= 4:
+            if SequenceMatcher(None, s_norm, e_norm[:len(s_norm)]).ratio() >= 0.85:
+                return None
+            continue
+        if len(e_norm) < 4 or len(s_norm) <= len(e_norm):
+            continue
+        # Test best prefix cut around len(e_norm) to tolerate minor ASR punctuation/character drift
+        best_len = len(e_norm)
+        best_ratio = SequenceMatcher(None, e_norm, s_norm[:best_len]).ratio()
+        delta = max(2, min(16, len(e_norm) // 10))
+        for cand_len in (max(4, len(e_norm) - delta), min(len(s_norm), len(e_norm) + delta)):
+            if cand_len != best_len:
+                r = SequenceMatcher(None, e_norm, s_norm[:cand_len]).ratio()
+                if r > best_ratio:
+                    best_ratio, best_len = r, cand_len
+        if best_ratio < 0.82:
+            continue
+        if best_len >= len(s_norm):
+            return None
+        raw_cut = s_map[best_len - 1] + 1
+        tail = _LEADING_TRIM_RE.sub("", text[raw_cut:]).strip()
+        if not tail:
+            return None
+        if s_start <= e_end < s_end - 200:
+            new_begin = e_end
+        else:
+            new_begin = round(s_start + (s_end - s_start) * (raw_cut / max(1, len(text))), 1)
+        cur = {"begin_time": new_begin, "end_time": s_end, "text": tail, "words": []}
+    return cur
+
+
 def _uncovered_suffix(sentence: dict, completed: list[dict], duration: float) -> dict | None:
-    """Trim exact timed prefixes already finalized at this same start."""
+    """Trim exact timed prefixes (or untimed overlapping prefixes) already finalized at this start."""
     text = sentence.get("text")
     if not completed or not isinstance(text, str):
         return sentence
     duration_ms = duration * 1000
     words = _timed_words(text, sentence.get("words"), duration_ms)
+    if not words:
+        return _untimed_uncovered_suffix(sentence, completed)
     identities = [_word_identity(word) for word in words]
     covered = 0
     for earlier in completed:
@@ -324,9 +390,16 @@ async def _request(client: httpx.AsyncClient, model: str, chunk: Chunk, body: di
         raise QwenASRError("千问语音转写返回的结果不完整，请重试")
     segments, invalid_rows = [], 0
     completed_by_start = {}
+    completed_all: list[dict] = []
+    duration_ms = chunk.duration * 1000
     for sentence in _prefer_fixed_finals(list(finals.values()), chunk.duration):
         start_ms = sentence.get("begin_time")
-        earlier = completed_by_start.get(start_ms, []) if type(start_ms) in (int, float) else []
+        has_words = bool(isinstance(sentence.get("text"), str)
+                         and _timed_words(sentence["text"], sentence.get("words"), duration_ms))
+        if has_words:
+            earlier = completed_by_start.get(start_ms, []) if type(start_ms) in (int, float) else []
+        else:
+            earlier = completed_all
         uncovered = _uncovered_suffix(sentence, earlier, chunk.duration)
         if uncovered is None:
             continue
@@ -337,7 +410,8 @@ async def _request(client: httpx.AsyncClient, model: str, chunk: Chunk, body: di
             continue
         if pieces and type(start_ms) in (int, float):
             completed_by_start.setdefault(start_ms, []).append(sentence)
-        segments.extend({"start": chunk.offset + start, "end": chunk.offset + end, "text": text}
+            completed_all.append(sentence)
+        segments.extend({"start": round(chunk.offset + start, 3), "end": round(chunk.offset + end, 3), "text": text}
                         for start, end, text in pieces)
     if saw_speech and not segments and not invalid_rows:
         raise QwenASRError("千问语音转写返回的结果不完整，请重试")

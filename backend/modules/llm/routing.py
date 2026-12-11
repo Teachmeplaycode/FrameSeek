@@ -145,11 +145,19 @@ class FallbackClient:
         usage: Usage,
         max_tokens: int = 2048,
         tools: list[dict] | None = None,
+        tool_choice: str | dict | None = None,
+        *,
+        think: bool | None = None,
     ) -> AsyncIterator[str]:
+        extra: dict[str, object] = {}
+        if tool_choice is not None:
+            extra["tool_choice"] = tool_choice
+        if think is not None:
+            extra["think"] = think
         emitted = False
         try:
             async with aclosing(
-                self.primary.stream(messages, usage, max_tokens=max_tokens, tools=tools)
+                self.primary.stream(messages, usage, max_tokens=max_tokens, tools=tools, **extra)
             ) as deltas:
                 async for delta in deltas:
                     emitted = True
@@ -165,7 +173,7 @@ class FallbackClient:
             usage.fallback_from = self.primary.config.model
             usage.fallback_to = self.fallback.config.model
             async with aclosing(
-                self.fallback.stream(messages, usage, max_tokens=max_tokens, tools=tools)
+                self.fallback.stream(messages, usage, max_tokens=max_tokens, tools=tools, **extra)
             ) as deltas:
                 async for delta in deltas:
                     yield delta

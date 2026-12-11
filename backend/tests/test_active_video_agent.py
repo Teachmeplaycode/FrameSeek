@@ -879,7 +879,7 @@ def test_two_stage_holistic_review_live_observations_and_isolation(tmp_path: Pat
                              usage={"prompt_tokens": 19, "completion_tokens": 3})
 
     monkeypatch.setattr(intent, "classify", classify)
-    monkeypatch.delenv("AGENT_MODE", raising=False)
+    monkeypatch.setenv("AGENT_MODE", "two_stage")
     monkeypatch.setenv("ACTIVE_STREAM_COT", "on")
     job = make_video_job(tmp_path, duration=9.0, n_slots=6)
     cuts.save(job.root, "done", [3.0, 6.0])

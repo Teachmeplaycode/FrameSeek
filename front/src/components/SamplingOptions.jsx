@@ -21,12 +21,13 @@ export const presetLabel = (v) => PRESETS.find((p) => p.key === v.preset)?.label
 export const customized = (v) => v.frames !== '' || v.shots !== null || Boolean(ocrRate(v.ocr_fps))
 
 // Send an explicit off switch even to an older server with OCR-enabled presets.
-export function samplingSpec(v) {
+export function samplingSpec(v, { swarm = false } = {}) {
   const fps = Number(ocrRate(v.ocr_fps))
   const spec = { preset: v.preset, ocr_fps: fps }
   if (v.frames !== '' && Number.isFinite(Number(v.frames))) spec.frames = Number(v.frames)
   if (v.shots !== null) spec.shots = v.shots
   if (fps > 0) spec.ocr_mode = normalizeOcrMode(v.ocr_mode)
+  if (swarm) spec.swarm = true
   return spec
 }
 

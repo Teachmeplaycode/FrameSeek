@@ -2,12 +2,17 @@ export const speechRetryable = (item) => ['failed', 'unavailable'].includes(item
 
 export const VIDEO_IMPORT_OVERVIEW = '请按时间顺序观看视频，分段记录重要发现，最后总结主要内容。'
 
-export function videoImportOverview(sources = []) {
+export function videoImportOverview(sources = [], switches = {}) {
   const ready = sources.filter(({ id }) => id)
   if (!ready.length || ready.some(({ kind }) => kind !== 'video')) return null
   return {
     question: VIDEO_IMPORT_OVERVIEW,
-    options: { sourceIds: ready.map(({ id }) => id), web: false, papers: false },
+    options: {
+      sourceIds: ready.map(({ id }) => id),
+      web: false,
+      papers: false,
+      ...(typeof switches?.swarm === 'boolean' ? { swarm: switches.swarm } : {}),
+    },
   }
 }
 

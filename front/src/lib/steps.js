@@ -34,7 +34,7 @@ export function stepKind(call) {
   if (t.startsWith('audience.')) return 'audience'
   if (t.startsWith('transcript.') || t === 'timeline.scout') return 'speech'
   if (t.startsWith('screentext.') || t === 'knowledge.lookup' || t === 'chapters.read') return 'text'
-  if (t.startsWith('frames.') || t.startsWith('video.') || t.startsWith('player.')) return 'look'
+  if (t.startsWith('frames.') || t.startsWith('video.') || t.startsWith('player.') || t === 'swarm.worker') return 'look'
   if (['perception.calibrate', 'evidence.save', 'screenshot.locate', 'vision.describe'].includes(t)) return 'look'
   if (t === 'data.wait') return 'wait'
   return 'think'
@@ -222,6 +222,33 @@ export function describeStep(call) {
         meta: done ? (
           d.agree ? '结论一致'
             : d.conflict_window ? `分歧区间 ${clock(d.conflict_window[0])}–${clock(d.conflict_window[1])}` : '触发复核'
+        ) : '',
+      }
+    case 'swarm.plan':
+      return {
+        verb: '蜂群时间切片',
+        target: p.shards ? `${p.shards} 个分片` : '',
+        meta: done ? `并发 ${d.concurrency ?? p.concurrency ?? 1}${p.worker_model ? ` · ${p.worker_model}` : ''}` : '',
+      }
+    case 'swarm.worker':
+      return {
+        verb: '子代理预览',
+        target: [p.shard ? `#${p.shard}` : '', span(p, d), p.title || ''].filter(Boolean).join(' · '),
+        meta: done ? `${n ?? 0} 项证据` : call.status === 'error' ? '预览中断' : '',
+      }
+    case 'swarm.board':
+      return {
+        verb: '汇总证据看板',
+        target: p.shards ? `${p.shards} 个分片` : '共享看板',
+        meta: done ? `${d.memories ?? n ?? 0} 条观察${d.deduped ? ` · 去重 ${d.deduped}` : ''}` : '',
+      }
+    case 'swarm.verify':
+      return {
+        verb: '独立验证核验',
+        target: '跨片对齐',
+        meta: done ? (
+          d.agree ? '核验通过'
+            : d.conflict_window ? `复核 ${clock(d.conflict_window[0])}–${clock(d.conflict_window[1])}` : '触发复核'
         ) : '',
       }
     default:

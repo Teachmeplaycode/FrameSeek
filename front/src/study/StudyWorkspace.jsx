@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, us
 import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, uploadVideo } from '../api/client'
 import { IconArrowLeft, IconBook, IconChevron, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSend, IconSettings, IconStop, IconUpload } from '../components/Icons'
 import StudyConversationTurn from './StudyConversationTurn'
+import StudySourcesDialog from './StudySourcesDialog'
 import Glyph from '../components/Glyph'
 import { samplingSpec } from '../components/SamplingOptions'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
@@ -83,6 +84,8 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   const [questionTypes, setQuestionTypes] = useState(() => loadStudyPrefs().types)
   const [modelSource, setModelSource] = useState(() => loadStudyPrefs().model)
   const [sourceMode, setSourceMode] = useState(() => loadStudyPrefs().sourceMode)
+  const [allowVariants, setAllowVariants] = useState(() => Boolean(loadStudyPrefs().allowVariants))
+  const [sourcesDialogOpen, setSourcesDialogOpen] = useState(false)
   const [models, setModels] = useState([])
   const [modelRefresh, setModelRefresh] = useState(0)
   const [count, setCount] = useState(() => loadStudyPrefs().count)
@@ -312,6 +315,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       setModelSource(prefs.model)
       setCount(prefs.count)
       setSourceMode(prefs.sourceMode)
+      setAllowVariants(Boolean(prefs.allowVariants))
     })
     const unsubModels = subscribeStudyModelsUpdated(() => setModelRefresh((value) => value + 1))
     return () => {
@@ -560,6 +564,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
         instruction: instruction.slice(0, 3000),
         verify: true,
         ...(sourceMode !== 'material_only' ? { source_mode: sourceMode } : {}),
+        ...(sourceMode === 'prefer_authoritative' && allowVariants ? { allow_variants: true } : {}),
         ...(previousBank ? { previous_bank: previousBank, history: inherited.history } : {}),
       }, onStep, signal, onObservation)
       if (!imported) setCount(String(quiz.questions.length))
@@ -674,6 +679,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
           <header className="study-chat__header">
             <h1><Glyph name="burst" /> 学习练习</h1>
             <div className="study-chat__actions">
+              <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setSourcesDialogOpen(true)}><IconBook size={14} /> 题源池 / Anki</button>
               {turns.length ? (
                 <button type="button" className="btn btn--ghost" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
               ) : null}
@@ -695,6 +701,9 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
                     </button>
                     <button type="button" className="study-chat__guide" aria-haspopup="dialog" onClick={openSettings}>
                       <IconHistory size={15} /> 从历史对话出题 <IconChevron size={13} />
+                    </button>
+                    <button type="button" className="study-chat__guide" aria-haspopup="dialog" onClick={() => setSourcesDialogOpen(true)}>
+                      <IconBook size={15} /> 权威题源池 / Anki <IconChevron size={13} />
                     </button>
                   </div>
                 </div>
@@ -751,6 +760,21 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
             </div>
           </form>
         </div>
+      ) : null}
+      {!publicDemo ? (
+        <StudySourcesDialog
+          open={sourcesDialogOpen}
+          onClose={() => setSourcesDialogOpen(false)}
+          onUseQuestions={(questions, title) => {
+            const text = questions.map((q, idx) => `${idx + 1}. [${q.sourceTag || q.type}] ${q.stem}\n参考答案：${q.answer || ''}`).join('\n\n')
+            setContext((prev) => ({
+              ...prev,
+              material: { title: `权威题源 · ${title}`, text: text.slice(0, 36_000) },
+            }))
+            setDraft((prev) => prev || `基于这 ${questions.length} 道权威母题生成变式练习`)
+            requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
+          }}
+        />
       ) : null}
     </section>
   )

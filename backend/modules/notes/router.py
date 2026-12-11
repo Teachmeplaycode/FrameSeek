@@ -25,6 +25,7 @@ from modules.agent.tools import AgentTools
 from modules import steps as step_cards
 from modules.chapters import load as load_chapters
 from modules.llm import LLMError, Usage
+from modules.llm.vision import use_vision_cache
 
 from . import export
 from .task import BOARD, FILE, build_note, clock, load, write
@@ -134,8 +135,9 @@ class NotesService:
 
             async def complete(messages):
                 parts = []
-                async for delta in client.stream(messages, Usage(), max_tokens=3000):
-                    parts.append(delta)
+                with use_vision_cache(job.root):
+                    async for delta in client.stream(messages, Usage(), max_tokens=3000):
+                        parts.append(delta)
                 return "".join(parts)
 
             chapters = await self._inputs_ready(job)

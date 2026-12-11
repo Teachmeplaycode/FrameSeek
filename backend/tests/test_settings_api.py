@@ -162,12 +162,12 @@ def test_video_mode_switch_keeps_model_roles_and_applies_to_next_run(files, monk
     settings_module.write_local(roles)
     client = _client()
     headers = {"Origin": "http://localhost:5173"}
-    assert active_mode() == "two_stage"
+    assert active_mode() == "classic"
     groups = client.get("/api/settings", headers=headers).json()["groups"]
     mode_field = next(f for group in groups for f in group["fields"] if f["name"] == "AGENT_MODE")
-    assert mode_field["default"] == "two_stage"
+    assert mode_field["default"] == "classic"
 
-    for mode in ("sequential", "two_stage", "classic"):
+    for mode in ("sequential", "two_stage", "swarm", "classic"):
         response = client.put("/api/settings", headers=headers, json={"values": {"AGENT_MODE": mode}})
         assert response.status_code == 200
         assert response.json()["values"]["AGENT_MODE"]["value"] == mode

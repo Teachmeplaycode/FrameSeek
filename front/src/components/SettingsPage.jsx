@@ -4,6 +4,7 @@ import { THEME_LABEL } from '../lib/theme'
 import { apiUrl, getSettings, probeModel, saveSettings } from '../api/client'
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
+import { setComposerSwitch } from './Composer'
 import SettingsAsciiBackground from './SettingsAsciiBackground'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
@@ -385,8 +386,12 @@ export default function SettingsPage({
     clearProbe()
   }
 
+  const agentMode = form.AGENT_MODE || values.AGENT_MODE?.value || 'classic'
+  const recipeEnabled = (form.RECIPE_ENABLED || values.RECIPE_ENABLED?.value || '0') === '1'
   const fieldApplies = ({ name }) => {
     if (name.startsWith('VISION_') && name !== 'VISION_MODE') return visionMode === 'separate'
+    if (name.startsWith('SWARM_')) return agentMode === 'swarm'
+    if (['RECIPE_MODEL', 'RECIPE_THINKING', 'BLENDER_BRIDGE_PORT'].includes(name)) return recipeEnabled
     return !ASR_FIELDS[name] || ASR_FIELDS[name] === form.ASR_BACKEND
   }
   const edits = (includes = () => true) => {
@@ -490,6 +495,8 @@ export default function SettingsPage({
         data = await saveSettings(changed, clear)
         if (!alive.current) return
         apply(data)
+        if (Object.hasOwn(changed, 'AGENT_MODE')) setComposerSwitch('swarm', changed.AGENT_MODE === 'swarm')
+        else if (clear.includes('AGENT_MODE')) setComposerSwitch('swarm', (data?.values?.AGENT_MODE?.value || 'classic') === 'swarm')
         onModelChange?.(data.vision !== false)
       }
       if (effectiveTab === 'routing') {
@@ -909,9 +916,27 @@ export default function SettingsPage({
                   </details>
                 ) : null}
               </>
-            ) : activeGroup ? (
-              <ul className="settings-fields settings-fields--rows">{activeGroup.fields.filter(fieldApplies).map((f) => drawField(f))}</ul>
-            ) : null}
+            ) : activeGroup ? (() => {
+              const visible = activeGroup.fields.filter(fieldApplies)
+              const primary = visible.filter((f) => !f.advanced)
+              const advanced = visible.filter((f) => f.advanced)
+              return (
+                <>
+                  <ul className="settings-fields settings-fields--rows">{primary.map((f) => drawField(f))}</ul>
+                  {advanced.length ? (
+                    <details className="settings-drawer">
+                      <summary>
+                        <span>高级推理与系统开关</span>
+                        <small className="study-summary-tag">联网、OCR、经验库、预算与并发槽位</small>
+                      </summary>
+                      <div className="settings-drawer__body">
+                        <ul className="settings-fields settings-fields--rows">{advanced.map((f) => drawField(f))}</ul>
+                      </div>
+                    </details>
+                  ) : null}
+                </>
+              )
+            })() : null}
           </div>
 
           {needsSaveBar ? (

@@ -135,7 +135,9 @@ export function restoreMessagesWithUrl(saved, frames, activeVideoId = null, reso
         ? [] : frameIndices.map((i) => frames.find((f) => f.index === i)).filter(Boolean)
       const images = (m.images || []).map((image) => ({ ...image, url: resolveUrl(image.url) }))
       const command = m.command || null
-      const options = { web: m.web ?? true, papers: m.papers ?? true, images, frameIndices, attachmentSourceId,
+      const options = { web: m.web ?? true, papers: m.papers ?? true,
+        ...(typeof m.swarm === 'boolean' ? { swarm: m.swarm } : {}),
+        images, frameIndices, attachmentSourceId,
         ...(command ? { command } : {}), ...(m.question_count != null ? { questionCount: m.question_count } : {}) }
       out.push({ id: nextMessageId(), role: 'user', text: m.content, command, attachments, images, options, turnId: m.turn_id || null, savedId: m.id })
       continue

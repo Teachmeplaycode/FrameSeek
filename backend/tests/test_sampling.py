@@ -14,7 +14,7 @@ from modules.video_source import ResolvedVideo, Stream
 
 
 def test_presets():
-    assert sampling.plan(None, 600).as_dict() == {"preset": "auto", "frames": 48, "shots": False, "cap": 48, "ocr_fps": 0, "ocr_mode": "server"}
+    assert sampling.plan(None, 600).as_dict() == {"preset": "auto", "frames": 64, "shots": True, "cap": 88, "ocr_fps": 0, "ocr_mode": "server"}
     assert sampling.plan({"preset": "standard"}, 300).as_dict() == {"preset": "standard", "frames": 64, "shots": True, "cap": 128, "ocr_fps": 0, "ocr_mode": "server"}
     assert sampling.plan({"preset": "quick"}, 600).as_dict() == {"preset": "quick", "frames": 32, "shots": False, "cap": 32, "ocr_fps": 0, "ocr_mode": "server"}
     assert sampling.plan({"preset": "fine"}, 2523).as_dict() == {"preset": "fine", "frames": 128, "shots": True, "cap": 256, "ocr_fps": 0, "ocr_mode": "server"}

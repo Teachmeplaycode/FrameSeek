@@ -42,6 +42,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
   const [types, setTypes] = useState(initial.types)
   const [model, setModel] = useState(initial.model)
   const [sourceMode, setSourceMode] = useState(initial.sourceMode)
+  const [allowVariants, setAllowVariants] = useState(Boolean(initial.allowVariants))
   const [count, setCount] = useState(initial.count)
   const [models, setModels] = useState([])
   const [recallSaved, setRecallSaved] = useState(null)
@@ -107,7 +108,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
       if (!Number.isInteger(parsed) || parsed < MIN_QUIZ_COUNT || parsed > MAX_QUIZ_COUNT) {
         throw new Error(`默认题目数量请填写 ${MIN_QUIZ_COUNT} 到 ${MAX_QUIZ_COUNT} 之间的整数。`)
       }
-      saveStudyPrefs({ types, model, count: String(parsed), sourceMode })
+      saveStudyPrefs({ types, model, count: String(parsed), sourceMode, allowVariants })
 
       const recallDirty = Boolean(
         !publicDemo
@@ -126,7 +127,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
         await refreshModels()
       }
     },
-  }), [count, model, publicDemo, recallDraft, recallSaved, refreshModels, types])
+  }), [allowVariants, count, model, publicDemo, recallDraft, recallSaved, refreshModels, sourceMode, types])
 
   return (
     <div className="study-settings">
@@ -242,6 +243,18 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
                     )
                   })}
                 </div>
+                {sourceMode === 'prefer_authoritative' ? (
+                  <label className="study-pref-check" htmlFor="study-pref-variants" style={{ marginTop: '0.6rem' }}>
+                    <input
+                      id="study-pref-variants"
+                      type="checkbox"
+                      disabled={disabled}
+                      checked={allowVariants}
+                      onChange={(e) => setAllowVariants(e.target.checked)}
+                    />
+                    <span>允许基于权威母题生成变式题（替换数值或设问角度并自动校验）</span>
+                  </label>
+                ) : null}
               </div>
             </li>
 

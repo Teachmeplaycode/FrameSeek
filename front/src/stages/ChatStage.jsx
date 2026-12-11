@@ -260,9 +260,10 @@ export default function ChatStage({
     if (!active || !video?.videoId || preparing || running) return
     if (messages.length || importActivity?.submitted || seeded.current === conversationKey) return
     const task = importActivity?.task || video.task
-    const overview = !task && importActivity?.autoWatch ? videoImportOverview(sources) : null
+    const currentSwitches = loadSwitches()
+    const overview = !task && importActivity?.autoWatch ? videoImportOverview(sources, currentSwitches) : null
     const initial = task && (importActivity?.task || video.autoAsk) ? {
-      question: task, options: { ...loadSwitches(), sourceIds: sources?.map((source) => source.id).filter(Boolean) },
+      question: task, options: { ...currentSwitches, sourceIds: sources?.map((source) => source.id).filter(Boolean) },
     } : overview
     if (initial) {
       if (ask(initial.question, { ...initial.options, imported: true })) {

@@ -5,9 +5,12 @@ from ..llm.client import LLMError
 from ..llm.vision import VisionRouter
 
 
-async def stream_with_model_steps(client, messages, usage, *, call_id, max_tokens, tools=None):
+async def stream_with_model_steps(client, messages, usage, *, call_id, max_tokens, tools=None, tool_choice=None):
+    extra = {"tool_choice": tool_choice} if tool_choice is not None else {}
     if not isinstance(client, VisionRouter):
-        async with aclosing(client.stream(messages, usage, max_tokens=max_tokens, tools=tools)) as deltas:
+        async with aclosing(
+            client.stream(messages, usage, max_tokens=max_tokens, tools=tools, **extra)
+        ) as deltas:
             async for delta in deltas:
                 yield delta
         return
@@ -17,7 +20,9 @@ async def stream_with_model_steps(client, messages, usage, *, call_id, max_token
 
     active = None
     try:
-        async with aclosing(client.stream_with_progress(messages, usage, max_tokens=max_tokens, tools=tools)) as events:
+        async with aclosing(
+            client.stream_with_progress(messages, usage, max_tokens=max_tokens, tools=tools, **extra)
+        ) as events:
             async for item in events:
                 if isinstance(item, str):
                     yield item

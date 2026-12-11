@@ -494,7 +494,7 @@ export default function useVideoImport({
     const key = conversationId
     const signal = importSignal()
     const batchId = ++importSequence.current
-    const sampling = samplingSpec(loadSampling())
+    const sampling = samplingSpec(loadSampling(), { swarm: Boolean((switches || loadSwitches()).swarm) })
     const order = importActivity?.sources.length || 1
     const items = links.map((url, index) => ({
       key: `${batchId}:${index}`, url, title: url, order: order + index, sampling, status: 'resolving',

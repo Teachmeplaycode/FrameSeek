@@ -346,7 +346,8 @@ class ChatClient:
     async def aclose(self) -> None:
         await self.http.aclose()
 
-    def body(self, messages: list[dict], max_tokens: int, tools: list[dict] | None = None) -> dict:
+    def body(self, messages: list[dict], max_tokens: int, tools: list[dict] | None = None,
+             tool_choice: str | dict | None = None, *, think: bool | None = None) -> dict:
         body = {
             "model": self.config.model, "messages": messages, "stream": True,
             self.config.max_tokens_param: max_tokens,
@@ -357,13 +358,33 @@ class ChatClient:
             body["temperature"] = temperature()
         if tools and self.config.tools_supported:
             body["tools"] = tools
+            if tool_choice is not None:
+                body["tool_choice"] = tool_choice
         mode = self.config.thinking_mode
-        if mode in {"on", "off"} or (mode == "auto" and self.config.deepseek_protocol):
+        if think is not None and mode != "unsupported":
+            parsed = urlsplit(self.config.base_url)
+            host = (parsed.hostname or "").lower()
+            if self.config.deepseek_protocol or mode in {"on", "off"}:
+                body["thinking"] = {"type": "enabled" if think else "disabled"}
+            elif not think:
+                if self.config.preset in {"qwen", "qwen-token-plan", "dashscope"} or host.endswith(("qianwenaiapi.com", "aliyuncs.com")):
+                    body["enable_thinking"] = False
+                elif self.config.preset == "vllm":
+                    body["chat_template_kwargs"] = {"enable_thinking": False}
+                elif host in {"localhost", "127.0.0.1", "::1"}:
+                    body["think"] = False
+                    if parsed.port == 11434:
+                        body["reasoning_effort"] = "none"
+                    else:
+                        body["chat_template_kwargs"] = {"enable_thinking": False}
+        elif mode in {"on", "off"} or (mode == "auto" and self.config.deepseek_protocol):
             body["thinking"] = {"type": "enabled" if mode == "on" or (mode == "auto" and self.config.thinking) else "disabled"}
         return body
 
     async def stream(self, messages: list[dict], usage: Usage, max_tokens: int = 2048,
-                     tools: list[dict] | None = None) -> AsyncIterator[str]:
+                     tools: list[dict] | None = None,
+                     tool_choice: str | dict | None = None,
+                     *, think: bool | None = None) -> AsyncIterator[str]:
         """Yield content deltas; fills `usage` (incl. requested tool calls) as the stream reports it.
 
         Each read is bounded by the time left before the deadline (never held across a `yield`):
@@ -375,7 +396,10 @@ class ChatClient:
         partial: dict[int, dict] = {}  # tool calls arrive in pieces, keyed by index
         inline = InlineReasoning()
         try:
-            request = self.http.build_request("POST", "/chat/completions", json=self.body(messages, max_tokens, tools))
+            request = self.http.build_request(
+                "POST", "/chat/completions",
+                json=self.body(messages, max_tokens, tools, tool_choice=tool_choice, think=think),
+            )
             try:
                 response = await before_deadline(self.http.send(request, stream=True))
             except httpx.TransportError:
@@ -496,23 +520,30 @@ class OllamaClient:
                     current["images"].append(part["image_url"]["url"].split(",", 1)[-1])
         return out
 
-    def body(self, messages: list[dict], max_tokens: int, tools: list[dict] | None = None) -> dict:
+    def body(self, messages: list[dict], max_tokens: int, tools: list[dict] | None = None,
+             tool_choice: str | dict | None = None, *, think: bool | None = None) -> dict:
         body = {
             "model": self.config.model, "messages": self.native_messages(messages), "stream": True,
-            "think": False,  # thinking would delay the first word by minutes on a local model
+            "think": False if think is None else bool(think),  # thinking would delay the first word by minutes on a local model
             "keep_alive": "30m",
             "options": {"num_ctx": self.config.num_ctx, "num_predict": max_tokens, "temperature": temperature()},
         }
-        if tools and self.config.tools_supported:
+        if tools and self.config.tools_supported and tool_choice != "none":
             body["tools"] = tools
         return body
 
     async def stream(self, messages: list[dict], usage: Usage, max_tokens: int = 2048,
-                     tools: list[dict] | None = None) -> AsyncIterator[str]:
+                     tools: list[dict] | None = None,
+                     tool_choice: str | dict | None = None,
+                     *, think: bool | None = None) -> AsyncIterator[str]:
         deadline = Deadline(self.first_token_timeout, self.answer_timeout)
         response = None
+        inline = InlineReasoning()
         try:
-            request = self.http.build_request("POST", "/api/chat", json=self.body(messages, max_tokens, tools))
+            request = self.http.build_request(
+                "POST", "/api/chat",
+                json=self.body(messages, max_tokens, tools, tool_choice=tool_choice, think=think),
+            )
             response = await deadline.wait(self.http.send(request, stream=True))
             if response.status_code == 404:
                 raise LLMError("model_not_found", f"Ollama 里没有模型 {self.config.model}，请先 ollama pull {self.config.model}")
@@ -537,15 +568,23 @@ class OllamaClient:
                     if function.get("name"):
                         usage.tool_calls.append(ToolCall(call.get("id") or f"call_{len(usage.tool_calls)}",
                                                          function["name"], parse_arguments(function.get("arguments"))))
+                thinking = message.get("thinking")
+                if isinstance(thinking, str) and thinking:
+                    deadline.start()
+                    usage.reasoning += thinking
                 delta = message.get("content")
                 if delta:
                     deadline.start()
-                    yield delta
+                    visible = inline.feed(delta, usage)
+                    if visible:
+                        yield visible
                 if chunk.get("done"):
                     usage.prompt_tokens = chunk.get("prompt_eval_count")
                     usage.completion_tokens = chunk.get("eval_count")
                     usage.finish_reason = chunk.get("done_reason")
                     break
+            if tail := inline.finish(usage):
+                yield tail
         except httpx.ConnectError:
             raise LLMError("network", "无法连接本地 Ollama，请确认它已启动（ollama serve）", True)
         except httpx.TransportError:

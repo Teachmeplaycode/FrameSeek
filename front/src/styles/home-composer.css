@@ -549,6 +549,17 @@
   background: color-mix(in srgb, var(--text-primary) 7%, var(--bg-surface-alt));
   color: var(--text-primary);
 }
+.home-composer__tool[data-on] {
+  background: color-mix(in srgb, var(--accent-success) 13%, var(--bg-surface));
+  color: var(--text-primary);
+  font-weight: 500;
+}
+.home-composer__tool[data-on]:is(:hover, :focus-visible) {
+  background: color-mix(in srgb, var(--accent-success) 19%, var(--bg-surface));
+}
+.home-composer__tool[data-on] > svg {
+  color: var(--accent-success);
+}
 .home-composer__tool.import-entry__sampling[aria-expanded='true'] > svg { transform: none; }
 .home-composer__tool .import-chip__value {
   color: var(--text-primary);
@@ -713,6 +724,7 @@
 @media (max-width: 520px) {
   .home-composer__tool { padding-inline: var(--sp-10); }
   .home-composer__upload > span { display: none; }
+  .home-composer__tool.import-entry__swarm { flex: none; padding-inline: var(--sp-8); }
   .home-composer__tool.import-entry__sampling { min-width: 0; }
   .home-composer__tool.import-entry__sampling > svg { flex: none; }
   .home-composer__tool.import-entry__sampling > span {

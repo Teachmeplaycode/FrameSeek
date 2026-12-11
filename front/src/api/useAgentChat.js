@@ -225,6 +225,7 @@ export function submitAgentQuestion({
       scope: getsAttachments ? scope : { type: 'all' },
       web: options.web ?? true,
       papers: options.papers ?? true,
+      ...(typeof options.swarm === 'boolean' ? { swarm: options.swarm } : {}),
       images: getsAttachments ? (options.images || []).map((image) => image.id) : [],
       frames: available.map(({ index, time }) => ({ index, time })),
       coverage: isPrimary && coverage ? { ok: coverage.ok, total: coverage.total, missing_ranges: coverage.missing_ranges } : undefined,

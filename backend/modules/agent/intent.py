@@ -16,6 +16,7 @@ answered as before. An uncertain decision (the top option below CONFIDENT) chang
 from __future__ import annotations
 
 import asyncio
+import inspect
 import math
 import re
 import time
@@ -122,10 +123,39 @@ def by_keywords(question: str) -> Intent:
     return Intent(kind, None, {}, "关键词")
 
 
+_THINK_BLOCK_RE = re.compile(r"<(think|analysis)\b[^>]*>[\s\S]*?(?:</\1>|$)", re.IGNORECASE)
+_THINK_CLOSE_RE = re.compile(r"</(?:think|analysis)>", re.IGNORECASE)
+_LABEL_GROUP = "|".join(LABELS)
+_STANDALONE_LINE_RE = re.compile(
+    rf"^\s*(?:(?:类别|分类|类型|结果|答案|answer|category|label|kind)\s*[:：=]\s*)?"
+    rf"[*_`\"'“”‘’\s]*({_LABEL_GROUP})[*_`\"'“”‘’.\s。！!]*$",
+    re.IGNORECASE,
+)
+_WORD_LABEL_RE = re.compile(rf"\b({_LABEL_GROUP})\b", re.IGNORECASE)
+
+
+def _supports_kwarg(fn, name: str) -> bool:
+    try:
+        params = inspect.signature(fn).parameters.values()
+    except (TypeError, ValueError):
+        return False
+    return any(p.kind == inspect.Parameter.VAR_KEYWORD or p.name == name for p in params)
+
+
 def _parse_label(text: str) -> str | None:
-    """The first of the six labels that appears as a whole word; anything else is not a decision."""
-    found = [(m.start(), label) for label in LABELS if (m := re.search(rf"\b{label}\b", text or ""))]
-    return min(found)[1] if found else None
+    """Match a standalone final label line first, otherwise the last whole-word label outside <think>."""
+    if not text:
+        return None
+    cleaned = _THINK_BLOCK_RE.sub(" ", text)
+    if _THINK_CLOSE_RE.search(cleaned):
+        cleaned = _THINK_CLOSE_RE.split(cleaned)[-1]
+    for line in reversed(cleaned.splitlines()):
+        if not line.strip():
+            continue
+        if match := _STANDALONE_LINE_RE.match(line):
+            return match.group(1).lower()
+    matches = list(_WORD_LABEL_RE.finditer(cleaned))
+    return matches[-1].group(1).lower() if matches else None
 
 
 async def _before_deadline(awaitable, deadline: float):
@@ -233,9 +263,13 @@ async def _by_main_model(question: str, *, client=None, context: str = "") -> tu
         usage = Usage()
         prompt = _with_context(LLM_PROMPT.format(question=(question or "").translate(_CONTROL)[:500], **CRITERIA), context)
 
+        stream_kwargs = {"max_tokens": 8}
+        if _supports_kwarg(client.stream, "think"):
+            stream_kwargs["think"] = False
+
         async def collect() -> str:
             parts = []
-            async for delta in client.stream([{"role": "user", "content": prompt}], usage, max_tokens=8):
+            async for delta in client.stream([{"role": "user", "content": prompt}], usage, **stream_kwargs):
                 parts.append(delta)
             return "".join(parts)
 

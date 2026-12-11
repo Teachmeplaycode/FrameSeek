@@ -10,6 +10,8 @@ import {
   ChevronDown,
   ChevronRight,
   CircleHelp,
+  Clapperboard,
+  ClipboardList,
   Clock,
   Cloud,
   Compass,
@@ -18,10 +20,12 @@ import {
   Download,
   Ellipsis,
   Eye,
+  FileText,
   Film,
   Folder,
   FolderPlus,
   Globe,
+  GraduationCap,
   History,
   Image,
   KeyRound,
@@ -30,24 +34,33 @@ import {
   Lock,
   Maximize2,
   MessageSquare,
+  Microscope,
+  Network,
   PanelLeft,
   PanelRight,
   Pencil,
   Plus,
   QrCode,
+  Rewind,
   RotateCw,
+  ScanEye,
   Search,
+  SearchCheck,
   Settings,
+  ShieldAlert,
   ShieldCheck,
   Smartphone,
   Sparkles,
   Square,
+  SquareSlash,
   SunMoon,
   Terminal,
   TriangleAlert,
   Type,
   Upload,
   User,
+  Waypoints,
+  Workflow,
   X,
 } from 'lucide-react'
 
@@ -106,3 +119,37 @@ export const IconShield = wrap(ShieldCheck)
 export const IconHelpCircle = wrap(CircleHelp)
 export const IconQrCode = wrap(QrCode)
 export const IconPhone = wrap(Smartphone)
+export const IconSwarm = wrap(Network)
+export const IconSlashCommand = wrap(SquareSlash)
+export const IconFileText = wrap(FileText)
+export const IconWaypoints = wrap(Waypoints)
+export const IconClipboardList = wrap(ClipboardList)
+export const IconMicroscope = wrap(Microscope)
+export const IconShieldAlert = wrap(ShieldAlert)
+export const IconWorkflow = wrap(Workflow)
+export const IconSearchCheck = wrap(SearchCheck)
+export const IconGraduationCap = wrap(GraduationCap)
+export const IconScanEye = wrap(ScanEye)
+export const IconRewind = wrap(Rewind)
+export const IconClapperboard = wrap(Clapperboard)
+
+const COMMAND_ICONS = {
+  'file-text': IconFileText,
+  clock: IconClock,
+  waypoints: IconWaypoints,
+  'clipboard-list': IconClipboardList,
+  microscope: IconMicroscope,
+  'shield-alert': IconShieldAlert,
+  workflow: IconWorkflow,
+  'search-check': IconSearchCheck,
+  'graduation-cap': IconGraduationCap,
+  'scan-eye': IconScanEye,
+  rewind: IconRewind,
+  clapperboard: IconClapperboard,
+}
+
+export function CommandIcon({ name, size = 14, className = '', ...rest }) {
+  const Component = COMMAND_ICONS[name] || IconSlashCommand
+  const classes = ['command-icon', className].filter(Boolean).join(' ')
+  return <Component size={size} className={classes} {...rest} />
+}

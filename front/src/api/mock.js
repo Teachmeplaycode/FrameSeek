@@ -22,7 +22,7 @@ export async function mockUpload(file, { onProgress, signal } = {}) {
 // Scripted run that exercises every §9.2 event type. The branch is chosen by the question
 // so the demo prompts can show browser use and file diffs.
 export async function mockAgentRun(request, emit, signal) {
-  const { question, frames, scope, coverage } = request
+  const { question, frames, scope, coverage, swarm } = request
   const run_id = `run_${Date.now().toString(36)}`
   const started = performance.now()
   const wantsBrowser = /搜|查|网|浏览|browser|search/i.test(question)
@@ -43,22 +43,46 @@ export async function mockAgentRun(request, emit, signal) {
     await send({ type: 'tool_call.completed', call_id, result_count: resultCount }, 180)
   }
 
-  await send({ type: 'progress.update', step: '解析问题', percent: 8 }, 300)
-  await tool('c1', 'frame_index.search', {
-    kind: 'params',
-    params: { query: question, scope: range, top_k: 8 },
-  }, { stdout: (frames.slice(0, 6).map((f, i) => `${frameNo(f.index)}  ${fmtTime(f.time)}  score=${(0.92 - i * 0.07).toFixed(2)}`)).join('\n'), exit_code: 0 }, Math.min(6, frames.length))
+  if (swarm && scope.type === 'all') {
+    await send({ type: 'progress.update', step: '蜂群切分 2 个时间片并行预览', percent: 14 }, 220)
+    await tool('sp', 'swarm.plan', { kind: 'params', params: { shards: 2, concurrency: 2 } }, {
+      stdout: '分片 1/2：00:00.0–01:02.5\n分片 2/2：00:57.5–02:00.0',
+      exit_code: 0,
+    }, 2, [120, 260])
+    await tool('sw1', 'swarm.worker', { kind: 'params', params: { shard: '1/2', start_sec: 0, end_sec: 62.5 } }, {
+      stdout: '前半段主体登场并展示核心设置 [画面 00:18]',
+      exit_code: 0,
+    }, 2, [100, 320])
+    await tool('sw2', 'swarm.worker', { kind: 'params', params: { shard: '2/2', start_sec: 57.5, end_sec: 120 } }, {
+      stdout: '后半段完成参数调整并收束结论 [画面 01:24]',
+      exit_code: 0,
+    }, 2, [80, 280])
+    await tool('sb', 'swarm.board', { kind: 'params', params: { shards: 2 } }, {
+      stdout: '归档观察 2 条 · 重叠区去重 1 项',
+      exit_code: 0,
+    }, 2, [100, 180])
+    await tool('sv', 'swarm.verify', { kind: 'params', params: { conflicts: 0 } }, {
+      stdout: '各分片时间线与重叠区证据一致，核验通过',
+      exit_code: 0,
+    }, 1, [100, 200])
+  } else {
+    await send({ type: 'progress.update', step: '解析问题', percent: 8 }, 300)
+    await tool('c1', 'frame_index.search', {
+      kind: 'params',
+      params: { query: question, scope: range, top_k: 8 },
+    }, { stdout: (frames.slice(0, 6).map((f, i) => `${frameNo(f.index)}  ${fmtTime(f.time)}  score=${(0.92 - i * 0.07).toFixed(2)}`)).join('\n'), exit_code: 0 }, Math.min(6, frames.length))
 
-  await send({ type: 'progress.update', step: '读取关键帧', percent: 34 })
-  await tool('c2', 'bash', {
-    kind: 'bash',
-    command: `ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -of csv=p=0 input.mp4`,
-  }, { stdout: 'h264,1920,1080,30/1\naac', exit_code: 0 }, 2)
+    await send({ type: 'progress.update', step: '读取关键帧', percent: 34 })
+    await tool('c2', 'bash', {
+      kind: 'bash',
+      command: `ffprobe -v error -show_entries stream=codec_name,width,height,r_frame_rate -of csv=p=0 input.mp4`,
+    }, { stdout: 'h264,1920,1080,30/1\naac', exit_code: 0 }, 2)
 
-  await tool('c3', 'vision.describe_frames', {
-    kind: 'params',
-    params: { frames: frames.slice(0, 4).map((f) => frameNo(f.index)).join(', '), detail: 'high' },
-  }, { stdout: '4 帧描述已生成，平均置信度 0.87', exit_code: 0 }, 4, [200, 1100])
+    await tool('c3', 'vision.describe_frames', {
+      kind: 'params',
+      params: { frames: frames.slice(0, 4).map((f) => frameNo(f.index)).join(', '), detail: 'high' },
+    }, { stdout: '4 帧描述已生成，平均置信度 0.87', exit_code: 0 }, 4, [200, 1100])
+  }
 
   if (wantsBrowser) {
     await send({ type: 'progress.update', step: '浏览网页核实', percent: 58 })

@@ -8,6 +8,7 @@
 from __future__ import annotations
 
 import asyncio
+from difflib import SequenceMatcher
 import re
 import sys
 from dataclasses import dataclass, field
@@ -174,8 +175,67 @@ def _echoed_injected_terms(text: str, injected_terms: list[str] | None) -> bool:
     return matched == len(tokens)
 
 
+_CLEAN_NORM_RE = re.compile(r"[\u4e00-\u9fffA-Za-z0-9]")
+_CLEAN_LEAD_TRIM_RE = re.compile(r"^[\s,，、。！？；;：:.!?]+")
+
+
+def _norm_chars(text: str) -> tuple[str, list[int]]:
+    chars, idx_map = [], []
+    for i, ch in enumerate(text):
+        if _CLEAN_NORM_RE.match(ch):
+            chars.append(ch.lower())
+            idx_map.append(i)
+    return "".join(chars), idx_map
+
+
+def _resolve_overlap_duplicate(out: list[Segment], start: float, end: float, text: str) -> tuple[float, float, str] | None:
+    """Deduplicate or trim overlapping same-start ASR segments when word timings are absent (#213)."""
+    cur_norm, cur_map = _norm_chars(text)
+    if len(cur_norm) < 4:
+        return start, end, text
+    # Inspect trailing segments in chronological order so multi-segment prefix chains trim sequentially
+    candidates = [p for p in out[-24:] if p.end >= start - 1.0]
+    for prev in candidates:
+        overlap = min(prev.end, end) - max(prev.start, start)
+        min_dur = max(0.2, min(max(0.2, prev.end - prev.start), max(0.2, end - start)))
+        same_origin = abs(start - prev.start) <= 2.0 and overlap > 0.0
+        if not same_origin and overlap < 0.55 * min_dur:
+            continue
+        prev_norm, _ = _norm_chars(prev.text)
+        if len(prev_norm) < 4:
+            continue
+        if cur_norm == prev_norm or (
+            min(len(cur_norm), len(prev_norm)) >= 6
+            and abs(len(cur_norm) - len(prev_norm)) <= max(3, int(max(len(cur_norm), len(prev_norm)) * 0.15))
+            and SequenceMatcher(None, prev_norm, cur_norm).ratio() >= 0.86
+        ):
+            prev.end = max(prev.end, end)
+            if len(cur_norm) > len(prev_norm):
+                prev.text = text
+            return None
+        if len(cur_norm) <= len(prev_norm) and SequenceMatcher(None, cur_norm, prev_norm[:len(cur_norm)]).ratio() >= 0.85:
+            return None
+        if len(prev_norm) >= 6 and len(cur_norm) > len(prev_norm):
+            best_len = len(prev_norm)
+            ratio = SequenceMatcher(None, prev_norm, cur_norm[:best_len]).ratio()
+            if ratio >= 0.84 and best_len < len(cur_norm):
+                raw_cut = cur_map[best_len - 1] + 1
+                tail = _CLEAN_LEAD_TRIM_RE.sub("", text[raw_cut:]).strip()
+                if not tail:
+                    prev.end = max(prev.end, end)
+                    return None
+                new_start = prev.end if start <= prev.end < end - 0.2 else round(
+                    start + (end - start) * (raw_cut / max(1, len(text))), 3
+                )
+                start, text = new_start, tail
+                cur_norm, cur_map = _norm_chars(text)
+                if len(cur_norm) < 4:
+                    break
+    return start, end, text
+
+
 def clean(raw: list[dict], *, injected_terms: list[str] | None = None) -> list[Segment]:
-    """Drop likely non-speech and hallucinated segments; merge immediate repeats."""
+    """Drop likely non-speech and hallucinated segments; merge immediate repeats and overlapping prefixes."""
     out: list[Segment] = []
     for s in raw:
         text = (s.get("text") or "").strip()
@@ -185,10 +245,15 @@ def clean(raw: list[dict], *, injected_terms: list[str] | None = None) -> list[S
             continue
         if s.get("compression_ratio", 0) > 2.4:  # a phrase looping on itself
             continue
-        if out and out[-1].text == text and s["start"] - out[-1].end < 1.0:
-            out[-1].end = s["end"]
+        start, end = float(s["start"]), float(s["end"])
+        if out and out[-1].text == text and start - out[-1].end < 1.0:
+            out[-1].end = max(out[-1].end, end)
             continue
-        out.append(Segment(float(s["start"]), float(s["end"]), text))
+        resolved = _resolve_overlap_duplicate(out, start, end, text)
+        if resolved is None:
+            continue
+        r_start, r_end, r_text = resolved
+        out.append(Segment(r_start, max(r_start, r_end), r_text))
     return out
 
 

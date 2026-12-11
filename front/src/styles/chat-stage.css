@@ -664,7 +664,10 @@ span.ev-chip { cursor: help; }
 .composer__command { border-bottom: var(--border-hairline); padding-bottom: var(--sp-8); animation: composer-command-in 160ms var(--ease-enter); }
 .composer__command-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); min-width: 0; }
 .command-chip { display: inline-flex; align-items: center; gap: var(--sp-8); min-width: 0; min-height: 44px; padding-left: var(--sp-10); border: 1px solid color-mix(in srgb, var(--text-primary) 16%, var(--border-default)); border-radius: 999px; background: color-mix(in srgb, var(--text-primary) 5%, var(--bg-surface)); }
-.command-glyph.glyph { font-size: 15px; }
+.command-icon { flex: none; color: var(--text-secondary); }
+.slash-menu__item[data-active] .command-icon,
+.command-chip .command-icon,
+.message-command .command-icon { color: currentColor; }
 .command-chip__kind { font-size: var(--fs-caption); color: var(--text-secondary); }
 .command-chip strong { font-size: var(--fs-body-sm); font-weight: 600; white-space: nowrap; }
 .command-chip__remove { display: grid; place-items: center; flex: none; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 7px; background: none; color: var(--text-secondary); cursor: pointer; }

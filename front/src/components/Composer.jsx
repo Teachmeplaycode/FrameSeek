@@ -1,7 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { IconBook, IconClose, IconGlobe, IconImage, IconPlus, IconSend, IconStop } from './Icons'
-import Glyph from './Glyph'
+import { CommandIcon, IconBook, IconClose, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
@@ -13,17 +12,48 @@ import '../styles/chat-composer.css'
 
 export { COMMANDS } from '../lib/commands'
 
+export const SWITCHES_EVENT = 'composer:switches'
+const SWITCHES_KEY = 'composer.switches'
+
 const SWITCHES = [
   { key: 'web', label: '联网', Icon: IconGlobe, title: '允许搜索网页和阅读网页' },
   { key: 'papers', label: '论文', Icon: IconBook, title: '允许检索学术论文' },
+  { key: 'swarm', label: '蜂群', Icon: IconSwarm, title: '蜂群并行观看：派多个子代理并行切片预览与跨片核验（长视频更快）', videoOnly: true },
 ]
 
 export const loadSwitches = () => {
   try {
-    return { web: true, papers: true, ...JSON.parse(localStorage.getItem('composer.switches') || '{}') }
+    return { web: true, papers: true, ...JSON.parse(localStorage.getItem(SWITCHES_KEY) || '{}') }
   } catch {
     return { web: true, papers: true }
   }
+}
+
+export function saveSwitches(next) {
+  try {
+    localStorage.setItem(SWITCHES_KEY, JSON.stringify(next))
+  } catch {
+    // private mode: the switch still works for this session
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(SWITCHES_EVENT, { detail: next }))
+  }
+  return next
+}
+
+export function setComposerSwitch(key, value) {
+  return saveSwitches({ ...loadSwitches(), [key]: value })
+}
+
+export function syncDefaultSwarm(agentMode) {
+  if (!agentMode) return
+  try {
+    const raw = JSON.parse(localStorage.getItem(SWITCHES_KEY) || '{}')
+    if (typeof raw.swarm === 'boolean') return
+  } catch {
+    // proceed with runtime broadcast
+  }
+  if (agentMode === 'swarm') setComposerSwitch('swarm', true)
 }
 
 const MAX_IMAGES = 4
@@ -38,7 +68,7 @@ function SelectedCommand({ command, onRemove }) {
     <section className="composer__command" data-command={command.key} aria-label="已选任务">
       <div className="composer__command-head">
         <span className="command-chip">
-          <Glyph name={command.glyph} className="command-glyph" />
+          <CommandIcon name={command.icon} size={14} />
           <span className="command-chip__kind">{command.kind === 'skill' ? '技能' : '任务'}</span>
           <strong>/{command.key}</strong>
           <button type="button" className="command-chip__remove" aria-label="移除任务" title={`移除${command.key}`} onClick={onRemove}>
@@ -94,15 +124,13 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
     if (menuOpen) menuRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [menuOpen, active, query])
 
-  const toggle = (key) => setSwitches((s) => {
-    const next = { ...s, [key]: !s[key] }
-    try {
-      localStorage.setItem('composer.switches', JSON.stringify(next))
-    } catch {
-      // private mode: the switch still works for this session
-    }
-    return next
-  })
+  useEffect(() => {
+    const onSync = (event) => setSwitches(event.detail || loadSwitches())
+    window.addEventListener(SWITCHES_EVENT, onSync)
+    return () => window.removeEventListener(SWITCHES_EVENT, onSync)
+  }, [])
+
+  const toggle = (key) => setSwitches((s) => saveSwitches({ ...s, [key]: !s[key] }))
 
   const pick = (cmd) => {
     setCommand?.(cmd.key)
@@ -263,7 +291,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
               <li key={c.key} role="option" aria-selected={i === active}>
                 <button type="button" className="slash-menu__item" data-active={i === active || undefined}
                   onPointerMove={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)}>
-                  <span className="slash-menu__key mono-sm"><Glyph name={c.glyph} className="command-glyph" />/{c.key}</span>
+                  <span className="slash-menu__key mono-sm"><CommandIcon name={c.icon} size={14} />/{c.key}</span>
                   <span className="slash-menu__hint">{c.hint}</span>
                 </button>
               </li>
@@ -305,15 +333,18 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
                 onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
             </>
           ) : null}
-          {!quiz && SWITCHES.map(({ key, label, Icon, title }) => (
-            <button key={key} type="button" className="chip-btn" data-on={switches[key] || undefined} aria-pressed={switches[key]}
-              onClick={() => toggle(key)} title={`${title}（${switches[key] ? '已开启' : '已关闭'}）`}>
-              <Icon size={13} /> {label}
-            </button>
-          ))}
+          {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
+            const on = Boolean(switches[key])
+            return (
+              <button key={key} type="button" className="chip-btn" data-on={on || undefined} aria-pressed={on}
+                onClick={() => toggle(key)} title={`${title}（${on ? '已开启' : '已关闭'}）`}>
+                <Icon size={13} /> {label}
+              </button>
+            )
+          })}
           <button type="button" className="chip-btn chip-btn--ghost" aria-label="常用任务" aria-expanded={menuOpen} aria-controls="composer-task-menu"
             onClick={() => { setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
-            <Glyph name="pinwheel" className="command-glyph" /> 命令
+            <IconSlashCommand size={13} /> 命令
           </button>
           {scopeNote ? <span className="composer__scope" title={scopeNote}>{scopeNote}</span> : null}
           {running ? (

@@ -411,3 +411,58 @@ def test_silent_pcm_is_not_sent_to_the_provider(tmp_path):
     assert asyncio.run(qwen_asr.transcribe(
         wav, config={"QWEN_ASR_API_KEY": "fixture-only"}, transport=httpx.MockTransport(unexpected_upload),
     )) == []
+
+
+def test_untimed_540_684_and_540_707_overlapping_finals_deduplicate_and_split(tmp_path, monkeypatch):
+    wav = write_wav(tmp_path / "tail-overlap-707.wav", 707)
+    monkeypatch.setattr(qwen_asr.spend, "record", lambda *_: None)
+    prefix_clauses = [
+        f"第{i:02d}段讲解烘培法线贴图前的低模包裹笼距离调节，确保边缘没有穿模红斑。"
+        for i in range(1, 25)
+    ]
+    prefix_text = "".join(prefix_clauses)
+    tail_text = (
+        "最后一步我们点击文件菜单选择导出FBX模型，在右侧导出面板勾选仅选定的物体和应用变换，"
+        "再把前进轴设为负Z轴向上设为Y轴完成导出。"
+    )
+
+    def reply(request):
+        audio_b64 = json.loads(request.content)["input"]["messages"][-1]["content"][0]["input_audio"]["data"]
+        with wave.open(io.BytesIO(base64.b64decode(audio_b64.split(",", 1)[1]))) as chunk:
+            sec = round(chunk.getnframes() / chunk.getframerate())
+        if sec == 180:
+            return stream(output(sentence(1, 500, 3500, "前序分段正常语音。")))
+        first_final = sentence(1, 0, 144000, prefix_text, words=[])
+        second_final = sentence(2, 0, 167000, prefix_text + tail_text, words=[])
+        return stream(output(first_final), output(second_final))
+
+    raw_segments = asyncio.run(qwen_asr.transcribe(
+        wav,
+        config={"QWEN_ASR_API_KEY": "fixture-only"},
+        transport=httpx.MockTransport(reply),
+    ))
+    cleaned = asr.clean(raw_segments)
+    tail_segs = [s for s in cleaned if s.start >= 540.0]
+    assert tail_segs
+    assert all(0 < s.end - s.start <= qwen_asr.paraformer.MAX_SECONDS for s in tail_segs)
+    joined_tail_chunk = "".join(s.text for s in tail_segs)
+    assert joined_tail_chunk.count("第01段讲解烘培法线贴图") == 1
+    assert joined_tail_chunk.count("第15段讲解烘培法线贴图") == 1
+    fbx_hits = [s for s in tail_segs if "导出FBX模型" in s.text or "仅选定的物体" in s.text]
+    assert fbx_hits
+    assert all(684.0 <= s.start and s.end <= 707.0 for s in fbx_hits)
+
+
+def test_asr_clean_deduplicates_raw_overlapping_same_start_segments():
+    prefix = "我们先在修改器面板添加表面细分并把视图层级调到二，接着右键选择平滑着色观察曲面曲率。"
+    tail = "确认无误后按快捷键应用修改器，再进入UV编辑工作区展开接缝。"
+    cleaned = asr.clean([
+        {"start": 540.0, "end": 684.0, "text": prefix},
+        {"start": 540.0, "end": 600.0, "text": prefix[:20]},
+        {"start": 540.0, "end": 707.0, "text": prefix + tail},
+    ])
+    assert len(cleaned) == 2
+    assert cleaned[0].start == 540.0 and cleaned[0].end == 684.0
+    assert cleaned[0].text == prefix
+    assert cleaned[1].start == 684.0 and cleaned[1].end == 707.0
+    assert cleaned[1].text == tail

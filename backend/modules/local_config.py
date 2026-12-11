@@ -78,7 +78,7 @@ def view() -> dict:
                 if hidden:
                     item.update(redacted=True, configured=True)
                     value = ""
-            if name in ("DECISION", "BROWSER") and value:
+            if name in ("DECISION", "BROWSER", "LLM_WEB", "SCREENTEXT", "ACTIVE_DYNAMIC_STEPS", "ACTIVE_STREAM_COT", "INSTRUMENTS") and value:
                 value = "off" if value.lower() in ("0", "false", "off", "no") else "on"
             item["value"] = value
         out[name] = item
@@ -112,9 +112,9 @@ def validate(values: dict[str, str], clear: list[str]) -> dict[str, str | None]:
         if field["type"] == "number":
             try:
                 number = float(value)
-                low, high = BOUNDS[name]
+                low, high = BOUNDS.get(name, (field.get("min", -math.inf), field.get("max", math.inf)))
                 valid = math.isfinite(number) and low <= number <= high
-                if name == "OLLAMA_NUM_CTX":
+                if name == "OLLAMA_NUM_CTX" or field.get("integer"):
                     valid = valid and number.is_integer()
                     value = str(int(number)) if valid else value
             except (ValueError, OverflowError):

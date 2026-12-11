@@ -5,7 +5,7 @@ import math
 import re
 from typing import Literal
 
-CommandKey = Literal['总结', '时间线', '卡点', '科普核查', '反诈识别', '核实', '论文', '细看', '慢放', 'GIF', '出题']
+CommandKey = Literal['总结', '时间线', '卡点', '科普核查', '反诈识别', '抄作业', '核实', '论文', '细看', '慢放', 'GIF', '出题']
 
 INSTRUCTIONS = {
     '总结': '总结这个视频的主要内容，分 3–5 点，每点注明时间点。',
@@ -13,6 +13,7 @@ INSTRUCTIONS = {
     '卡点': '结合我的问题和实际素材，按顺序拆解视频中的关键过程、前后衔接和容易卡住的地方，每项注明时间点。软件讲操作，课程讲推导，影视讲镜头与剪辑表达。',
     '科普核查': '用科普核查技能，逐条核查这个视频里的健康和科学说法。',
     '反诈识别': '用反诈识别技能，看看这个视频有没有诈骗或引流风险。',
+    '抄作业': '用抄作业技能，把视频里最终做出来的节点图、参数和连线完整整理出来。',
     '核实': '核实视频里的主要说法是否正确，请查资料并给出来源链接。',
     '论文': '找几篇和这个视频主题相关的学术论文，说明它们和视频内容的关系。',
     '细看': '仔细看 00:00 到 00:30 这段画面，描述具体发生了什么。',
@@ -29,7 +30,7 @@ SECONDS_RANGE = re.compile(r'(\d+(?:\.\d+)?)\s*秒\s*(?:到|至|~|～|-|–|—)
 SECONDS_POINT = re.compile(r'(?<![\d.])(\d+(?:\.\d+)?)\s*秒')
 COMPOUND_TIME = re.compile(r'[零一二三四五六七八九十两\d.]\s*分')
 FORCED_KINDS = {key: 'content' for key in INSTRUCTIONS}
-FORCED_KINDS.update({'卡点': 'tutorial', '科普核查': 'science', '反诈识别': 'fraud'})
+FORCED_KINDS.update({'卡点': 'tutorial', '抄作业': 'tutorial', '科普核查': 'science', '反诈识别': 'fraud'})
 RESEARCH_COMMANDS = {'核实', '论文'}
 
 

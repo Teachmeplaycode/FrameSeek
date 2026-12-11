@@ -26,6 +26,7 @@ import useWorkspaceNavigation, {
 import useVideoImport, { EMPTY_ANALYSIS, pendingEvidence, visibleScreentext } from './hooks/useVideoImport'
 import { hasConfiguredCloudKey, needsCloudApiSetup } from './lib/envCheck'
 import EvidenceBadge from './components/EvidenceBadge'
+import { syncDefaultSwarm } from './components/Composer'
 import { EvidenceContext } from './lib/evidence'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
 import { DUR, EASE, prefersReducedMotion } from './lib/motion'
@@ -159,6 +160,7 @@ export default function App() {
     getHealth().then((health) => {
       setPublicDemo(Boolean(health?.public))
       setVisionEnabled(health?.vision !== false)
+      syncDefaultSwarm(health?.agent_mode)
       if (health?.public) setMember({ user: health.user || null, oauth: health.oauth || [] })
       let seen = false
       try { seen = localStorage.getItem(GUIDE_SEEN) === '1' } catch { /* show it */ }
@@ -993,6 +995,7 @@ export default function App() {
             showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
             onStart={start}
+            onOpenSample={(id) => openSession(id)}
             slideRef={slideRef}
             externalError={importError}
             onClearError={() => setImportError('')}
