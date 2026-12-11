@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles, XCircle } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowLeft, ArrowRight, CheckCircle2, MessageCircleQuestion, Sparkles, XCircle } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QuizCard from '../components/QuizCard.vue'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
 import QuestionStrip from '../components/QuestionStrip.vue'
 import QuestionNumbers from '../components/QuestionNumbers.vue'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
+import QuestionTutor from '../components/QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
 import { isMathQuestionType } from '../services/questions/mathResponse'
@@ -36,6 +38,29 @@ const currentSource = computed(() => {
 const confirmSubmit = ref(false)
 const runningCode = ref(false)
 const editingAnswerImage = ref(false)
+const tutorOpenByQuestion = ref<Record<string, boolean>>({})
+const tutorHistoryByQuestion = ref<Record<string, TutorMessage[]>>({})
+const currentTutorOpen = computed(() => Boolean(currentQuestion.value && tutorOpenByQuestion.value[currentQuestion.value.id]))
+const currentTutorMessages = computed(() => (currentQuestion.value ? tutorHistoryByQuestion.value[currentQuestion.value.id] ?? [] : []))
+
+function setTutorOpen(value: boolean) {
+  if (!currentQuestion.value) return
+  tutorOpenByQuestion.value = { ...tutorOpenByQuestion.value, [currentQuestion.value.id]: value }
+}
+
+function setTutorMessages(messages: TutorMessage[]) {
+  if (!currentQuestion.value) return
+  tutorHistoryByQuestion.value = { ...tutorHistoryByQuestion.value, [currentQuestion.value.id]: messages }
+}
+
+function toggleTutor() {
+  setTutorOpen(!currentTutorOpen.value)
+}
+
+watch(() => store.quizQuestions, () => {
+  tutorOpenByQuestion.value = {}
+  tutorHistoryByQuestion.value = {}
+})
 const total = computed(() => store.quizQuestions.length)
 const unanswered = computed(() => total.value - store.answeredCount)
 const locked = computed(() => runningCode.value || editingAnswerImage.value || store.submitting)
@@ -212,21 +237,46 @@ onBeforeUnmount(() => {
     <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
 
     <div class="quiz-stage">
-      <ProgrammingWorkbench
-        v-if="currentQuestion && showWorkbench"
-        :key="currentQuestion.id"
-        :question="currentQuestion"
-        :index="store.activeQuestionIndex"
-        :total="total"
-        :model-value="currentSource"
-        :language="store.codeLanguageFor(currentQuestion)"
-        :submission="store.codeSubmissions[currentQuestion.id]"
-        :locked="store.submitting"
-        @update:model-value="store.setAnswer(currentQuestion.id, $event)"
-        @language="store.setCodeLanguage(currentQuestion.id, $event)"
-        @submit="store.recordCodeSubmission"
-        @busy="runningCode = $event"
-      />
+      <template v-if="currentQuestion && showWorkbench">
+        <ProgrammingWorkbench
+          :key="currentQuestion.id"
+          :question="currentQuestion"
+          :index="store.activeQuestionIndex"
+          :total="total"
+          :model-value="currentSource"
+          :language="store.codeLanguageFor(currentQuestion)"
+          :submission="store.codeSubmissions[currentQuestion.id]"
+          :locked="store.submitting"
+          @update:model-value="store.setAnswer(currentQuestion.id, $event)"
+          @language="store.setCodeLanguage(currentQuestion.id, $event)"
+          @submit="store.recordCodeSubmission"
+          @busy="runningCode = $event"
+        />
+        <div class="instant-check-bar">
+          <button
+            type="button"
+            class="btn-outline btn-sm tutor-toggle-btn"
+            :class="{ active: currentTutorOpen }"
+            @click="toggleTutor"
+          >
+            <MessageCircleQuestion :size="15" />
+            {{ currentTutorOpen ? '收起答疑' : '不懂？问 AI 答疑' }}
+            <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+          </button>
+        </div>
+        <QuestionTutor
+          class="quiz-tutor-panel"
+          :question="liveCurrentQuestion ?? currentQuestion"
+          :user-answer="store.answers[currentQuestion.id]"
+          :expected-answer="liveCurrentQuestion?.answer"
+          :explanation="currentExplanation"
+          :reveal-answer="false"
+          :open="currentTutorOpen"
+          :messages="currentTutorMessages"
+          @update:open="setTutorOpen"
+          @update:messages="setTutorMessages"
+        />
+      </template>
       <template v-else-if="currentQuestion">
         <QuizCard
           :key="currentQuestion.id"
@@ -240,8 +290,19 @@ onBeforeUnmount(() => {
           @busy="editingAnswerImage = $event"
         />
 
-        <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
+        <div v-if="!instantMode || !currentInstantResult" class="instant-check-bar">
           <button
+            type="button"
+            class="btn-outline btn-sm tutor-toggle-btn"
+            :class="{ active: currentTutorOpen }"
+            @click="toggleTutor"
+          >
+            <MessageCircleQuestion :size="15" />
+            {{ currentTutorOpen ? '收起答疑' : '不懂？问 AI 答疑' }}
+            <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+          </button>
+          <button
+            v-if="instantMode && !currentInstantResult && currentAnswered"
             type="button"
             class="btn-dark"
             :disabled="locked || currentChecking"
@@ -268,6 +329,16 @@ onBeforeUnmount(() => {
               {{ Math.round(currentInstantResult.score * 100) }} 分
             </span>
             <div class="instant-feedback__actions">
+              <button
+                type="button"
+                class="btn-outline btn-sm tutor-toggle-btn"
+                :class="{ active: currentTutorOpen }"
+                @click="toggleTutor"
+              >
+                <MessageCircleQuestion :size="14" />
+                {{ currentTutorOpen ? '收起答疑' : '问 AI 答疑' }}
+                <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+              </button>
               <button
                 v-if="canGenerateCurrentExplanation"
                 type="button"
@@ -324,6 +395,20 @@ onBeforeUnmount(() => {
             {{ currentInstantResult.detail }}
           </p>
         </section>
+
+        <QuestionTutor
+          class="quiz-tutor-panel"
+          :question="liveCurrentQuestion ?? currentQuestion"
+          :user-answer="store.answers[currentQuestion.id]"
+          :expected-answer="currentExpectedAnswer || liveCurrentQuestion?.answer"
+          :explanation="currentExplanation"
+          :status="currentInstantResult?.status"
+          :reveal-answer="Boolean(instantMode && currentInstantResult)"
+          :open="currentTutorOpen"
+          :messages="currentTutorMessages"
+          @update:open="setTutorOpen"
+          @update:messages="setTutorMessages"
+        />
       </template>
       <div v-else class="empty-panel card">
         <p>这一轮没有可作答的题目。</p>
@@ -398,9 +483,46 @@ onBeforeUnmount(() => {
 .instant-check-bar {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
   max-width: 820px;
   width: 100%;
   margin: 0.75rem auto 0;
+}
+
+.quiz-tutor-panel {
+  max-width: 820px;
+  width: 100%;
+  margin: 0.75rem auto 0;
+}
+
+.tutor-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+}
+
+.tutor-toggle-btn.active {
+  background: var(--study-accent, var(--ink));
+  color: var(--study-accent-ink, var(--panel-solid));
+  border-color: var(--study-accent, var(--ink));
+}
+
+.tutor-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.tutor-toggle-btn.active .tutor-count {
+  background: rgb(255 255 255 / 20%);
+  color: inherit;
 }
 
 .instant-feedback {

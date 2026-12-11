@@ -1,12 +1,14 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import { Check, ChevronDown, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
+import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import QuestionReferenceLink from '../components/QuestionReferenceLink.vue'
 import QuestionVisualImage from '../components/QuestionVisualImage.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
+import QuestionTutor from '../components/QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { isMathQuestionType } from '../services/questions/mathResponse'
@@ -22,6 +24,8 @@ const KNOWLEDGE_PREVIEW_LIMIT = 6
 const knowledge = ref('')
 const showAllKnowledge = ref(false)
 const notes = ref<Record<string, string>>({})
+const tutorOpenById = ref<Record<string, boolean>>({})
+const tutorHistoryById = ref<Record<string, TutorMessage[]>>({})
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
 const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
@@ -285,10 +289,25 @@ function resetFilters() {
 
           <footer class="mistake-card__actions">
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
+            <button type="button" class="btn-outline btn-sm" @click="tutorOpenById = { ...tutorOpenById, [entry.questionId]: !tutorOpenById[entry.questionId] }">
+              <MessageCircleQuestion :size="14" /> {{ tutorOpenById[entry.questionId] ? '收起答疑' : '问 AI 答疑' }}
+            </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
             <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
           </footer>
+          <QuestionTutor
+            :question="question(entry)"
+            :user-answer="entry.lastAnswer"
+            :expected-answer="correctText(question(entry))"
+            :explanation="question(entry).explanation"
+            status="wrong"
+            :reveal-answer="true"
+            :open="Boolean(tutorOpenById[entry.questionId])"
+            :messages="tutorHistoryById[entry.questionId] ?? []"
+            @update:open="tutorOpenById = { ...tutorOpenById, [entry.questionId]: $event }"
+            @update:messages="tutorHistoryById = { ...tutorHistoryById, [entry.questionId]: $event }"
+          />
         </article>
 
         <div v-if="!visible.length" class="empty-panel card">

@@ -1,0 +1,170 @@
+import { flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { useReviewStore } from '../stores/review'
+import type { QuizQuestion } from '../types'
+import QuestionTutor from './QuestionTutor.vue'
+import QuizSlide from '../slides/QuizSlide.vue'
+
+function makeChoiceQuestion(id = 'q1'): QuizQuestion {
+  return {
+    id,
+    type: 'choice',
+    sourceType: 'choice',
+    stem: '在虚拟存储系统中，采用FIFO页面淘汰算法，将产生多少次缺页中断？',
+    options: [
+      { label: 'A', text: '7' },
+      { label: 'B', text: '8' },
+      { label: 'C', text: '9' },
+      { label: 'D', text: '10' },
+    ],
+    answer: 'D',
+    explanation: '按FIFO模拟共10次缺页，故选D。',
+    raw: '',
+    confidence: 1,
+    warnings: [],
+    enabled: true,
+  }
+}
+
+beforeEach(() => {
+  if (!HTMLElement.prototype.scrollIntoView) {
+    HTMLElement.prototype.scrollIntoView = vi.fn()
+  }
+})
+
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('QuestionTutor', () => {
+  it('submits quick prompt with context, supports multi-turn follow-up, and clears history', async () => {
+    const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
+      const body = JSON.parse(String(init.body))
+      if (body.history.length === 0) {
+        return Response.json({
+          answer: '你选的 `B. 8` 少算了第 5 步与第 10 步的替换，公式 $N = 10$。',
+          model: 'qwen3',
+          provider: 'api',
+        })
+      }
+      return Response.json({
+        answer: '第 10 步访问页号 5 时不在内存 3 块中，因此缺页。',
+        model: 'qwen3',
+        provider: 'api',
+      })
+    })
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pinia = createPinia()
+    const wrapper = mount(QuestionTutor, {
+      props: {
+        question: makeChoiceQuestion(),
+        userAnswer: 'B',
+        expectedAnswer: 'D',
+        explanation: '按FIFO模拟共10次缺页，故选D。',
+        status: 'wrong' as const,
+        revealAnswer: true,
+        open: true,
+        messages: [],
+        'onUpdate:messages': (msgs) => wrapper.setProps({ messages: msgs }),
+      },
+      global: { plugins: [pinia] },
+    })
+
+    await wrapper.get('.question-tutor__chips button').trigger('click')
+    await flushPromises()
+
+    const [url, firstInit] = fetchMock.mock.calls[0]
+    expect(url).toBe('/api/assist/ask')
+    const firstPayload = JSON.parse(String(firstInit.body))
+    expect(firstPayload).toMatchObject({
+      type: 'choice',
+      userAnswer: 'B. 8',
+      reference: 'D',
+      isCorrect: false,
+      revealAnswer: true,
+      question: '为什么我选的错了？',
+      history: [],
+    })
+    expect(firstPayload.options).toEqual(['A. 7', 'B. 8', 'C. 9', 'D. 10'])
+    expect(wrapper.text()).toContain('为什么我选的错了？')
+    expect(wrapper.text()).toContain('qwen3')
+
+    await wrapper.get('textarea').setValue('第10步为什么缺页？')
+    await wrapper.get('form').trigger('submit.prevent')
+    await flushPromises()
+
+    const secondPayload = JSON.parse(String(fetchMock.mock.calls[1][1].body))
+    expect(secondPayload.history).toHaveLength(2)
+    expect(secondPayload.question).toBe('第10步为什么缺页？')
+    expect(wrapper.text()).toContain('第 10 步访问页号 5 时不在内存 3 块中，因此缺页。')
+
+    await wrapper.get('button[title="清空当前对话"]').trigger('click')
+    await flushPromises()
+    expect(wrapper.props('messages')).toEqual([])
+    wrapper.unmount()
+  })
+})
+
+describe('QuizSlide tutor integration', () => {
+  it('offers non-spoiler tutor before answering and revealed tutor inside wrong feedback, per question', async () => {
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+      answer: '先画出 3 个内存块的队列状态变化。',
+      model: 'fixture-tutor',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    const q1 = makeChoiceQuestion('q1')
+    const q2 = { ...makeChoiceQuestion('q2'), stem: '第二题：LRU 算法缺页次数？', answer: 'C' }
+    store.quizQuestions = [q1, q2]
+    store.activeQuestionIndex = 0
+    store.uiPrefs.gradingMode = 'instant'
+
+    const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+
+    // Before answering: "不懂？问 AI 答疑" is visible and uses revealAnswer: false
+    const preBtn = wrapper.findAll('button').find((btn) => btn.text().includes('不懂？问 AI 答疑'))
+    expect(preBtn).toBeDefined()
+    await preBtn!.trigger('click')
+    expect(wrapper.find('.question-tutor').exists()).toBe(true)
+    expect(wrapper.get('.question-tutor__mode').text()).toBe('思路引导 · 不剧透')
+
+    await wrapper.get('.question-tutor__chips button').trigger('click')
+    await flushPromises()
+    const beforeAnswerPayload = JSON.parse(String(fetchMock.mock.calls[0][1].body))
+    expect(beforeAnswerPayload.revealAnswer).toBe(false)
+
+    // Pick wrong option B in instant mode -> instant feedback opens with "问 AI 答疑" and revealAnswer: true
+    const optionB = wrapper.findAll('.choice-grid button').find((btn) => btn.text().includes('B'))
+    await optionB!.trigger('click')
+    await flushPromises()
+
+    expect(wrapper.find('.instant-feedback').exists()).toBe(true)
+    expect(wrapper.get('.instant-feedback__actions').text()).toContain('收起答疑')
+    expect(wrapper.get('.question-tutor__mode').text()).toBe('已结合解析')
+
+    // Ask inside revealed state
+    await wrapper.get('.question-tutor__chips button').trigger('click')
+    await flushPromises()
+    const afterAnswerPayload = JSON.parse(String(fetchMock.mock.calls[1][1].body))
+    expect(afterAnswerPayload.revealAnswer).toBe(true)
+    expect(afterAnswerPayload.isCorrect).toBe(false)
+    expect(afterAnswerPayload.userAnswer).toBe('B. 8')
+
+    // Switch to next question q2 -> clean collapsed state; back to q1 -> preserves thread
+    await wrapper.get('.instant-feedback__actions button:last-child').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.question-tutor').exists()).toBe(false)
+
+    const prevBtn = wrapper.findAll('.quiz-nav button').find((btn) => btn.text().includes('上一题'))
+    await prevBtn!.trigger('click')
+    await flushPromises()
+    expect(wrapper.find('.question-tutor').exists()).toBe(true)
+    expect(wrapper.findAll('.question-tutor__msg')).toHaveLength(4)
+
+    wrapper.unmount()
+  })
+})
