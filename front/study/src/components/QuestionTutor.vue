@@ -1,14 +1,14 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
+import { getActivePinia } from 'pinia'
 import { Loader2, MessageCircleQuestion, RotateCcw, Send, Square, X } from 'lucide-vue-next'
 import type { GradeStatus, ParsedQuestion, QuizQuestion } from '../types'
-import { getActivePinia } from 'pinia'
 import { useReviewStore } from '../stores/review'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { askQuestionTutor, type TutorMessage } from '../services/assist/questionTutor'
 import MathText from './MathText.vue'
 
-const props = defineProps<{
+const props = withDefaults(defineProps<{
   question: QuizQuestion | ParsedQuestion
   userAnswer?: string | string[]
   expectedAnswer?: string
@@ -17,7 +17,12 @@ const props = defineProps<{
   revealAnswer: boolean
   open: boolean
   messages: TutorMessage[]
-}>()
+  variant?: 'sidebar' | 'drawer'
+  showStemPreview?: boolean
+}>(), {
+  variant: 'sidebar',
+  showStemPreview: false,
+})
 
 const emit = defineEmits<{
   'update:open': [value: boolean]
@@ -140,6 +145,7 @@ watch(() => props.question.id, () => {
   draft.value = ''
   error.value = ''
   lastFailedPrompt.value = ''
+  if (props.open) void scrollBottom()
 })
 
 watch(() => props.open, (isOpen) => {
@@ -150,7 +156,12 @@ onBeforeUnmount(() => abortInFlight())
 </script>
 
 <template>
-  <section v-if="open" class="question-tutor card" aria-label="AI 答疑">
+  <aside
+    v-if="open"
+    class="question-tutor"
+    :class="`question-tutor--${variant}`"
+    aria-label="AI 答疑"
+  >
     <header class="question-tutor__head">
       <div class="question-tutor__title">
         <MessageCircleQuestion :size="16" />
@@ -174,10 +185,14 @@ onBeforeUnmount(() => abortInFlight())
           aria-label="收起答疑"
           @click="emit('update:open', false)"
         >
-          <X :size="14" /> 收起
+          <X :size="14" />
         </button>
       </div>
     </header>
+
+    <p v-if="showStemPreview" class="question-tutor__stem-preview" :title="question.stem">
+      {{ question.stem }}
+    </p>
 
     <div class="question-tutor__chips" role="group" aria-label="快捷提问">
       <button
@@ -218,9 +233,9 @@ onBeforeUnmount(() => abortInFlight())
       </div>
     </div>
 
-    <p v-else class="question-tutor__empty muted small">
-      点击上方快捷问题，或直接在下面输入你卡住的地方，支持追问推导每一步。
-    </p>
+    <div v-else class="question-tutor__empty muted small">
+      <p>左侧查看题干与解析，右侧随时追问不懂的步骤、选项或概念。</p>
+    </div>
 
     <p v-if="error" class="question-tutor__error error-line" role="alert">
       <span>{{ error }}</span>
@@ -230,43 +245,86 @@ onBeforeUnmount(() => abortInFlight())
     <form class="question-tutor__composer" @submit.prevent="submitPrompt()">
       <textarea
         v-model="draft"
-        rows="1"
+        rows="2"
         :disabled="busy"
         aria-label="向 AI 提问"
-        placeholder="输入你不理解的地方，如「第 5 步为什么缺页？」（Enter 发送，Shift+Enter 换行）"
+        placeholder="输入卡住的地方，如「第 5 步为什么缺页？」（Enter 发送）"
         @keydown="onKeydown"
       />
       <button type="submit" class="btn-dark btn-sm" :disabled="busy || !draft.trim()">
         <Send :size="13" /> 发送
       </button>
     </form>
-  </section>
+  </aside>
 </template>
 
 <style scoped>
 .question-tutor {
-  padding: 0.95rem 1.15rem;
-  border: 1px solid var(--line);
-  background: var(--panel);
-  color: var(--ink);
   display: flex;
   flex-direction: column;
+  min-height: 0;
   gap: 0.7rem;
+  background: var(--panel-solid, #fff);
+  color: var(--ink);
+  padding: 0.95rem 1.05rem;
+}
+
+.question-tutor--sidebar {
+  position: sticky;
+  top: calc(var(--header-height, 64px) + 64px);
+  height: calc(100dvh - var(--header-height, 64px) - 134px);
+  min-height: 360px;
+  border: 1px solid var(--line);
+  border-radius: 18px;
+  box-shadow: var(--shadow);
+  overflow: hidden;
+}
+
+.question-tutor--drawer {
+  position: fixed;
+  top: var(--header-height, 64px);
+  right: 0;
+  bottom: 0;
+  width: min(410px, 92vw);
+  height: calc(100dvh - var(--header-height, 64px));
+  z-index: 45;
+  border-left: 1px solid var(--line);
+  box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
+}
+
+@media (max-width: 1020px) {
+  .question-tutor--sidebar {
+    position: fixed;
+    top: var(--header-height, 64px);
+    right: 0;
+    bottom: 0;
+    width: min(400px, 92vw);
+    height: calc(100dvh - var(--header-height, 64px));
+    min-height: 0;
+    border-radius: 0;
+    border-top: 0;
+    border-right: 0;
+    border-bottom: 0;
+    border-left: 1px solid var(--line);
+    z-index: 45;
+    box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
+  }
 }
 
 .question-tutor__head {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.6rem;
-  flex-wrap: wrap;
+  gap: 0.5rem;
 }
 
 .question-tutor__title {
   display: inline-flex;
   align-items: center;
-  gap: 0.45rem;
+  gap: 0.4rem;
   flex-wrap: wrap;
+  min-width: 0;
 }
 
 .question-tutor__mode {
@@ -275,35 +333,54 @@ onBeforeUnmount(() => abortInFlight())
   border: 1px solid var(--line);
   background: var(--soft);
   color: var(--muted);
-  font-size: 12px;
+  font-size: 11.5px;
   font-weight: 500;
 }
 
 .question-tutor__head-actions {
+  flex: none;
   display: inline-flex;
   align-items: center;
-  gap: 0.35rem;
+  gap: 0.2rem;
+}
+
+.question-tutor__stem-preview {
+  flex: none;
+  margin: 0;
+  padding: 0.45rem 0.65rem;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--soft);
+  color: var(--muted);
+  font-size: 12.5px;
+  line-height: 1.45;
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
 }
 
 .question-tutor__chips {
+  flex: none;
   display: flex;
   flex-wrap: wrap;
-  gap: 0.4rem;
+  gap: 0.35rem;
 }
 
 .question-tutor__messages {
-  max-height: 320px;
+  flex: 1;
+  min-height: 0;
   overflow-y: auto;
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  padding: 0.25rem 0.15rem;
+  padding: 0.25rem 0.15rem 0.25rem 0;
 }
 
 .question-tutor__msg {
   display: flex;
   flex-direction: column;
-  gap: 0.22rem;
+  gap: 0.2rem;
 }
 
 .question-tutor__msg--user {
@@ -315,28 +392,29 @@ onBeforeUnmount(() => abortInFlight())
 }
 
 .question-tutor__role {
-  font-size: 11.5px;
+  font-size: 11px;
   color: var(--muted);
   padding: 0 0.25rem;
 }
 
 .question-tutor__bubble {
-  max-width: min(100%, 680px);
-  padding: 0.65rem 0.85rem;
+  max-width: 100%;
+  padding: 0.6rem 0.8rem;
   border-radius: 12px;
   border: 1px solid var(--line);
-  font-size: 0.92rem;
-  line-height: 1.6;
+  font-size: 0.89rem;
+  line-height: 1.58;
   overflow-wrap: anywhere;
 }
 
 .question-tutor__msg--user .question-tutor__bubble {
   background: var(--soft);
   border-color: var(--line-strong);
+  max-width: 88%;
 }
 
 .question-tutor__msg--assistant .question-tutor__bubble {
-  background: var(--panel-solid, #fff);
+  background: var(--paper, #f7f7f5);
   width: 100%;
 }
 
@@ -348,17 +426,28 @@ onBeforeUnmount(() => abortInFlight())
 .question-tutor__loading {
   display: inline-flex;
   align-items: center;
-  gap: 0.5rem;
+  gap: 0.45rem;
   width: auto;
   color: var(--muted);
 }
 
 .question-tutor__empty {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  padding: 1rem 0.5rem;
+}
+
+.question-tutor__empty p {
   margin: 0;
-  padding: 0.35rem 0;
+  line-height: 1.6;
 }
 
 .question-tutor__error {
+  flex: none;
   margin: 0;
   display: flex;
   align-items: center;
@@ -367,30 +456,36 @@ onBeforeUnmount(() => abortInFlight())
 }
 
 .question-tutor__composer {
+  flex: none;
   display: flex;
   align-items: flex-end;
-  gap: 0.5rem;
+  gap: 0.45rem;
+  padding-top: 0.5rem;
+  border-top: 1px solid var(--line);
 }
 
 .question-tutor__composer textarea {
   flex: 1;
   min-width: 0;
-  min-height: 38px;
-  max-height: 110px;
-  padding: 0.5rem 0.75rem;
+  min-height: 54px;
+  max-height: 120px;
+  padding: 0.5rem 0.7rem;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm, 11px);
+  border-radius: 12px;
   background: var(--panel-solid, #fff);
   color: var(--ink);
   font: inherit;
-  font-size: 0.92rem;
+  font-size: 0.88rem;
   line-height: 1.45;
   resize: vertical;
+  outline: none;
+  box-shadow: none;
+  appearance: none;
 }
 
 .question-tutor__composer textarea:focus {
-  outline: 2px solid var(--accent, #1e2be0);
-  outline-offset: 1px;
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
 }
 
 .spin {

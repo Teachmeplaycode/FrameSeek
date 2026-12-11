@@ -283,7 +283,8 @@ function isExpectedOption(label: string): boolean {
       </div>
     </footer>
     <QuestionTutor
-      class="result-review__tutor"
+      variant="drawer"
+      :show-stem-preview="true"
       :question="props.result.question"
       :user-answer="props.result.userAnswer"
       :expected-answer="expectedAnswer"

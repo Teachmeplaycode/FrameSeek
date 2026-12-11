@@ -107,8 +107,8 @@ describe('QuestionTutor', () => {
   })
 })
 
-describe('QuizSlide tutor integration', () => {
-  it('offers non-spoiler tutor before answering and revealed tutor inside wrong feedback, per question', async () => {
+describe('QuizSlide tutor sidebar integration', () => {
+  it('opens right-side sidebar from header action, adapts after grading, and switches history per question', async () => {
     const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
       answer: '先画出 3 个内存块的队列状态变化。',
       model: 'fixture-tutor',
@@ -125,11 +125,13 @@ describe('QuizSlide tutor integration', () => {
 
     const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
 
-    // Before answering: "不懂？问 AI 答疑" is visible and uses revealAnswer: false
-    const preBtn = wrapper.findAll('button').find((btn) => btn.text().includes('不懂？问 AI 答疑'))
-    expect(preBtn).toBeDefined()
-    await preBtn!.trigger('click')
-    expect(wrapper.find('.question-tutor').exists()).toBe(true)
+    // Top bar "AI 答疑" button opens right sidebar with revealAnswer: false
+    const topBtn = wrapper.findAll('.quiz-bar__actions button').find((btn) => btn.text().includes('AI 答疑'))
+    expect(topBtn).toBeDefined()
+    expect(wrapper.find('.quiz-stage--tutor-open').exists()).toBe(false)
+    await topBtn!.trigger('click')
+    expect(wrapper.find('.quiz-stage--tutor-open').exists()).toBe(true)
+    expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.get('.question-tutor__mode').text()).toBe('思路引导 · 不剧透')
 
     await wrapper.get('.question-tutor__chips button').trigger('click')
@@ -137,7 +139,7 @@ describe('QuizSlide tutor integration', () => {
     const beforeAnswerPayload = JSON.parse(String(fetchMock.mock.calls[0][1].body))
     expect(beforeAnswerPayload.revealAnswer).toBe(false)
 
-    // Pick wrong option B in instant mode -> instant feedback opens with "问 AI 答疑" and revealAnswer: true
+    // Pick wrong option B in instant mode -> instant feedback opens alongside the open sidebar
     const optionB = wrapper.findAll('.choice-grid button').find((btn) => btn.text().includes('B'))
     await optionB!.trigger('click')
     await flushPromises()
@@ -154,15 +156,16 @@ describe('QuizSlide tutor integration', () => {
     expect(afterAnswerPayload.isCorrect).toBe(false)
     expect(afterAnswerPayload.userAnswer).toBe('B. 8')
 
-    // Switch to next question q2 -> clean collapsed state; back to q1 -> preserves thread
+    // Switch to next question q2 -> sidebar stays open but shows q2's empty thread; back to q1 -> restores q1's 4 messages
     await wrapper.get('.instant-feedback__actions button:last-child').trigger('click')
     await flushPromises()
-    expect(wrapper.find('.question-tutor').exists()).toBe(false)
+    expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
+    expect(wrapper.findAll('.question-tutor__msg')).toHaveLength(0)
 
     const prevBtn = wrapper.findAll('.quiz-nav button').find((btn) => btn.text().includes('上一题'))
     await prevBtn!.trigger('click')
     await flushPromises()
-    expect(wrapper.find('.question-tutor').exists()).toBe(true)
+    expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.findAll('.question-tutor__msg')).toHaveLength(4)
 
     wrapper.unmount()

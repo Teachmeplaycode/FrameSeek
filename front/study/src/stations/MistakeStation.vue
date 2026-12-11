@@ -24,8 +24,9 @@ const KNOWLEDGE_PREVIEW_LIMIT = 6
 const knowledge = ref('')
 const showAllKnowledge = ref(false)
 const notes = ref<Record<string, string>>({})
-const tutorOpenById = ref<Record<string, boolean>>({})
+const activeTutorQuestionId = ref<string | null>(null)
 const tutorHistoryById = ref<Record<string, TutorMessage[]>>({})
+const activeTutorEntry = computed(() => entries.value.find((item) => item.questionId === activeTutorQuestionId.value))
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
 const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
@@ -289,25 +290,13 @@ function resetFilters() {
 
           <footer class="mistake-card__actions">
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
-            <button type="button" class="btn-outline btn-sm" @click="tutorOpenById = { ...tutorOpenById, [entry.questionId]: !tutorOpenById[entry.questionId] }">
-              <MessageCircleQuestion :size="14" /> {{ tutorOpenById[entry.questionId] ? '收起答疑' : '问 AI 答疑' }}
+            <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
+              <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}
             </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
             <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
           </footer>
-          <QuestionTutor
-            :question="question(entry)"
-            :user-answer="entry.lastAnswer"
-            :expected-answer="correctText(question(entry))"
-            :explanation="question(entry).explanation"
-            status="wrong"
-            :reveal-answer="true"
-            :open="Boolean(tutorOpenById[entry.questionId])"
-            :messages="tutorHistoryById[entry.questionId] ?? []"
-            @update:open="tutorOpenById = { ...tutorOpenById, [entry.questionId]: $event }"
-            @update:messages="tutorHistoryById = { ...tutorHistoryById, [entry.questionId]: $event }"
-          />
         </article>
 
         <div v-if="!visible.length" class="empty-panel card">
@@ -320,5 +309,21 @@ function resetFilters() {
         </div>
       </div>
     </div>
+
+    <QuestionTutor
+      v-if="activeTutorEntry"
+      variant="drawer"
+      :show-stem-preview="true"
+      :question="question(activeTutorEntry)"
+      :user-answer="activeTutorEntry.lastAnswer"
+      :expected-answer="correctText(question(activeTutorEntry))"
+      :explanation="question(activeTutorEntry).explanation"
+      status="wrong"
+      :reveal-answer="true"
+      :open="true"
+      :messages="tutorHistoryById[activeTutorEntry.questionId] ?? []"
+      @update:open="activeTutorQuestionId = $event ? activeTutorQuestionId : null"
+      @update:messages="tutorHistoryById = { ...tutorHistoryById, [activeTutorEntry.questionId]: $event }"
+    />
   </section>
 </template>
