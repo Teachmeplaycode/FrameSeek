@@ -25,8 +25,16 @@ const liveCurrentQuestion = computed(() => {
   if (!q) return undefined
   const live = store.currentSet?.questions.find((item) => item.id === q.id)
   if (!live) return q
-  if (!q.explanation?.trim() && live.explanation?.trim()) {
-    return { ...q, explanation: live.explanation, explanationSource: live.explanationSource, explanationFigureAssetIds: live.explanationFigureAssetIds ?? q.explanationFigureAssetIds }
+  const nextFigures = q.figureAssetIds?.length ? q.figureAssetIds : live.figureAssetIds
+  const nextExpFigures = q.explanationFigureAssetIds?.length ? q.explanationFigureAssetIds : live.explanationFigureAssetIds
+  if ((!q.explanation?.trim() && live.explanation?.trim()) || nextFigures !== q.figureAssetIds || nextExpFigures !== q.explanationFigureAssetIds) {
+    return {
+      ...q,
+      explanation: q.explanation?.trim() ? q.explanation : live.explanation,
+      explanationSource: q.explanation?.trim() ? q.explanationSource : live.explanationSource,
+      figureAssetIds: nextFigures,
+      explanationFigureAssetIds: nextExpFigures,
+    }
   }
   return q
 })
@@ -375,6 +383,7 @@ onBeforeUnmount(() => {
         class="quiz-tutor-sidebar"
         variant="sidebar"
         :question="liveCurrentQuestion ?? currentQuestion"
+        :asset-urls="store.assetUrls"
         :user-answer="store.answers[currentQuestion.id]"
         :expected-answer="currentExpectedAnswer || liveCurrentQuestion?.answer"
         :explanation="currentExplanation"

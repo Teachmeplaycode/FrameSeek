@@ -315,6 +315,7 @@ function resetFilters() {
       variant="drawer"
       :show-stem-preview="true"
       :question="question(activeTutorEntry)"
+      :asset-urls="store.assetUrls"
       :user-answer="activeTutorEntry.lastAnswer"
       :expected-answer="correctText(question(activeTutorEntry))"
       :explanation="question(activeTutorEntry).explanation"

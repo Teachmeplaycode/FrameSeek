@@ -1,15 +1,21 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getActivePinia } from 'pinia'
-import { Loader2, MessageCircleQuestion, RotateCcw, Send, Square, X } from 'lucide-vue-next'
+import { ImageIcon, Loader2, MessageCircleQuestion, RotateCcw, Send, Square, X } from 'lucide-vue-next'
 import type { GradeStatus, ParsedQuestion, QuizQuestion } from '../types'
 import { useReviewStore } from '../stores/review'
 import { isMathQuestionType } from '../services/questions/mathResponse'
-import { askQuestionTutor, type TutorMessage } from '../services/assist/questionTutor'
+import {
+  askQuestionTutor,
+  countQuestionImages,
+  parseTutorMarkdown,
+  type TutorMessage,
+} from '../services/assist/questionTutor'
 import MathText from './MathText.vue'
 
 const props = withDefaults(defineProps<{
   question: QuizQuestion | ParsedQuestion
+  assetUrls?: Record<string, string>
   userAnswer?: string | string[]
   expectedAnswer?: string
   explanation?: string
@@ -38,6 +44,13 @@ const listRef = ref<HTMLElement | null>(null)
 let controller: AbortController | null = null
 let seq = 0
 
+const effectiveAssetUrls = computed(() => props.assetUrls ?? store?.assetUrls)
+const attachedImageCount = computed(() =>
+  countQuestionImages(props.question, effectiveAssetUrls.value, props.userAnswer, props.revealAnswer),
+)
+const contextSummary = computed(() =>
+  attachedImageCount.value > 0 ? `已带题干 · 含 ${attachedImageCount.value} 张图` : '已带题干',
+)
 const mathInfer = computed(() => isMathQuestionType(props.question.type) || props.question.type === 'short' || props.question.type === 'choice' || props.question.type === 'blank')
 const latestModel = computed(() => [...props.messages].reverse().find((item) => item.role === 'assistant' && item.model)?.model ?? '')
 const quickPrompts = computed(() => {
@@ -83,6 +96,7 @@ async function submitPrompt(rawPrompt?: string) {
   try {
     const result = await askQuestionTutor({
       question: props.question,
+      assetUrls: effectiveAssetUrls.value,
       userAnswer: props.userAnswer,
       expectedAnswer: props.expectedAnswer,
       explanation: props.explanation,
@@ -167,7 +181,6 @@ onBeforeUnmount(() => abortInFlight())
         <MessageCircleQuestion :size="16" />
         <strong>AI 答疑</strong>
         <span class="question-tutor__mode">{{ revealAnswer ? '已结合解析' : '思路引导 · 不剧透' }}</span>
-        <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
       </div>
       <div class="question-tutor__head-actions">
         <button
@@ -189,6 +202,14 @@ onBeforeUnmount(() => abortInFlight())
         </button>
       </div>
     </header>
+
+    <div class="question-tutor__context-row">
+      <span class="question-tutor__ctx-badge" :class="{ 'has-images': attachedImageCount > 0 }">
+        <ImageIcon v-if="attachedImageCount > 0" :size="12" />
+        {{ contextSummary }}
+      </span>
+      <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
+    </div>
 
     <p v-if="showStemPreview" class="question-tutor__stem-preview" :title="question.stem">
       {{ question.stem }}
@@ -218,7 +239,32 @@ onBeforeUnmount(() => abortInFlight())
         <div class="question-tutor__bubble">
           <p v-if="msg.role === 'user'">{{ msg.content }}</p>
           <div v-else class="question-tutor__answer">
-            <MathText :text="msg.content" :infer="mathInfer" />
+            <template v-for="(block, bIdx) in parseTutorMarkdown(msg.content)" :key="bIdx">
+              <h4 v-if="block.kind === 'heading'" class="tutor-md-heading" :data-level="block.level">
+                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
+                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                  <MathText v-else :text="seg.text" :infer="mathInfer" />
+                </template>
+              </h4>
+              <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'" class="tutor-md-list">
+                <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx">
+                  <template v-for="(seg, sIdx) in itemRuns" :key="sIdx">
+                    <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                    <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                    <MathText v-else :text="seg.text" :infer="mathInfer" />
+                  </template>
+                </li>
+              </component>
+              <p v-else-if="block.kind === 'paragraph'" class="tutor-md-para">
+                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
+                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                  <MathText v-else :text="seg.text" :infer="mathInfer" />
+                </template>
+              </p>
+              <MathText v-else :text="block.raw" :infer="mathInfer" />
+            </template>
           </div>
         </div>
       </div>
@@ -227,14 +273,14 @@ onBeforeUnmount(() => abortInFlight())
         <span class="question-tutor__role">AI 老师</span>
         <div class="question-tutor__bubble question-tutor__loading">
           <Loader2 :size="14" class="spin" />
-          <span>正在结合题目推导思考…</span>
+          <span>{{ attachedImageCount > 0 ? '正在识图并结合题干推导…' : '正在结合题干推导思考…' }}</span>
           <button type="button" class="mini-command" @click="abortInFlight"><Square :size="11" /> 停止</button>
         </div>
       </div>
     </div>
 
     <div v-else class="question-tutor__empty muted small">
-      <p>左侧查看题干与解析，右侧随时追问不懂的步骤、选项或概念。</p>
+      <p>左侧看题与解析，右侧随时追问。{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
     </div>
 
     <p v-if="error" class="question-tutor__error error-line" role="alert">
@@ -248,7 +294,7 @@ onBeforeUnmount(() => abortInFlight())
         rows="2"
         :disabled="busy"
         aria-label="向 AI 提问"
-        placeholder="输入卡住的地方，如「第 5 步为什么缺页？」（Enter 发送）"
+        placeholder="输入卡住的地方，如「表里第2行怎么算？」（Enter 发送）"
         @keydown="onKeydown"
       />
       <button type="submit" class="btn-dark btn-sm" :disabled="busy || !draft.trim()">
@@ -263,17 +309,17 @@ onBeforeUnmount(() => abortInFlight())
   display: flex;
   flex-direction: column;
   min-height: 0;
-  gap: 0.7rem;
+  gap: 0.6rem;
   background: var(--panel-solid, #fff);
   color: var(--ink);
-  padding: 0.95rem 1.05rem;
+  padding: 0.9rem 1rem;
 }
 
 .question-tutor--sidebar {
   position: sticky;
   top: calc(var(--header-height, 64px) + 64px);
-  height: calc(100dvh - var(--header-height, 64px) - 134px);
-  min-height: 360px;
+  height: calc(100dvh - var(--header-height, 64px) - 166px);
+  min-height: 300px;
   border: 1px solid var(--line);
   border-radius: 18px;
   box-shadow: var(--shadow);
@@ -344,6 +390,34 @@ onBeforeUnmount(() => abortInFlight())
   gap: 0.2rem;
 }
 
+.question-tutor__context-row {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  flex-wrap: wrap;
+}
+
+.question-tutor__ctx-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.3rem;
+  padding: 2px 8px;
+  border-radius: 999px;
+  background: var(--soft);
+  border: 1px solid var(--line);
+  color: var(--muted);
+  font-size: 11.5px;
+}
+
+.question-tutor__ctx-badge.has-images {
+  background: var(--blue-wash, #eceefe);
+  border-color: var(--blue-soft, #c9cdf8);
+  color: var(--blue-deep, #141db0);
+  font-weight: 500;
+}
+
 .question-tutor__stem-preview {
   flex: none;
   margin: 0;
@@ -402,7 +476,7 @@ onBeforeUnmount(() => abortInFlight())
   padding: 0.6rem 0.8rem;
   border-radius: 12px;
   border: 1px solid var(--line);
-  font-size: 0.89rem;
+  font-size: 0.88rem;
   line-height: 1.58;
   overflow-wrap: anywhere;
 }
@@ -421,6 +495,45 @@ onBeforeUnmount(() => abortInFlight())
 .question-tutor__bubble p {
   margin: 0;
   white-space: pre-wrap;
+}
+
+.question-tutor__answer {
+  display: flex;
+  flex-direction: column;
+  gap: 0.45rem;
+}
+
+.tutor-md-heading {
+  margin: 0.25rem 0 0;
+  font-size: 0.94rem;
+  font-weight: 700;
+  line-height: 1.4;
+  color: var(--ink);
+}
+
+.tutor-md-heading[data-level='1'] {
+  font-size: 0.98rem;
+}
+
+.tutor-md-list {
+  margin: 0;
+  padding-left: 1.25rem;
+  display: flex;
+  flex-direction: column;
+  gap: 0.25rem;
+}
+
+.tutor-md-para {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.tutor-md-code {
+  padding: 1px 5px;
+  border-radius: 5px;
+  background: rgb(16 18 23 / 7%);
+  font-family: var(--mono, ui-monospace, monospace);
+  font-size: 0.84em;
 }
 
 .question-tutor__loading {
@@ -467,15 +580,15 @@ onBeforeUnmount(() => abortInFlight())
 .question-tutor__composer textarea {
   flex: 1;
   min-width: 0;
-  min-height: 54px;
-  max-height: 120px;
-  padding: 0.5rem 0.7rem;
+  min-height: 50px;
+  max-height: 112px;
+  padding: 0.48rem 0.68rem;
   border: 1px solid var(--line-strong);
   border-radius: 12px;
   background: var(--panel-solid, #fff);
   color: var(--ink);
   font: inherit;
-  font-size: 0.88rem;
+  font-size: 0.87rem;
   line-height: 1.45;
   resize: vertical;
   outline: none;

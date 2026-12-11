@@ -105,6 +105,51 @@ describe('QuestionTutor', () => {
     expect(wrapper.props('messages')).toEqual([])
     wrapper.unmount()
   })
+
+  it('attaches figure images in ask payload, shows context badge, and renders Markdown cleanly', async () => {
+    const sampleDataUrl = 'data:image/jpeg;base64,aGVsbG8tdGFibGU='
+    const fetchMock = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+      answer: '## 关键步骤\n\n第1步优先选 **J1**，计算 `T = 2`。\n\n1. 先算响应比',
+      model: 'vision-model',
+    }))
+    vi.stubGlobal('fetch', fetchMock)
+
+    const pinia = createPinia()
+    const questionWithFigure: QuizQuestion = {
+      ...makeChoiceQuestion('q-img'),
+      stem: '设有3个作业，如下表所示：',
+      figureAssetIds: ['fig-table'],
+    }
+    const wrapper = mount(QuestionTutor, {
+      props: {
+        question: questionWithFigure,
+        assetUrls: { 'fig-table': sampleDataUrl },
+        userAnswer: 'B',
+        expectedAnswer: 'B',
+        revealAnswer: true,
+        open: true,
+        messages: [],
+        'onUpdate:messages': (msgs) => wrapper.setProps({ messages: msgs }),
+      },
+      global: { plugins: [pinia] },
+    })
+
+    expect(wrapper.get('.question-tutor__ctx-badge').text()).toContain('已带题干 · 含 1 张图')
+
+    await wrapper.get('.question-tutor__chips button').trigger('click')
+    await flushPromises()
+
+    const payload = JSON.parse(String(fetchMock.mock.calls[0][1].body))
+    expect(payload.images).toEqual([{ label: '题干附图', dataUrl: sampleDataUrl }])
+    expect(wrapper.get('.tutor-md-heading').text()).toBe('关键步骤')
+    expect(wrapper.find('.question-tutor__answer strong').text()).toBe('J1')
+    expect(wrapper.find('.tutor-md-code').text()).toBe('T = 2')
+    expect(wrapper.find('.tutor-md-list li').text()).toContain('先算响应比')
+    expect(wrapper.get('.question-tutor__answer').text()).not.toContain('**')
+    expect(wrapper.get('.question-tutor__answer').text()).not.toContain('##')
+
+    wrapper.unmount()
+  })
 })
 
 describe('QuizSlide tutor sidebar integration', () => {

@@ -63,10 +63,11 @@ def test_tutor_revealed_mode_includes_answer_and_preserves_markdown_table(tutor_
     msgs = captured["messages"]
     assert msgs[0]["role"] == "system"
     assert "错在哪一步" in msgs[0]["content"]
-    ctx = json.loads(msgs[1]["content"].split("\n", 1)[1])
-    assert ctx["标准答案"] == "D"
-    assert ctx["作答状态"] == "有误"
-    assert ctx["学生当前作答"] == "B. 8"
+    ctx_text = msgs[1]["content"]
+    assert "标准答案：D" in ctx_text
+    assert "作答状态：有误" in ctx_text
+    assert "学生当前作答：B. 8" in ctx_text
+    assert "B. 8" in ctx_text
     assert msgs[-1] == {"role": "user", "content": "为什么我选的 B 错了？"}
 
 
@@ -96,13 +97,67 @@ def test_tutor_guided_mode_uses_non_spoiler_prompt_and_forwards_recent_history(t
     assert response.json()["answer"] == "先用一个长度为 3 的队列按顺序模拟进出。"
     msgs = captured["messages"]
     assert "绝对不要直接说出标准答案" in msgs[0]["content"]
-    ctx = json.loads(msgs[1]["content"].split("\n", 1)[1])
-    assert "标准答案" not in ctx
-    assert ctx["内部参考答案（严禁直接说出或剧透）"] == "D"
+    ctx_text = msgs[1]["content"]
+    assert "\n标准答案：" not in ctx_text
+    assert "内部参考答案（严禁直接说出或剧透）：D" in ctx_text
     # system + context + ack + 10 recent turns + latest question = 14
     assert len(msgs) == 14
     assert msgs[3]["content"] == "turn-2"
     assert msgs[-1]["content"] == "第 4 步访问 4 时怎么淘汰？"
+
+
+def test_tutor_attaches_images_to_cloud_and_ollama_and_routes_to_vision_model(tutor_client, monkeypatch):
+    client, _ = tutor_client
+    captured = {}
+
+    async def fake_interactive_text(settings, role, local_generate, cloud_payload, *, cloud_timeout):
+        captured["role"] = role
+        captured["cloud_messages"] = cloud_payload["messages"]
+        captured["ollama_result"] = await local_generate({"ollamaUrl": "http://127.0.0.1:11434", "ollamaModel": "qwen3.5:9b"})
+        return "按表中作业1到达8:00、运行2小时计算。", "api", "vision-api-model"
+
+    class DummyResp:
+        def raise_for_status(self): pass
+        def json(self): return {"message": {"content": "ollama-ok"}}
+
+    class DummyAsyncClient:
+        def __init__(self, *a, **kw): pass
+        async def __aenter__(self): return self
+        async def __aexit__(self, *a): return False
+        async def post(self, url, json=None):
+            captured["ollama_body"] = json
+            return DummyResp()
+
+    monkeypatch.setattr(answer_assist, "interactive_text", fake_interactive_text)
+    monkeypatch.setattr(answer_assist.httpx, "AsyncClient", DummyAsyncClient)
+
+    sample_b64 = "aGVsbG8tdGFibGUtaW1hZ2U="
+    response = client.post("/api/assist/ask", json={
+        "type": "choice",
+        "stem": "设有3个作业，它们的到达时间和运行时间如下表所示，则执行次序是____。",
+        "options": ["A. J1,J2,J3", "B. J1,J3,J2"],
+        "reference": "B",
+        "userAnswer": "B. J1,J3,J2",
+        "isCorrect": True,
+        "revealAnswer": True,
+        "question": "把表格里的数据一步步算给我看",
+        "images": [{"label": "题干附图", "dataUrl": f"data:image/jpeg;base64,{sample_b64}"}],
+    })
+
+    assert response.status_code == 200
+    assert captured["role"] == answer_assist.VISION_MODEL
+    cloud_parts = captured["cloud_messages"][1]["content"]
+    assert isinstance(cloud_parts, list)
+    assert any(part.get("type") == "image_url" and part["image_url"]["url"] == f"data:image/jpeg;base64,{sample_b64}" for part in cloud_parts)
+    ollama_ctx = captured["ollama_body"]["messages"][1]
+    assert ollama_ctx["images"] == [sample_b64]
+
+    bad_img = client.post("/api/assist/ask", json={
+        "stem": "看图回答",
+        "question": "这里写了什么",
+        "images": [{"label": "附图", "dataUrl": "javascript:alert(1)"}],
+    })
+    assert bad_img.status_code == 422
 
 
 def test_tutor_validation_and_missing_api_key_error(tutor_client):

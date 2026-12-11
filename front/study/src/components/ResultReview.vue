@@ -40,6 +40,13 @@ const canRequestAi = computed(() => {
 })
 const tutorOpen = ref(false)
 const tutorMessages = ref<TutorMessage[]>([])
+const mergedAssetUrls = computed(() => {
+  const visualId = props.result.question.visual?.assetId
+  if (visualId && props.assetUrl) {
+    return { ...(props.figureUrls ?? {}), [visualId]: props.assetUrl }
+  }
+  return props.figureUrls
+})
 
 const canSelfAssess = computed(() => canSelfAssessResult(props.result))
 const type = computed(() => props.result.question.type)
@@ -286,6 +293,7 @@ function isExpectedOption(label: string): boolean {
       variant="drawer"
       :show-stem-preview="true"
       :question="props.result.question"
+      :asset-urls="mergedAssetUrls"
       :user-answer="props.result.userAnswer"
       :expected-answer="expectedAnswer"
       :explanation="props.result.question.explanation"
