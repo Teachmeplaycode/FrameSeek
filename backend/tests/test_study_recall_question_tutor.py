@@ -118,3 +118,32 @@ def test_tutor_validation_and_missing_api_key_error(tutor_client):
     no_key = client.post("/api/assist/ask", json={"stem": "题干", "question": "怎么算"})
     assert no_key.status_code == 503
     assert "API Key" in no_key.json()["detail"]
+
+
+def test_cloud_app_serves_html_entrypoints_without_store(tmp_path):
+    from fastapi import FastAPI
+    import cloud_app
+
+    (tmp_path / "index.html").write_text("<html>root</html>", encoding="utf-8")
+    (tmp_path / "study").mkdir()
+    (tmp_path / "study" / "index.html").write_text("<html>study</html>", encoding="utf-8")
+    (tmp_path / "study" / "app.js").write_text("console.log(1)", encoding="utf-8")
+
+    mini = FastAPI()
+
+    @mini.get("/{path:path}", include_in_schema=False)
+    async def frontend(path: str):
+        dist_root = tmp_path.resolve()
+        target = (dist_root / path).resolve()
+        if target.is_file():
+            return cloud_app._serve_file(target)
+        index_in_dir = target / "index.html"
+        if target.is_dir() and index_in_dir.is_file():
+            return cloud_app._serve_file(index_in_dir)
+        return cloud_app._serve_file(dist_root / "index.html")
+
+    c = TestClient(mini)
+    assert "no-store" in c.get("/").headers.get("cache-control", "")
+    assert "no-store" in c.get("/study/").headers.get("cache-control", "")
+    assert "no-store" in c.get("/study/index.html").headers.get("cache-control", "")
+    assert "no-store" not in c.get("/study/app.js").headers.get("cache-control", "")
