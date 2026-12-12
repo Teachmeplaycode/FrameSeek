@@ -285,11 +285,13 @@ def test_recall_docx_keeps_readable_rows_when_a_later_batch_fails_validation(tmp
     job = upload_docx(tmp_path, chapters, upstream)
     assert job["status"] == "complete", job["error"]
     assert job["totalBatches"] == 3
-    assert job["completedBatches"] == 1
+    # A usable row alongside one unreadable row is still a partial batch.
+    assert job["completedBatches"] == 0
+    assert job["canResume"] and job["incompleteBatches"] == [1, 2, 3]
     assert job["questionCount"] == 2
     assert [row["sourceLabel"] for row in job["result"]["questions"]] == ["选择题 1", "选择题 3"]
     batch_warning, row_warning = job["result"]["importWarnings"]
-    assert "第 2、3 批未完整整理" in batch_warning
+    assert "第 1、2、3 批未完整整理" in batch_warning
     assert "1 个整理结果缺少可用题目字段" in row_warning
     assert requested == [0, 1, 1, 2]
 
@@ -905,3 +907,19 @@ def test_inspection_keeps_review_notice_even_on_the_annotated_path(tmp_path):
     assert job["status"] == "complete"
     assert "1 处 Word 公式待核对" in job["result"]["importWarnings"][0]
     assert "【公式待核对】23" in job["result"]["text"]
+
+
+def test_empty_middle_batch_is_retryable_not_a_checkpoint(tmp_path):
+    chapters = ["1. 第一批。" + "正文" * 3400, "2. 无法解析。" + "正文" * 3400, "3. 第三批。"]
+
+    def upstream(request):
+        parts = json.loads(request.content)["messages"][1]["content"]
+        index = chapters.index(parts[0]["text"])
+        return model_response(serialize([] if index == 1 else [choice(index + 1)]))
+
+    job = upload_docx(tmp_path, chapters, upstream)
+    assert job["canResume"] and job["incompleteBatches"] == [2]
+    assert job["completedBatches"] == job["questionCount"] == 2
+    service = AiImportService(tmp_path / "ai.sqlite")
+    with service.connect() as db:
+        assert db.execute("SELECT position FROM import_batches ORDER BY position").fetchall() == [(0,), (2,)]

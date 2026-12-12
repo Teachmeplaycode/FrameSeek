@@ -13,10 +13,18 @@ export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
     return
   }
   const byId = new Map(stored.questions.map((question) => [question.id, question]))
+  if (stored.aiOrganization?.recoveredIds?.length && current.aiOrganization?.status !== 'complete') {
+    const existing = new Set(current.questions.map(q => q.id))
+    for (const id of stored.aiOrganization.recoveredIds) {
+      const added = byId.get(id)
+      if (added && !existing.has(id)) current.questions.push(added)
+    }
+  }
   const assigned = new Set(current.questions.flatMap(questionFigureIds))
   for (const question of current.questions) {
     const saved = byId.get(question.id)
     if (!saved || question.type !== saved.type || question.stem !== saved.stem || question.ignored) continue
+    if (saved.answerLayout && !question.answerLayout) question.answerLayout = saved.answerLayout
     for (const field of questionFigureFields) {
       const figures = (saved[field] ?? []).filter((id) => !assigned.has(id))
       if (!figures.length) continue

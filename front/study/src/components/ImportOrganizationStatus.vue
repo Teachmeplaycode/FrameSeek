@@ -26,6 +26,7 @@ const failed = computed(() => props.organization.status === 'failed')
 const message = computed(() => {
   if (pending.value) return props.inspectedDocument ? '原文件已保存，AI 正在检查文档' : '题库已保存，AI 正在后台整理'
   if (failed.value) return props.inspectedDocument ? '文档检查未完成，原文件已保留' : 'AI 整理未完成，题库已保留'
+  if (props.organization.incompleteBatches?.length) return '部分题目已可练，仍有未完整整理的批次'
   const count = props.organization.suggestedCount
   return count ? `AI 整理完成，已给出 ${count} 条建议` : 'AI 整理完成'
 })
@@ -48,7 +49,7 @@ const batchProgress = computed(() => {
     <small v-if="batchProgress">{{ batchProgress }}</small>
     <button v-if="pending && organization.jobId" type="button" class="btn-outline btn-sm" :disabled="cancelling" @click="cancel">取消整理</button>
     <small v-if="pending && cancelError" role="alert">{{ cancelError }}</small>
-    <button v-if="failed" type="button" class="btn-outline btn-sm" @click="emit('retry')">{{ organization.resumeFromFile ? '继续未完成的批次' : '重试 AI 整理' }}</button>
+    <button v-if="failed || (!pending && organization.resumeFromFile)" type="button" class="btn-outline btn-sm" @click="emit('retry')">{{ organization.resumeFromFile ? '继续未完成的批次' : '重试 AI 整理' }}</button>
   </div>
 </template>
 

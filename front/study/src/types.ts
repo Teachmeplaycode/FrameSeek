@@ -184,6 +184,8 @@ export type StudySetAiOrganization = {
   error?: string
   retrySameRequest?: boolean
   resumeFromFile?: boolean
+  incompleteBatches?: number[]
+  recoveredIds?: string[]
 }
 
 export type StudySet = {

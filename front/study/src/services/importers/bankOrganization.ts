@@ -59,7 +59,7 @@ function applySuggestion(question: ParsedQuestion, candidate: ParsedQuestion) {
   return true
 }
 
-function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string, string>) {
+export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string, string>, recoveredIds?: string[]) {
   const rows = buildQuestionsFromImport(result)
   const refs = (ids: string[] | undefined) => (ids ?? []).flatMap((id) => {
     const stored = figureIds.get(id)
@@ -82,6 +82,9 @@ function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string,
       const key = explanationQuestionKey(question)
       const candidate = sources.get(key) === question ? candidates.get(key) : null
       if (!candidate || question.ignored) continue
+      if (candidate.type === question.type && candidate.answerLayout && !question.answerLayout) {
+        question.answerLayout = candidate.answerLayout
+      }
       applyQuestionExplanation(question, candidate)
       suggestedCount += Number(applySuggestion(question, candidate))
       for (const field of questionFigureFields) {
@@ -90,6 +93,20 @@ function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string,
           question[field] = [...(question[field] ?? []), id]
           assigned.add(id)
         }
+      }
+    }
+    if (recoveredIds) {
+      // A resumed batch can contain both old rows and omissions. Never replace a user's edited row.
+      const ids = new Set(set.questions.map(q => q.id))
+      const labels = new Set(set.questions.filter(q => q.sourceLabel).map(q => JSON.stringify([q.sourceSection, q.sourceLabel])))
+      for (const q of rows) {
+        const key = explanationQuestionKey(q)
+        const label = JSON.stringify([q.sourceSection, q.sourceLabel])
+        if (ids.has(q.id) || sources.has(key) || candidates.get(key) !== q || (q.sourceLabel && labels.has(label))) continue
+        set.questions.push({ ...q, figureAssetIds: refs(q.figureAssetIds), explanationFigureAssetIds: refs(q.explanationFigureAssetIds) })
+        recoveredIds.push(q.id)
+        ids.add(q.id)
+        labels.add(label)
       }
     }
   }
@@ -206,6 +223,7 @@ export function useBankOrganization(store: ReviewStore) {
         ...state, status: 'processing',
         stage: job.typeReview?.total ? `${job.stage} ${job.typeReview.reviewed}/${job.typeReview.total} 题` : job.stage,
         completedBatches: job.completedBatches, totalBatches: job.totalBatches,
+        incompleteBatches: job.incompleteBatches, resumeFromFile: job.canResume,
       })
       const activeJobId = jobId
       const response = await retryTransport(() => waitForAiImport(activeJobId, progress, abort.signal), abort.signal)
@@ -215,10 +233,12 @@ export function useBankOrganization(store: ReviewStore) {
       const warnings = (result.importWarnings ?? []).filter((notice) => set.inspectedDocument || /批未完整整理|缺少可用题目字段/.test(notice))
       if (result.typeReview?.interrupted) warnings.push(`题型复核检查了 ${result.typeReview.reviewed}/${result.typeReview.total} 题后中断。`)
       const saved = await updateOrganizingStudySet(id, requestId, (bank) => {
-        const suggestedCount = mergeResult(bank, result, figures.byId)
+        const recoveredIds: string[] = []
+        const suggestedCount = mergeResult(bank, result, figures.byId, bank.questions.length && set.inspectedDocument ? recoveredIds : undefined)
         bank.importWarnings = result.importWarnings
         bank.aiOrganization = {
-          requestId, jobId, status: 'complete', explanationsMerged: true, suggestedCount,
+          requestId, jobId, status: 'complete', explanationsMerged: true, suggestedCount, recoveredIds,
+          incompleteBatches: state.incompleteBatches, resumeFromFile: state.resumeFromFile,
           warning: warnings.join(' ') || undefined,
         }
       }, figures.assets)

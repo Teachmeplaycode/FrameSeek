@@ -359,7 +359,7 @@ export async function retryOrganizingStudySet(
   const tx = db.transaction('studySets', 'readwrite')
   const set = await tx.store.get(id)
   const failed = set?.aiOrganization
-  if (!set?.sourceAssetId || failed?.status !== 'failed' || failed.requestId !== failedRequestId) {
+  if (!set?.sourceAssetId || (failed?.status !== 'failed' && !failed?.resumeFromFile) || failed.requestId !== failedRequestId) {
     await tx.done
     return
   }

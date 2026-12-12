@@ -419,13 +419,13 @@ class AiImportService:
                             if batch is None:
                                 batch = await self.generate(job, client, settings, [{"type": "text", "text": chunk}],
                                                             instruction, allow_figures=has_figures)
-                                if not batch["hasMore"] and not batch.get("skippedRows"):
+                                if batch["questions"] and not batch["hasMore"] and not batch.get("skippedRows"):
                                     self.progress.save(job, index, chunk, batch)
                         except ModelOutputError as error:
                             incomplete_batches.append(index + 1)
                             last_output_error = error
                             continue
-                        if batch["hasMore"]:
+                        if not batch["questions"] or batch["hasMore"] or batch.get("skippedRows"):
                             incomplete_batches.append(index + 1)
                         if docx:
                             limit_docx_figure_claims(batch["questions"], chunk)
@@ -515,7 +515,7 @@ class AiImportService:
                     result["importWarnings"] = notices
                 if settings["localTypeReview"]:
                     result["typeReview"] = await self.review_types(job, questions)
-                job.update(status="complete", stage="题库整理完成", result=result)
+                job.update(status="complete", stage="部分批次需继续整理" if incomplete_batches else "题库整理完成", result=result)
         except asyncio.CancelledError:
             job.update(status="cancelled", failedStage=job["stage"], stage="已取消", errorKind="cancelled")
             raise

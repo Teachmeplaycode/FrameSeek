@@ -396,7 +396,7 @@ export const useReviewStore = defineStore('review', {
 
     async retryAiOrganization(setId: string) {
       const saved = this.recentSets.find((set) => set.id === setId)
-      if (!saved?.sourceAssetId || saved.aiOrganization?.status !== 'failed' || retryingOrganizations.has(setId)) return
+      if (!saved?.sourceAssetId || (saved.aiOrganization?.status !== 'failed' && !saved.aiOrganization?.resumeFromFile) || retryingOrganizations.has(setId)) return
       retryingOrganizations.add(setId)
       try {
         const updated = await retryOrganizingStudySet(setId, saved.aiOrganization.requestId, crypto.randomUUID())
