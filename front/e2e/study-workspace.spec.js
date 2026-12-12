@@ -1970,3 +1970,84 @@ test('local blank keys require every slot and preserve partial credit when revie
   expect(reviews[0].expectedBlanks).toEqual([['后进先出'], ['先进先出']])
   expect(errors).toEqual([])
 })
+
+test('answer workspace keeps tutor controls reachable and excludes scratch tables from submissions', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  const data = '| 作业 | 到达 | 服务 |\n| --- | --- | --- |\n| J1 | 0 | 3 |\n| J2 | 1 | 4 |'
+  await captureQuestions(page, () => {
+    const quiz = draft(2)
+    quiz.questions = quiz.questions.map((question, index) => ({
+      ...question, type: 'calculation', answer: '4.5', explanation: '按先到先服务计算。',
+      stem: `${index ? '填表并说明。' : '求平均周转时间。'}\n${data}`,
+      answerLayout: { components: ['paper', 'table'], refs: ['stem'], placement: 'side' },
+    }))
+    return quiz
+  })
+  const sent = []
+  await page.route('**/api/language/review', (route) => {
+    sent.push(route.request().postDataJSON().answer)
+    return route.fulfill({ json: { score: 100, verdict: 'correct', issues: [], summary: '计算正确', referenceAnswer: '4.5' } })
+  })
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByLabel('练习要求').fill('出两道调度题')
+  await study.getByRole('button', { name: '发送' }).click()
+  await study.getByRole('button', { name: '打开题库' }).last().click()
+  await embed.getByRole('button', { name: '保存并练习' }).click()
+  await embed.getByRole('button', { name: '开始作答' }).click()
+  const quiz = embed.locator('.quiz-page')
+  await quiz.getByRole('radio', { name: '逐题判' }).click()
+  for (let index = 0; index < 2; index++) {
+    await quiz.locator('.question-numbers button').nth(index).click()
+    const formal = (await quiz.locator('.question-stem-block h2').innerText()).includes('填表')
+    await quiz.locator('.ProseMirror').fill(formal ? '说明：先到先服务。' : '平均周转时间是 $T=4.5$')
+    if (formal) {
+      await quiz.getByLabel('作答表格 · 随卷提交，第 1 行，第 1 列').fill('J1')
+      await quiz.getByLabel('作答表格 · 随卷提交，第 1 行，第 2 列').fill('3')
+    } else {
+      await expect(quiz.locator('.answer-grid')).toHaveCount(0)
+      await quiz.locator('.scratchpad summary').click()
+      await quiz.locator('.scratchpad input').first().fill('私有草稿')
+    }
+  }
+  await quiz.locator('.quiz-bar .tutor-toggle-btn').click()
+  const tutor = embed.locator('.question-tutor')
+  await tutor.getByLabel('向 AI 提问').fill('尚未发送的问题')
+  for (const [width, height] of [[1440, 740], [1440, 500], [1440, 480], [1024, 768], [390, 844]]) {
+    await page.setViewportSize({ width, height })
+    for (const element of [tutor.getByLabel('向 AI 提问'), tutor.locator('button[type="submit"]'), tutor.getByLabel('收起答疑')]) {
+      await expect.poll(() => element.evaluate((control) => {
+        const { x, y, width, height } = control.getBoundingClientRect()
+        return y >= 0 && y + height <= innerHeight && control.contains(document.elementFromPoint(x + width / 2, y + height / 2))
+      })).toBe(true)
+    }
+    await page.screenshot({ path: test.info().outputPath(`tutor-${width}x${height}.png`) })
+  }
+  // Simulate only the visual viewport shrinking, as when an OS keyboard covers
+  // the lower part of the host page without resizing the iframe layout viewport.
+  await page.evaluate(() => {
+    Object.defineProperty(visualViewport, 'height', { configurable: true, value: 360 })
+    visualViewport.dispatchEvent(new Event('resize'))
+  })
+  await expect.poll(async () => {
+    const box = await tutor.locator('button[type="submit"]').boundingBox()
+    return box && box.y + box.height
+  }).toBeLessThanOrEqual(360)
+  await page.evaluate(() => {
+    delete visualViewport.height
+    visualViewport.dispatchEvent(new Event('resize'))
+  })
+  await tutor.getByLabel('收起答疑').click()
+  await quiz.getByRole('button', { name: '交卷预览' }).click()
+  const preview = embed.getByRole('dialog', { name: '交卷预览' })
+  await expect(preview.locator('table')).toHaveCount(1)
+  await expect(preview.locator('table')).toContainText('J1')
+  await expect(preview).not.toContainText('私有草稿')
+  await preview.getByLabel('关闭交卷预览').click()
+  await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+  await expect(embed.locator('.result-review .math-answer-view table')).toHaveCount(1)
+  expect(sent).toHaveLength(2)
+  expect(sent.join('')).not.toContain('私有草稿')
+  expect(sent.find((text) => text.includes('先到先服务'))).toContain('| J1 | 3 |')
+})
