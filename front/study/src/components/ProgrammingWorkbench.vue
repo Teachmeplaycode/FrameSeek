@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
-import { AlignLeft, ClipboardCheck, Loader2, Play, Send, Sparkles } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
+import { AlignLeft, Check, ClipboardCheck, Loader2, PanelBottomClose, PanelBottomOpen, Play, Send, Sparkles, StepForward, X } from 'lucide-vue-next'
 import WorkspaceDivider from './WorkspaceDivider.vue'
 import StudyFilter from './StudyFilter.vue'
 import { codeLanguageOptions } from './studyOptions'
@@ -31,6 +31,8 @@ const tabs = ref<HTMLElement>()
 const customInput = ref(saved?.input ?? '')
 const inputMode = ref<'samples' | 'custom'>(saved?.mode ?? 'samples')
 const consoleOpen = ref(true)
+const consoleId = useId()
+const consoleLabel = computed(() => consoleOpen.value ? '收起输入与运行结果' : '展开输入与运行结果')
 watch([customInput, inputMode, tab], ([input, mode, current]) => {
   store.updateWorkspace(props.question.id, { code: { input, mode, tab: current } })
 }, { flush: 'sync' })
@@ -163,53 +165,68 @@ async function execute(mode: 'run' | 'submit') {
     <section class="programming-code">
       <header class="programming-editor-header">
         <h2>代码编辑器 · 正式答案</h2>
-        <StudyFilter compact label="编程语言" :model-value="language" :disabled="Boolean(busy) || locked" :options="codeLanguageOptions"
-          @update:model-value="value => emit('language', value)" />
-      </header>
-      <div class="programming-assist">
-        <button class="mini-command" type="button" :disabled="!editor || Boolean(busy) || locked" title="整理格式（⇧⌥F）" @click="editor?.format()">
-          <AlignLeft :size="14" /> 整理格式
-        </button>
+        <div class="programming-assist" role="group" aria-label="编辑器工具">
+          <StudyFilter compact label="编程语言" :model-value="language" :disabled="Boolean(busy) || locked" :options="codeLanguageOptions"
+            @update:model-value="value => emit('language', value)" />
+          <button type="button" class="quiz-tool" aria-label="整理格式" title="整理格式" aria-keyshortcuts="Shift+Alt+F"
+            :disabled="!editor || Boolean(busy) || locked" @click="editor?.format()">
+            <AlignLeft :size="17" aria-hidden="true" />
+          </button>
+          <button type="button" class="quiz-tool" aria-label="辅助补全" title="辅助补全"
+            aria-description="停顿后提示下一步，Tab 接受，Esc 忽略。" :aria-pressed="assistEnabled" @click="assistEnabled = !assistEnabled">
+            <Sparkles :size="17" aria-hidden="true" />
+          </button>
+          <button v-if="assistEnabled" type="button" class="quiz-tool" aria-label="补一步" title="补一步"
+            :disabled="!editor || Boolean(busy) || locked || assistStatus.phase === 'loading'" @click="editor?.complete()">
+            <StepForward :size="17" aria-hidden="true" />
+          </button>
+        </div>
         <span v-if="formatNote" class="programming-format-note" role="status">{{ formatNote }}</span>
-        <button class="mini-command" type="button" :class="{ active: assistEnabled }" :aria-pressed="assistEnabled" @click="assistEnabled = !assistEnabled">
-          <Sparkles :size="14" /> 辅助补全
-        </button>
         <template v-if="assistEnabled">
-          <button class="mini-command" type="button" :disabled="!editor || Boolean(busy) || locked || assistStatus.phase === 'loading'" @click="editor?.complete()">补一步</button>
           <span v-if="assistStatus.phase === 'loading'" class="setup-hint" role="status">正在补全…</span>
           <span v-else-if="assistStatus.phase === 'empty'" class="setup-hint" role="status">暂时没有建议，试着先写几个字或一行注释。</span>
           <span v-else-if="assistStatus.phase === 'error'" class="error-line" role="status">{{ assistStatus.message }}</span>
-          <span v-else class="setup-hint">停顿后提示下一步，Tab 接受，Esc 忽略。</span>
         </template>
-      </div>
+      </header>
       <CodeEditor ref="editor" v-model="source" :language="language" :disabled="Boolean(busy) || locked" :assist-enabled="assistEnabled" :problem="question.stem" @assist-status="assistStatus = $event" @formatted="onFormatted" />
       <div v-if="assistEnabled && assistStatus.phase === 'ready'" class="programming-completion" aria-live="polite">
         <code>{{ assistStatus.message }}</code>
-        <button class="mini-command" type="button" @click="editor?.accept()">接受</button>
-        <button class="mini-command" type="button" @click="editor?.dismiss()">忽略</button>
+        <button type="button" class="quiz-tool" aria-label="接受" title="接受" aria-keyshortcuts="Tab" @click="editor?.accept()">
+          <Check :size="17" aria-hidden="true" />
+        </button>
+        <button type="button" class="quiz-tool" aria-label="忽略" title="忽略" aria-keyshortcuts="Escape" @click="editor?.dismiss()">
+          <X :size="17" aria-hidden="true" />
+        </button>
       </div>
 
       <div class="programming-console">
-        <button type="button" class="mini-command console-toggle" :aria-expanded="consoleOpen" @click="consoleOpen = !consoleOpen">
-          {{ consoleOpen ? '收起输入与运行结果' : '展开输入与运行结果' }}
-        </button>
-        <div v-show="consoleOpen" class="console-panel">
-          <div class="programming-input-toolbar">
-            <button v-if="samples.length" type="button" class="mini-command" :class="{ active: inputMode === 'samples' }" :aria-pressed="inputMode === 'samples'" @click="inputMode = 'samples'">样例输入</button>
-            <button type="button" class="mini-command" :class="{ active: inputMode === 'custom' || !samples.length }" :aria-pressed="inputMode === 'custom' || !samples.length" @click="inputMode = 'custom'">自定义输入</button>
+        <div class="console-header">
+          <button type="button" class="quiz-tool console-toggle" :aria-expanded="consoleOpen"
+            :aria-controls="consoleId + '-controls ' + consoleId" :title="consoleLabel" :aria-label="consoleLabel"
+            @click="consoleOpen = !consoleOpen">
+            <PanelBottomClose v-if="consoleOpen" :size="17" aria-hidden="true" />
+            <PanelBottomOpen v-else :size="17" aria-hidden="true" />
+          </button>
+          <div v-show="consoleOpen" :id="consoleId + '-controls'" class="console-controls">
+            <div class="programming-input-toolbar">
+              <button v-if="samples.length" type="button" class="mini-command" :class="{ active: inputMode === 'samples' }" :aria-pressed="inputMode === 'samples'" @click="inputMode = 'samples'">样例输入</button>
+              <button type="button" class="mini-command" :class="{ active: inputMode === 'custom' || !samples.length }" :aria-pressed="inputMode === 'custom' || !samples.length" @click="inputMode = 'custom'">自定义输入</button>
+            </div>
+            <div class="programming-actions">
+              <button type="button" class="btn-outline" :disabled="!canRun" @click="execute('run')"><Play :size="17" aria-hidden="true" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
+              <button v-if="tests.length" type="button" class="btn-dark" :disabled="!canRun" @click="execute('submit')"><Send :size="17" aria-hidden="true" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
+              <button v-else type="button" class="btn-dark" :disabled="!canRun || reviewing" @click="aiReview">
+                <Loader2 v-if="reviewing" :size="17" aria-hidden="true" class="spin" /><ClipboardCheck v-else :size="17" aria-hidden="true" />
+                {{ reviewing ? '运行并评判中…' : review && !reviewStale ? '重新评判' : 'AI 评判' }}
+              </button>
+            </div>
           </div>
+        </div>
+        <div v-show="consoleOpen" :id="consoleId" class="console-panel">
           <label v-if="inputMode === 'custom' || !samples.length" class="field">
             <span>标准输入 stdin · 运行前一次性读取，不支持实时交互。仅用于试运行，不交卷。</span>
             <textarea v-model="customInput" :disabled="locked || Boolean(busy)" rows="2" maxlength="32768" class="programming-stdin" placeholder="程序需要读取数据时，在这里输入" />
           </label>
-          <div class="programming-actions">
-            <button type="button" class="btn-outline" :disabled="!canRun" @click="execute('run')"><Play :size="15" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
-            <button v-if="tests.length" type="button" class="btn-dark" :disabled="!canRun" @click="execute('submit')"><Send :size="15" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
-            <button v-else type="button" class="btn-dark" :disabled="!canRun || reviewing" @click="aiReview">
-              <Loader2 v-if="reviewing" :size="15" class="spin" /><ClipboardCheck v-else :size="15" />
-              {{ reviewing ? '运行并评判中…' : review && !reviewStale ? '重新评判' : 'AI 评判' }}
-            </button>
-          </div>
           <p v-if="reviewError" class="error-line" role="alert">{{ reviewError }}</p>
           <p v-if="addedImports.length" class="auto-imports-note">运行时自动补上：<code v-for="line in addedImports" :key="line">{{ line }}</code></p>
           <p v-if="error" class="error-line" role="alert">{{ error }}</p>
@@ -233,8 +250,59 @@ async function execute(mode: 'run' | 'submit') {
 @container (min-width: 28rem) {
   .programming-sample .code-case-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; }
 }
+.programming-editor-header {
+  gap: 6px;
+  padding: 8px 12px;
+}
+.programming-editor-header h2 { margin: 0; font-size: .95rem; line-height: 1.4; }
+.programming-editor-header [role="status"] {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.programming-assist {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.programming-completion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.programming-workbench .programming-console {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0;
+  padding: 8px 12px;
+}
+.console-header, .console-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.console-controls { flex: 1; flex-wrap: wrap; }
+.programming-actions, .programming-input-toolbar {
+  min-width: 0;
+  gap: 6px;
+}
+.programming-actions { margin-inline-start: auto; }
+.programming-assist :deep(.study-filter),
+.programming-workbench :is(.programming-tabs, .programming-input-toolbar, .programming-actions) button {
+  height: var(--quiz-tool-size, 34px);
+  min-height: 0;
+  border-radius: 8px;
+  padding: 0 10px;
+  gap: 6px;
+  line-height: 1;
+  font-size: 13px;
+}
 .console-panel { display: grid; gap: .7rem; min-width: 0; }
-.console-toggle { justify-self: start; }
+.console-panel:has(> *) { margin-top: 10px; }
 .programming-stdin { font-family: var(--mono, monospace); }
 .programming-console__output { min-width: 0; overflow: auto; }
 @container (width > 48rem) {
@@ -246,8 +314,9 @@ async function execute(mode: 'run' | 'submit') {
   }
   .programming-workbench .programming-problem { border: none; }
   .programming-workbench .programming-code { overflow: auto; }
-  .programming-workbench .programming-console { min-height: min(10rem, 35%); }
-  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="false"]) { min-height: 0; }
+  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) {
+    min-height: min(10rem, 35%);
+  }
 }
 @container quiz-stage (max-width: 48rem) {
   .programming-workbench[data-tab] {
@@ -255,7 +324,7 @@ async function execute(mode: 'run' | 'submit') {
     grid-template-rows: auto minmax(0, 1fr);
     height: auto;
   }
-  .programming-tabs { display: flex; gap: .4rem; border-bottom: 1px solid var(--line); padding: .55rem; }
+  .programming-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); padding: 8px 12px; }
   .programming-workbench[data-tab='problem'] .programming-code,
   .programming-workbench[data-tab='code'] .programming-problem { display: none; }
   .programming-problem { border-right: 0; }
