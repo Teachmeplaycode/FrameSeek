@@ -12,6 +12,9 @@ import {
   type TutorMessage,
 } from '../services/assist/questionTutor'
 import MathText from './MathText.vue'
+import QuestionFigures from './QuestionFigures.vue'
+import QuestionVisualImage from './QuestionVisualImage.vue'
+import TutorPanel from './TutorPanel.vue'
 
 const props = withDefaults(defineProps<{
   question: QuizQuestion | ParsedQuestion
@@ -36,7 +39,12 @@ const emit = defineEmits<{
 }>()
 
 const store = getActivePinia() ? useReviewStore() : null
-const draft = ref('')
+const drafts = ref<Record<string, string>>({})
+const draft = computed({
+  get: () => drafts.value[props.question.id] ?? '',
+  set: (value: string) => { drafts.value[props.question.id] = value },
+})
+const stemOpen = ref(props.showStemPreview)
 const busy = ref(false)
 const error = ref('')
 const lastFailedPrompt = ref('')
@@ -87,7 +95,7 @@ async function submitPrompt(rawPrompt?: string) {
   if (!rawPrompt) draft.value = ''
   error.value = ''
   lastFailedPrompt.value = ''
-  await scrollBottom()
+  void scrollBottom()
 
   controller?.abort()
   const active = new AbortController()
@@ -156,7 +164,7 @@ function onKeydown(event: KeyboardEvent) {
 
 watch(() => props.question.id, () => {
   abortInFlight()
-  draft.value = ''
+  stemOpen.value = props.showStemPreview
   error.value = ''
   lastFailedPrompt.value = ''
   if (props.open) void scrollBottom()
@@ -170,12 +178,7 @@ onBeforeUnmount(() => abortInFlight())
 </script>
 
 <template>
-  <aside
-    v-if="open"
-    class="question-tutor"
-    :class="`question-tutor--${variant}`"
-    aria-label="AI 答疑"
-  >
+  <TutorPanel v-if="open" :variant="variant" @close="emit('update:open', false)">
     <header class="question-tutor__head">
       <div class="question-tutor__title">
         <MessageCircleQuestion :size="16" />
@@ -203,90 +206,98 @@ onBeforeUnmount(() => abortInFlight())
       </div>
     </header>
 
-    <div class="question-tutor__context-row">
-      <span class="question-tutor__ctx-badge" :class="{ 'has-images': attachedImageCount > 0 }">
-        <ImageIcon v-if="attachedImageCount > 0" :size="12" />
-        {{ contextSummary }}
-      </span>
-      <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
-    </div>
+    <div ref="listRef" class="question-tutor__messages">
+      <div class="question-tutor__context-row">
+        <span class="question-tutor__ctx-badge" :class="{ 'has-images': attachedImageCount > 0 }">
+          <ImageIcon v-if="attachedImageCount > 0" :size="12" />
+          {{ contextSummary }}
+        </span>
+        <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
+      </div>
 
-    <p v-if="showStemPreview" class="question-tutor__stem-preview" :title="question.stem">
-      {{ question.stem }}
-    </p>
+      <details class="question-tutor__stem" :open="stemOpen" @toggle="stemOpen = ($event.target as HTMLDetailsElement).open">
+        <summary>查看题干与题图</summary>
+        <p v-if="question.passage">{{ question.passage }}</p>
+        <MathText :text="question.stem" :infer="mathInfer" />
+        <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="effectiveAssetUrls" />
+        <QuestionVisualImage v-if="question.visual && effectiveAssetUrls?.[question.visual.assetId]"
+          :visual="question.visual" :asset-url="effectiveAssetUrls[question.visual.assetId]" />
+        <p v-for="option in question.options" :key="option.label">{{ option.label }}. <MathText :text="option.text" :infer="false" /></p>
+      </details>
 
-    <div class="question-tutor__chips" role="group" aria-label="快捷提问">
-      <button
-        v-for="item in quickPrompts"
-        :key="item"
-        type="button"
-        class="mini-command"
-        :disabled="busy"
-        @click="submitPrompt(item)"
-      >
-        {{ item }}
-      </button>
-    </div>
+      <div class="question-tutor__chips" role="group" aria-label="快捷提问">
+        <button
+          v-for="item in quickPrompts"
+          :key="item"
+          type="button"
+          class="mini-command"
+          :disabled="busy"
+          @click="submitPrompt(item)"
+        >
+          {{ item }}
+        </button>
+      </div>
 
-    <div v-if="messages.length || busy" ref="listRef" class="question-tutor__messages" aria-live="polite">
-      <div
-        v-for="msg in messages"
-        :key="msg.id"
-        class="question-tutor__msg"
-        :class="`question-tutor__msg--${msg.role}`"
-      >
-        <span class="question-tutor__role">{{ msg.role === 'user' ? '你' : 'AI 老师' }}</span>
-        <div class="question-tutor__bubble">
-          <p v-if="msg.role === 'user'">{{ msg.content }}</p>
-          <div v-else class="question-tutor__answer">
-            <template v-for="(block, bIdx) in parseTutorMarkdown(msg.content)" :key="bIdx">
-              <h4 v-if="block.kind === 'heading'" class="tutor-md-heading" :data-level="block.level">
-                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
-                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
-                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
-                  <MathText v-else :text="seg.text" :infer="mathInfer" />
-                </template>
-              </h4>
-              <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'" class="tutor-md-list">
-                <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx">
-                  <template v-for="(seg, sIdx) in itemRuns" :key="sIdx">
+      <div v-if="messages.length || busy" class="question-tutor__thread" aria-live="polite">
+        <div
+          v-for="msg in messages"
+          :key="msg.id"
+          class="question-tutor__msg"
+          :class="`question-tutor__msg--${msg.role}`"
+        >
+          <span class="question-tutor__role">{{ msg.role === 'user' ? '你' : 'AI 老师' }}</span>
+          <div class="question-tutor__bubble">
+            <p v-if="msg.role === 'user'">{{ msg.content }}</p>
+            <div v-else class="question-tutor__answer">
+              <template v-for="(block, bIdx) in parseTutorMarkdown(msg.content)" :key="bIdx">
+                <h4 v-if="block.kind === 'heading'" class="tutor-md-heading" :data-level="block.level">
+                  <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
                     <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
                     <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
                     <MathText v-else :text="seg.text" :infer="mathInfer" />
                   </template>
-                </li>
-              </component>
-              <p v-else-if="block.kind === 'paragraph'" class="tutor-md-para">
-                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
-                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
-                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
-                  <MathText v-else :text="seg.text" :infer="mathInfer" />
-                </template>
-              </p>
-              <MathText v-else :text="block.raw" :infer="mathInfer" />
-            </template>
+                </h4>
+                <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'" class="tutor-md-list">
+                  <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx">
+                    <template v-for="(seg, sIdx) in itemRuns" :key="sIdx">
+                      <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                      <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                      <MathText v-else :text="seg.text" :infer="mathInfer" />
+                    </template>
+                  </li>
+                </component>
+                <p v-else-if="block.kind === 'paragraph'" class="tutor-md-para">
+                  <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
+                    <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                    <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                    <MathText v-else :text="seg.text" :infer="mathInfer" />
+                  </template>
+                </p>
+                <MathText v-else :text="block.raw" :infer="mathInfer" />
+              </template>
+            </div>
+          </div>
+        </div>
+
+        <div v-if="busy" class="question-tutor__msg question-tutor__msg--assistant">
+          <span class="question-tutor__role">AI 老师</span>
+          <div class="question-tutor__bubble question-tutor__loading">
+            <Loader2 :size="14" class="spin" />
+            <span>{{ attachedImageCount > 0 ? '正在识图并结合题干推导…' : '正在结合题干推导思考…' }}</span>
+            <button type="button" class="mini-command" @click="abortInFlight"><Square :size="11" /> 停止</button>
           </div>
         </div>
       </div>
 
-      <div v-if="busy" class="question-tutor__msg question-tutor__msg--assistant">
-        <span class="question-tutor__role">AI 老师</span>
-        <div class="question-tutor__bubble question-tutor__loading">
-          <Loader2 :size="14" class="spin" />
-          <span>{{ attachedImageCount > 0 ? '正在识图并结合题干推导…' : '正在结合题干推导思考…' }}</span>
-          <button type="button" class="mini-command" @click="abortInFlight"><Square :size="11" /> 停止</button>
-        </div>
+      <div v-else class="question-tutor__empty muted small">
+        <p>{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
       </div>
-    </div>
 
-    <div v-else class="question-tutor__empty muted small">
-      <p>左侧看题与解析，右侧随时追问。{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
+      <p v-if="error" class="question-tutor__error error-line" role="alert">
+        <span>{{ error }}</span>
+        <button v-if="lastFailedPrompt" type="button" class="btn-ghost btn-sm" @click="retryLast">重试</button>
+      </p>
     </div>
-
-    <p v-if="error" class="question-tutor__error error-line" role="alert">
-      <span>{{ error }}</span>
-      <button v-if="lastFailedPrompt" type="button" class="btn-ghost btn-sm" @click="retryLast">重试</button>
-    </p>
 
     <form class="question-tutor__composer" @submit.prevent="submitPrompt()">
       <textarea
@@ -301,62 +312,10 @@ onBeforeUnmount(() => abortInFlight())
         <Send :size="13" /> 发送
       </button>
     </form>
-  </aside>
+  </TutorPanel>
 </template>
 
 <style scoped>
-.question-tutor {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  gap: 0.6rem;
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  padding: 0.9rem 1rem;
-}
-
-.question-tutor--sidebar {
-  position: sticky;
-  top: calc(var(--header-height, 64px) + 64px);
-  height: calc(100dvh - var(--header-height, 64px) - 166px);
-  min-height: 300px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.question-tutor--drawer {
-  position: fixed;
-  top: var(--header-height, 64px);
-  right: 0;
-  bottom: 0;
-  width: min(410px, 92vw);
-  height: calc(100dvh - var(--header-height, 64px));
-  z-index: 45;
-  border-left: 1px solid var(--line);
-  box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
-}
-
-@media (max-width: 1020px) {
-  .question-tutor--sidebar {
-    position: fixed;
-    top: var(--header-height, 64px);
-    right: 0;
-    bottom: 0;
-    width: min(400px, 92vw);
-    height: calc(100dvh - var(--header-height, 64px));
-    min-height: 0;
-    border-radius: 0;
-    border-top: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 1px solid var(--line);
-    z-index: 45;
-    box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
-  }
-}
-
 .question-tutor__head {
   flex: none;
   display: flex;
@@ -418,21 +377,19 @@ onBeforeUnmount(() => abortInFlight())
   font-weight: 500;
 }
 
-.question-tutor__stem-preview {
-  flex: none;
-  margin: 0;
-  padding: 0.45rem 0.65rem;
+.question-tutor__stem {
+  padding: .45rem .65rem;
   border-radius: 10px;
   border: 1px solid var(--line);
   background: var(--soft);
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
+  font-size: .9rem;
+  line-height: 1.55;
+  overflow-wrap: anywhere;
 }
+
+.question-tutor__stem summary { color: var(--muted); cursor: pointer; font-size: .83rem; }
+.question-tutor__stem[open] summary { margin-bottom: .5rem; }
+.question-tutor__stem p { margin: .35rem 0; white-space: pre-wrap; }
 
 .question-tutor__chips {
   flex: none;
@@ -444,11 +401,16 @@ onBeforeUnmount(() => abortInFlight())
 .question-tutor__messages {
   flex: 1;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0 .15rem .25rem 0;
+}
+
+.question-tutor__messages, .question-tutor__thread {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  padding: 0.25rem 0.15rem 0.25rem 0;
 }
 
 .question-tutor__msg {
@@ -545,8 +507,7 @@ onBeforeUnmount(() => abortInFlight())
 }
 
 .question-tutor__empty {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -588,9 +549,9 @@ onBeforeUnmount(() => abortInFlight())
   background: var(--panel-solid, #fff);
   color: var(--ink);
   font: inherit;
-  font-size: 0.87rem;
+  font-size: max(.87rem, 16px);
   line-height: 1.45;
-  resize: vertical;
+  resize: none;
   outline: none;
   box-shadow: none;
   appearance: none;

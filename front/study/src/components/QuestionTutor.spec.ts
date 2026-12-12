@@ -216,3 +216,66 @@ describe('QuizSlide tutor sidebar integration', () => {
     wrapper.unmount()
   })
 })
+
+describe('Question tutor responsive layout', () => {
+  it('keeps per-question drafts, ignores late replies and protects editor navigation keys', async () => {
+    let resolve!: (response: Response) => void
+    const pending = new Promise<Response>((done) => { resolve = done })
+    vi.stubGlobal('fetch', vi.fn(() => pending))
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    store.quizQuestions = [makeChoiceQuestion('first'), makeChoiceQuestion('second')]
+    store.uiPrefs.gradingMode = 'instant'
+    const wrapper = mount(QuizSlide, { attachTo: document.body, global: { plugins: [pinia] } })
+    try {
+      await wrapper.get('.quiz-bar .tutor-toggle-btn').trigger('click')
+      await wrapper.get('.question-tutor textarea').setValue('第一题的草稿')
+      const handle = wrapper.get('.tutor-resize')
+      const width = Number(handle.attributes('aria-valuenow'))
+      await handle.trigger('keydown', { key: 'ArrowLeft' })
+      expect(Number(handle.attributes('aria-valuenow'))).toBe(width + 20)
+      await wrapper.get('.question-tutor__chips button').trigger('click')
+      await wrapper.get('.quiz-nav button:last-child').trigger('click')
+      resolve(Response.json({ answer: '第一题的迟到回复' }))
+      await flushPromises()
+      expect(wrapper.find('.question-tutor__msg').exists()).toBe(false)
+      expect(wrapper.get<HTMLTextAreaElement>('.question-tutor textarea').element.value).toBe('')
+      await wrapper.get('.quiz-nav button:first-child').trigger('click')
+      expect(wrapper.get<HTMLTextAreaElement>('.question-tutor textarea').element.value).toBe('第一题的草稿')
+      expect(wrapper.text()).not.toContain('第一题的迟到回复')
+      for (const className of ['math-entry', 'programming-workbench']) {
+        const editor = document.createElement('section')
+        editor.className = className
+        wrapper.element.appendChild(editor)
+        editor.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight', bubbles: true }))
+        expect(store.activeQuestionIndex).toBe(0)
+      }
+      window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+      expect(store.activeQuestionIndex).toBe(1)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('shows the stem and original figures in a small viewport without including the answer', async () => {
+    vi.stubGlobal('innerWidth', 390)
+    vi.stubGlobal('innerHeight', 410)
+    const question = { ...makeChoiceQuestion(), figureAssetIds: ['fig'], explanationFigureAssetIds: ['solution'] }
+    const wrapper = mount(QuestionTutor, {
+      props: { question, open: true, revealAnswer: false, messages: [], assetUrls: { fig: 'fig.png', solution: 'solution.png' } },
+      global: { plugins: [createPinia()] },
+    })
+    try {
+      const panel = document.querySelector('.question-tutor--fullscreen')!
+      expect(panel.getAttribute('role')).toBe('dialog')
+      expect(panel.querySelector('details')?.textContent).toContain(question.stem)
+      expect(panel.querySelector('details')?.textContent).not.toContain(question.explanation)
+      expect(panel.querySelector('img')?.getAttribute('src')).toBe('fig.png')
+      expect(panel.querySelectorAll('img')).toHaveLength(1)
+      panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
+      expect(wrapper.emitted('update:open')).toEqual([[false]])
+    } finally {
+      wrapper.unmount()
+    }
+  })
+})

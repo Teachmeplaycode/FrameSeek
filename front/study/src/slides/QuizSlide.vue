@@ -47,6 +47,10 @@ const confirmSubmit = ref(false)
 const runningCode = ref(false)
 const editingAnswerImage = ref(false)
 const tutorOpen = ref(false)
+const stage = ref<HTMLElement>()
+watch(() => currentQuestion.value?.id, () => {
+  if (stage.value) stage.value.scrollTop = 0
+}, { flush: 'post' })
 const tutorHistoryByQuestion = ref<Record<string, TutorMessage[]>>({})
 const currentTutorMessages = computed(() => (currentQuestion.value ? tutorHistoryByQuestion.value[currentQuestion.value.id] ?? [] : []))
 
@@ -168,9 +172,10 @@ function instantStatusText(): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  const target = event.target as HTMLElement
-  if (locked.value || event.metaKey || event.ctrlKey || event.altKey) return
-  if (target.closest('input, textarea, select, [role="combobox"], [contenteditable="true"], .cm-editor')) return
+  if (event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (event.composedPath().some((target) => target instanceof Element && target.matches(
+    'input, textarea, select, [role="combobox"], [contenteditable], .programming-workbench, .math-entry, math-field, dialog, .question-tutor',
+  ))) return
   if (event.key === 'ArrowRight') store.nextQuestion()
   if (event.key === 'ArrowLeft') store.previousQuestion()
 }
@@ -185,69 +190,72 @@ onBeforeUnmount(() => {
 
 <template>
   <section class="quiz-page" :class="{ 'quiz-page--code': showWorkbench }">
-    <header class="quiz-bar">
-      <div class="quiz-bar__status">
-        <strong class="num">{{ store.activeQuestionIndex + 1 }}<span> / {{ total }}</span></strong>
-        <span class="muted small">已答 {{ store.answeredCount }}</span>
-        <span
-          v-if="!instantMode && (store.prefetchingCount > 0 || prefetchedCount > 0)"
-          class="quiz-bar__prefetch muted small"
-          role="status"
-        >
-          {{ store.prefetchingCount > 0 ? '后台预判中…' : `已预判 ${prefetchedCount} 题` }}
-        </span>
-      </div>
-      <QuestionNumbers v-if="numberNav" :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
-      <QuestionStrip v-else :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
-      <div class="quiz-bar__actions">
-        <div class="quiz-mode-switch" role="radiogroup" aria-label="判题方式">
-          <button
-            type="button"
-            role="radio"
-            :aria-checked="instantMode"
-            :class="{ active: instantMode }"
-            :disabled="locked"
-            title="答完一题立刻判分并查看解析"
-            @click="setGradingMode('instant')"
-          >逐题判</button>
-          <button
-            type="button"
-            role="radio"
-            :aria-checked="!instantMode"
-            :class="{ active: !instantMode }"
-            :disabled="locked"
-            title="全部做完后统一交卷，作答时后台静默预判"
-            @click="setGradingMode('submit')"
-          >交卷判</button>
+    <div class="quiz-controls">
+      <header class="quiz-bar">
+        <div class="quiz-bar__status">
+          <strong class="num">{{ store.activeQuestionIndex + 1 }}<span> / {{ total }}</span></strong>
+          <span class="muted small">已答 {{ store.answeredCount }}</span>
+          <span
+            v-if="!instantMode && (store.prefetchingCount > 0 || prefetchedCount > 0)"
+            class="quiz-bar__prefetch muted small"
+            role="status"
+          >
+            {{ store.prefetchingCount > 0 ? '后台预判中…' : `已预判 ${prefetchedCount} 题` }}
+          </span>
         </div>
-        <button
-          v-if="currentQuestion"
-          type="button"
-          class="btn-outline btn-sm tutor-toggle-btn"
-          :class="{ active: tutorOpen }"
-          :aria-pressed="tutorOpen"
-          title="在右侧打开 AI 答疑侧边栏"
-          @click="tutorOpen = !tutorOpen"
-        >
-          <MessageCircleQuestion :size="15" />
-          {{ tutorOpen ? '收起答疑' : 'AI 答疑' }}
-          <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
-        </button>
-        <button class="btn-dark" type="button" :disabled="!total || locked" @click="submit">
-          {{ store.answerReviewProgress ? `AI 判题 ${store.answerReviewProgress.completed}/${store.answerReviewProgress.total}` : store.submitting ? '判分中…' : confirmSubmit ? '确认交卷' : '交卷' }}
-        </button>
+        <QuestionNumbers v-if="numberNav" :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
+        <QuestionStrip v-else :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
+        <div class="quiz-bar__actions">
+          <div class="quiz-mode-switch" role="radiogroup" aria-label="判题方式">
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="instantMode"
+              :class="{ active: instantMode }"
+              :disabled="locked"
+              title="答完一题立刻判分并查看解析"
+              @click="setGradingMode('instant')"
+            >逐题判</button>
+            <button
+              type="button"
+              role="radio"
+              :aria-checked="!instantMode"
+              :class="{ active: !instantMode }"
+              :disabled="locked"
+              title="全部做完后统一交卷，作答时后台静默预判"
+              @click="setGradingMode('submit')"
+            >交卷判</button>
+          </div>
+          <button
+            v-if="currentQuestion"
+            type="button"
+            class="btn-outline btn-sm tutor-toggle-btn"
+            :class="{ active: tutorOpen }"
+            :aria-pressed="tutorOpen"
+            title="打开或收起 AI 答疑"
+            @mousedown.prevent
+            @click="tutorOpen = !tutorOpen"
+          >
+            <MessageCircleQuestion :size="15" />
+            {{ tutorOpen ? '收起答疑' : 'AI 答疑' }}
+            <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+          </button>
+          <button class="btn-dark" type="button" :disabled="!total || locked" @click="submit">
+            {{ store.answerReviewProgress ? `AI 判题 ${store.answerReviewProgress.completed}/${store.answerReviewProgress.total}` : store.submitting ? '判分中…' : confirmSubmit ? '确认交卷' : '交卷' }}
+          </button>
+        </div>
+      </header>
+
+      <div v-if="confirmSubmit" class="banner" role="alert">
+        还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。
+        <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
+        <button type="button" class="btn-dark btn-sm" @click="submit">仍然交卷</button>
       </div>
-    </header>
-
-    <div v-if="confirmSubmit" class="banner" role="alert">
-      还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。
-      <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
-      <button type="button" class="btn-dark btn-sm" @click="submit">仍然交卷</button>
+      <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+      <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
     </div>
-    <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
-    <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
 
-    <div class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
+    <div ref="stage" class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
       <div class="quiz-stage__main">
         <ProgrammingWorkbench
           v-if="currentQuestion && showWorkbench"
@@ -377,24 +385,23 @@ onBeforeUnmount(() => {
           <button class="btn-dark" type="button" @click="store.goTo(2)">调整练习设置</button>
         </div>
       </div>
-
-      <QuestionTutor
-        v-if="currentQuestion"
-        class="quiz-tutor-sidebar"
-        variant="sidebar"
-        :question="liveCurrentQuestion ?? currentQuestion"
-        :asset-urls="store.assetUrls"
-        :user-answer="store.answers[currentQuestion.id]"
-        :expected-answer="currentExpectedAnswer || liveCurrentQuestion?.answer"
-        :explanation="currentExplanation"
-        :status="currentInstantResult?.status"
-        :reveal-answer="Boolean(!showWorkbench && instantMode && currentInstantResult)"
-        :open="tutorOpen"
-        :messages="currentTutorMessages"
-        @update:open="tutorOpen = $event"
-        @update:messages="setTutorMessages"
-      />
     </div>
+
+    <QuestionTutor
+      v-if="currentQuestion"
+      variant="sidebar"
+      :question="liveCurrentQuestion ?? currentQuestion"
+      :asset-urls="store.assetUrls"
+      :user-answer="store.answers[currentQuestion.id]"
+      :expected-answer="currentExpectedAnswer || liveCurrentQuestion?.answer"
+      :explanation="currentExplanation"
+      :status="currentInstantResult?.status"
+      :reveal-answer="Boolean(!showWorkbench && instantMode && currentInstantResult)"
+      :open="tutorOpen"
+      :messages="currentTutorMessages"
+      @update:open="tutorOpen = $event"
+      @update:messages="setTutorMessages"
+    />
 
     <footer class="quiz-nav">
       <button class="btn-outline" type="button" :disabled="locked || store.activeQuestionIndex === 0" @click="store.previousQuestion">
@@ -411,6 +418,8 @@ onBeforeUnmount(() => {
 <style scoped>
 .quiz-bar__actions {
   display: inline-flex;
+  max-width: 100%;
+  flex-wrap: wrap;
   align-items: center;
   gap: 0.55rem;
   flex-shrink: 0;
@@ -460,29 +469,43 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 0 1px var(--study-control-edge, transparent);
 }
 
-.quiz-stage--tutor-open {
-  display: flex;
-  align-items: flex-start;
-  gap: 20px;
+.quiz-page {
+  height: calc(100dvh - var(--header-height));
+  min-height: 0;
+  display: grid;
+  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
 }
 
-.quiz-stage__main {
-  width: 100%;
+.quiz-controls {
+  grid-column: 1 / -1;
   min-width: 0;
+  max-height: 40dvh;
+  overflow: auto;
 }
 
-.quiz-stage--tutor-open .quiz-stage__main {
-  flex: 1 1 0;
+.quiz-controls .quiz-bar, .quiz-page .quiz-nav { position: static; }
+.quiz-page .quiz-nav { grid-area: 3 / 1; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.quiz-stage {
+  grid-area: 2 / 1;
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
 }
-
+.quiz-stage__main { min-width: 0; container-type: inline-size; }
 .quiz-stage__main > .quiz-card {
   width: min(820px, 100%);
   margin-inline: auto;
 }
 
-.quiz-tutor-sidebar {
-  flex: 0 0 390px;
-  width: 390px;
+@media (max-height: 520px) {
+  .quiz-controls .quiz-bar, .quiz-page .quiz-nav, .quiz-page .quiz-stage { padding-block: 6px; }
+}
+@media (max-width: 460px) {
+  .quiz-bar__actions { width: 100%; gap: 5px; justify-content: space-between; }
+  .quiz-bar__actions button { padding-inline: 8px; }
+  .quiz-bar__status { display: flex; align-items: center; gap: 8px; }
+  .quiz-mode-switch button { padding-inline: 6px; }
+  .quiz-nav .shortcut-hint { display: none; }
 }
 
 .instant-check-bar {
@@ -572,6 +595,7 @@ onBeforeUnmount(() => {
 
 .instant-feedback__actions {
   margin-left: auto;
+  flex-wrap: wrap;
   display: inline-flex;
   align-items: center;
   gap: 0.45rem;
