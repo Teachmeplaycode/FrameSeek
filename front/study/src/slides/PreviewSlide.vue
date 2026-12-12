@@ -5,6 +5,7 @@ import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
+import { needsAnswerSuggestion } from '../services/importers/answerSuggestions'
 import { explanationBlock, explanationSummary } from '../services/importers/questionExplanation'
 import { cancelExplanations, retryExplanations } from '../services/importers/bankOrganization'
 import { hasPendingWordMath, validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
@@ -14,7 +15,7 @@ import { useReviewStore } from '../stores/review'
 import StudyFilter from '../components/StudyFilter.vue'
 import type { OcrBox, ParsedQuestion } from '../types'
 
-type PreviewFilter = 'current' | 'all' | 'needs_review' | 'ignored'
+type PreviewFilter = 'current' | 'all' | 'needs_review' | 'ignored' | 'blocked'
 
 const store = useReviewStore()
 const selectedQuestionId = ref('')
@@ -40,6 +41,15 @@ async function showSourceQuestion(id: string) {
   previewFilter.value = 'all'
   await nextTick()
   selectQuestion(id, true)
+}
+
+async function toggleBlocked() {
+  missingOnly.value = false
+  selectedSourceSection.value = ''
+  previewFilter.value = previewFilter.value === 'blocked' ? 'all' : 'blocked'
+  await nextTick()
+  const first = visibleQuestions.value[0]
+  if (first) selectQuestion(first, true)
 }
 
 async function showPendingMath() {
@@ -146,12 +156,15 @@ const typeReviewText = computed(() => {
   return `AI 题型复核已完成，${review.classified}/${review.total} 题给出明确分类。`
 })
 const ocrPages = computed(() => store.currentSet?.ocr?.pages ?? [])
+const progress = computed(() => store.currentSet && explanationSummary(store.currentSet))
 const currentPageQuestions = computed(() => questions.value.filter((question) => question.visual?.pageNumber === selectedPageNumber.value))
 const questionsByStatus = computed(() => {
   let items = questions.value
 
   if (previewFilter.value === 'current' && ocrPages.value.length) {
     items = currentPageQuestions.value.filter((question) => !question.ignored)
+  } else if (previewFilter.value === 'blocked') {
+    items = progress.value?.blocked ?? []
   } else if (previewFilter.value === 'needs_review') {
     items = pendingReview.value
   } else if (previewFilter.value === 'ignored') {
@@ -192,7 +205,10 @@ const currentPositionLabel = computed(() => {
   return `${String(idx + 1).padStart(2, '0')} / ${String(visibleQuestions.value.length).padStart(2, '0')}`
 })
 
-const progress = computed(() => store.currentSet && explanationSummary(store.currentSet))
+watch(() => progress.value?.blocked.length, (count) => {
+  if (!count && previewFilter.value === 'blocked') previewFilter.value = 'all'
+})
+const canRequestSuggestion = computed(() => progress.value?.blocked.some(q => needsAnswerSuggestion(q, store.currentSet?.origin)))
 const isBackfillingAnswers = computed(() => Boolean(store.currentSet?.id && store.answerBackfillBankId === store.currentSet.id))
 
 const lowConfidenceCount = computed(() => questions.value.filter((question) => question.confidence < 0.65 && !question.ignored).length)
@@ -223,6 +239,7 @@ watch(
 
 watch(() => store.currentSet?.id, () => {
   selectedSourceSection.value = ''
+  if (previewFilter.value === 'blocked') previewFilter.value = 'all'
   formulaReport.value = null
 })
 
@@ -413,11 +430,17 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <div v-if="progress?.total && store.currentSet" class="banner" role="status">
         <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
-        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : '仍有题目缺少解析' }}</span>
+        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '仍有题目缺少解析' : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="cancelExplanations(store.currentSet.id)">暂停补写</button>
-        <button v-else-if="!store.currentSet.aiReviewDisabled && progress.done < progress.total"
-          type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">继续补写缺失解析</button>
+        <button v-else-if="!store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
+          type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">
+          {{ progress.canRetry ? '继续补写缺失解析' : '请求答案建议' }}
+        </button>
+        <button v-if="progress.blocked.length" type="button" class="btn-outline btn-sm"
+          :aria-pressed="previewFilter === 'blocked'" @click="toggleBlocked">
+          {{ previewFilter === 'blocked' ? '返回全部题目' : '查看 ' + progress.blocked.length + ' 道待核对题' }}
+        </button>
       </div>
       <p v-if="store.importing && store.aiJob" class="banner" role="status"><Loader2 :size="15" class="spin" /> {{ store.aiJob.stage }}</p>
       <p v-if="ocrProgressText" class="banner" :class="{ 'banner--error': store.currentSet?.ocr?.status === 'failed' }">{{ ocrProgressText }}</p>

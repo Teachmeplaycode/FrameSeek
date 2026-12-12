@@ -137,3 +137,17 @@ it('identifies a diagram without a usable prompt in an older bank', () => {
   expect(explanationState(missing).reason).toBe('原题条件待核对')
   expect(explanationState({ ...missing, stem: '根据图计算等待时间。' }).reason).toBe('标答缺失或待核对')
 })
+
+it('offers retries only for actionable gaps and keeps review items in the original order', () => {
+  const set = bank('done', 'missing', 'no-prompt', 'ignored')
+  const [done, missing, absent, ignored] = set.questions
+  done.explanation = '题解'
+  missing.answerNeedsReview = true
+  absent.stem = ''
+  ignored.ignored = true
+  const summary = explanationSummary(set)
+  expect(summary).toMatchObject({ done: 1, total: 3, canRetry: false })
+  expect(summary.blocked.map(q => q.id)).toEqual(['missing', 'no-prompt'])
+  missing.answerNeedsReview = false
+  expect(explanationSummary(set)).toMatchObject({ canRetry: true, blocked: [absent] })
+})

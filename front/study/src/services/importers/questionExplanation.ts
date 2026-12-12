@@ -88,15 +88,19 @@ export function explanationState(q: ParsedQuestion, origin?: ImportMode): Task {
 }
 
 export function explanationSummary(set: StudySet) {
-  const tasks = set.questions.filter(q => !q.ignored).map(q => explanationState(q, set.origin))
+  const active = set.questions.filter(q => !q.ignored)
+  const blocked: ParsedQuestion[] = []
   const counts = new Map<string, number>()
   let done = 0, failed = 0
-  for (const task of tasks) {
+  for (const question of active) {
+    const task = explanationState(question, set.origin)
+    if (task.status === 'review') blocked.push(question)
     if (task.status === 'complete') done++
     if (task.status === 'retry') failed++
     if (task.reason) counts.set(task.reason, (counts.get(task.reason) ?? 0) + 1)
   }
-  return { total: tasks.length, done, failed, reasons: [...counts].map(([key, count]) => key + ' ' + count + ' 题').join(' · ') }
+  return { total: active.length, done, failed, blocked, canRetry: active.length > done + blocked.length,
+    reasons: [...counts].map(([key, count]) => key + ' ' + count + ' 题').join(' · ') }
 }
 
 export function applyExplanation(q: ParsedQuestion, result: ExplanationResult, origin?: ImportMode) {
