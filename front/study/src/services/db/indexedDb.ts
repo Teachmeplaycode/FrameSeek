@@ -288,6 +288,23 @@ export async function updateDocxQuestionLayout(
   }, [], true)
 }
 
+/** Re-read the bank and its immutable DOCX in one transaction. Only stage images for accepted rows. */
+export async function updateSourceBank(
+  source: StudyAsset,
+  signal: AbortSignal,
+  update: (set: StudySet) => StudyAsset[] | undefined,
+) {
+  const staged: StudyAsset[] = []
+  return updateStudySetWithAssets(source.studySetId, set => {
+    if (signal.aborted || set.sourceAssetId !== source.id) return false
+    const assets = update(set)
+    if (!assets || assets.some(a => a.studySetId !== set.id || a.id === source.id)) return false
+    staged.push(...assets)
+    set.updatedAt = Date.now()
+    return true
+  }, staged, false, { source, signal })
+}
+
 /** Compare the exact question and its immutable source before writing a single local repair. */
 export async function updateSourceQuestion(
   source: StudyAsset,

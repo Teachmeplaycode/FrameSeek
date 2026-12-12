@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
+import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
@@ -31,6 +32,14 @@ const jumpInput = ref('')
 
 function checkFormulas() {
   formulaReport.value = validateQuestionBankFormulas(questions.value)
+}
+
+async function showSourceQuestion(id: string) {
+  missingOnly.value = false
+  selectedSourceSection.value = ''
+  previewFilter.value = 'all'
+  await nextTick()
+  selectQuestion(id, true)
 }
 
 async function showPendingMath() {
@@ -420,6 +429,8 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     </div>
 
+    <BankSourceRecheck v-if="store.currentSet && /\.docx$/i.test(store.currentSet.sourceFile)"
+      :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">
         <button v-if="hasOcrPreview" type="button" :class="{ active: previewFilter === 'current' }" :aria-pressed="previewFilter === 'current'" @click="previewFilter = 'current'">本页 {{ currentPageQuestions.filter((item) => !item.ignored).length }}</button>
