@@ -7,6 +7,7 @@ import { invalidateGenerated } from './questionExplanation'
 import { prepareQuestionFigureAssets } from './figureAssets'
 import { importStudyFile } from './fileImporter'
 import { buildQuestionsFromImport } from './importedQuestions'
+import { blankAnchor, legacyMatch, legacySourceChange, missingSourceKey } from './legacySourceRepair'
 import { choiceConflict, missingCondition, planSourceRepair, sameFigures, sourceCandidates, stemKey } from './sourceIntegrity'
 
 type Store = ReturnType<typeof useReviewStore>
@@ -47,10 +48,13 @@ function describe(before: ParsedQuestion, after: ParsedQuestion) {
 }
 
 // Narrow the search by stem, pre-option prefix or raw source. The shared matcher still verifies every candidate.
-function indexSource(rows: ParsedQuestion[]) {
+function indexSource(rows: ParsedQuestion[], byId: Map<string, string>) {
   const index = new Map<string, ParsedQuestion[]>()
   for (const row of rows) {
-    for (const key of ['s' + stemKey(row), 'r' + rawKey(row)]) {
+    const anchor = blankAnchor(row)
+    const keys = ['s' + stemKey(row), 'r' + rawKey(row)]
+    if (anchor) keys.push('b' + anchor)
+    for (const key of keys) {
       const group = index.get(key) ?? []
       group.push(row)
       index.set(key, group)
@@ -63,7 +67,11 @@ function indexSource(rows: ParsedQuestion[]) {
       stem += line.normalize('NFKC').replace(/\s+/g, '').replace(/_{2,}/g, '____')
       for (const item of index.get('s' + stem) ?? []) candidates.add(item)
     }
-    return sourceCandidates(q, [...candidates])
+    const anchor = blankAnchor(q)
+    if (anchor) for (const item of index.get('b' + anchor) ?? []) candidates.add(item)
+    const matches = new Set(sourceCandidates(q, [...candidates]))
+    for (const item of candidates) if (legacyMatch(q, item, byId)) matches.add(item)
+    return [...matches]
   }
 }
 
@@ -96,7 +104,7 @@ export async function inspectSourceBank(current: StudySet, signal: AbortSignal):
   const savedById = new Map(saved.questions.map(q => [q.id, q]))
   const owners = occupiedFigures(saved.questions)
   const positions = new Map(rows.map((q, i) => [q, i + 1]))
-  const match = indexSource(rows)
+  const match = indexSource(rows, byId)
   const candidates = current.questions.map(match)
   const claims = new Map<ParsedQuestion, number>()
   const ids = new Set<string>()
@@ -124,21 +132,31 @@ export async function inspectSourceBank(current: StudySet, signal: AbortSignal):
     if (questionFigureIds(row).some(id => !byId.has(id))) return warn('原图无法读取')
     const original = { ...row }
     for (const field of questionFigureFields) original[field] = row[field]?.map(id => byId.get(id)!)
-    const plan = planSourceRepair(before, original)
+    const legacy = legacySourceChange(before, original)
+    const missing = missingSourceKey(original)
+    if (missing && !legacy && !before.answer) return warn(missing + '，请人工核对')
+    const plan = legacy ? { next: legacy.next, confirm: false, figuresOnly: false } : planSourceRepair(before, original)
     if (!plan) {
       if (choiceConflict(before, original) || (before.type !== 'choice' && original.answerSource === 'source' &&
         before.answer.trim() && before.answer !== original.answer)) return warn('标答与原件冲突')
+      if ((before.type === 'blank' && !same(before.blankAnswers, original.blankAnswers)) ||
+        (before.answerNeedsReview && !original.answerNeedsReview && original.answerSource === 'source')) {
+        return warn('答案分组或待核对状态有差异，保留当前内容')
+      }
       if (stemKey(before) !== stemKey(original) || before.type !== original.type || !same(before.options, original.options) ||
         !sameFigures(before, original)) return warn('题干、题型、选项或图片有差异，保留当前内容')
       return
     }
-    if (plan.confirm || before.suggestedAnswer || before.suggestedOptions || plan.next.answerNeedsReview ||
+    if (plan.confirm || before.suggestedAnswer || before.suggestedOptions || (plan.next.answerNeedsReview && !legacy) ||
       (plan.figuresOnly && before.answer !== original.answer)) return warn('可能涉及手动编辑、待确认内容或标答冲突')
     if (unsafeFigure(plan.next, owners)) return warn('图片也被其他题使用，归属待确认')
     const after = { ...plan.next }
-    invalidateGenerated(after, true)
-    delete after.explanationTask
-    changes.push({ id: before.id, before, after, position, detail: describe(before, after) })
+    if (!legacy || before.stem !== after.stem || before.answer !== after.answer || !same(before.blankAnswers, after.blankAnswers)) {
+      invalidateGenerated(after, true)
+      delete after.explanationTask
+    } else if (after.explanationTask?.status === 'review') delete after.explanationTask
+    const detail = legacy ? legacy.detail + (before.explanation && !after.explanation ? '，清除旧 AI 解析' : '') : describe(before, after)
+    changes.push({ id: before.id, before, after, position, detail })
   })
   for (const row of rows) if (!claims.has(row)) {
     review.push({ position: '原件第 ' + positions.get(row) + ' 题', detail: '题库中未匹配，可能已合并、删除或漏导' })

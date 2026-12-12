@@ -169,3 +169,120 @@ it.each(['file', 'source', 'changed', 'cancelled', 'switched'])('prevents a stal
   }
   expect(db.put).not.toHaveBeenCalled()
 })
+
+const numbered = '填空题\n1. 前项______①及后项②______。\n答：①甲\n②乙'
+const [joined] = parseQuestions(numbered)
+const brokenBlank: ParsedQuestion = {
+  ...joined, raw: joined.raw.split('\n②')[0], stem: '前项______①及后项②______。', answer: '①甲', blankAnswers: [['①甲']],
+  answerNeedsReview: true, warnings: ['填空答案待核对：题干有 2 个空，答案有 1 组。请按空位顺序用分号分隔答案。'],
+}
+const [ordered] = parseQuestions('选择题\n2. 首项为①______，末项为②______。\nA. 甲 B. 乙\n答：①B  ②A')
+const droppedKey: ParsedQuestion = { ...ordered, id: 'dropped', answer: '', answerSource: 'missing', answerNeedsReview: true,
+  warnings: ['分空选择的题干与标答未能逐空对应，请按圈号顺序核对每空的选项。',
+    '答案与选项不匹配：本地读到的答案为「①B  ②A」。请对照原文核对。'] }
+
+function legacyFixture(before: ParsedQuestion[], originals: ParsedQuestion[]) {
+  const test = fixture(before)
+  vi.mocked(importStudyFile).mockResolvedValue({ ...imported, questions: originals })
+  return test
+}
+
+it('recovers a wrapped key and dropped ordered choice using source evidence without changing a running attempt', async () => {
+  const { store, saved, scan } = legacyFixture([brokenBlank, droppedKey], [joined, ordered])
+  store.quizQuestions = [brokenBlank, droppedKey].map(q => ({ ...q, sourceType: q.type }))
+  store.answers = { [brokenBlank.id]: ['草稿', ''], [droppedKey.id]: ['A', 'B'] }
+  const attempt = JSON.stringify([store.answers, store.quizQuestions, store.results, store.mistakes])
+  const before = JSON.stringify(saved().questions)
+  const plan = await scan()
+  expect(plan.changes.map(c => c.detail)).toEqual(['补回跨段标答，对齐圈号空位，答案组 1 → 2', '按原件圈号顺序恢复分空选择标答'])
+  expect(plan.review).toEqual([])
+  expect(db.transaction).not.toHaveBeenCalled()
+  const result = await applySourceReport(store, plan, signal)
+  expect(saved().questions[0]).toMatchObject({ id: brokenBlank.id, answer: joined.answer, raw: joined.raw, blankAnswers: [['甲'], ['乙']] })
+  expect(saved().questions[1]).toMatchObject({ id: droppedKey.id, answer: '①B  ②A', answerSource: 'source' })
+  expect(saved().questions.every(q => !q.answerNeedsReview && !q.warnings.length)).toBe(true)
+  expect(await scan()).toMatchObject({ changes: [], review: [] })
+  expect(JSON.stringify([store.answers, store.quizQuestions, store.results, store.mistakes])).toBe(attempt)
+  await applySourceReport(store, result.undo, signal)
+  expect(JSON.stringify(saved().questions)).toBe(before)
+  expect(JSON.stringify([store.answers, store.quizQuestions, store.results, store.mistakes])).toBe(attempt)
+})
+
+it('recognizes stale alignment flags after opening an old set, a single numeric series and sentence-end spacing', async () => {
+  const originals = parseQuestions('填空题\n1. 值为______①______及______②______。\n答：①甲  ②乙\n2. 序列为______。\n答：1，2，3\n3. 答案是______。  \n答：示例')
+  const old = originals.map((q, i) => ({ ...q, answerNeedsReview: true, warnings: [],
+    explanationTask: { version: 'prior', status: 'review' as const, reason: '标答缺失或待核对', attempts: 0 },
+    ...(i === 1 && { blankAnswers: [['1'], ['2'], ['3']], warnings: ['填空答案待核对：题干有 1 个空，答案有 3 组。请按空位顺序用分号分隔答案。'] }),
+    ...(i === 2 && { stem: q.stem + ' ______', warnings: ['填空答案待核对：题干有 2 个空，答案有 1 组。请按空位顺序用分号分隔答案。'] }),
+  }))
+  const { store, saved, scan } = legacyFixture(old, originals)
+  const plan = await scan()
+  expect(plan.changes.map(c => c.detail)).toEqual(['原件与 2 个空位逐一相符，解除旧版待核对标记', '答案组 3 → 1', '空位 2 → 1'])
+  await applySourceReport(store, plan, signal)
+  expect(saved().questions.every(q => !q.answerNeedsReview && !q.warnings.length && !q.explanationTask)).toBe(true)
+  expect(saved().questions[1].blankAnswers).toEqual([['1，2，3']])
+  expect((await scan()).changes).toEqual([])
+})
+
+it('keeps extra aliases, edits, unsupported flags, suggestions and human verification out of bulk changes', async () => {
+  for (const edit of [
+    { stem: '改写后的文字______①及后项②______。' }, { stem: '前项①及后项②______。' },
+    { blankAnswers: [['①甲', '手加别名']] }, { answer: '①改写', blankAnswers: [['①改写']] },
+    { answerSource: 'ai' as const }, { suggestedAnswer: '建议' }, { warnings: ['待复核题图'] },
+    { verification: { status: 'verified' as const, manuallyConfirmed: true } },
+  ]) {
+    const { scan } = legacyFixture([{ ...brokenBlank, ...edit }], [joined])
+    const report = await scan()
+    expect(report.changes).toEqual([])
+    expect(report.review.length).toBeGreaterThan(0)
+  }
+  for (const edit of [{ warnings: [] }, { options: [...ordered.options].reverse() }, { answer: 'AB' },
+    { raw: ordered.raw + '\n手动补记' }]) {
+    const { scan } = legacyFixture([{ ...droppedKey, ...edit }], [ordered])
+    expect((await scan()).changes).toEqual([])
+  }
+  expect(db.put).not.toHaveBeenCalled()
+})
+
+it('rejects competing key continuations and a second claim on the same source row', async () => {
+  const second = { ...joined, raw: joined.raw.replace('②乙', '②丙'), answer: joined.answer.replace('②乙', '②丙') }
+  const first = legacyFixture([brokenBlank], [joined, second])
+  expect(await first.scan()).toMatchObject({ changes: [], review: [{ detail: expect.stringContaining('多个候选') }] })
+  const next = legacyFixture([brokenBlank, { ...brokenBlank, id: 'copy' }], [joined])
+  expect(await next.scan()).toMatchObject({ changes: [], review: [{}, {}] })
+  expect(db.put).not.toHaveBeenCalled()
+})
+
+it('flags incomplete source keys only when applying the report and never invents an answer', async () => {
+  const [empty] = parseQuestions('选择题\n7. 题目。\nA. 甲 B. 乙\n答：')
+  const diagram: ParsedQuestion = { ...other, id: 'diagram', raw: '7', stem: '第 7 题（题目见原图）', answer: '', answerSource: 'missing',
+    answerNeedsReview: true, figureAssetIds: ['i'], warnings: ['仅题号和图，缺少题干或标答。'],
+    verification: { status: 'needs_review', issues: ['缺少题干'] } }
+  const old = [{ ...empty, answerNeedsReview: undefined },
+    { ...diagram, answerNeedsReview: undefined, verification: undefined, warnings: [], figureAssetIds: ['input'] }]
+  const { store, scan, saved } = legacyFixture(old, [empty, diagram])
+  const report = await scan()
+  expect(report.changes.map(r => r.detail)).toEqual(['原件选择题标答为空，标为待核对', '原件仅有题号和图，缺少题干或标答，标为待核对'])
+  expect(saved().questions.every(q => !q.answerNeedsReview)).toBe(true)
+  const result = await applySourceReport(store, report, signal)
+  expect(saved().questions.every(q => q.answerNeedsReview && !q.answer)).toBe(true)
+  expect(await scan()).toMatchObject({ changes: [], review: [{}, {}] })
+  await applySourceReport(store, result.undo, signal)
+  expect(saved().questions).toEqual(copy(old))
+})
+
+it('blocks applying a legacy report mid-submit and skips a late manual edit in the same report', async () => {
+  const { store, scan, saved } = legacyFixture([brokenBlank, droppedKey], [joined, ordered])
+  const plan = await scan()
+  store.submitting = true
+  await expect(applySourceReport(store, plan, signal)).rejects.toThrow('未覆盖')
+  expect(db.put).not.toHaveBeenCalled()
+  store.submitting = false
+  saved().questions[0].answer = '刚刚校正'
+  const result = await applySourceReport(store, plan, signal)
+  expect(result.applied.map(c => c.id)).toEqual([droppedKey.id])
+  expect(result.conflicts.map(c => c.id)).toEqual([brokenBlank.id])
+  await applySourceReport(store, result.undo, signal)
+  expect(saved().questions[0].answer).toBe('刚刚校正')
+  expect(saved().questions[1]).toEqual(copy(droppedKey))
+})
