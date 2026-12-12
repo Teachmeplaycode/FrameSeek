@@ -1,5 +1,6 @@
 import type { ParsedQuestion, QuestionReviewStat, QuizConfig, QuizQuestion, QuestionType } from '../../types'
 import { isVisualOnlyQuestion, visualQuestionTypeLabel } from '../questions/visualQuestion'
+import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { repairQuestionStructure } from '../questions/questionTypes'
 import { generateCloze } from './cloze'
 
@@ -42,7 +43,7 @@ export function filterQuestionPool(
   const allowedSections = config.sourceSections && new Set(config.sourceSections)
   const pool = questions.filter((question) => (
     question.enabled
-    && !question.ignored
+    && !question.ignored && !isCodeReferenceOnly(question)
     && (allowedSections
       ? allowedSections.has(practiceSectionLabel(question))
       : isVisualOnlyQuestion(question) || allowedTypes.has(question.type))
@@ -56,7 +57,7 @@ export function filterQuestionPool(
 
 export function countReviewQueue(questions: ParsedQuestion[], reviewStats: QuestionReviewStat[]): number {
   const statsByQuestion = createStatsMap(reviewStats)
-  return questions.filter((question) => question.enabled && !question.ignored && needsReview(statsByQuestion.get(question.id))).length
+  return questions.filter((question) => question.enabled && !question.ignored && !isCodeReferenceOnly(question) && needsReview(statsByQuestion.get(question.id))).length
 }
 
 function orderQuestionPool(

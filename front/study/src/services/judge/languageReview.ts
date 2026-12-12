@@ -1,5 +1,6 @@
 import type { GradedQuestion, LanguageReview, QuestionVisual } from '../../types'
 import { ruleBasedScore, isManualAssessment, usesRuleBasedScore } from '../grading/grader'
+import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { languageAnswerGroups } from '../grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
@@ -17,7 +18,7 @@ import {
 
 function hasReviewableAnswer(result: GradedQuestion): boolean {
   const { question, userAnswer } = result
-  if (inspectBlankAnswer(question)?.warning) return false
+  if (isCodeReferenceOnly(question) || inspectBlankAnswer(question)?.warning) return false
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, userAnswer)
   if (isVisualOnlyQuestion(question)) return hasMathAnswer('proof', userAnswer)
   return Array.isArray(userAnswer) ? userAnswer.some((item) => item.trim()) : Boolean(userAnswer.trim())

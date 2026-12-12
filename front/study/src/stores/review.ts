@@ -62,6 +62,7 @@ import { createManualVisualQuestion } from '../services/questions/manualVisualQu
 import { withBlankReview } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, isPracticeQuestion, needsReadingPassage, repairQuestionStructure } from '../services/questions/questionTypes'
 import { isChoiceQuestion } from '../services/questions/visualQuestion'
+import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { inspectOrderedChoice, orderedChoiceWarning } from '../services/questions/orderedChoice'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
@@ -199,7 +200,7 @@ export const useReviewStore = defineStore('review', {
       }
       const { origin, questions } = this.currentSet
       if (!this.enabledQuestions.length && questions.some((question) =>
-        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || needsReadingPassage(question, origin)))) {
+        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || isCodeReferenceOnly(question) || needsReadingPassage(question, origin)))) {
         this.goTo(1)
         return
       }
@@ -1205,7 +1206,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     recordCodeSubmission(question: QuizQuestion, submission: CodeSubmission) {
-      if (!this.quizQuestions.includes(question) || this.answers[question.id] !== submission.source || this.codeLanguageFor(question) !== submission.language) return
+      if (isCodeReferenceOnly(question) || !this.quizQuestions.includes(question) || this.answers[question.id] !== submission.source || this.codeLanguageFor(question) !== submission.language) return
       this.codeSubmissions[question.id] = submission
       this.persistQuizDraft()
     },
@@ -1324,7 +1325,7 @@ export const useReviewStore = defineStore('review', {
       if (this.submitting) return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
-      if (!question) return
+      if (!question || isCodeReferenceOnly(question)) return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
@@ -1450,6 +1451,12 @@ export const useReviewStore = defineStore('review', {
 
     async submitQuiz() {
       if (!this.currentSet || this.submitting || !this.quizQuestions.length) return
+      const incomplete = this.quizQuestions.findIndex(isCodeReferenceOnly)
+      if (incomplete >= 0) {
+        this.jumpToQuestion(incomplete)
+        this.error = '第 ' + (incomplete + 1) + ' 题的编程题面未补齐。已保留本轮作答，请补齐后再交卷。'
+        return
+      }
       const oversized = this.quizQuestions.findIndex((q) => answerTooLong(q, this.answers[q.id]))
       if (oversized >= 0) {
         this.jumpToQuestion(oversized)
@@ -1671,6 +1678,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async reviewCode(question: QuizQuestion) {
+      if (isCodeReferenceOnly(question)) throw new Error('编程题面未补齐，暂不判分')
       const source = this.answers[question.id]
       if (typeof source !== 'string' || !source.trim()) throw new Error('请先写代码')
       this.reviewingCode = question.id

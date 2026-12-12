@@ -9,6 +9,7 @@ import { needsAnswerSuggestion } from '../services/importers/answerSuggestions'
 import { explanationBlock, explanationSummary } from '../services/importers/questionExplanation'
 import { cancelExplanations, retryExplanations } from '../services/importers/bankOrganization'
 import { hasPendingWordMath, validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
+import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { needsReadingPassage } from '../services/questions/questionTypes'
 import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { useReviewStore } from '../stores/review'
@@ -134,7 +135,7 @@ const pendingMathIds = computed(() => new Set(pendingMath.value.map(q => q.id)))
 const pendingReview = computed(() => questions.value.filter((question) =>
   !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || question.suggestedType
     || question.ocrReviewState === 'needs_review' || question.verification?.status === 'needs_review'
-    || pendingMathIds.value.has(question.id) || missingPassageIds.value.has(question.id)),
+    || pendingMathIds.value.has(question.id) || missingPassageIds.value.has(question.id) || isCodeReferenceOnly(question)),
 ))
 const verificationStats = computed(() => {
   let verified = 0
@@ -142,7 +143,7 @@ const verificationStats = computed(() => {
   let needsReview = 0
   for (const q of questions.value) {
     if (q.ignored) continue
-    if (pendingMathIds.value.has(q.id)) needsReview += 1
+    if (pendingMathIds.value.has(q.id) || isCodeReferenceOnly(q)) needsReview += 1
     else if (q.verification?.status === 'verified') verified += 1
     else if (q.verification?.status === 'auto_fixed') autoFixed += 1
     else if (q.verification?.status === 'needs_review') needsReview += 1

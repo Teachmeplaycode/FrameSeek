@@ -1,4 +1,5 @@
 import type { ImportMode, ParsedQuestion } from '../../types'
+import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { canConfirmSuggestedAnswer, hasCompleteChoiceOptions, needsReadingPassage } from '../questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
@@ -13,7 +14,7 @@ export function isDiagramPlaceholder(question: ParsedQuestion) {
 export function canSuggestAnswer(question: ParsedQuestion) {
   if (question.ignored || question.answer.trim() || !question.stem.trim() || isVisualOnlyQuestion(question) || question.type === 'cloze') return false
   // The Word importer may retain an isolated diagram behind a numbered placeholder.
-  if (isDiagramPlaceholder(question)) return false
+  if (isDiagramPlaceholder(question) || isCodeReferenceOnly(question)) return false
   if (inspectBlankAnswer(question)?.groups.length) return false
   if (isChoiceQuestion(question)) return hasCompleteChoiceOptions(question.options)
   return !question.optionNeedsReview && !question.options.length

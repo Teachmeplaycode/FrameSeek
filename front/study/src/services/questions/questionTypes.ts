@@ -2,6 +2,7 @@ import { READING_WRITING_QUESTION_TYPES, type ImportMode, type ParsedQuestion, t
 import { normalizeAnswer } from '../grading/normalize'
 import { isChoiceQuestion, isVisualOnlyQuestion } from './visualQuestion'
 import { normalizeRichQuestionText } from './richTextBlocks'
+import { isCodeReferenceOnly } from './codeStatement'
 import { inspectOrderedChoice, orderedChoice } from './orderedChoice'
 import { inspectBlankAnswer, isExplicitBlankSuggestion, withBlankReview } from './blankAnswers'
 
@@ -37,12 +38,13 @@ export function needsReadingPassage(question: ParsedQuestion, origin?: ImportMod
 
 export function isPracticeQuestion(question: ParsedQuestion, origin?: ImportMode): boolean {
   const ordered = orderedChoice(question)
-  return question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
+  return !isCodeReferenceOnly(question) && question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
     && (!ordered || Boolean(ordered.labels))
     && !inspectBlankAnswer(question)?.warning && !needsReadingPassage(question, origin)
 }
 
 export function canConfirmQuestionAnswer(question: ParsedQuestion): boolean {
+  if (isCodeReferenceOnly(question)) return false
   const ordered = orderedChoice(question)
   if (ordered) return Boolean(ordered.labels)
   const answer = normalizeAnswer(question.answer).toUpperCase()
