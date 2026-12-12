@@ -19,18 +19,16 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
 from . import bank_intake
+from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_text
 from .blank_answers import (
     blank_answer_warning, count_blank_slots, normalize_blank_stem_and_answers, split_multi_blank_answers,
 )
-from .docx_import import FIGURE_INSTRUCTION, FIGURE_MARKER, bind_docx_figures, extract_docx_figures, extract_docx_text, limit_docx_figure_claims
+from .docx_import import FIGURE_INSTRUCTION, FIGURE_MARKER, bind_docx_figures, extract_docx_figures, limit_docx_figure_claims
 from .ocr_core import RUNTIME_ROOT
-from .pdf_text import extract_pdf_page_text
 from .question_type_review import QUESTION_TYPE_NAMES, classify_question, question_type_data, SYSTEM_PROMPT as TYPE_REVIEW_PROMPT, parse_type_review
 from .settings_store import SettingsStore, api_status, ollama_status, resolve_role_model, set_default_store
 from .writing_language import required_writing_language
 
-MAX_FILE_BYTES = 25 * 1024 * 1024
-TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".docx"}
 IMAGE_TYPES = {".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg", ".webp": "image/webp", ".gif": "image/gif"}
 # Office formats without a local text path: only DeepSeek's document parsing can read them.
 OFFICE_TYPES = {
@@ -1471,77 +1469,6 @@ def coerce_question_shapes(item):
     if kind == "true_false" and isinstance(item.get("answer"), str):
         item["answer"] = {"对": "√", "正确": "√", "true": "√", "T": "√", "错": "×", "错误": "×", "false": "×", "F": "×"}.get(item["answer"].strip(), item["answer"].strip())
     return item
-
-
-def extract_text(content, extension):
-    if extension == ".pdf":
-        try:
-            import fitz  # PyMuPDF ships with the full OCR requirements.
-        except ImportError as error:
-            raise ValueError("读取 PDF 文字需要安装 PyMuPDF，或改用 DeepSeek 解析版面") from error
-        with fitz.open(stream=content, filetype="pdf") as document:
-            text = "\n\n".join(extract_pdf_page_text(page) for page in document)
-        if len(text.strip()) < 80:
-            raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
-        return text
-    if extension != ".docx":
-        try:
-            return content.decode("utf-8-sig")
-        except UnicodeDecodeError as error:
-            raise ValueError("文本文件需使用 UTF-8 编码") from error
-    return extract_docx_text(content)
-
-
-ENGLISH_SECTION_PATTERN = re.compile(
-    r"^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．]\s*)?"
-    r"(?:英语题?|(?:英语\s*)?(?:词汇题?|单词拼写|完形填空|阅读理解|英汉互译|翻译题?|写作题?)|"
-    r"(?:(?:part|section)\s+[A-Z\dIVX]+[.\s:]+)?(?:vocabulary|cloze|reading comprehension|translation|writing))"
-    r"(?:\s*[（(][^）)]*[）)])?\s*[:：]?\s*$", re.I
-)
-ENGLISH_PASSAGE_SECTION = re.compile(r"阅读理解|完形填空|reading comprehension|cloze", re.I)
-ENGLISH_PASSAGE_MARKER = re.compile(r"^\s*(?:passage|text)\s+(?:\d+|[IVX]+|[A-Z])\s*[:：.]?\s*$", re.I)
-SPECIALIZED_SECTION_PATTERN = re.compile(
-    r"^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?"
-    r"(?:(?:高数|高等数学|数学)\s*)?(?:计算|运算|作图|绘图|画图|证明)题"
-    r"\s*(?:[（(][^）)]*[）)])?\s*[:：]?\s*$"
-)
-
-
-def chunk_text(text, target=6500):
-    if not text.strip():
-        raise ValueError("文件没有可读取的文字")
-    if len(text) > 400_000:
-        raise ValueError("文字超过 40 万字符，请拆分后导入")
-    # Prefer question boundaries and keep the active section for unnumbered list items.
-    chunks, current, heading = [], [], ""
-    size = 0
-    objective_section = False
-    passage_section = False
-    after_answer = False
-    lines = text.replace("\r\n", "\n").splitlines()
-    for line in lines:
-        section = (re.match(r"^\s*[一二三四五六七八九十]+[、.．]\s*(?:单项选择|多项选择|选择|填空|判断|简答|编程|计算|论述)题", line)
-                   or ENGLISH_SECTION_PATTERN.match(line) or SPECIALIZED_SECTION_PATTERN.match(line))
-        question = re.match(r"^\s*(?:\d+[.．、)]\s*[^\d]|编程题[一二三四五六七八九十\d]+)", line)
-        figure_line = bool(line.strip()) and not FIGURE_MARKER.sub("", line).strip()
-        unnumbered_question = objective_section and after_answer and line.strip() and not figure_line
-        # Keep a shared passage with its questions when crossing the soft batched-input limit.
-        boundary = section or (ENGLISH_PASSAGE_MARKER.match(line) if passage_section else question or unnumbered_question)
-        if size >= target and boundary:
-            chunks.append("\n".join(current))
-            current = [heading] if heading and not section else []
-            size = len(heading) if current else 0
-        if section:
-            heading = line
-            objective_section = bool(re.search(r"选择|填空|判断|词汇|单词拼写|vocabulary|cloze", line, flags=re.I))
-            passage_section = bool(ENGLISH_PASSAGE_SECTION.search(line))
-        if line.strip() and not figure_line:
-            after_answer = bool(re.match(r"^\s*(?:参考答案|答案|answer)\s*[:：]", line, flags=re.I))
-        current.append(line)
-        size += len(line) + 1
-    if current:
-        chunks.append("\n".join(current))
-    return chunks
 
 
 def create_ai_router(service: AiImportService):

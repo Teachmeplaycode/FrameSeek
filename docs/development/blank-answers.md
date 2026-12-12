@@ -2,6 +2,28 @@
 
 普通填空题使用 `type: "blank"`。以“栈是____，队列是____”为例，题干有两个空。如果只识别出“后进先出”，直接以答案组数为分母会让答错第二空的人拿到满分。导入和判分都必须检查题干与答案能否逐空对应。
 
+## 导入前在本机检查原稿
+
+从仓库根目录进入 `backend`，使用 Python 3.11 及以上版本。检查不会联网、打开运行数据库或修改源文件。以下命令分别打印摘要和可供脚本读取的 JSON。
+
+```sh
+cd backend
+python -m modules.study.cli inspect /path/to/题库.md
+python -m modules.study.cli inspect /path/to/题库.docx --json
+```
+
+支持 UTF-8 的 TXT、MD、Markdown（可带 BOM）、DOCX 和带文字层的 PDF。文件上限为 25 MiB，提取文字上限为 40 万字符。PDF 需要 PyMuPDF，沿用导入器的 80 字符下限，不运行 OCR。Word 插图需要 Pillow，读取不到的图片计入 `docx.missingFigures`。两个依赖都在后端的 `study` 可选依赖组中。
+
+| 报告字段 | 如何核对 |
+| --- | --- |
+| `repairCandidates` | 查看独立题号、独立标答、数字选项和答案表的候选编辑位置。行号从 1 开始，包含首尾行。Word 和 PDF 的行号对应提取文本，与页面上的行号可能不同。 |
+| `blankWarnings` | 按 `stemLine`、`answerLine` 找到题干和标答，比较空位数 `slots` 与答案组数 `answerGroups`。仅检查填空题分区内有编号、题干和标答各占一行的明确配对，跳过代码围栏和缺答案的题目。 |
+| `estimatedBatches`、`batchCharacters` | 反映修复前的分批估计。导入按约 6500 字符尝试分段，长篇阅读可以超出目标。批次数和编辑位置数都不能用来统计题数。 |
+
+例如原文依次是“填空题”“1. 栈是____，队列是____。”“答案：后进先出”，报告会提示第 2 行有两个空，第 3 行只有一组答案。核对原稿后可用分号分隔各空的答案。没有提示只表示规则没有发现疑点，仍需人工核对复杂版面、公式与答案语义。
+
+正常生成报告返回 0，包含疑点也返回 0。文件读取失败返回 1，错误写入标准错误流，带 `--json` 时为含 `error` 的对象。参数错误返回 2。
+
 ## 数据流
 
 ```mermaid
@@ -50,7 +72,7 @@ flowchart TD
 在各子项目已安装依赖的环境，从仓库根目录分别运行。
 
 ```sh
-(cd backend && python -m pytest -q tests/test_study_recall_ai_import.py tests/test_study_recall_answer_suggestions.py)
+(cd backend && python -m pytest -q tests/test_study_cli.py tests/test_study_recall_ai_import.py tests/test_study_recall_answer_suggestions.py)
 (cd front/study && npm test -- src/services/questions/questionTypes.spec.ts src/services/parser/questionParser.spec.ts src/services/grading/grader.spec.ts src/stores/review.spec.ts src/services/importers/inspectedQuestionBank.spec.ts)
 (cd front && npm run test:e2e -- e2e/study-workspace.spec.js --workers=2)
 ```
