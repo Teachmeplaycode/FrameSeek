@@ -20,6 +20,7 @@ from modules.frames import FrameJob
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 
 from . import question_agent, question_sources, question_verifier
+from .answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
 from .evidence import (MAX_SOURCES, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, VideoFrame, conversation_evidence,
                        material_evidence, read_frame_image, safe_url)
 from .question_types import (CHOICE_VARIANTS, QUESTION_TYPES, RecallQuestionType, RequestedQuestionType, choice_variant,
@@ -47,7 +48,7 @@ SYSTEM = """你是一个学习出题助手。用户消息中有出题要求和�
 "questions":[{"type":"choice","stem":"题面","options":[{"label":"A","text":"选项甲"},{"label":"B","text":"选项乙"}],"answer":"A","explanation":"解析","knowledgeIds":["k1"],"evidenceId":"E1","questionFigureEvidenceIds":[],"explanationFigureEvidenceIds":[]}]}
 题型使用 choice, true_false, blank, short, code, calculation, proof, drawing, reading, passage_cloze, vocabulary, translation, writing。choice 和 reading 的 options 至少两个，答案为选项字母（多选连续写）；reading 和 passage_cloze 要有自足的 passage。判断题答案为 √ 或 ×。填空题用 ______ 表示空位，blankAnswers 使用形如 [["答案","同义表达"]] 的分空二维数组。编程题（code）的 answer 为完整参考代码，可附 programming（{"language":"python"|"cpp","tests":[{"input":"...","expected":"...","public":true}]}）。写作和翻译题要说明作答语言。每题知识点编号只能引用本次 knowledge，evidenceId 必须使用提供的来源编号。知识点关联使用本次知识点的编号。
 计算题、证明题的题干、参考答案与解析中，数学式用行内 $...$ 或独立行 $$...$$ 标记，中文说明写在公式外，LaTeX 的反斜杠须按 JSON 字符串规则转义。
-如果用户消息包含「允许题型」，只能生成其中的题型，且这项设置优先于「本轮出题要求」中的题型描述。若用户消息包含「题型要求说明」，须按对应专业题型要求出题，并输出说明中指定的标准 type 值。single_choice 和 multiple_choice 均输出 type 为 choice 的题目，single_choice 的 answer 必须只有一个正确选项字母，multiple_choice 的 answer 至少有两个不同的正确选项字母。选择了多种题型时，有素材支持就适当分配。"""
+如果用户消息包含「允许题型」，只能生成其中的题型，且这项设置优先于「本轮出题要求」中的题型描述。若用户消息包含「题型要求说明」，须按对应专业题型要求出题，并输出说明中指定的标准 type 值。single_choice 和 multiple_choice 均输出 type 为 choice 的题目，single_choice 的 answer 必须只有一个正确选项字母，multiple_choice 的 answer 至少有两个不同的正确选项字母。选择了多种题型时，有素材支持就适当分配。""" + ANSWER_LAYOUT_GUIDANCE
 
 
 class StudyMaterial(BaseModel):
@@ -427,6 +428,7 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
         raise HTTPException(422, "部分修订题目缺少合法题型、答案、知识点或素材引用，已保留上一版")
     for row, question in zip(accepted_rows, questions):
         figures.bind_explanation(row, question)
+        apply_answer_layout(question, row.get("answerLayout"))
     new_assets = [asset for frame, asset in figures.assets.items()
                   if not accepted_figures or frame not in accepted_figures.assets]
     if accepted_figures:
