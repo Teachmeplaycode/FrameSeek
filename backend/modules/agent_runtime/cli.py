@@ -53,6 +53,8 @@ def parser():
     for command in local:
         command.add_argument("--port", help="本机服务实际端口")
         command.add_argument("--desktop-dir", type=Path, help="含 desktop-config.json 的桌面用户目录")
+    mcp = commands.add_parser("mcp", help="在标准输入输出提供只读的本机题库检查")
+    mcp.add_argument("--workspace", required=True, type=Path, help="仅授权访问此目录下的非隐藏普通文件")
     return root
 
 
@@ -99,6 +101,10 @@ def main(argv=None):
     as_json = "--json" in argv
     try:
         args = parser().parse_args([arg for arg in argv if arg != "--json"])
+        if args.command == "mcp":
+            from .mcp import serve
+            asyncio.run(serve(args.workspace, sys.stdin.buffer, sys.stdout.buffer))
+            return 0
         data, status = _run(args)
     except ClientError as exc:
         data, status = {"ok": False, "error": exc.code, "message": exc.message}, exc.exit_code

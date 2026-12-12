@@ -95,3 +95,28 @@ $data = Join-Path $env:APPDATA "帧寻 FrameSeek"
 ```
 
 测试在临时数据库中重建一次中断，启动本机 HTTP 服务并用命令行子进程恢复。导入路由、原件校验和任务状态使用真实代码，健康响应和模型回答使用测试数据。
+
+## 在编辑器中接入只读 MCP
+
+在安装了项目依赖的环境中，通过标准输入输出运行 `backend/frameseek mcp --workspace <目录>`。下例适用于采用 `mcpServers` 配置的客户端。请按实际环境替换三个绝对路径，Windows 下解释器位于 `.venv\\Scripts\\python.exe`。打包版可改用上文的应用解释器和资源文件路径。
+
+```json
+{
+  "mcpServers": {
+    "frameseek": {
+      "command": "/path/to/backend/.venv/bin/python",
+      "args": ["/path/to/backend/frameseek", "mcp", "--workspace", "/path/to/题库"]
+    }
+  }
+}
+```
+
+只授权存有待检查资料的独立普通目录。该服务不监听端口，不需要桌面端启动，不读取桌面配置、账号或数据库。只暴露 `bank.inspect`。客户程序可在指定目录内提交相对路径，如 `{"path":"高数/练习.md"}`。不接受绝对路径、上层路径、隐藏路径或软链接。目录被替换后需重新启动。诊断结果包含行号、题号和数量等摘要，编辑器拿到结果后如何处理由其自身设置决定。
+
+协议使用 UTF‑8，每行一条 JSON‑RPC 2.0 消息，单条输入上限 64 KiB，串行处理。依次发送 `initialize`、`notifications/initialized`、`tools/list` 和 `tools/call`，也支持 `ping`。关闭输入流退出。支持协商 2025-11-25、2025-06-18、2025-03-26、2024-11-05。每个请求独立获得一次只读工具调用，工具超时 25 秒。客户端可读取 `content[0].text` 的 JSON，2025-06-18 及更新版本还提供 `structuredContent`。找不到文件、无效参数和越界路径会分别返回 `not_found`、`invalid_arguments`、`permission_denied` 并标记 `isError`。未注册工具和无效协议参数通过 JSON‑RPC 错误码 -32602 拒绝。
+
+```sh
+.venv/bin/python -m pytest -q tests/test_mcp_stdio.py
+```
+
+已用本机子进程和标准输入输出管道验证握手、工具权限、正常和异常调用，并通过审计钩子检查网络连接、数据库访问及配置文件读取。尚未用真实 IDE 客户端、MCP SDK 或桌面安装包联调。
