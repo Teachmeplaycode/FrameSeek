@@ -7,6 +7,7 @@ import { inspectBlankAnswer } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer } from '../services/questions/questionTypes'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { hasPendingWordMath } from '../services/questions/formulaValidation'
+import { hasRichMarkdownBlocks } from '../services/questions/richTextBlocks'
 import { hasStudyMath } from '../services/questions/mathText'
 import MathText from './MathText.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
@@ -79,22 +80,22 @@ const blankCountBadge = computed(() => {
 const aliases = computed(() => props.question.blankAnswers?.map((group) => group.join(' | ')).join('\n') ?? '')
 const explanationLabel = computed(() => isMathQuestionType(props.question.type) ? '解析与评分要点' : '解析')
 const isMathQuestion = computed(() => isMathQuestionType(props.question.type))
-const showStemPreview = computed(() => hasStudyMath(props.question.stem, false, isMathQuestion.value))
-const showAnswerPreview = computed(() => hasStudyMath(props.question.answer, props.question.type === 'calculation', isMathQuestion.value))
-const showExplanationPreview = computed(() => hasStudyMath(props.question.explanation, false, isMathQuestion.value))
-
-function showOptionPreview(text: string): boolean {
-  return hasStudyMath(text, false, isMathQuestion.value)
+function needsPreview(text: string | undefined, mathOnly = false): boolean {
+  return Boolean(text && (hasRichMarkdownBlocks(text) || hasStudyMath(text, mathOnly, isMathQuestion.value)))
 }
 
+const showStemPreview = computed(() => needsPreview(props.question.stem))
+const showAnswerPreview = computed(() => needsPreview(props.question.answer, props.question.type === 'calculation'))
+const showExplanationPreview = computed(() => needsPreview(props.question.explanation))
+
 const editing = ref(false)
-const hasAnyFormula = computed(() =>
+const hasPreview = computed(() =>
   showStemPreview.value
   || showAnswerPreview.value
   || showExplanationPreview.value
-  || props.question.options.some((option) => showOptionPreview(option.text)),
+  || props.question.options.some((option) => needsPreview(option.text)),
 )
-const renderedMode = computed(() => hasAnyFormula.value && !editing.value)
+const renderedMode = computed(() => hasPreview.value && !editing.value)
 
 function patchText(field: 'stem' | 'passage' | 'answer' | 'explanation', event: Event) {
   const value = (event.target as HTMLTextAreaElement).value
@@ -240,7 +241,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
                 <Trash2 :size="15" />
               </button>
             </label>
-            <div v-if="showOptionPreview(option.text)" class="math-field-preview math-field-preview--option" :aria-label="`选项 ${option.label || optionIndex + 1} 公式预览`">
+            <div v-if="needsPreview(option.text)" class="math-field-preview math-field-preview--option" :aria-label="`选项 ${option.label || optionIndex + 1} 公式预览`">
               <MathText :text="option.text" :infer="isMathQuestion" />
             </div>
           </div>
@@ -331,7 +332,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         <EyeOff v-else :size="14" />
         {{ question.ignored ? '恢复题目' : '忽略题目' }}
       </button>
-      <button v-if="!visualOnly && hasAnyFormula" type="button" class="mini-command editor-toggle-btn" @click="editing = !editing">
+      <button v-if="!visualOnly && hasPreview" type="button" class="mini-command editor-toggle-btn" @click="editing = !editing">
         <Check v-if="editing" :size="14" />
         <Pencil v-else :size="14" />
         {{ editing ? '完成编辑' : '编辑' }}

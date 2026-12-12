@@ -118,6 +118,19 @@ describe('QuestionEditor math formula preview', () => {
     expect(wrapper.get('.confidence').text()).toBe('100%')
   })
 
+  it('previews code and tables without requiring a formula and keeps the source editable', async () => {
+    const stem = '读示例\n~~~~text\n  print("hello")\n答案：B\n~~~~'
+    const answer = '| 输入 | 输出 |\n| --- | --- |\n| 空 | hello |'
+    const wrapper = mount(QuestionEditor, {
+      props: { question: makeQuestion({ type: 'short', stem, answer, explanation: '' }), index: 0, canMergeNext: false },
+    })
+    expect(wrapper.get('pre code').element.textContent).toBe('  print("hello")\n答案：B')
+    expect(wrapper.get('table').text()).toContain('hello')
+    await wrapper.get('.editor-toggle-btn').trigger('click')
+    expect((wrapper.get('.question-stem-block textarea').element as HTMLTextAreaElement).value).toBe(stem)
+    expect(wrapper.find('.math-field-preview pre code').exists()).toBe(true)
+  })
+
   it('validates bank formulas for syntax errors and unbalanced dollar delimiters', () => {
     const valid = validateQuestionBankFormulas([makeQuestion()])
     expect(valid.checked).toBe(1)
