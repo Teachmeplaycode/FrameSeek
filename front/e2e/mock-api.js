@@ -230,6 +230,7 @@ export class MockApi {
     this.gate = null // when set, the next agent run waits for gate.release()
     this.heldRuns = new Map()
     this.linkError = null // when set, POST /api/link-jobs answers 422 with it
+    this.previewTitle = '' // An untitled preview keeps the platform label until import.
     this.publicDemo = false // the web demo: /api/health says public, accounts are closed
     this.member = null // { name, questions, imports } once signed in
     this.oauth = [] // sign-in providers the server offers
@@ -456,6 +457,13 @@ export class MockApi {
       this.sessions = this.sessions.filter((s) => s.summary.id !== m[1])
       return json({ ok: true })
     }
+    if (path === '/api/links/resolve' && req.method() === 'POST') {
+      // ResolvedVideo.public() only. Previewing a link must not start an import or add a session.
+      return json(video({
+        canonical_url: body.url, part: body.part ?? 1, title: this.previewTitle,
+        ocr_mode: 'server', stats: {}, tags: [], kind: 'video', image_count: 0,
+      }))
+    }
     if (path === '/api/link-jobs' && req.method() === 'POST') {
       if (this.linkError) return json(this.linkError, 422)
       const { url, session_id: sessionId, source_order: order } = body
@@ -517,6 +525,17 @@ export class MockApi {
         return json(answer)
       }
       return json({ ...this.notes, board: this.noteBoard })
+    }
+    if (path === '/api/link-jobs/job1/transcript' && req.method() === 'GET') {
+      if (this.pictures) return json({ status: 'none', message: '图集没有语音', count: 0, segments: [] })
+      const segments = [
+        '今天聊聊柚子与药物。', '先看一个常见的问题。', '画面里有两种水果。', '左边是柚子。',
+        '接下来看代谢示意图。', '这里是 CYP3A4。', '箭头表示代谢过程。', '再看这张对照表。',
+        '第一列是药物名称。', '第二列是注意事项。', '请仔细阅读药品说明书。', '有疑问可以咨询药师。',
+      ].map((text, i) => ({ start: i * 10, end: i * 10 + 8, text }))
+      segments[5].original_text = '这里是 CYP 3A4。'
+      segments[5].corrections = [{ from: 'CYP 3A4', to: 'CYP3A4', source: 'screentext_done' }]
+      return json({ status: 'done', message: `已转写 ${segments.length} 句`, count: segments.length, segments })
     }
     m = path.match(/^\/api\/link-jobs\/(\w+)\/texts$/)
     if (m) return json({ status: 'done', items: [{ index: 0, lines: ['燕麦 50 克', '牛奶 250 毫升'] }, { index: 1, lines: ['热量 320 千卡'] }].slice(0, this.frames) })

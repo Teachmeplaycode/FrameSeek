@@ -1,5 +1,5 @@
 import { test, expect } from '@playwright/test'
-import { MockApi, openBench, lectureNote } from './mock-api.js'
+import { MockApi, openBench, lectureNote, video } from './mock-api.js'
 
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
 
@@ -9,6 +9,7 @@ async function enterChat(page, setup) {
   await mock.install()
   await page.goto('/')
   await page.locator('.import-control__link').fill(LINK)
+  if (mock.previewTitle) await expect(page.getByRole('list', { name: '已添加内容' })).toContainText(mock.previewTitle)
   await page.locator('.import-control__submit').click()
   await expect(page.locator('.import-activity__source[data-status="done"]')).toBeVisible()
   await expect(page.locator('.composer__input')).toBeVisible()
@@ -34,18 +35,34 @@ test('the workbench folds out from the right edge with its tabs, and remembers w
   await expect(page.locator('.chat__toolbar, .chat__factcheck, .chat__export')).toHaveCount(0) // nothing stacked above the composer
   await handle.click()
   // 反诈 and 科普 are skills the agent runs in an answer now (e2e/skills.spec.js), not tabs.
-  await expect(page.getByRole('tab')).toHaveText(['步骤', '对照', /章节/, '笔记'])
+  await expect(page.getByRole('tab')).toHaveText(['步骤', '对照', /章节/, '转写', '笔记'])
   // arrow keys move between tabs
   await page.getByRole('tab', { name: /章节/ }).click()
   await page.getByRole('tab', { name: /章节/ }).press('ArrowRight')
-  await expect(page.getByRole('tab', { name: '笔记' })).toHaveAttribute('aria-selected', 'true')
+  const transcript = page.getByRole('tab', { name: '转写' })
+  await expect(transcript).toHaveAttribute('aria-selected', 'true')
+  await expect(transcript).toBeFocused()
+  const panel = page.getByRole('tabpanel', { name: '转写' })
+  await expect(panel.locator('.tx__count')).toHaveText('12 句')
+  await expect(panel.locator('.tx__fixed')).toHaveText('已校正 1 句')
+  const corrected = panel.locator('.tx__line[data-corrected]')
+  await expect(corrected.getByRole('button')).toHaveText('00:50')
+  await expect(corrected.locator('.tx__text')).toHaveText('这里是 CYP3A4。')
+  await expect(corrected.locator('.tx__note')).toContainText('CYP 3A4 → CYP3A4')
+  await expect(corrected.locator('.tx__original')).toHaveText('原句：这里是 CYP 3A4。')
+  await transcript.press('ArrowRight')
+  const notes = page.getByRole('tab', { name: '笔记' })
+  await expect(notes).toHaveAttribute('aria-selected', 'true')
+  await expect(notes).toBeFocused()
+  await handle.click()
+  await expect(handle).toHaveAttribute('aria-expanded', 'false')
   await page.reload()
   await page.locator('.import-control__link').fill(LINK)
   await page.locator('.import-control__submit').click()
   await expect(page.locator('.import-activity__source[data-status="done"]')).toBeVisible()
   await expect(handle).toHaveAttribute('aria-expanded', 'false')
   await handle.click()
-  await expect(page.getByRole('tab', { name: '笔记' })).toHaveAttribute('aria-selected', 'true')
+  await expect(notes).toHaveAttribute('aria-selected', 'true')
 })
 
 test('notes: generate, then open the editor; the Q&A export moved into the tab', async ({ page, context }) => {
@@ -173,7 +190,7 @@ test('frame viewer: reads the source frame and offers native-size scrolling', as
     const expectedWebGL = /^THREE\.WebGLRenderer: (A WebGL context could not be created\. Reason:  disabled by enterprise policy or commandline switch|Error creating WebGL context\.)/.test(message.text())
     if (message.type() === 'error' && !expectedWebGL) errors.push(message.text())
   })
-  await enterChat(page)
+  await enterChat(page, (mock) => { mock.previewTitle = video().title })
   await expect(page).toHaveURL(/localhost:5199/)
   await expect(page).toHaveTitle(/帧寻/)
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
