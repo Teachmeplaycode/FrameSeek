@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Check, Circle, PenLine } from 'lucide-vue-next'
+import { Check, Circle, Columns2, PenLine, Pin, PinOff, Rows2 } from 'lucide-vue-next'
 import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -47,6 +47,8 @@ watch([() => props.question.id, () => props.question.type, () => props.question.
   plan.value = answerPlan(props.question, props.figureUrls)
 })
 const conditions = computed(() => workspace.value.conditions ?? plan.value.placement)
+const pinLabel = computed(() => conditions.value === 'flow' ? '固定题面' : '取消固定')
+const layoutLabel = computed(() => conditions.value === 'top' ? '左右排列' : '上下排列')
 const table = computed(() => plan.value.table ? workspace.value.table : undefined)
 const editable = computed(() => editorValue(props.question, props.value, table.value))
 const drawAnswer = computed(() => plan.value.drawing || hasShortDrawing(props.question, props.value))
@@ -172,14 +174,17 @@ function blankIndex(part: string): number {
           <span v-if="knowledgeTitles.length" class="quiz-card__tags">
             <span v-for="title in knowledgeTitles" :key="title" class="chip chip--static">{{ title }}</span>
           </span>
-          <div v-if="plan.conditions" class="condition-controls">
-            <button type="button" class="mini-command" :aria-pressed="conditions !== 'flow'"
+          <div v-if="plan.conditions" class="condition-controls" role="group" aria-label="题面布局">
+            <button type="button" class="quiz-tool" :aria-pressed="conditions !== 'flow'" :aria-label="pinLabel" :title="pinLabel"
               @click="store.updateWorkspace(question.id, { conditions: conditions === 'flow' ? 'side' : 'flow' })">
-              {{ conditions === 'flow' ? '固定题面' : '取消固定' }}
+              <Pin v-if="conditions === 'flow'" :size="17" aria-hidden="true" />
+              <PinOff v-else :size="17" aria-hidden="true" />
             </button>
-            <button v-if="conditions !== 'flow'" type="button" class="mini-command condition-switch"
+            <button v-if="conditions !== 'flow'" type="button" class="quiz-tool condition-switch"
+              :aria-label="layoutLabel" :title="layoutLabel"
               @click="store.updateWorkspace(question.id, { conditions: conditions === 'top' ? 'side' : 'top' })">
-              {{ conditions === 'top' ? '左右排列' : '上下排列' }}
+              <Columns2 v-if="conditions === 'top'" :size="17" aria-hidden="true" />
+              <Rows2 v-else :size="17" aria-hidden="true" />
             </button>
           </div>
         </header>
@@ -327,16 +332,13 @@ function blankIndex(part: string): number {
 .cloze-context { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slot-label { margin: .9rem 0 .4rem; font-weight: 600; }
 .condition-controls {
-  color: var(--muted);
-  font-size: .82rem;
-  font-weight: 600;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
-  gap: .4rem;
+  gap: 4px;
   margin-inline-start: auto;
 }
-.condition-switch { display: none; }
+.condition-controls .condition-switch { display: none; }
 
 /* Keep the prompt and the tabs visible while each panel scrolls independently.
    With a very short stage (e.g. the keyboard open) use one continuous column. */
@@ -383,7 +385,7 @@ function blankIndex(part: string): number {
   .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
   .answer-layout--side .essay-box textarea { min-height: clamp(200px, 48dvh, 660px); }
   .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
-  .condition-switch { display: inline-flex; }
+  .condition-controls .condition-switch { display: inline-flex; }
 }
 
 .cloze-passage p {

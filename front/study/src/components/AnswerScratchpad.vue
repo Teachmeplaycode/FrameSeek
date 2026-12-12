@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
+import { ChartGantt, PencilRuler, StickyNote, Table2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import type { AnswerWorkspace } from '../types'
 import DrawingPad from './DrawingPad.vue'
@@ -9,7 +10,12 @@ const props = defineProps<{ questionId: string; defaultTool?: AnswerWorkspace['s
 const emit = defineEmits<{ busy: [value: boolean] }>()
 const store = useReviewStore()
 const workspace = computed(() => store.answerWorkspaces[props.questionId] ?? {})
-const tools = { notes: '便笺', table: '表格', timeline: '时间轴', drawing: '草图' }
+const tools = {
+  notes: { label: '便笺', icon: StickyNote },
+  table: { label: '表格', icon: Table2 },
+  timeline: { label: '时间轴', icon: ChartGantt },
+  drawing: { label: '草图', icon: PencilRuler },
+}
 const selected = computed(() => workspace.value.scratchTool ?? props.defaultTool ?? 'notes')
 const drawing = ref(false)
 
@@ -20,8 +26,11 @@ function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
 <template>
   <div class="scratchpad">
     <div class="scratchpad__tools" role="group" aria-label="草稿工具">
-      <button v-for="(label, key) in tools" :key="key" type="button" class="mini-command"
-        :aria-pressed="selected === key" :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">{{ label }}</button>
+      <button v-for="({ label, icon }, key) in tools" :key="key" type="button" class="quiz-tool"
+        :aria-label="label" :title="label" :aria-pressed="selected === key"
+        :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">
+        <component :is="icon" :size="17" aria-hidden="true" />
+      </button>
     </div>
     <AnswerGrid v-if="selected === 'table'" label="草稿表格" :model-value="workspace.scratchTable"
       :disabled="store.submitting" @update:model-value="save({ scratchTable: $event })" />
@@ -49,7 +58,8 @@ function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
 }
-.scratchpad__tools { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .85rem; }
+.scratchpad__tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: .5rem; }
+.scratchpad > .answer-grid { margin-top: 0; }
 textarea {
   display: block;
   width: 100%;

@@ -21,6 +21,7 @@ const canComplete = computed(() => props.question.type === 'short' || props.ques
 const text = computed(() => (Array.isArray(props.value) ? props.value.map((item, index) => `第${index + 1}空：${item || '（空）'}`).join('；') : props.value ?? ''))
 const canRequestCompletion = computed(() => canComplete.value && (props.question.type === 'short' || !!text.value.trim()))
 const nextLevel = computed(() => Math.min(3, hints.value.length + 1))
+const hintLabel = computed(() => hints.value.length >= 3 ? '提示已用完' : hints.value.length ? '更具体一点' : '给个提示')
 const context = computed(() => store.knowledgeContext(props.question))
 
 async function call(mode: 'hint' | 'complete') {
@@ -111,8 +112,13 @@ defineExpose({ accept, dismiss, hasSuggestion: () => Boolean(suggestion.value) }
 
     <div v-if="suggestion" class="assist-ghost" role="status">
       <p><span class="assist-ghost__typed">…{{ text.slice(-14) }}</span><mark>{{ suggestion }}</mark></p>
-      <button type="button" class="mini-command" @click="accept"><CornerDownLeft :size="13" /> 接受 <kbd>Tab</kbd></button>
-      <button type="button" class="mini-command" aria-label="忽略续写" @click="dismiss"><X :size="13" /></button>
+      <button type="button" class="quiz-tool" aria-label="接受续写" title="接受续写（Tab）" @click="accept">
+        <CornerDownLeft :size="17" aria-hidden="true" />
+      </button>
+      <button type="button" class="quiz-tool" aria-label="忽略续写" title="忽略续写（Esc）" @click="dismiss">
+        <X :size="17" aria-hidden="true" />
+      </button>
+      <small class="muted small"><kbd>Tab</kbd> 接受续写 · <kbd>Esc</kbd> 忽略</small>
     </div>
 
     <ol v-if="hints.length" class="assist-hints">
@@ -123,11 +129,21 @@ defineExpose({ accept, dismiss, hasSuggestion: () => Boolean(suggestion.value) }
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
 
     <footer>
-      <button type="button" class="mini-command" :disabled="store.submitting || Boolean(busy) || hints.length >= 3" @click="call('hint')">
-        <Lightbulb :size="13" /> {{ hints.length >= 3 ? '提示已用完' : hints.length ? '更具体一点' : '给个提示' }}
+      <button type="button" class="quiz-tool" :aria-label="hintLabel" :title="hintLabel"
+        :disabled="store.submitting || Boolean(busy) || hints.length >= 3" @click="call('hint')">
+        <Lightbulb :size="17" aria-hidden="true" />
       </button>
-      <button v-if="canComplete" type="button" class="mini-command" :disabled="store.submitting || Boolean(busy) || !canRequestCompletion" @click="call('complete')"><PenLine :size="13" /> 续写一句</button>
-      <small class="muted small">每用一次提示，本题计分 ×0.85</small>
+      <button v-if="canComplete" type="button" class="quiz-tool" aria-label="续写一句" title="续写一句"
+        :disabled="store.submitting || Boolean(busy) || !canRequestCompletion" @click="call('complete')">
+        <PenLine :size="17" aria-hidden="true" />
+      </button>
+      <small class="muted small">{{ hints.length >= 3 ? '提示已用完' : '每用一次提示，本题计分 ×0.85' }}</small>
     </footer>
   </section>
 </template>
+
+<style scoped>
+.answer-assist { min-width: 0; overflow-wrap: anywhere; }
+.answer-assist footer, .assist-ghost { gap: 4px; }
+.assist-ghost small { grid-column: 1 / -1; }
+</style>

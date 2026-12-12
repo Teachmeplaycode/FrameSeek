@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { computed } from 'vue'
+import { TableColumnsSplit, TableRowsSplit } from 'lucide-vue-next'
 import { initialGrid, type AnswerPlan } from '../services/quiz/answerLayout'
 
 const props = defineProps<{
@@ -32,8 +33,12 @@ function extend(column: boolean) {
   <section class="answer-grid" :aria-label="label">
     <header>
       <strong>{{ label }}</strong>
-      <button type="button" class="mini-command" :disabled="disabled" @click="extend(false)">加一行</button>
-      <button v-if="!timeline" type="button" class="mini-command" :disabled="disabled" @click="extend(true)">加一列</button>
+      <button type="button" class="quiz-tool" aria-label="加一行" title="加一行" :disabled="disabled" @click="extend(false)">
+        <TableRowsSplit :size="17" aria-hidden="true" />
+      </button>
+      <button v-if="!timeline" type="button" class="quiz-tool" aria-label="加一列" title="加一列" :disabled="disabled" @click="extend(true)">
+        <TableColumnsSplit :size="17" aria-hidden="true" />
+      </button>
     </header>
     <div class="answer-grid__scroller">
       <table :aria-label="label">
@@ -53,7 +58,7 @@ function extend(column: boolean) {
 
 <style scoped>
 .answer-grid { display: grid; min-width: 0; gap: .55rem; margin-block: .7rem; }
-.answer-grid > header { display: flex; align-items: center; flex-wrap: wrap; gap: .5rem; margin: 0; }
+.answer-grid > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0; }
 .answer-grid strong { font-size: .88rem; margin-right: auto; }
 .answer-grid__scroller { min-width: 0; overflow: auto; max-height: 46dvh; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
 .answer-grid table { border-collapse: collapse; width: 100%; table-layout: auto; }

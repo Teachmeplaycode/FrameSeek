@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, onBeforeUnmount, ref } from 'vue'
-import { ImagePlus, X } from 'lucide-vue-next'
+import { ImageMinus, ImagePlus, ImageUp, Loader2 } from 'lucide-vue-next'
 import type { MathQuestionType, MathResponse } from '../types'
 import { readMathPhoto } from '../services/questions/mathPhoto'
 import { isMathImage, mathResponse } from '../services/questions/mathResponse'
@@ -35,6 +35,7 @@ const photo = computed(() => boardImage.value ? '' : image.value)
 const mediaLocked = computed(() => props.disabled || uploading.value || padBusy.value)
 const notesLabel = computed(() => props.type === 'calculation' ? '计算过程' : props.type === 'proof' ? '证明过程' : '输入你的答案')
 const uploadLabel = computed(() => {
+  if (uploading.value) return '正在准备图片…'
   if (photo.value) return '更换图片'
   if (boardImage.value) return '用图片替换画图'
   return showBoard.value ? '上传作图图片' : '上传手写图片'
@@ -97,10 +98,19 @@ onBeforeUnmount(() => {
     <figure v-if="photo" class="math-photo">
       <img :src="photo" :alt="isDrawing ? '已上传的作图图片' : '已上传的手写过程'" />
     </figure>
-    <div class="math-media-toolbar">
+    <div class="math-media-toolbar" role="group" aria-label="作答图片">
       <input ref="input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="选择作答图片" :disabled="mediaLocked" hidden @change="choosePhoto" />
-      <button type="button" class="btn-outline btn-sm" :disabled="mediaLocked" @click="input?.click()"><ImagePlus :size="16" aria-hidden="true" />{{ uploading ? '正在准备图片…' : uploadLabel }}</button>
-      <button v-if="photo" type="button" class="btn-ghost btn-sm" :disabled="mediaLocked" @click="update(2, '')"><X :size="15" aria-hidden="true" />移除图片</button>
+      <button type="button" class="quiz-tool" :aria-label="uploadLabel" :title="uploadLabel"
+        :disabled="mediaLocked" @click="input?.click()">
+        <Loader2 v-if="uploading" class="spin" :size="17" aria-hidden="true" />
+        <ImageUp v-else-if="image" :size="17" aria-hidden="true" />
+        <ImagePlus v-else :size="17" aria-hidden="true" />
+      </button>
+      <button v-if="photo" type="button" class="quiz-tool" aria-label="移除图片" title="移除图片"
+        :disabled="mediaLocked" @click="update(2, '')">
+        <ImageMinus :size="17" aria-hidden="true" />
+      </button>
+      <small v-if="uploading || boardImage" class="muted small" role="status">{{ uploading ? uploadLabel : '上传图片会替换当前画图' }}</small>
     </div>
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
 
@@ -144,7 +154,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .math-answer-fields > p {
