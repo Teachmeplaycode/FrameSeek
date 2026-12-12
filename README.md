@@ -1,6 +1,6 @@
 # 帧寻 GongJ!ng? · 视频教程理解助手
 
-Windows / 本机浏览器版：双击 `start.cmd`（先安装 Python 3.12+、Node.js、uv、ffmpeg），配置入口在左下角「设置」，详见 [启动说明](docs/WINDOWS_LOCAL.md)
+Windows / 本机浏览器版：双击 `start.cmd`（先安装 Python 3.12+、Node.js 20+（含 npm）、uv、ffmpeg 和 ffprobe），配置入口在左下角「设置」，详见 [启动说明](docs/WINDOWS_LOCAL.md)
 
 **跟着教程，卡住就截图。**
 
