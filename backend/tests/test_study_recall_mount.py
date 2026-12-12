@@ -89,6 +89,39 @@ def test_recall_inherits_frameseek_settings_and_keeps_own_database_isolated(monk
     assert "LLM_API_KEY=frame-layer-rotated-key" in local_config.read_text(encoding="utf-8")
 
 
+def test_recall_clearing_its_override_follows_maas_without_copying_a_key(monkeypatch, tmp_path):
+    for key in (
+        "REVIEW_DEEPSEEK_API_KEY", "REVIEW_DEEPSEEK_BASE_URL", "REVIEW_DEEPSEEK_MODEL",
+        "LLM_API_KEY", "LLM_PRESET", "LLM_PROVIDER", "LLM_MODEL", "LLM_BASE_URL", "LLM_KEY_FILE",
+    ):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("DEEPSEEK_API_KEY", "legacy-fixture")
+    settings.write_local({"LLM_PRESET": "huawei-maas"})
+    store = SettingsStore(tmp_path / "recall.sqlite")
+    assert not store.get()["hasApiKey"]
+
+    store.save({"apiKey": "own-fixture", "baseUrl": "https://old.example/v1", "model": "old"})
+    settings.write_local({"LLM_API_KEY": "primary-fixture"})
+    assert store.get()["model"] == "old"
+    public = store.save({"apiKey": "", "visionReviewApiModel": "custom-vision"})
+    assert public["hasApiKey"] and "apiKey" not in public
+    assert public["provider"] == "openai" and public["model"] == "DeepSeek-V3"
+    assert public["baseUrl"] == "https://api.modelarts-maas.com/openai/v1"
+    with store.connect() as db:
+        assert "primary-fixture" not in db.execute("SELECT value FROM ai_settings").fetchone()[0]
+
+    settings.write_local({"LLM_API_KEY": "rotated-fixture", "LLM_MODEL": "regional-text",
+                          "LLM_BASE_URL": "https://regional.example/openai/v1/chat/completions/"})
+    inherited = store.get(secret=True)
+    assert inherited["apiKey"] == "rotated-fixture"
+    assert inherited["baseUrl"] == "https://regional.example/openai/v1"
+    assert inherited["model"] == "regional-text" and inherited["visionReviewApiModel"] == "custom-vision"
+    settings.write_local({"LLM_API_KEY": None})
+    assert not store.get()["hasApiKey"]
+    settings.write_local({"LLM_PRESET": "deepseek", "LLM_BASE_URL": None, "LLM_MODEL": None})
+    assert store.get(secret=True)["apiKey"] == "legacy-fixture"
+
+
 def test_recall_inherits_frameseek_ollama_url_and_model_from_local_llm_config(monkeypatch, tmp_path):
     for key in (
         "REVIEW_DEEPSEEK_API_KEY", "REVIEW_DEEPSEEK_BASE_URL", "REVIEW_DEEPSEEK_MODEL",

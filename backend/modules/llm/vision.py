@@ -12,6 +12,7 @@ import os
 from pathlib import Path
 import threading
 
+from ..llm_protocol import configured_vision_mode
 from .client import LLMError, Usage
 
 IMAGE_BATCH_SIZE = 6
@@ -251,7 +252,7 @@ def answer_client(env: dict[str, str] | None = None):
 
     env = settings() if env is None else env
     text = create_client(LLMConfig.from_env(env, prefix="LLM"))
-    mode = env.get("VISION_MODE", "same").strip().lower()
+    mode = configured_vision_mode(env)
     if mode == "off":
         return VisionRouter(text, None)
     if mode == "separate":

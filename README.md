@@ -1,6 +1,6 @@
 # 帧寻 GongJ!ng? · 视频教程理解助手
 
-Windows / 本机浏览器版：双击 `start.cmd`（先安装 Python、Node.js、uv、ffmpeg），配置入口在首页右上角「设置」，详见 [启动说明](docs/WINDOWS_LOCAL.md)
+Windows / 本机浏览器版：双击 `start.cmd`（先安装 Python 3.12+、Node.js、uv、ffmpeg），配置入口在左下角「设置」，详见 [启动说明](docs/WINDOWS_LOCAL.md)
 
 **跟着教程，卡住就截图。**
 
@@ -90,7 +90,7 @@ DEEPSEEK_API_KEY=替换为你的密钥
 
 | | macOS 默认 | Linux 默认 | 手工切换 |
 | --- | --- | --- | --- |
-| 语音转写 | 已就绪的 Qwen3-ASR（MLX），或 mlx-whisper | 已就绪的 Qwen3-ASR（CPU），或 faster-whisper（CPU int8） | 在「模型与 API → 语音转写」选择本机或云端后端。[安装与配置](backend/README.md#本机-qwen3-asr) |
+| 语音转写 | 已就绪的 Qwen3-ASR（MLX），或 mlx-whisper | 已就绪的 Qwen3-ASR（CPU），或 faster-whisper（CPU int8） | 在左下角「设置 → 云端 API → 语音转写 (ASR)」或「用途分配」选择本机或云端后端。[安装与配置](backend/README.md#本机-qwen3-asr) |
 | 画面文字 | macOS Vision | RapidOCR ONNX | `OCR_BACKEND=vision` / `rapidocr` |
 
 - Apple Silicon macOS 上，mlx-whisper 与 Vision 依赖按平台标记安装。
@@ -111,7 +111,7 @@ DEEPSEEK_API_KEY=替换为你的密钥
 
 `.env` 已被 Git 忽略。问答限制、计费和语音转写支持 `backend/.env` 与 `backend/.env.local`。后者优先于同名文件配置，进程环境变量优先于两者。修改 `.env.local` 后，下一次问答或转写会重新读取。公网模式、访客和会员权限、数据目录等由启动进程的环境变量控制，具体见[后端配置说明](backend/README.md#配置来源)。
 
-平台登录（B 站、腾讯元宝）不用手动复制 Cookie：点页面右上角「账号」→「扫码登录」，用对应的 App 扫码确认即可。登录结果保存在 `backend/.env.accounts`（同样被 git 忽略、只有本机用户可读），优先于 `.env` 里的同名项；页面上只显示是否登录、账号名和到期日，不显示 Cookie 本身。单独存一个文件是因为 `dev.sh` 会在 `.env` 变化时重启后端，正在进行的回答会被打断。
+平台登录（B 站、腾讯元宝）不用手动复制 Cookie：点左下角「设置 → 平台账号」→「扫码登录」，用对应的 App 扫码确认即可。登录结果保存在 `backend/.env.accounts`（同样被 git 忽略、只有本机用户可读），优先于 `.env` 里的同名项；页面上只显示是否登录、账号名和到期日，不显示 Cookie 本身。单独存一个文件是因为 `dev.sh` 会在 `.env` 变化时重启后端，正在进行的回答会被打断。
 
 | 配置 | 必需 | 作用 |
 | --- | --- | --- |
@@ -119,8 +119,8 @@ DEEPSEEK_API_KEY=替换为你的密钥
 | `LLM_PROVIDER=ollama` | 二选一 | 改用本机 Ollama 做问答（默认 `qwen3.5:9b`），不需要 key，但慢得多 |
 | `TAVILY_API_KEY` | 可选 | 联网搜索备用（首选是 DeepSeek 搜索，用同一个 `DEEPSEEK_API_KEY`），每月 1000 次免费；都没有时退到免费的 ddgs |
 | `OPENALEX_API_KEY` | 建议 | 论文检索；不带 key 每天约 100 次，带免费 key 约 1000 次 |
-| `YUANBAO_COOKIE` | 视频号需要 | 腾讯元宝登录态 `hy_user=…; hy_token=…`，用来解析视频号链接；会过期。**可以直接在页面右上角「账号」里用微信扫码登录** |
-| `BILIBILI_COOKIE` | 可选 | B 站登录态（`SESSDATA=…`），用来读更多评论；不配置时 B 站只给前 3 条热门评论，弹幕不需要登录。**可以在「账号」里用 B 站 App 扫码登录** |
+| `YUANBAO_COOKIE` | 视频号需要 | 腾讯元宝登录态 `hy_user=…; hy_token=…`，用来解析视频号链接；会过期。**可以直接在左下角「设置 → 平台账号」里用微信扫码登录** |
+| `BILIBILI_COOKIE` | 可选 | B 站登录态（`SESSDATA=…`），用来读更多评论；不配置时 B 站只给前 3 条热门评论，弹幕不需要登录。**可以在左下角「设置 → 平台账号」里用 B 站 App 扫码登录** |
 | `ALCEDO_BIN` / `ALCEDO_URL` | 可选 | 额外平台解析：本地 alcedo 可执行文件或 `alcedo serve` 地址；可运行 `./scripts/install-alcedo.sh` 安装 |
 | `SCREENTEXT` | 可选 | 画面文字识别（每秒一帧读出字幕和画面上的字，默认开启）；`SCREENTEXT=off` 关闭。后端见上方"两个平台的识别后端" |
 | `BROWSER` | 可选 | 浏览器操作（Playwright 无头 Chromium，默认开启，跟"联网"开关走）；第一次要下载浏览器：`cd backend && uv run playwright install --only-shell chromium`；`BROWSER=off` 关闭 |
@@ -132,10 +132,12 @@ DEEPSEEK_API_KEY=替换为你的密钥
 ## 目录
 
 ```
-dev.sh            一键检查与启动
+dev.sh            macOS / Linux 开发环境一键检查与启动
+start.py          跨平台本机浏览器版启动器（Windows 可直接双击 start.cmd）
 backend/          FastAPI 后端：链接解析、抽帧、语音转写、问答与工具调用、决策模块、会话存储
   README.md       后端说明：接口、每个模块的做法与实测结果、全部配置项
 front/            React + Vite 前端：导入、对话、时间轴、工作台、笔记、节点画布
+desktop/          Electron 桌面端封装（macOS / Windows 安装包）
 docs/
   media/          README 的演示视频与功能 GIF（来源见 docs/media/README.md）
   screenshots/    较早版本的界面截图
@@ -171,6 +173,8 @@ cd backend && uv run python scripts/log_stats.py      # 最近 7 天的使用统
 
 ## 部署与更多文档
 
+- [本机浏览器版](docs/WINDOWS_LOCAL.md)：Windows / macOS / Linux 本机启动、环境准备与配置优先级。
+- [桌面端说明](desktop/README.md)：Electron 桌面应用本地调试与安装包构建。
 - [后端说明](backend/README.md)：API、模块实现、模型和解析配置。
 - [华为云部署](deploy/huawei/README.md)：openEuler / aarch64 环境准备与识别依赖。
 - [容器部署](deploy/linyi/README.md)：服务部署与运行配置。

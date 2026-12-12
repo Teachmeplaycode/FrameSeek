@@ -5,6 +5,7 @@ from collections.abc import AsyncIterator
 from contextlib import aclosing
 
 from .. import log
+from ..llm_protocol import configured_vision_mode, maas_text_only
 from .client import (
     ChatClient,
     LLMConfig,
@@ -50,9 +51,11 @@ def effective_target(env: dict[str, str], task: str = "chat") -> str:
     """Resolve the effective execution target ('cloud', 'local', or 'off' for vision) for a task."""
     if task == "vision":
         route = env.get("ROUTE_VISION", "auto").strip().lower()
+        if route == "cloud" and not _has_separate_cloud_vision(env) and maas_text_only(_cloud_env(env)):
+            return "off"
         if route in {"cloud", "local"}:
             return route
-        mode = env.get("VISION_MODE", "same").strip().lower()
+        mode = configured_vision_mode(env)
         if mode == "off":
             return "off"
         if mode == "separate":
@@ -113,10 +116,15 @@ def _cloud_text_client(env: dict[str, str]) -> ChatClient | OllamaClient:
     return create_client(LLMConfig.from_env(_cloud_env(env), prefix="LLM"))
 
 
+def _has_separate_cloud_vision(env: dict[str, str]) -> bool:
+    return configured_vision_mode(env) == "separate" and env.get("VISION_PROVIDER", "openai").strip().lower() != "ollama"
+
+
 def _cloud_vision_client(env: dict[str, str]) -> ChatClient | OllamaClient:
-    mode = env.get("VISION_MODE", "same").strip().lower()
-    if mode == "separate" and env.get("VISION_PROVIDER", "openai").strip().lower() != "ollama":
+    if _has_separate_cloud_vision(env):
         return create_client(LLMConfig.from_env(env, prefix="VISION"))
+    if maas_text_only(_cloud_env(env)):
+        raise LLMError("no_vision_model", "请为华为云配置独立视觉模型")
     return _cloud_text_client(env)
 
 
@@ -222,10 +230,9 @@ def client_for_task(env: dict[str, str], task: str = "chat"):
         return VisionRouter(text_client, None)
 
     if target_vision == target_text:
-        if (
-            vision_route == "auto"
-            and env.get("VISION_MODE", "same").strip().lower() == "separate"
-        ):
+        # Pinning vision to cloud still selects the configured cloud vision model.
+        if ((vision_route == "auto" and configured_vision_mode(env) == "separate")
+                or (vision_route == "cloud" and _has_separate_cloud_vision(env))):
             return VisionRouter(text_client, create_client(LLMConfig.from_env(env, prefix="VISION")))
         return text_client
 

@@ -55,12 +55,14 @@ def _frameseek_fallback() -> dict:
     ollama_model = env.get("OLLAMA_MODEL", "").strip()
     if ollama_model and MODEL_PATTERN.match(ollama_model) and "ollamaModel" not in out:
         out["ollamaModel"] = ollama_model
-    api_key = env.get("LLM_API_KEY", "").strip() or env.get("DEEPSEEK_API_KEY", "").strip()
+    preset = preset_name(env)
+    api_key = env.get("LLM_API_KEY", "").strip()
+    if not api_key and preset == "deepseek":
+        api_key = env.get("DEEPSEEK_API_KEY", "").strip()
     if not api_key:
         if is_ollama_primary:
             out["generator"] = "ollama"
         return out
-    preset = preset_name(env)
     preset_url, preset_model = PRESETS.get(preset, ("", "", ""))[1:3]
     base_url = (env.get("LLM_BASE_URL", "").strip() or preset_url or "https://api.deepseek.com").rstrip("/")
     if base_url.endswith("/chat/completions"):

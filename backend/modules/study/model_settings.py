@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from ..llm import ChatClient, LLMConfig, LLMError, OllamaClient, create_client
 from ..llm.client import OLLAMA_FIRST_TOKEN_TIMEOUT, OLLAMA_MODEL
-from ..llm_protocol import PRESETS, endpoint_parts, preset_name
+from ..llm_protocol import DEFAULT_MODEL_PRESETS, configured_vision_mode, endpoint_parts, preset_model, preset_name
 from .recall_mount import configure_runtime
 
 
@@ -87,13 +87,13 @@ def model_options(data_root: Path, frame_env: dict[str, str]) -> dict:
         if not raw_name:
             if frame_env.get("LLM_PROVIDER", "").strip().lower() == "ollama":
                 raw_name = OLLAMA_MODEL
-            elif preset_name(frame_env) in ("qwen", "deepseek"):
-                raw_name = PRESETS[preset_name(frame_env)][2]
+            elif (preset := preset_name(frame_env)) in DEFAULT_MODEL_PRESETS:
+                raw_name = preset_model(preset)
         name = model_name(raw_name, frame_env.get("LLM_API_KEY") or frame_env.get("DEEPSEEK_API_KEY", ""))
         models = [{"id": "frameseek", "label": "帧寻默认模型", "model": name, "configured": False}]
     else:
         configured = True
-        vision_mode = frame_env.get("VISION_MODE", "same").strip().lower()
+        vision_mode = configured_vision_mode(frame_env)
         if vision_mode == "separate":
             try:
                 LLMConfig.from_env(frame_env, prefix="VISION")

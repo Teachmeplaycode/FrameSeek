@@ -4,6 +4,9 @@ import { test, expect } from '@playwright/test'
 import { MockApi, openSettings } from './mock-api.js'
 
 const RAIL_SETTINGS_TRIGGER = '.workspace-rail__settings'
+const RECALL_SETTINGS = '/api/study/recall/api/ai/settings'
+const HUAWEI_PROVIDER = '华为云 ModelArts Studio（MaaS）'
+const HUAWEI_SPLIT = 'DeepSeek-V3 文本 + Qwen2.5-VL 视觉（复用密钥）'
 
 async function start(page) {
   await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
@@ -457,4 +460,123 @@ test('千问 AI 平台支持一键切换 DeepSeek 文本与 Qwen3-VL 视觉并�
     VISION_MODEL: 'qwen3-vl-plus',
     VISION_REUSE_KEY: 'on',
   })
+})
+
+test('华为云 ModelArts Studio（MaaS）预设支持快捷配置、测试连接并持久化保存', async ({ page }) => {
+  const mock = await start(page)
+  await openSettings(page)
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  const text = dialog.getByRole('region', { name: '文本模型' })
+  await text.getByRole('button', { name: HUAWEI_PROVIDER, exact: true }).click()
+  await expect(text.locator('#set-LLM_BASE_URL')).toHaveValue('https://api.modelarts-maas.com/openai/v1')
+  await expect(text.locator('#set-LLM_MODEL')).toHaveValue('DeepSeek-V3')
+  const suite = dialog.getByRole('region', { name: '华为云 MaaS 快捷配置' })
+  await expect(suite).toBeVisible()
+  await suite.getByRole('button', { name: HUAWEI_SPLIT, exact: true }).click()
+  const vision = dialog.getByRole('region', { name: '视觉模型' })
+  await expect(vision.locator('#set-VISION_MODE')).toHaveValue('separate')
+  await expect(vision.locator('#set-VISION_MODEL')).toHaveValue('Qwen2.5-VL-72B-Instruct')
+  await expect(vision.locator('#set-VISION_REUSE_KEY')).toHaveValue('on')
+  await dialog.locator('#set-LLM_API_KEY').fill('test-maas-key')
+  await text.getByRole('button', { name: '测试连接' }).click()
+  await expect(text.getByLabel('文本模型测试结果')).toContainText('连接正常')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog.locator('.settings-saved')).toBeVisible()
+  const save = mock.requests.find((entry) => entry.method === 'PUT' && entry.path === '/api/settings')
+  expect(save.body.values).toMatchObject({
+    LLM_PROVIDER: 'openai',
+    LLM_PRESET: 'huawei-maas',
+    LLM_BASE_URL: 'https://api.modelarts-maas.com/openai/v1',
+    LLM_MODEL: 'DeepSeek-V3',
+    LLM_API_KEY: 'test-maas-key',
+    VISION_MODE: 'separate',
+    VISION_PRESET: 'huawei-maas',
+    VISION_MODEL: 'Qwen2.5-VL-72B-Instruct',
+    VISION_REUSE_KEY: 'on',
+  })
+})
+
+test('华为云 MaaS 的纯文本组合关闭视觉，切换双模型保留区域地址并同步学习工作台', async ({ page }) => {
+  const mock = await start(page)
+  await openSettings(page)
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  const text = dialog.getByRole('region', { name: '文本模型' })
+  const mode = dialog.locator('#set-VISION_MODE')
+  const suite = dialog.getByRole('region', { name: '华为云 MaaS 快捷配置' })
+  const textOnly = suite.getByRole('button', { name: /^DeepSeek-V3 文本（/ })
+  await expect(mode).toHaveValue('same')
+  await text.getByRole('button', { name: HUAWEI_PROVIDER, exact: true }).click()
+  await expect(mode).toHaveValue('off')
+  await expect(textOnly).toHaveAttribute('aria-pressed', 'true')
+  if (process.env.SETTINGS_QA_DIR) {
+    await dialog.screenshot({
+      path: join(process.env.SETTINGS_QA_DIR, 'settings-huawei-preset.png'),
+      mask: [dialog.locator('input, select')], maskColor: '#d8dee5',
+    })
+  }
+
+  await dialog.locator('details.settings-drawer > summary', { hasText: '独立视觉模型' }).click()
+  await mode.selectOption('separate')
+  const vision = dialog.getByRole('region', { name: '视觉模型' })
+  await vision.getByRole('button', { name: HUAWEI_PROVIDER, exact: true }).click()
+  await expect(vision.locator('#set-VISION_MODEL')).toHaveValue('Qwen2.5-VL-72B-Instruct')
+  const root = 'https://region.example.test/openai/v1'
+  const textUrl = text.locator('#set-LLM_BASE_URL')
+  const visionUrl = vision.locator('#set-VISION_BASE_URL')
+  await textUrl.fill(root)
+  await textOnly.click()
+  await expect(mode).toHaveValue('off')
+  await expect(textUrl).toHaveValue(root)
+  await suite.getByRole('button', { name: HUAWEI_SPLIT, exact: true }).click()
+  await expect(mode).toHaveValue('separate')
+  await expect(textUrl).toHaveValue(root)
+  await expect(visionUrl).toHaveValue(root)
+  await expect(vision.locator('#set-VISION_REUSE_KEY')).toHaveValue('on')
+
+  // Recall appends /chat/completions itself. It needs the root returned by the main settings PUT.
+  await textUrl.fill(`${root}/chat/completions`)
+  await text.locator('#set-LLM_API_KEY').fill('test-regional-maas-key')
+  await dialog.getByRole('button', { name: '保存', exact: true }).click()
+  await expect(dialog.locator('.settings-saved')).toBeVisible()
+  await expect(textUrl).toHaveValue(root)
+  await expect(visionUrl).toHaveValue(root)
+  const recall = mock.requests.find((r) => r.method === 'PUT' && r.path === RECALL_SETTINGS)
+  expect(recall.body).toMatchObject({
+    provider: 'openai', baseUrl: root, model: 'DeepSeek-V3', apiKey: '',
+    visionReviewApiModel: 'Qwen2.5-VL-72B-Instruct',
+  })
+  expect(JSON.stringify(recall.body)).not.toContain('test-regional-maas-key')
+  await page.reload()
+  await expect(textUrl).toHaveValue(root)
+  await expect(visionUrl).toHaveValue(root)
+  await expect(vision.locator('#set-VISION_MODEL')).toHaveValue('Qwen2.5-VL-72B-Instruct')
+})
+
+test('华为云 MaaS 同步学习工作台返回 503 时提示失败，主设置仍然可用', async ({ page }) => {
+  const mock = await start(page)
+  mock.recallSettingsError = '模拟服务暂不可用'
+  await openSettings(page)
+  const dialog = page.getByRole('dialog', { name: '设置', exact: true })
+  const text = dialog.getByRole('region', { name: '文本模型' })
+  const save = dialog.getByRole('button', { name: '保存', exact: true })
+  await text.getByRole('button', { name: HUAWEI_PROVIDER, exact: true }).click()
+  await text.locator('#set-LLM_API_KEY').fill('test-maas-sync-failure')
+  await save.click()
+  await expect(dialog.getByRole('alert')).toContainText('学习工作台同步失败')
+  await expect(dialog).not.toContainText('已同步更新')
+  expect(mock.requests.filter((r) => r.method === 'PUT' && r.path === RECALL_SETTINGS)).toHaveLength(1)
+  expect(mock.recallSettings.model).toBe('deepseek-flash')
+  await expect(save).toBeEnabled()
+  await save.click()
+  await expect(dialog.locator('.settings-saved')).toBeVisible()
+  expect(mock.recallSettings.model).toBe('DeepSeek-V3')
+  expect(mock.requests.filter((r) => r.method === 'PUT' && r.path === RECALL_SETTINGS)).toHaveLength(2)
+  await page.reload()
+  await expect(text.locator('#set-LLM_MODEL')).toHaveValue('DeepSeek-V3')
+  await expect(text.locator('#set-LLM_API_KEY')).toHaveAttribute('placeholder', /已配置/)
+  await expect(dialog.locator('#set-VISION_MODE')).toHaveValue('off')
+  await text.locator('#set-LLM_MODEL').fill('test-recovered-model')
+  await save.click()
+  await expect(dialog.locator('.settings-saved')).toBeVisible()
+  expect(mock.recallSettings.model).toBe('test-recovered-model')
 })

@@ -2,6 +2,7 @@ import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef,
 import { captureWindowOrigin, useWindowMotion } from '../lib/window-motion'
 import { THEME_LABEL } from '../lib/theme'
 import { apiUrl, getSettings, probeModel, saveSettings } from '../api/client'
+import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSettings'
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
@@ -283,6 +284,7 @@ export default function SettingsPage({
   const [probing, setProbing] = useState('')
   const [ollamaDot, setOllamaDot] = useState('unknown')
   const probeRequest = useRef(null)
+  const pendingRecall = useRef(new Set())
 
   const alive = useRef(true)
   const [loading, setLoading] = useState(true)
@@ -333,27 +335,28 @@ export default function SettingsPage({
   const modelFields = groups.find((group) => group.id === 'model')?.fields || []
   const routingGroup = groups.find((group) => group.id === 'routing')
   const visionModeField = modelFields.find((field) => field.name === 'VISION_MODE')
-  const visionMode = form.VISION_MODE || visionModeField?.default || 'same'
+  const visionMode = effectiveVisionMode(form, modelService('LLM', form, modelFields).profile)
   const asrFields = modelFields.filter(isAsrField)
   const asrBackend = form.ASR_BACKEND || asrFields.find((f) => f.name === 'ASR_BACKEND')?.default || 'auto'
   const searchFields = modelFields.filter((field) => !/^(LLM|VISION)_/.test(field.name) && !field.internal && !isAsrField(field))
 
   const clearProbe = () => { setDiagnostics({}); setSaved(false) }
-  const updateConnection = (prefix, updates) => {
+  const onBatchFields = (updates) => {
     const next = { ...form, ...updates }
-    if (modelService(prefix, form, modelFields, values).origin !== modelService(prefix, next, modelFields, values).origin) {
-      setSecrets((old) => ({ ...old, [`${prefix}_API_KEY`]: '', [`${prefix}_EXTRA_HEADERS`]: '' }))
+    const reset = {}
+    for (const prefix of ['LLM', 'VISION']) {
+      if (modelService(prefix, form, modelFields, values).origin !== modelService(prefix, next, modelFields, values).origin) {
+        reset[`${prefix}_API_KEY`] = ''
+        reset[`${prefix}_EXTRA_HEADERS`] = ''
+      }
     }
+    if (Object.keys(reset).length) setSecrets((old) => ({ ...old, ...reset }))
     setForm(next)
-    clearProbe()
-  }
-  const onBatchFields = (patch) => {
-    setForm((old) => ({ ...old, ...patch }))
     clearProbe()
   }
   const onField = (name, value) => {
     if (/^(LLM|VISION)_(PROVIDER|PRESET|BASE_URL)$/.test(name)) {
-      updateConnection(name.split('_')[0], { [name]: value })
+      onBatchFields({ [name]: value })
       return
     }
     setForm((old) => ({ ...old, [name]: value }))
@@ -368,7 +371,8 @@ export default function SettingsPage({
   const chooseProvider = (prefix, service, id) => {
     const native = id === 'ollama'
     const profile = native ? OLLAMA_PROFILE : service.preset?.presets?.[id]
-    updateConnection(prefix, {
+    onBatchFields({
+      ...(prefix === 'LLM' && id === 'huawei-maas' && visionMode === 'same' ? { VISION_MODE: 'off' } : {}),
       ...(service.provider ? { [service.provider.name]: native ? 'ollama' : 'openai' } : {}),
       ...(!native && service.preset ? { [service.preset.name]: id } : {}),
       [`${prefix}_BASE_URL`]: profile?.url || '',
@@ -428,58 +432,23 @@ export default function SettingsPage({
     }
   }
 
-  const syncRecallSettings = (changed, clear) => {
-    if (publicDemo) return
-    const llmFields = ['LLM_PROVIDER', 'LLM_PRESET', 'LLM_BASE_URL', 'LLM_MODEL', 'LLM_API_KEY', 'VISION_MODE', 'VISION_MODEL', 'LOCAL_LLM_MODEL', 'ROUTE_QUIZ']
-    const touched = llmFields.some((key) => Object.hasOwn(changed, key)) || clear.includes('LLM_API_KEY')
-    if (!touched) return
-    const nextProvider = (form.LLM_PROVIDER || values.LLM_PROVIDER?.value || 'openai').toLowerCase()
-    const nextPreset = (form.LLM_PRESET || values.LLM_PRESET?.value || 'qwen').toLowerCase()
-    const nextBaseUrl = (changed.LLM_BASE_URL ?? form.LLM_BASE_URL ?? values.LLM_BASE_URL?.value ?? (nextPreset === 'qwen' ? QWEN_BASE_URL : '')).trim()
-    const nextModel = (changed.LLM_MODEL ?? form.LLM_MODEL ?? values.LLM_MODEL?.value ?? (nextPreset === 'qwen' ? QWEN_VISION_MODEL : '')).trim()
-    const nextLocalModel = (changed.LOCAL_LLM_MODEL ?? form.LOCAL_LLM_MODEL ?? values.LOCAL_LLM_MODEL?.value ?? '').trim()
-
-    fetch(apiUrl('/api/study/recall/api/ai/settings'))
-      .then((res) => (res.ok ? res.json() : null))
-      .then((current) => {
-        if (!current) return null
-        const patch = { ...current }
-        if (nextProvider !== 'ollama') {
-          if (Object.hasOwn(changed, 'LLM_PRESET') || Object.hasOwn(changed, 'LLM_PROVIDER') || Object.hasOwn(changed, 'LLM_BASE_URL') || Object.hasOwn(changed, 'LLM_API_KEY')) {
-            patch.provider = nextPreset === 'deepseek' || nextBaseUrl.includes('deepseek.com') ? 'deepseek' : 'openai'
-            if (nextBaseUrl) patch.baseUrl = nextBaseUrl
-          }
-          if (nextModel && (Object.hasOwn(changed, 'LLM_MODEL') || Object.hasOwn(changed, 'LLM_PRESET') || Object.hasOwn(changed, 'LLM_API_KEY'))) {
-            patch.model = nextModel
-          }
-          if ((form.VISION_MODE || values.VISION_MODE?.value) === 'separate') {
-            const vModel = (changed.VISION_MODEL ?? form.VISION_MODEL ?? values.VISION_MODEL?.value ?? '').trim()
-            if (vModel) patch.visionReviewApiModel = vModel
-          } else if (nextPreset === 'qwen' && nextModel) {
-            patch.visionReviewApiModel = nextModel
-          }
-          if (changed.LLM_API_KEY) patch.apiKey = changed.LLM_API_KEY
-          else if (clear.includes('LLM_API_KEY')) patch.apiKey = ''
-        } else if (Object.hasOwn(changed, 'LLM_MODEL') && nextModel) {
-          patch.ollamaModel = nextModel
-        }
-        if (Object.hasOwn(changed, 'LOCAL_LLM_MODEL') && nextLocalModel) {
-          patch.ollamaModel = nextLocalModel
-        }
-        if (changed.ROUTE_QUIZ === 'cloud' || changed.ROUTE_QUIZ === 'local') {
-          const roleTarget = changed.ROUTE_QUIZ === 'local' ? 'ollama' : 'api'
-          patch.generator = roleTarget
-          patch.codeReviewer = roleTarget
-          patch.assistProvider = roleTarget
-        }
-        return fetch(apiUrl('/api/study/recall/api/ai/settings'), {
+  const syncRecallSettings = async (savedValues) => {
+    if (publicDemo || !pendingRecall.current.size) return
+    const patch = recallModelPatch(savedValues, modelFields, pendingRecall.current)
+    if (Object.keys(patch).length) {
+      try {
+        const response = await fetch(apiUrl('/api/study/recall/api/ai/settings'), {
           method: 'PUT',
           headers: { 'Content-Type': 'application/json' },
           body: JSON.stringify(patch),
         })
-      })
-      .then(() => notifyStudyModelsUpdated())
-      .catch(() => {})
+        if (!response.ok) throw new Error()
+      } catch {
+        throw new Error('主设置已保存，学习工作台同步失败。请再次点击保存重试。')
+      }
+      notifyStudyModelsUpdated()
+    }
+    pendingRecall.current.clear()
   }
 
   const save = async () => {
@@ -495,6 +464,7 @@ export default function SettingsPage({
         data = await saveSettings(changed, clear)
         if (!alive.current) return
         apply(data)
+        for (const name of [...Object.keys(changed), ...clear]) pendingRecall.current.add(name)
         if (Object.hasOwn(changed, 'AGENT_MODE')) setComposerSwitch('swarm', changed.AGENT_MODE === 'swarm')
         else if (clear.includes('AGENT_MODE')) setComposerSwitch('swarm', (data?.values?.AGENT_MODE?.value || 'classic') === 'swarm')
         onModelChange?.(data.vision !== false)
@@ -502,10 +472,9 @@ export default function SettingsPage({
       if (effectiveTab === 'routing') {
         await quizPanelRef.current?.save()
       }
-      syncRecallSettings(changed, clear)
-      if (!alive.current) return
       onSettingsSaved?.()
-      setSaved(true)
+      await syncRecallSettings(data?.values || values)
+      if (alive.current) setSaved(true)
     } catch (err) {
       if (alive.current) setError(err.message)
     } finally {
@@ -544,6 +513,10 @@ export default function SettingsPage({
     const native = service.id === 'ollama'
     const isQwen = service.id === 'qwen'
     const isQwenTokenPlan = service.id === 'qwen-token-plan'
+    const isHuaweiMaaS = service.id === 'huawei-maas'
+    const maasVision = modelFields.find((f) => f.name === 'VISION_PRESET')?.presets?.['huawei-maas']
+    const maasUrl = form.LLM_BASE_URL?.trim() || service.profile?.url
+    const separateKey = Boolean(secrets.VISION_API_KEY || (values.VISION_API_KEY?.configured && !clearSecrets.VISION_API_KEY))
     const currentModel = form.LLM_MODEL || service.profile?.model
     const qwenUnifiedActive = isQwen && visionMode === 'same' && currentModel === QWEN_VISION_MODEL
     const qwenFlagshipActive = isQwen && visionMode === 'same' && currentModel === QWEN_FLAGSHIP_MODEL
@@ -614,6 +587,44 @@ export default function SettingsPage({
               千问 Token Plan（<code>{QWEN_TOKEN_PLAN_BASE_URL}</code>）请填写 <code>sk-sp-</code> 专属套餐 Key；如需同时复用千问云端语音转写（ASR）与联网搜索，建议选择上方「千问 AI 平台（qianwenai.com）」按量预设。{' '}
               <a href={QWEN_KEYS_URL} target="_blank" rel="noopener noreferrer">管理 API Keys ↗</a>
             </p>
+          </div>
+        ) : isHuaweiMaaS ? (
+          <div className="qwen-suite-card" role="region" aria-label="华为云 MaaS 快捷配置">
+            <p className="qwen-suite-card__desc">
+              华为云 ModelArts Studio（MaaS）基于昇腾算力提供 OpenAI 兼容接口（默认 <code>{service.profile?.url}</code>，可按控制台地域替换为对应端点）。填写 API Key 后点击「测试连接」验证连通性与模型权限。
+            </p>
+            <div className="qwen-suite-card__actions">
+              <button type="button" className="settings-chip" disabled={disabled}
+                aria-pressed={visionMode === 'off' && currentModel === service.profile?.model}
+                onClick={() => onBatchFields({
+                  LLM_PROVIDER: 'openai',
+                  LLM_PRESET: 'huawei-maas',
+                  LLM_BASE_URL: maasUrl,
+                  LLM_MODEL: service.profile.model,
+                  VISION_MODE: 'off',
+                })}>
+                DeepSeek-V3 文本（默认）
+              </button>
+              <button type="button" className="settings-chip" disabled={disabled || separateKey || !maasVision}
+                aria-pressed={!separateKey && visionMode === 'separate' && form.VISION_REUSE_KEY === 'on'
+                  && form.VISION_PRESET === 'huawei-maas' && currentModel === service.profile?.model
+                  && form.VISION_MODEL === maasVision?.model && form.VISION_BASE_URL === maasUrl}
+                onClick={() => onBatchFields({
+                  LLM_PROVIDER: 'openai',
+                  LLM_PRESET: 'huawei-maas',
+                  LLM_BASE_URL: maasUrl,
+                  LLM_MODEL: service.profile.model,
+                  VISION_MODE: 'separate',
+                  VISION_PROVIDER: 'openai',
+                  VISION_PRESET: 'huawei-maas',
+                  VISION_BASE_URL: maasUrl,
+                  VISION_MODEL: maasVision.model,
+                  VISION_REUSE_KEY: 'on',
+                })}>
+                DeepSeek-V3 文本 + Qwen2.5-VL 视觉（复用密钥）
+              </button>
+              {separateKey ? <p className="settings-model__note">已有独立视觉密钥。如需复用，请在「独立视觉模型」中先清除该密钥。</p> : null}
+            </div>
           </div>
         ) : null}
         {drawStackedField(field('BASE_URL'), {
@@ -693,7 +704,7 @@ export default function SettingsPage({
         </summary>
         <div className="settings-drawer__body">
           <section id="settings-role-vision" className="settings-stack" aria-label="视觉模型" tabIndex={-1}>
-            {drawStackedField(visionModeField, { label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
+            {drawStackedField(visionModeField, { formValue: visionMode, label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
             {hasConnection ? (
               <>
                 <SettingsProvider service={service} title="视觉模型" disabled={disabled} layout="chips"

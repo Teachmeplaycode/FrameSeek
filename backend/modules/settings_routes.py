@@ -10,6 +10,7 @@ from fastapi import APIRouter, HTTPException, Request
 from modules import local_config
 from modules.agent import web as agent_web
 from modules.llm import LLMError
+from modules.llm_protocol import configured_vision_mode
 from modules.llm.routing import effective_target
 from modules.local_config import SettingsUpdate
 
@@ -100,7 +101,7 @@ def create_router(
         updates = local_config.validate(body.values, body.clear)
         draft = local_config.preview(updates) if updates else saved
         checks = {"tools"} if prefix == "LLM" else set()
-        if prefix == "VISION" or draft.get("VISION_MODE", "same").strip().lower() == "same":
+        if prefix == "VISION" or configured_vision_mode(draft) == "same":
             checks.add("vision")
         try:
             result = await get_llm_probe().probe(draft, saved, prefix, updates, checks=checks)

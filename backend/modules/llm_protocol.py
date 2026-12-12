@@ -5,6 +5,7 @@ PRESETS = {
     "qwen": ("千问 AI 平台（qianwenai.com）", "https://maas.qianwenaiapi.com/compatible-mode/v1", "qwen3-vl-plus"),
     "qwen-token-plan": ("千问 Token Plan", "https://token-plan.maas.qianwenaiapi.com/compatible-mode/v1", "qwen3.8-max"),
     "deepseek": ("DeepSeek", "https://api.deepseek.com", "deepseek-flash"),
+    "huawei-maas": ("华为云 ModelArts Studio（MaaS）", "https://api.modelarts-maas.com/openai/v1", "DeepSeek-V3"),
     "openai": ("OpenAI", "https://api.openai.com/v1", "gpt-4.1-mini"),
     "dashscope": ("阿里百炼（中国内地）", "https://dashscope.aliyuncs.com/compatible-mode/v1", "qwen-plus"),
     "zhipu": ("智谱", "https://open.bigmodel.cn/api/paas/v4", "glm-4-flash"),
@@ -18,6 +19,14 @@ PRESETS = {
 }
 KEYLESS = {"vllm", "lmstudio"}
 LEGACY_BASE = PRESETS["deepseek"][1]
+DEFAULT_MODEL_PRESETS = {"qwen", "qwen-token-plan", "deepseek", "huawei-maas"}
+
+
+def preset_model(name: str, prefix: str = "LLM") -> str:
+    """A provider can offer different default text and image models at the same endpoint."""
+    if prefix == "VISION" and name == "huawei-maas":
+        return "Qwen2.5-VL-72B-Instruct"
+    return PRESETS[name][2]
 
 
 def preset_name(env: dict[str, str], prefix: str = "LLM") -> str:
@@ -33,6 +42,16 @@ def preset_name(env: dict[str, str], prefix: str = "LLM") -> str:
     if provider == "" and base_url:
         return "deepseek"
     return "qwen" if provider in ("", "openai") and not base_url else "custom"
+
+
+def maas_text_only(env: dict[str, str]) -> bool:
+    return (preset_name(env) == "huawei-maas" and env.get("LLM_PROVIDER", "").strip().lower() != "ollama"
+            and env.get("LLM_MODEL", "").strip() in ("", preset_model("huawei-maas")))
+
+
+def configured_vision_mode(env: dict[str, str]) -> str:
+    """The default MaaS text model cannot take images. Respect explicit modes and custom models."""
+    return env.get("VISION_MODE", "").strip().lower() or ("off" if maas_text_only(env) else "same")
 
 
 def endpoint_parts(raw: str, *, allow_api_version: bool = False) -> tuple[str, dict[str, str]]:

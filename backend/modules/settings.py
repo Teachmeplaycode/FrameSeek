@@ -7,7 +7,7 @@ import threading
 from contextvars import ContextVar
 from pathlib import Path
 
-from .llm_protocol import PRESETS
+from .llm_protocol import PRESETS, preset_model
 
 _CONFIG_DIR = (
     Path(os.environ["GONGJING_CONFIG_DIR"])
@@ -163,7 +163,7 @@ def _model_fields(prefix: str) -> list[dict]:
         choice("PROVIDER", label + "协议", protocol, "openai"),
         choice("PRESET", label + "服务预设", {name: row[0] for name, row in PRESETS.items()},
                "custom" if prefix == "VISION" else "qwen",
-               presets={name: {"url": row[1], "model": row[2]} for name, row in PRESETS.items()}),
+               presets={name: {"url": row[1], "model": preset_model(name, prefix)} for name, row in PRESETS.items()}),
         {"name": f"{prefix}_BASE_URL", "label": "服务地址" if prefix == "LLM" else "视觉服务地址", "type": "url"},
         {"name": f"{prefix}_MODEL", "label": "模型名" if prefix == "LLM" else "视觉模型名", "type": "text"},
         {"name": f"{prefix}_API_KEY", "label": "API Key" if prefix == "LLM" else "视觉 API Key", "type": "secret",
