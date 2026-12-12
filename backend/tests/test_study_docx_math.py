@@ -46,3 +46,37 @@ def test_docx_math_unknown_structure_keeps_text_for_review():
     expected = "前【公式待核对】x+1后"
     assert expected in extract_docx_text(docx)
     assert expected in extract_docx_figures(docx).text
+
+
+def _fraction(extra=""):
+    return (f"<m:f>{extra}<m:num>{_mrun('8')}</m:num>"
+            f"<m:den>{_mrun('3')}</m:den></m:f>")
+
+
+def test_display_math_and_inline_runs_in_tables_do_not_flatten_or_duplicate():
+    radical = f"<m:rad><m:deg>{_mrun('3')}</m:deg><m:e>{_fraction()}</m:e></m:rad>"
+    sub_sup = (f"<m:sSubSup><m:e>{_mrun('a')}</m:e><m:sub>{_mrun('n')}</m:sub>"
+               f"<m:sup>{_mrun('2')}</m:sup></m:sSubSup>")
+    docx = _docx(f"""<w:tbl><w:tr>
+      <w:tc><w:p><m:oMathPara>{_math(radical)}{_math(sub_sup)}</m:oMathPara></w:p></w:tc>
+      <w:tc><w:p><w:r><w:t>答：</w:t>{_math(_fraction())}<w:t>。</w:t></w:r></w:p></w:tc>
+    </w:tr></w:tbl>""")
+    expected = r"| \(\sqrt[3]{\frac{8}{3}}\)\(a_{n}^{2}\) | 答：\(\frac{8}{3}\)。 |"
+    assert extract_docx_text(docx).splitlines()[0] == expected
+    assert extract_docx_figures(docx).text.splitlines()[0] == expected
+
+
+def test_unsupported_stacked_values_and_missing_parts_are_never_guessed(tmp_path):
+    from modules.study.cli import inspect_file, main
+
+    stacked = _fraction('<m:fPr><m:type m:val="noBar"/></m:fPr>')
+    incomplete = f"<m:f><m:num>{_mrun('5')}</m:num><m:den/></m:f>"
+    data = _docx(f"<w:p>{_run('第一题')}</w:p><w:p>{_math(stacked)}{_math(incomplete)}</w:p>")
+    text = "第一题\n【公式待核对】83【公式待核对】5"
+    assert extract_docx_text(data) == text
+    assert extract_docx_figures(data).text == text
+    path = tmp_path / "formulas.docx"
+    path.write_bytes(data)
+    assert inspect_file(path)["formulaWarnings"] == [{"line": 2, "count": 2}]
+    assert main(["inspect", str(path)]) == 0
+    assert path.read_bytes() == data

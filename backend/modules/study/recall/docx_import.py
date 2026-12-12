@@ -110,6 +110,14 @@ def _iter_paragraph_tokens(paragraph):
             prev_was_blank = False
             yield ("text", run_text)
 
+    def run_parts(node):
+        # A nested Office Math expression owns its text. Do not also emit its m:t leaves.
+        for part in node:
+            if part.tag == omml.OMATH_TAG or part.tag.endswith(("}blip", "}imagedata")) or not len(part):
+                yield part
+            else:
+                yield from run_parts(part)
+
     def walk(node):
         nonlocal prev_was_blank
         if node.tag == omml.OMATH_TAG:
@@ -121,8 +129,11 @@ def _iter_paragraph_tokens(paragraph):
         if node.tag.endswith("}r"):
             underlined = _run_is_underlined(node)
             run_text_parts = []
-            for child in node.iter():
-                if child.tag.endswith("}t"):
+            for child in run_parts(node):
+                if child.tag == omml.OMATH_TAG:
+                    yield from flush_run_text(run_text_parts, underlined)
+                    yield from walk(child)
+                elif child.tag.endswith("}t"):
                     run_text_parts.append(child.text or "")
                 elif child.tag.endswith("}tab"):
                     run_text_parts.append("\t")

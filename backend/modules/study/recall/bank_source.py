@@ -2,6 +2,7 @@
 import re
 
 from .docx_import import FIGURE_MARKER, extract_docx_text
+from .markdown_fences import fenced_code_lines
 from .pdf_text import extract_pdf_page_text
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
@@ -57,7 +58,13 @@ def chunk_text(text, target=6500):
     passage_section = False
     after_answer = False
     lines = text.replace("\r\n", "\n").splitlines()
-    for line in lines:
+    fenced = fenced_code_lines(lines)
+    for index, line in enumerate(lines):
+        if index in fenced:
+            # Count the example toward the soft limit without changing the active section.
+            current.append(line)
+            size += len(line) + 1
+            continue
         section = (re.match(r"^\s*[一二三四五六七八九十]+[、.．]\s*(?:单项选择|多项选择|选择|填空|判断|简答|编程|计算|论述)题", line)
                    or ENGLISH_SECTION_PATTERN.match(line) or SPECIALIZED_SECTION_PATTERN.match(line))
         question = re.match(r"^\s*(?:\d+[.．、)]\s*[^\d]|编程题[一二三四五六七八九十\d]+)", line)

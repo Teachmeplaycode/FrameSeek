@@ -19,7 +19,7 @@ def fenced_code_lines(lines: list[str]) -> set[int]:
             continue
         char = stripped[0]
         run = len(stripped) - len(stripped.lstrip(char))
-        if run < 3:
+        if run < 3 or (char == "`" and char in stripped[run:]):
             continue
         fence_char = char
         fence_len = run

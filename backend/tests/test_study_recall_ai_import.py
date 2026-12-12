@@ -869,3 +869,39 @@ def test_invalid_blank_repair_keeps_independent_choice_suggestion(tmp_path):
     assert first["suggestedAnswer"] == "B"
     assert "suggestedAnswer" not in second
     assert len(job["result"]["importWarnings"]) == 2
+
+
+def test_inspection_protects_examples_during_real_tool_dispatch(tmp_path):
+    example = "~~~text\n二、选择题\n9. 假题\n答案：\nB\n~~~"
+
+    def inspect(request):
+        preview = json.loads(json.loads(request.content)["messages"][1]["content"][0]["text"])
+        assert preview["章节"] == ["一、简答题"]
+        assert "extract_annotated_bank" not in preview["可用工具"]
+        assert preview["可修复位置数"] == {"join_detached_keys": 1}
+        return model_response('{"toolCalls":[{"name":"join_detached_keys"},{"name":"organize_questions"}]}')
+
+    def extract(request):
+        source = json.loads(request.content)["messages"][1]["content"][0]["text"]
+        assert example in source and "答案：A" in source
+        return model_response(serialize([{"type": "short", "stem": "说明代码。", "answer": "A",
+                                          "answerSource": "source", "explanation": "原文给出。"}]))
+
+    job = upload_docx(tmp_path, ["一、简答题", "1. 说明代码。", *example.splitlines(), "答案：", "A",
+                                 "2. 第二题。", "答案：正确"], extract, inspect=inspect, source_layout="annotated-docx")
+    assert job["status"] == "complete", job.get("error")
+    assert job["inspectionTools"] == ["join_detached_keys", "organize_questions"]
+    assert job["result"]["questions"][0]["sourceLabel"] == "简答题 1"
+
+
+def test_inspection_keeps_review_notice_even_on_the_annotated_path(tmp_path):
+    def inspect(request):
+        preview = json.loads(json.loads(request.content)["messages"][1]["content"][0]["text"])
+        assert preview["待核对公式行"] == [2]
+        return model_response('{"toolCalls":[{"name":"extract_annotated_bank"}]}')
+
+    job = upload_docx(tmp_path, ["计算题", "1. 求【公式待核对】23。", "答案：5", "2. 求和。", "答案：4"],
+                      lambda _: pytest.fail("unexpected transcription"), inspect=inspect, source_layout="annotated-docx")
+    assert job["status"] == "complete"
+    assert "1 处 Word 公式待核对" in job["result"]["importWarnings"][0]
+    assert "【公式待核对】23" in job["result"]["text"]

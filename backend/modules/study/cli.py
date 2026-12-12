@@ -18,22 +18,6 @@ REPAIRS = {
 }
 
 
-def _code_lines(lines):
-    """Keep the source line numbers even when fenced examples look like questions."""
-    fenced = set()
-    fence = ""
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if fence:
-            fenced.add(i)
-            if stripped.startswith(fence) and not stripped.strip(fence[0]):
-                fence = ""
-        elif marker := re.match(r"`{3,}|~{3,}", stripped):
-            fence = marker[0]
-            fenced.add(i)
-    return fenced
-
-
 def _blank_warnings(lines, fenced):
     # Require a numbered stem and a single adjacent key in a known blank section.
     # Do not interpret a continuation line as a separate answer or a key table as a stem.
@@ -77,16 +61,17 @@ def inspect_file(path: Path) -> dict:
     text = docx.text if docx else extract_text(content, extension)
     inspection = bank.SourceInspection(text, allow_annotated=bool(docx))
     chunks = chunk_text(text)
-    fenced = _code_lines(inspection.lines)
+    fenced = inspection.fenced
     candidates = [
         {"tool": edit.tool, "startLine": edit.start + 1, "endLine": edit.stop}
-        for edit in inspection.edits if not any(i in fenced for i in range(edit.start, edit.stop))
+        for edit in inspection.edits
     ]
     report = {
         "extension": extension, "bytes": len(content), "characters": len(text),
         "lines": len(inspection.lines), "sections": len(inspection.sections),
         "estimatedBatches": len(chunks), "batchCharacters": [len(chunk) for chunk in chunks],
         "repairCandidates": candidates,
+        "formulaWarnings": inspection.formula_warnings,
         "blankWarnings": list(_blank_warnings(inspection.lines, fenced)),
     }
     if docx:
@@ -101,6 +86,8 @@ def _summary(report):
     if docx := report.get("docx"):
         print(f"Word 题图 {docx['questionFigures']} 处，参考图 {docx['referenceFigures']} 处，"
               f"未读取 {docx['missingFigures']} 处。")
+    for item in report["formulaWarnings"]:
+        print(f"  第 {item['line']} 行有 {item['count']} 处 Word 公式待核对，请对照原件。")
     print(f"可修复位置 {len(report['repairCandidates'])} 处，未修改文件。")
     for item in report["repairCandidates"]:
         print(f"  第 {item['startLine']}–{item['endLine']} 行  {REPAIRS.get(item['tool'], item['tool'])}")
