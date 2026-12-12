@@ -102,6 +102,7 @@ class TutorInput(BaseModel):
     userAnswer: str = Field(default="", max_length=4000)
     isCorrect: bool | None = None
     revealAnswer: bool = False
+    searchMode: Literal["local", "auto", "verify"] = "local"
     context: str = Field(default="", max_length=2000)
     question: str = Field(min_length=1, max_length=1000)
     history: list[TutorTurn] = Field(default_factory=list, max_length=12)
@@ -239,7 +240,7 @@ def format_tutor_context(data: TutorInput) -> str:
         lines.append(f"选项：\n{opts}")
     if data.passage.strip():
         lines.append(f"阅读原文：\n{data.passage.strip()}")
-    if data.context.strip():
+    if data.revealAnswer and data.context.strip():
         lines.append(f"相关知识点：{data.context.strip()}")
     lines.append(f"学生当前作答：{data.userAnswer.strip() or '（尚未作答）'}")
 
@@ -252,8 +253,6 @@ def format_tutor_context(data: TutorInput) -> str:
             lines.append(f"标准答案：{data.reference.strip()}")
         if data.explanation.strip():
             lines.append(f"已有解析：{data.explanation.strip()}")
-    elif data.reference.strip():
-        lines.append(f"内部参考答案（严禁直接说出或剧透）：{data.reference.strip()}")
     return "\n\n".join(lines)
 
 
@@ -303,6 +302,10 @@ async def ask_tutor(data: TutorInput):
     """Answer a student's follow-up question about a specific practice/review item."""
     if not data.question.strip():
         raise HTTPException(422, "请输入你的问题")
+    from .tutor_evidence import add_evidence, constrain_answer, prepare
+    if not data.revealAnswer:
+        data = data.model_copy(update={"reference": "", "explanation": "", "context": "", "isCorrect": None,
+                                       "images": [image for image in data.images if not re.search("解析|答案|解答", image.label)]})
     valid_images = validated_tutor_images(data.images)
     role = VISION_MODEL if valid_images else ASSIST_MODEL
 
@@ -315,6 +318,11 @@ async def ask_tutor(data: TutorInput):
 
     cloud_messages = build_tutor_messages(data, for_ollama=False)
     ollama_messages = build_tutor_messages(data, for_ollama=True)
+    skill, evidence, notes = await prepare(data, settings)
+    if evidence["status"] == "source_required":
+        return {"answer": evidence["message"], "provider": "local-source", "evidence": evidence}
+    for messages in (cloud_messages, ollama_messages):
+        add_evidence(messages, skill, evidence, notes)
 
     async def generate_local(selected: dict) -> str:
         async with httpx.AsyncClient(base_url=selected["ollamaUrl"], trust_env=False, timeout=httpx.Timeout(60, connect=1.5)) as client:
@@ -332,7 +340,8 @@ async def ask_tutor(data: TutorInput):
         settings, role, generate_local, {"messages": cloud_messages, "max_tokens": 900, "temperature": 0.35},
         cloud_timeout=60 if valid_images else 45,
     )
-    return {"answer": clean_tutor_output(raw), "provider": provider, "model": model}
+    return {"answer": constrain_answer(clean_tutor_output(raw), evidence, data.revealAnswer),
+            "provider": provider, "model": model, "evidence": evidence, "skill": skill.id}
 
 
 class FigureExplanation(BaseModel):

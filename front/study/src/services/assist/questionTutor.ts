@@ -4,7 +4,12 @@ import { isChoiceQuestion } from '../questions/visualQuestion'
 import { parseRichTextBlocks } from '../questions/richTextBlocks'
 import type { GradeStatus, OcrBox, ParsedQuestion, QuizQuestion } from '../../types'
 
+export type SearchMode = 'local' | 'auto' | 'verify'
+type Evidence = { status: string; message: string; sources: { title: string; url: string }[] }
+
 export type TutorMessage = {
+  revealed?: boolean
+  evidence?: Evidence
   id: string
   role: 'user' | 'assistant'
   content: string
@@ -26,6 +31,7 @@ export type TutorAskRequest = {
   status?: GradeStatus
   revealAnswer: boolean
   context?: string
+  searchMode?: SearchMode
   prompt: string
   history: Pick<TutorMessage, 'role' | 'content'>[]
   model?: string
@@ -33,6 +39,7 @@ export type TutorAskRequest = {
 }
 
 export type TutorAskResult = {
+  evidence?: Evidence
   answer: string
   provider?: string
   model?: string
@@ -54,8 +61,8 @@ const MAX_TUTOR_IMAGES = 4
 
 export function formatUserAnswerForTutor(question: QuizQuestion | ParsedQuestion, value: string | string[] | undefined): string {
   if (value === undefined) return ''
-  if (isMathQuestionType(question.type)) {
-    const [, working, image] = mathResponse(value, question.type)
+  if (isMathQuestionType(question.type) || (question.type === 'short' && Array.isArray(value) && isMathImage(value[2] ?? ''))) {
+    const [, working, image] = mathResponse(value, isMathQuestionType(question.type) ? question.type : 'proof')
     const parts = [working.trim()]
     if (isMathImage(image)) parts.push('（含作答手写图）')
     return parts.filter(Boolean).join(' ')
@@ -108,7 +115,8 @@ export function listQuestionImageRefs(
       }
     })
   }
-  if (isMathQuestionType(question.type) || (visual && visual.source !== 'synthetic_text')) {
+  if (isMathQuestionType(question.type) || (visual && visual.source !== 'synthetic_text') ||
+    (question.type === 'short' && Array.isArray(userAnswer) && isMathImage(userAnswer[2] ?? ''))) {
     const [, , attachment] = mathResponse(userAnswer, isMathQuestionType(question.type) ? question.type : 'proof')
     if (isMathImage(attachment) && !seenUrls.has(attachment)) {
       seenUrls.add(attachment)
@@ -288,12 +296,13 @@ export async function askQuestionTutor(request: TutorAskRequest): Promise<TutorA
         stem: question.stem.slice(0, 4000),
         options: question.options.slice(0, 12).map((opt) => `${opt.label}. ${opt.text}`.slice(0, 500)),
         passage: question.passage?.slice(0, 6000) ?? '',
-        reference: reference.slice(0, 4000),
-        explanation: explanation.slice(0, 4000),
+        reference: request.revealAnswer ? reference.slice(0, 4000) : '',
+        explanation: request.revealAnswer ? explanation.slice(0, 4000) : '',
+        searchMode: request.searchMode ?? 'local',
         userAnswer: formatUserAnswerForTutor(question, request.userAnswer).slice(0, 4000),
-        isCorrect,
+        isCorrect: request.revealAnswer ? isCorrect : null,
         revealAnswer: request.revealAnswer,
-        context: (request.context ?? '').slice(0, 2000),
+        context: request.revealAnswer ? (request.context ?? '').slice(0, 2000) : '',
         question: request.prompt.trim().slice(0, 1000),
         history: request.history.slice(-10).map((turn) => ({ role: turn.role, content: turn.content.slice(0, 4000) })),
         images,
@@ -314,6 +323,14 @@ export async function askQuestionTutor(request: TutorAskRequest): Promise<TutorA
   }
   return {
     answer: payload.answer,
+    evidence: payload.evidence && typeof payload.evidence.message === 'string' && Array.isArray(payload.evidence.sources)
+      ? { ...payload.evidence, sources: payload.evidence.sources.filter((item: unknown) => {
+        if (!item || typeof item !== 'object' || !('url' in item) || typeof item.url !== 'string') return false
+        try {
+          const url = new URL(item.url)
+          return ['https:', 'http:'].includes(url.protocol) && !url.username && !url.password
+        } catch { return false }
+      }) } : undefined,
     provider: typeof payload.provider === 'string' ? payload.provider : undefined,
     model: typeof payload.model === 'string' ? payload.model : undefined,
   }

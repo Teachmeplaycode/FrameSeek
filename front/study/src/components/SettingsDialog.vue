@@ -429,15 +429,15 @@ onBeforeUnmount(() => {
                 </div>
                 <small class="muted">开启后模型先思考再整理，知识点和题目更严谨，但导入更慢、输出 token 更多。日常建议关闭或选「低」。</small>
               </div>
-              <label class="settings-field switch-row">
-                <span>
-                  <span class="settings-label">联网查证知识点</span>
-                  <span class="muted small">在图谱的知识点详情里一键搜索网页，核对 AI 整理的内容并附上出处。使用 DeepSeek Search API，约 $0.75 / 千次搜索，搜不到不计费。</span>
-                </span>
-                <input v-model="draft.webSearch" type="checkbox" class="switch-input" />
-              </label>
             </template>
 
+            <label class="settings-field switch-row">
+              <span>
+                <span class="settings-label">联网查证知识点与答疑</span>
+                <span class="muted small">答疑默认仅使用本题资料。选择自动联网或主动查证时，仅搜索公开学科概念，检索服务可能收费。知识图谱查证需配置 DeepSeek。</span>
+              </span>
+              <input v-model="draft.webSearch" type="checkbox" class="switch-input" />
+            </label>
             <p v-if="draft.provider !== 'deepseek'" class="settings-callout">OpenAI 兼容服务没有文档解析接口：PDF 会先在本机提取文字层再发送；扫描版 PDF、PPT 和 DOC 需要 DeepSeek，或先导出为 PDF / DOCX。</p>
           </template>
 

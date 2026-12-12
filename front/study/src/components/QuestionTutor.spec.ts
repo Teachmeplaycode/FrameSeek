@@ -279,3 +279,38 @@ describe('Question tutor responsive layout', () => {
     }
   })
 })
+
+it('keeps original checks local, hides prior revealed messages and submits only safe history to the tutor', async () => {
+  const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({
+    answer: '先检查初始队列', evidence: {
+      status: 'sources', message: '公开资料', sources: [
+        { title: '规则', url: 'https://example.org/intro' }, { title: '错误', url: 'javascript:bad' },
+      ],
+    },
+  }))
+  vi.stubGlobal('fetch', fetch)
+  const wrapper = mount(QuestionTutor, {
+    props: {
+      question: makeChoiceQuestion(), revealAnswer: true, open: true,
+      messages: [{ id: 'sol', role: 'assistant' as const, content: '上一轮的解答', revealed: true }],
+      'onUpdate:messages': (msgs) => wrapper.setProps({ messages: msgs }),
+    },
+    global: { plugins: [createPinia()] },
+  })
+  expect(wrapper.text()).toContain('上一轮的解答')
+  await wrapper.setProps({ revealAnswer: false })
+  expect(wrapper.text()).not.toContain('上一轮的解答')
+  await wrapper.get('.tutor-tools button').trigger('click')
+  await flushPromises()
+  expect(fetch).not.toHaveBeenCalled()
+  expect(wrapper.text()).toContain('没有保存原件')
+  await wrapper.get('select').setValue('verify')
+  await wrapper.get('textarea').setValue('查证 FIFO')
+  await wrapper.get('form').trigger('submit')
+  await flushPromises()
+  const body = JSON.parse(String(fetch.mock.calls[0][1].body))
+  expect(body).toMatchObject({ reference: '', explanation: '', history: [], searchMode: 'verify', isCorrect: null })
+  expect(wrapper.findAll('.tutor-sources a')).toHaveLength(1)
+  expect(wrapper.get('.tutor-sources a').attributes('href')).toBe('https://example.org/intro')
+  wrapper.unmount()
+})

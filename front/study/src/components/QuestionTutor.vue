@@ -9,8 +9,9 @@ import {
   askQuestionTutor,
   countQuestionImages,
   parseTutorMarkdown,
-  type TutorMessage,
+  type TutorMessage, type SearchMode,
 } from '../services/assist/questionTutor'
+import { useSourceCheck, isSourceCheckPrompt } from '../services/assist/sourceCheck'
 import MathText from './MathText.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
@@ -39,6 +40,11 @@ const emit = defineEmits<{
 }>()
 
 const store = getActivePinia() ? useReviewStore() : null
+const sourceCheck = useSourceCheck(store)
+const sourceAction = sourceCheck.action
+const searchMode = ref<SearchMode>('local')
+// A hidden-answer view must neither display nor replay a prior revealed exchange.
+const visible = computed(() => props.revealAnswer ? props.messages : props.messages.filter(m => !m.revealed))
 const drafts = ref<Record<string, string>>({})
 const draft = computed({
   get: () => drafts.value[props.question.id] ?? '',
@@ -60,7 +66,7 @@ const contextSummary = computed(() =>
   attachedImageCount.value > 0 ? `已带题干 · 含 ${attachedImageCount.value} 张图` : '已带题干',
 )
 const mathInfer = computed(() => isMathQuestionType(props.question.type) || props.question.type === 'short' || props.question.type === 'choice' || props.question.type === 'blank')
-const latestModel = computed(() => [...props.messages].reverse().find((item) => item.role === 'assistant' && item.model)?.model ?? '')
+const latestModel = computed(() => [...visible.value].reverse().find((item) => item.role === 'assistant' && item.model)?.model ?? '')
 const quickPrompts = computed(() => {
   if (props.revealAnswer && (props.status === 'wrong' || props.status === 'partial')) {
     return ['为什么我选的错了？', '一步步推导过程', '总结考点和易错点']
@@ -84,13 +90,17 @@ function abortInFlight() {
   busy.value = false
 }
 
-async function submitPrompt(rawPrompt?: string) {
+async function submitPrompt(rawPrompt?: string, retry = false) {
   const prompt = (rawPrompt ?? draft.value).trim()
   if (!prompt || busy.value) return
 
-  const priorHistory = props.messages.map(({ role, content }) => ({ role, content }))
-  const userMessage: TutorMessage = { id: `u-${Date.now()}-${++seq}`, role: 'user', content: prompt }
-  const withUser = [...props.messages, userMessage]
+  const prior = retry && visible.value.at(-1)?.role === 'user' && visible.value.at(-1)?.content === prompt
+    ? visible.value.slice(0, -1) : visible.value
+  const priorHistory = prior.filter(item => item.provider !== 'local-source').map(({ role, content }) => ({ role, content }))
+  const local = isSourceCheckPrompt(prompt)
+  const revealed = props.revealAnswer
+  const userMessage: TutorMessage = { id: `u-${Date.now()}-${++seq}`, role: 'user', content: prompt, revealed, provider: local ? 'local-source' : undefined }
+  const withUser = [...prior, userMessage]
   emit('update:messages', withUser)
   if (!rawPrompt) draft.value = ''
   error.value = ''
@@ -102,7 +112,9 @@ async function submitPrompt(rawPrompt?: string) {
   controller = active
   busy.value = true
   try {
-    const result = await askQuestionTutor({
+    const result = local ? await sourceCheck.handle({ question: props.question, prompt, revealAnswer: revealed, signal: active.signal }) :
+      await askQuestionTutor({
+      searchMode: searchMode.value,
       question: props.question,
       assetUrls: effectiveAssetUrls.value,
       userAnswer: props.userAnswer,
@@ -115,10 +127,10 @@ async function submitPrompt(rawPrompt?: string) {
       history: priorHistory,
       signal: active.signal,
     })
-    if (active.signal.aborted) return
+    if (active.signal.aborted || !result || (revealed && !props.revealAnswer)) return
     const reply: TutorMessage = {
       id: `a-${Date.now()}-${++seq}`,
-      role: 'assistant',
+      role: 'assistant', revealed, evidence: result.evidence,
       content: result.answer || '（暂时没有生成有效回答，请换一种问法试试）',
       model: result.model,
       provider: result.provider,
@@ -139,6 +151,7 @@ async function submitPrompt(rawPrompt?: string) {
 }
 
 function clearThread() {
+  sourceCheck.reset()
   abortInFlight()
   error.value = ''
   lastFailedPrompt.value = ''
@@ -147,12 +160,7 @@ function clearThread() {
 
 function retryLast() {
   if (!lastFailedPrompt.value || busy.value) return
-  const target = lastFailedPrompt.value
-  const trimmed = props.messages.length && props.messages[props.messages.length - 1]?.role === 'user' && props.messages[props.messages.length - 1]?.content === target
-    ? props.messages.slice(0, -1)
-    : props.messages
-  emit('update:messages', trimmed)
-  void submitPrompt(target)
+  void submitPrompt(lastFailedPrompt.value, true)
 }
 
 function onKeydown(event: KeyboardEvent) {
@@ -162,7 +170,9 @@ function onKeydown(event: KeyboardEvent) {
   }
 }
 
-watch(() => props.question.id, () => {
+watch(() => [props.question.id, props.revealAnswer] as const, ([id, reveal], [lastId, wasRevealed]) => {
+  if (id === lastId && (!wasRevealed || reveal)) return
+  sourceCheck.reset()
   abortInFlight()
   stemOpen.value = props.showStemPreview
   error.value = ''
@@ -174,7 +184,7 @@ watch(() => props.open, (isOpen) => {
   if (isOpen) void scrollBottom()
 })
 
-onBeforeUnmount(() => abortInFlight())
+onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
 </script>
 
 <template>
@@ -187,7 +197,7 @@ onBeforeUnmount(() => abortInFlight())
       </div>
       <div class="question-tutor__head-actions">
         <button
-          v-if="messages.length"
+          v-if="visible.length"
           type="button"
           class="btn-ghost btn-sm"
           title="清空当前对话"
@@ -215,6 +225,17 @@ onBeforeUnmount(() => abortInFlight())
         <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
       </div>
 
+      <div class="tutor-tools">
+        <select v-model="searchMode" aria-label="查证方式" :disabled="busy">
+          <option value="local">仅当前资料</option>
+          <option value="auto">自动联网</option>
+          <option value="verify">主动查证</option>
+        </select>
+        <button type="button" class="mini-command" :disabled="busy" @click="submitPrompt('核查原文是否缺图或缺项')">核查原文</button>
+        <button v-if="sourceAction" type="button" class="mini-command" :disabled="busy" @click="submitPrompt(sourceAction)">{{ sourceAction }}</button>
+      </div>
+      <small v-if="searchMode !== 'local'" class="muted">联网仅检索公开概念。需开启设置中的联网查证。</small>
+
       <details class="question-tutor__stem" :open="stemOpen" @toggle="stemOpen = ($event.target as HTMLDetailsElement).open">
         <summary>查看题干与题图</summary>
         <p v-if="question.passage">{{ question.passage }}</p>
@@ -238,14 +259,14 @@ onBeforeUnmount(() => abortInFlight())
         </button>
       </div>
 
-      <div v-if="messages.length || busy" class="question-tutor__thread" aria-live="polite">
+      <div v-if="visible.length || busy" class="question-tutor__thread" aria-live="polite">
         <div
-          v-for="msg in messages"
+          v-for="msg in visible"
           :key="msg.id"
           class="question-tutor__msg"
           :class="`question-tutor__msg--${msg.role}`"
         >
-          <span class="question-tutor__role">{{ msg.role === 'user' ? '你' : 'AI 老师' }}</span>
+          <span class="question-tutor__role">{{ msg.role === 'user' ? '你' : msg.provider === 'local-source' ? '原文核查 · 本机' : 'AI 老师' }}</span>
           <div class="question-tutor__bubble">
             <p v-if="msg.role === 'user'">{{ msg.content }}</p>
             <div v-else class="question-tutor__answer">
@@ -275,11 +296,16 @@ onBeforeUnmount(() => abortInFlight())
                 </p>
                 <MathText v-else :text="block.raw" :infer="mathInfer" />
               </template>
+              <div v-if="msg.evidence && msg.evidence.status !== 'local'" class="tutor-sources">
+                <small>{{ msg.evidence.message }}</small>
+                <a v-for="(source, index) in msg.evidence.sources" :key="source.url" :href="source.url"
+                  target="_blank" rel="noopener noreferrer">[{{ index + 1 }}] {{ source.title }}</a>
+              </div>
             </div>
           </div>
         </div>
 
-        <div v-if="busy" class="question-tutor__msg question-tutor__msg--assistant">
+        <div v-if="busy"  class="question-tutor__msg question-tutor__msg--assistant">
           <span class="question-tutor__role">AI 老师</span>
           <div class="question-tutor__bubble question-tutor__loading">
             <Loader2 :size="14" class="spin" />
@@ -316,6 +342,13 @@ onBeforeUnmount(() => abortInFlight())
 </template>
 
 <style scoped>
+.tutor-tools { display: flex; gap: .35rem; flex-wrap: wrap; align-items: center; }
+.tutor-tools select {
+  padding: .3rem .5rem; border-radius: 8px; color: var(--ink);
+  border: 1px solid var(--line); background: var(--panel-solid); font: inherit; font-size: .79rem;
+}
+.tutor-sources { display: grid; gap: .25rem; border-top: 1px solid var(--line); padding-top: .45rem; }
+.tutor-sources a { color: var(--blue-deep); font-size: .8rem; overflow-wrap: anywhere; }
 .question-tutor__head {
   flex: none;
   display: flex;
