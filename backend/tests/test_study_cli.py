@@ -159,7 +159,9 @@ def test_pdf_text_layer_only(tmp_path):
 
 @pytest.mark.parametrize(("name", "content"), [
     ("bad.txt", b"\xff"), ("blank.md", b" \n"), ("invalid.pptx", b"hello"),
-    ("broken.docx", b"broken"), ("broken.pdf", b"broken"), ("long.txt", b"A" * 400001),
+    ("broken.docx", b"broken"), ("broken.pdf", b"broken"),
+    # pytest exports the case ID to subprocesses. Keep the large input out of PYTEST_CURRENT_TEST.
+    pytest.param("long.txt", b"A" * 400001, id="over-400k-text"),
     ("missing.md", None), ("oversize.txt", None),
 ])
 def test_inspect_failure_has_nonzero_status_and_clear_stderr(tmp_path, name, content):
