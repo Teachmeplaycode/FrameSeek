@@ -1,5 +1,7 @@
 import { defineStore } from 'pinia'
+import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
+  AnswerWorkspace,
   Attempt,
   CodeLanguage,
   CodeSubmission,
@@ -151,6 +153,7 @@ export const useReviewStore = defineStore('review', {
           .filter((question) => !needsReadingPassage(question, studySet.origin))
         if (this.quizQuestions.length) {
           this.answers = draft.answers
+          this.answerWorkspaces = draft.answerWorkspaces ?? {}
           this.codeSubmissions = draft.codeSubmissions ?? {}
           this.codeReviews = draft.codeReviews ?? {}
           this.codeLanguages = draft.codeLanguages ?? {}
@@ -558,6 +561,7 @@ export const useReviewStore = defineStore('review', {
       this.latestAttempt = null
       this.attemptId = ''
       this.answers = {}
+      this.answerWorkspaces = {}
       this.codeSubmissions = {}
       this.codeReviews = {}
       this.codeLanguages = {}
@@ -672,6 +676,7 @@ export const useReviewStore = defineStore('review', {
       this.hintUsage = {}
       this.quizQuestions = []
       this.answers = {}
+      this.answerWorkspaces = {}
       this.codeSubmissions = {}
       this.codeReviews = {}
       this.codeLanguages = {}
@@ -1143,6 +1148,7 @@ export const useReviewStore = defineStore('review', {
       if (!quizQuestions.length) return
       this.quizQuestions = quizQuestions
       this.answers = {}
+      this.answerWorkspaces = {}
       this.instantChecks = {}
       this.checkingQuestions = {}
       this.prefetchedReviews = {}
@@ -1157,6 +1163,12 @@ export const useReviewStore = defineStore('review', {
       this.activeQuestionIndex = 0
       this.unlockedIndex = 3
       this.unlockTo(3)
+      this.persistQuizDraft()
+    },
+
+    updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
+      if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
+      this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
       this.persistQuizDraft()
     },
 
@@ -1281,7 +1293,7 @@ export const useReviewStore = defineStore('review', {
       if (!question || question.type === 'code') return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
-      if (userAnswer === undefined) return
+      if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       if (usesRuleBasedScore(grade)) {
         if (!question.explanation?.trim() && canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
@@ -1320,7 +1332,7 @@ export const useReviewStore = defineStore('review', {
       if (!question) return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
-      if (userAnswer === undefined) return
+      if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const sig = answerSignature(userAnswer)
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       const prefetched = this.prefetchedReviews[questionId]
@@ -1443,6 +1455,12 @@ export const useReviewStore = defineStore('review', {
 
     async submitQuiz() {
       if (!this.currentSet || this.submitting || !this.quizQuestions.length) return
+      const oversized = this.quizQuestions.findIndex((q) => answerTooLong(q, this.answers[q.id]))
+      if (oversized >= 0) {
+        this.jumpToQuestion(oversized)
+        this.error = `第 ${oversized + 1} 题的作答超过 ${REVIEW_LIMIT} 字符送评上限。已保留全文，请精简后再交卷。`
+        return
+      }
       this.submitting = true
       this.error = ''
       const questions = this.quizQuestions
@@ -1620,6 +1638,7 @@ export const useReviewStore = defineStore('review', {
       const questions = this.quizQuestions
       const saved = await writeQuizDraft({
         studySetId: this.currentSet.id, questions: this.quizQuestions, answers: this.answers,
+        answerWorkspaces: this.answerWorkspaces,
         codeSubmissions: this.codeSubmissions, codeReviews: this.codeReviews, codeLanguages: this.codeLanguages, hintUsage: this.hintUsage,
         activeQuestionIndex: this.activeQuestionIndex, config: this.quizConfig,
       })

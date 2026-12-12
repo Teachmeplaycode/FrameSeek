@@ -4,6 +4,7 @@ import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { languageAnswerGroups } from '../grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { hasMathAnswer, isMathImage, isMathQuestionType, mathResponse } from '../questions/mathResponse'
+import { exceedsReviewLimit, REVIEW_LIMIT } from '../quiz/answerLimits'
 import { judgeRequest } from './codeReview'
 import {
   buildLanguageReviewCacheKey,
@@ -80,13 +81,16 @@ export async function requestLanguageReview(
   let answer = Array.isArray(userAnswer) ? userAnswer.join(isChoice ? ', ' : '\n') : userAnswer
   let image: string | undefined
   let problemImage: string | undefined
-  if (isMathQuestionType(type) || visualOnly) {
+  if (isMathQuestionType(type) || visualOnly || (type === 'short' && Array.isArray(userAnswer) && isMathImage(userAnswer[2] ?? ''))) {
     const [, working, attachment] = mathResponse(userAnswer, isMathQuestionType(type) ? type : 'proof')
     answer = working
     image = isMathImage(attachment) ? attachment : undefined
   }
   if (question.visual && question.visual.source !== 'synthetic_text') {
     problemImage = await questionImage(question.visual, assetUrl)
+  }
+  if (exceedsReviewLimit(answer)) {
+    throw new Error(`作答超过 ${REVIEW_LIMIT} 字符送评上限，未截断或发送答案`)
   }
   const fixedScore = ruleBasedScore(result) ?? savedScore
   const codeEvidence = result.codeResult?.total
@@ -98,7 +102,7 @@ export async function requestLanguageReview(
     answerLanguage: type === 'writing' ? question.answerLanguage : undefined,
     stem: stem.slice(0, 8000),
     passage: question.passage?.slice(0, 12000),
-    answer: answer.slice(0, 12000),
+    answer,
     image,
     problemImage,
     rubric: rubric || undefined,

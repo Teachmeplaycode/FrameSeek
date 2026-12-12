@@ -96,6 +96,36 @@ describe('review store recent study sets', () => {
     }
   })
 
+  it('keeps scratch data and stdin in a draft but excludes them from attempts and reviews', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    await store.loadStudySet(set)
+    const question = { ...set.questions[0], id: 'q_1', type: 'writing' as const, sourceType: 'writing' as const, options: [] }
+    store.quizQuestions = [question]
+    store.unlockTo(3)
+    const write = vi.spyOn(drafts, 'writeQuizDraft').mockResolvedValue(true)
+    const workspace = { notes: '私人草稿', code: { input: '42', tab: 'code', mode: 'custom' } } as const
+    try {
+      store.updateWorkspace('q_1', workspace)
+      store.setAnswer('q_1', '长'.repeat(12001))
+      await store.prefetchQuestionReview('q_1')
+      await store.checkQuestionNow('q_1')
+      await store.submitQuiz()
+      expect(store.error).toContain('12000')
+      expect(store.answers.q_1).toHaveLength(12001)
+      expect(requestLanguageReview).not.toHaveBeenCalled()
+      expect(saveAttempt).not.toHaveBeenCalled()
+      expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ answerWorkspaces: { q_1: workspace } }))
+      store.setAnswer('q_1', '𠮷'.repeat(12000))
+      await store.submitQuiz()
+      expect(saveAttempt).toHaveBeenCalledOnce()
+      expect(vi.mocked(saveAttempt).mock.calls[0][0].answers).toEqual([{ questionId: 'q_1', value: '𠮷'.repeat(12000) }])
+      expect(JSON.stringify(vi.mocked(saveAttempt).mock.calls[0])).not.toContain('私人草稿')
+    } finally {
+      write.mockRestore()
+    }
+  })
+
   it('opens a recent study set and navigates to preview', () => {
     const store = useReviewStore()
     const studySet = makeStudySet()

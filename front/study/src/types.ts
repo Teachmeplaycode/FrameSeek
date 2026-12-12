@@ -110,7 +110,27 @@ export type VerificationSummary = {
   needsReview: number
 }
 
+export type AnswerLayout = {
+  components: ('paper' | 'table' | 'timeline' | 'drawing')[]
+  refs?: ('stem' | `figure:${number}`)[]
+  placement?: 'top' | 'side'
+}
+
+// Only the canonical user answer is submitted. Workspace state is saved in the
+// active draft so layout choices and scratch work cannot affect old attempts.
+export type AnswerWorkspace = {
+  table?: string[][]
+  notes?: string
+  timeline?: string[][]
+  sketch?: string
+  scratchTable?: string[][]
+  scratchTool?: 'notes' | 'timeline' | 'drawing' | 'table'
+  conditions?: 'top' | 'side' | 'flow'
+  code?: { input: string; mode: 'custom' | 'samples'; tab: 'problem' | 'code' }
+}
+
 export type ParsedQuestion = {
+  answerLayout?: AnswerLayout
   id: string
   type: QuestionType
   suggestedType?: QuestionType
@@ -457,6 +477,7 @@ export type AiImportJob = {
 }
 
 export type QuizDraft = {
+  answerWorkspaces?: Record<string, AnswerWorkspace>
   studySetId: string
   questions: QuizQuestion[]
   answers: Record<string, string | string[]>

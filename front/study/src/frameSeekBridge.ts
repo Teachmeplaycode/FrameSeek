@@ -38,6 +38,7 @@ type PracticeSnapshot = {
   quizQuestions: ReviewStore['quizQuestions']
   activeQuestionIndex: number
   answers: ReviewStore['answers']
+  answerWorkspaces: ReviewStore['answerWorkspaces']
   instantChecks: ReviewStore['instantChecks']
   results: ReviewStore['results']
   latestAttempt: ReviewStore['latestAttempt']
@@ -59,6 +60,7 @@ function capturePracticeSnapshot(store: ReviewStore): PracticeSnapshot {
     quizQuestions: [...store.quizQuestions],
     activeQuestionIndex: store.activeQuestionIndex,
     answers: { ...store.answers },
+    answerWorkspaces: { ...store.answerWorkspaces },
     instantChecks: { ...store.instantChecks },
     results: [...store.results],
     latestAttempt: store.latestAttempt,
@@ -75,6 +77,7 @@ function restorePracticeSnapshot(store: ReviewStore, snapshot: PracticeSnapshot)
   store.quizQuestions = [...snapshot.quizQuestions]
   store.activeQuestionIndex = snapshot.activeQuestionIndex
   store.answers = { ...snapshot.answers }
+  store.answerWorkspaces = { ...snapshot.answerWorkspaces }
   store.instantChecks = { ...snapshot.instantChecks }
   store.results = [...snapshot.results]
   store.latestAttempt = snapshot.latestAttempt
