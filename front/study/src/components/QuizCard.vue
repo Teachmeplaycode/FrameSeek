@@ -5,6 +5,7 @@ import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { inspectBlankAnswer } from '../services/questions/blankAnswers'
+import { orderedChoice } from '../services/questions/orderedChoice'
 import { normalizeRichQuestionText } from '../services/questions/richTextBlocks'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import QuestionVisualImage from './QuestionVisualImage.vue'
@@ -89,6 +90,7 @@ const sourceOriginLabel = computed(() => {
   return ''
 })
 const choice = computed(() => isChoiceQuestion(props.question))
+const ordered = computed(() => orderedChoice(props.question))
 const assistEligible = computed(() => store.assist.enabled && !visualOnly.value && !choice.value
   && ['blank', 'short', 'cloze', 'translation', 'writing', 'reading'].includes(props.question.type))
 const passageParts = computed(() => props.question.type === 'passage_cloze' && !choice.value ? props.question.stem.split(/(_{2,})/) : [])
@@ -107,8 +109,13 @@ const blankCount = computed(() => {
   return blank.value?.inputCount ?? 1
 })
 const inlinePassage = computed(() => !visualOnly.value && passageBlankCount.value > 0 && passageBlankCount.value === blankCount.value)
-const multiple = computed(() => choice.value && /^[A-H]{2,}$/.test(props.question.answer))
-function select(value: string) {
+const multiple = computed(() => choice.value && !ordered.value && /^[A-H]{2,}$/.test(props.question.answer))
+function select(value: string, index = 0) {
+  if (ordered.value) {
+    const next = ordered.value.markers.map((_, i) => i === index ? value : blankValue(i))
+    emit('answer', props.question.id, next)
+    return
+  }
   if (multiple.value) {
     const selected = Array.isArray(props.value) ? [...props.value] : []
     emit('answer', props.question.id, selected.includes(value) ? selected.filter((item) => item !== value) : [...selected, value])
@@ -117,7 +124,8 @@ function select(value: string) {
   emit('answer', props.question.id, value)
 }
 
-function isSelected(value: string) {
+function isSelected(value: string, index: number) {
+  if (ordered.value) return blankValue(index) === value
   return multiple.value && Array.isArray(props.value) ? props.value.includes(value) : selectedText.value === value
 }
 
@@ -220,19 +228,24 @@ function blankIndex(part: string): number {
 
         <template v-else>
           <p v-if="multiple" class="setup-hint">本题为多选题，请选择所有符合的选项。</p>
-          <div v-if="choice" class="choice-grid">
-            <button
-              v-for="option in question.options"
-              :key="option.label"
-              type="button"
-              :class="{ selected: isSelected(option.label) }"
-              :aria-pressed="isSelected(option.label)"
-              @click="select(option.label)"
-            >
-              <span>{{ option.label }}</span>
-              <MathText :text="option.text" :infer="false" />
-            </button>
-          </div>
+          <template v-if="choice">
+            <template v-for="(marker, position) in ordered?.markers ?? ['']" :key="position">
+              <p v-if="marker" class="slot-label">{{ marker }} 每空选一项</p>
+              <div class="choice-grid" role="group" :aria-label="marker ? '第 ' + (position + 1) + ' 空' : '选项'">
+                <button
+                  v-for="option in question.options"
+                  :key="option.label"
+                  type="button"
+                  :class="{ selected: isSelected(option.label, position) }"
+                  :aria-pressed="isSelected(option.label, position)"
+                  @click="select(option.label, position)"
+                >
+                  <span>{{ option.label }}</span>
+                  <MathText :text="option.text" :infer="false" />
+                </button>
+              </div>
+            </template>
+          </template>
 
           <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
             <button type="button" :class="{ selected: selectedText === '√' }" @click="select('√')">
@@ -307,6 +320,7 @@ function blankIndex(part: string): number {
 .answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }
 .answer-caption, .condition-controls { color: var(--muted); font-size: .82rem; font-weight: 600; }
 .answer-caption { display: block; margin-bottom: .55rem; }
+.slot-label { margin: .9rem 0 .4rem; font-weight: 600; }
 .condition-controls {
   display: flex;
   align-items: center;

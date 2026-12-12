@@ -62,6 +62,7 @@ import { createManualVisualQuestion } from '../services/questions/manualVisualQu
 import { withBlankReview } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, isPracticeQuestion, needsReadingPassage, repairQuestionStructure } from '../services/questions/questionTypes'
 import { isChoiceQuestion } from '../services/questions/visualQuestion'
+import { inspectOrderedChoice, orderedChoiceWarning } from '../services/questions/orderedChoice'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
@@ -705,6 +706,7 @@ export const useReviewStore = defineStore('review', {
       if (patch.type !== undefined) question.suggestedType = undefined
       const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (substantiveEdit && question.type === 'choice') Object.assign(question, inspectOrderedChoice(question))
       if (patch.explanation !== undefined) {
         question.explanationEdited = patch.explanationSource !== 'ai'
         delete question.explanationTask
@@ -765,7 +767,7 @@ export const useReviewStore = defineStore('review', {
       question.warnings = question.warnings.filter((warning) =>
         !verificationIssues.has(warning)
         && !['答案与选项不匹配', '选择项不完整或重复', '选项格式无效'].some((prefix) => warning.startsWith(prefix))
-        && warning !== '未确定标准答案，提交后需自评' && warning !== '未识别到标准答案'
+        && warning !== orderedChoiceWarning && warning !== '未确定标准答案，提交后需自评' && warning !== '未识别到标准答案'
         && warning !== '独立盲解或素材溯源复核未完成，请人工核对答案与条件',
       )
       if (isChoiceQuestion(question)) question.answer = canonicalChoiceKey(question.answer)

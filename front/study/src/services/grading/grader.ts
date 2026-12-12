@@ -4,6 +4,7 @@ import { isReadingWritingQuestionType } from '../questions/questionTypes'
 import { hasMathAnswer, isMathQuestionType } from '../questions/mathResponse'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
@@ -55,6 +56,10 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   }
 
   if (question.type === 'choice' || question.type === 'true_false') {
+    const ordered = orderedChoice(question)
+    if (ordered && !ordered.labels) {
+      return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: orderedChoiceWarning }
+    }
     if (hasExactKey(question)) return gradeExact(question, userAnswer)
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '缺少有效标准答案，等待 AI 判题' }
   }
@@ -134,6 +139,8 @@ export function canSelfAssessResult(result: GradedQuestion): boolean {
 }
 
 function hasChoiceKey(question: QuizQuestion): boolean {
+  const ordered = orderedChoice(question)
+  if (ordered) return Boolean(ordered.labels)
   const labels = new Set(question.options.map((option) => option.label.trim().toUpperCase()))
   const answer = normalizeAnswer(question.answer)
   return /^[A-H]+$/i.test(answer) && [...answer].every((label) => labels.has(label.toUpperCase()))
@@ -166,6 +173,11 @@ function gradeVisual(question: QuizQuestion, userAnswer: string | string[]): Gra
 }
 
 function gradeExact(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {
+  const ordered = orderedChoice(question)
+  if (ordered?.labels) {
+    const result = gradeBlank(question, userAnswer, ordered.labels.map(label => [label]))
+    return { ...result, expectedAnswer: orderedAnswerText(ordered.markers, ordered.labels) }
+  }
   const normalize = (value: string) => isChoiceQuestion(question)
     ? Array.from(new Set(normalizeAnswer(value))).sort().join('')
     : normalizeJudgment(value)

@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useReviewStore } from '../stores/review'
 import type { QuizQuestion } from '../types'
 import QuizCard from './QuizCard.vue'
+import QuizSlide from '../slides/QuizSlide.vue'
 
 const passage = 'The train had already left by the time she arrived.'
 
@@ -24,6 +25,53 @@ function mountQuiz(question: QuizQuestion, value: string | string[] = '', enable
 }
 
 afterEach(() => vi.unstubAllGlobals())
+
+it.each(['instant', 'submit'] as const)('does not grade or advance after only one ordered slot in %s mode', async mode => {
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const q: QuizQuestion = { ...openQuestion('reading', [{ label: 'A', text: '圆' }, { label: 'B', text: '方' }]),
+    type: 'choice', sourceType: 'choice', stem: '先 ① ，后 ② 。', answer: '①B ②A', explanation: '逐空判断' }
+  store.quizQuestions = [q, { ...q, id: 'q2' }]
+  store.uiPrefs.autoAdvance = true
+  store.uiPrefs.gradingMode = mode
+  vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia], stubs: { QuestionNumbers: true } } })
+  vi.useFakeTimers()
+  try {
+    await wrapper.findAll('.choice-grid button')[1].trigger('click')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(store.activeQuestionIndex).toBe(0)
+    expect(store.answeredCount).toBe(0)
+    expect(store.instantChecks.q1).toBeUndefined()
+    expect(wrapper.find('.instant-check-bar').exists()).toBe(false)
+    await wrapper.findAll('.choice-grid button')[2].trigger('click')
+    expect(store.answeredCount).toBe(1)
+    expect(wrapper.find('.instant-check-bar').exists()).toBe(mode === 'instant')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps one independent choice per numbered slot even when the second is answered first', async () => {
+  const options = [...'ABCD'].map(label => ({ label, text: '图形' + label }))
+  const { wrapper } = mountQuiz({ ...openQuestion('reading', options), type: 'choice', sourceType: 'choice',
+    stem: '先选 ① ，再选 ② 。', answer: '①D ②B' })
+  const grids = wrapper.findAll('.choice-grid')
+  expect(grids.map(grid => grid.attributes('aria-label'))).toEqual(['第 1 空', '第 2 空'])
+  expect(grids.map(grid => grid.findAll('button').length)).toEqual([4, 4])
+  expect(wrapper.text()).not.toContain('①D')
+  await grids[1].findAll('button')[1].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['', 'B']])
+  await wrapper.setProps({ value: ['', 'B'] })
+  await grids[0].findAll('button')[3].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['D', 'B']])
+  await wrapper.setProps({ value: ['D', 'B'] })
+  expect(grids.map(grid => grid.get('[aria-pressed="true"] span').text())).toEqual(['D', 'B'])
+  await grids[1].findAll('button')[3].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['D', 'D']])
+  wrapper.unmount()
+})
 
 describe('open-language answer assistance', () => {
   it('honors the switch and skips reading questions with answer choices', async () => {

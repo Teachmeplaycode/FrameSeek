@@ -3,6 +3,7 @@ import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { canConfirmQuestionAnswer, hasChoiceLabelGap, inspectChoiceLabels } from '../questions/questionTypes'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 import { restoreDocxChoiceQuestion } from './docxChoiceRecovery'
+import { orderedChoice } from '../questions/orderedChoice'
 
 const compact = (s = '') => s.normalize('NFKC').replace(/\s+/g, '')
 export const stemKey = (row: ParsedQuestion) => compact(row.stem).replace(/_{2,}/g, '____')
@@ -60,7 +61,11 @@ export function inspectImportedRow(row: ParsedQuestion) {
     : checked
 }
 
-const choiceKey = (row: ParsedQuestion) => [...compact(row.answer).toUpperCase()].sort().join('')
+function choiceKey(row: ParsedQuestion) {
+  const ordered = orderedChoice(row)
+  if (ordered) return 'ordered:' + (ordered.labels?.join('') ?? row.answer)
+  return [...compact(row.answer).toUpperCase()].sort().join('')
+}
 export const choiceConflict = (row: ParsedQuestion, original: ParsedQuestion) =>
   row.type === 'choice' && original.type === 'choice' && Boolean(row.answer.trim() && original.answer.trim()) &&
   choiceKey(row) !== choiceKey(original)

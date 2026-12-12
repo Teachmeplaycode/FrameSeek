@@ -2,6 +2,7 @@ import type { ParsedQuestion } from '../../types'
 import { normalizeAnswer } from '../grading/normalize'
 import { canConfirmQuestionAnswer } from './questionTypes'
 import { isChoiceQuestion } from './visualQuestion'
+import { orderedChoice } from './orderedChoice'
 
 export const normalizeQuestionText = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim()
 
@@ -18,6 +19,8 @@ function optionSignature(question: ParsedQuestion) {
 
 function answerKey(question: ParsedQuestion) {
   if (!isChoiceQuestion(question)) return normalizeQuestionText(question.answer)
+  const ordered = orderedChoice(question)
+  if (ordered?.labels) return 'ordered:' + ordered.labels.join('')
   return [...new Set(normalizeAnswer(question.answer).toUpperCase())].sort().join('')
 }
 

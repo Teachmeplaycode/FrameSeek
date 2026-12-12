@@ -139,6 +139,25 @@ describe('review store recent study sets', () => {
     expect(store.quizConfig.count).toBe(1)
   })
 
+  it('requires confirmation after an ordered key is edited and never collapses its repeated letters', async () => {
+    const store = useReviewStore()
+    const bank = await store.persistImportedFile({ title: '测试', sourceFile: '练习.txt',
+      text: '一、选择题\n1. 先取 ① ；再取 ② 。\nA. 红色   B. 绿色\n答，①B  ②A' }, undefined,
+    { organize: false, aiReviewDisabled: true })
+    await store.loadStudySet(bank)
+    const row = store.currentSet!.questions[0]
+    expect(store.enabledQuestions).toHaveLength(1)
+    store.updateQuestion(row.id, { answer: 'BA' })
+    store.confirmQuestionAnswer(row.id)
+    expect(row.answerNeedsReview).toBe(true)
+    expect(store.enabledQuestions).toHaveLength(0)
+    store.updateQuestion(row.id, { answer: '①B  ②B' })
+    store.confirmQuestionAnswer(row.id)
+    expect(row.answer).toBe('①B  ②B')
+    expect(row.warnings).toHaveLength(0)
+    expect(store.enabledQuestions).toHaveLength(1)
+  })
+
   it('preserves partial blank answers and requires alignment and confirmation before practice', async () => {
     const store = useReviewStore()
     const text = '一、填空题\n1. 甲____，乙____。\n答案：A\n2. 先____，后____。\n答案：读；写'

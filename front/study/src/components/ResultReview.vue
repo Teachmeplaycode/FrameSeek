@@ -5,6 +5,7 @@ import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle 
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { canSelfAssessResult, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
@@ -66,6 +67,7 @@ const gradePending = computed(() => props.assessmentPending && props.result.stat
 const ruleBasedScore = computed(() => usesRuleBasedScore(props.result))
 const modelReference = computed(() => languageReview.value?.referenceAnswer.trim() ?? '')
 const expectedAnswer = computed(() => props.result.expectedAnswer.trim() ? props.result.expectedAnswer : modelReference.value)
+const ordered = computed(() => orderedChoice(props.result.question))
 const usesModelReference = computed(() => Boolean(modelReference.value && modelReference.value === expectedAnswer.value.trim()
   && !props.result.question.answer.trim() && !props.result.question.blankAnswers?.length))
 const alternateReference = computed(() =>
@@ -143,10 +145,12 @@ function answerLabels(value: string | string[]): string[] {
 }
 
 function isUserOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.userAnswer).includes(label.toUpperCase())
 }
 
 function isExpectedOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.expectedAnswer).includes(label.toUpperCase())
 }
 </script>
@@ -222,6 +226,7 @@ function isExpectedOption(label: string): boolean {
         <span><XCircle :size="14" /> 你的答案</span>
         <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
         <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>

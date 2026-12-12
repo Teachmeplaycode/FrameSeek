@@ -13,6 +13,7 @@ import QuestionTutor from '../components/QuestionTutor.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { orderedChoice } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
@@ -139,7 +140,8 @@ function onAnswer(questionId: string, value: string | string[]) {
   clearTimeout(prefetchTimer)
   const question = currentQuestion.value
   if (!question || question.id !== questionId || isVisualOnlyQuestion(question)) return
-  const single = question.type === 'true_false' || (isChoiceQuestion(question) && !/^[A-H]{2,}$/.test(question.answer))
+  const single = question.type === 'true_false' ||
+    (isChoiceQuestion(question) && !orderedChoice(question) && !/^[A-H]{2,}$/.test(question.answer))
 
   if (instantMode.value) {
     if (single) {
