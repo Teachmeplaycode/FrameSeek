@@ -18,11 +18,11 @@ const emit = defineEmits<{
 const LIMIT = 12000
 const LANGUAGE_HINTS = { zh: '用中文写作', en: '用英文写作' } as const
 const REQUIREMENT_PATTERNS = [
-  /(?:不少于|不低于|至少|最少|不得少于|不能少于)\s*\d+\s*(?:字|词)/gu,
+  /(?:不超过|不多于|最多|不少于|不低于|至少|最少|不得少于|不能少于)\s*\d+\s*(?:字|词)/gu,
   /\d+\s*(?:字|词)\s*(?:左右|以上|以内|以下)/gu,
   /\d+\s*[-~～—–至到]\s*\d+\s*(?:字|词)/gu,
   /\d+\s*(?:字|词)/gu,
-  /(?:at least|no (?:fewer|less) than|not less than|minimum(?: of)?)\s+\d+\s+words?/giu,
+  /(?:at least|at most|no (?:fewer|less|more) than|not less than|(?:minimum|maximum)(?: of)?)\s+\d+\s+words?/giu,
   /\d+\s*(?:[-–—~]|to)\s+\d+\s+words?/giu,
   /(?:about|around|approximately|roughly)\s+\d+\s+words?/giu,
   /\d+\s+words?\s+(?:or (?:more|less|fewer)|minimum|maximum)/giu,
@@ -34,7 +34,7 @@ const language = computed(() => props.language)
 const paperLanguage = computed<'zh' | 'en'>(() => props.language ?? 'zh')
 const writingHint = computed(() => language.value ? LANGUAGE_HINTS[language.value] : '输入你的作文')
 const text = computed(() => props.modelValue ?? '')
-const charCount = computed(() => text.value.length)
+const charCount = computed(() => Array.from(text.value).length)
 const chineseCount = computed(() => Array.from(text.value).filter((char) => /[\p{L}\p{N}]/u.test(char)).length)
 const wordCount = computed(() => text.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0)
 const countText = computed(() => paperLanguage.value === 'en'
@@ -57,9 +57,10 @@ function findRequirement(stem: string): string {
   return best?.text ?? ''
 }
 
-function onInput(event: Event) {
-  emit('update:modelValue', (event.target as HTMLTextAreaElement).value)
-}
+const writing = computed({
+  get: () => props.modelValue,
+  set: value => emit('update:modelValue', value),
+})
 </script>
 
 <template>
@@ -74,15 +75,14 @@ function onInput(event: Event) {
     </span>
     <textarea
       class="essay-box__input"
-      :value="modelValue"
+      v-model="writing"
       :lang="language"
       :disabled="disabled"
       :aria-label="writingHint"
       rows="8"
-      @input="onInput"
     />
     <span v-if="overLimit" class="essay-box__limit" role="alert">
-      当前 {{ charCount }} 字符，已超过 12000 字符送评上限；内容不会被截断，请适当精简。
+      当前 {{ charCount }} 字符，超过 12000 字符送评上限，请精简后再交卷。草稿会完整保留。
     </span>
   </label>
 </template>

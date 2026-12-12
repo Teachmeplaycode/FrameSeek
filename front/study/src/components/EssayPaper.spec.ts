@@ -86,6 +86,12 @@ describe('EssayPaper', () => {
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['中文输入'])
   })
 
+  it('counts Unicode code points at the submission boundary', () => {
+    const wrapper = mountPaper({ modelValue: '文'.repeat(11999) + '𠮷', stem: '不超过12000字' })
+    expect(wrapper.find('.essay-box__limit').exists()).toBe(false)
+    expect(wrapper.get('.essay-box__requirement').text()).toBe('题干要求：不超过12000字')
+  })
+
   it('honours disabled without dropping the draft', () => {
     const wrapper = mountPaper({ language: 'en', disabled: true, modelValue: 'Draft text' })
     expect(wrapper.get('textarea').attributes('disabled')).toBeDefined()
