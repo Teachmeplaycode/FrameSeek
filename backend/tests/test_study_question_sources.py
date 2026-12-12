@@ -156,12 +156,13 @@ def test_codeforces_provider_maps_bilingual_tags_and_builds_compliant_metadata()
     provider = qs.CodeforcesProvider(fetcher=fake_fetch)
     hits = asyncio.run(provider.search("二分查找算法模板", tags=[], allowed_types={"code"}, limit=3))
     assert len(hits) == 1
-    native = qs.source_question_to_native(hits[0])
-    assert native["type"] == "code"
-    assert native["originKind"] == "authoritative"
-    assert native["sourceTag"] == "公开题源 · Codeforces"
-    assert "Codeforces Public" in native["sourceLicense"]
-    assert native["reference"]["url"] == "https://codeforces.com/problemset/problem/1900/B"
+    assert not hits[0].playable
+    ref = hits[0].index_reference()
+    assert ref["sourceTag"] == "公开题源 · Codeforces"
+    assert "Codeforces Public" in ref["sourceLicense"]
+    assert ref["url"] == "https://codeforces.com/problemset/problem/1900/B"
+    with pytest.raises(ValueError, match="题面不完整"):
+        qs.source_question_to_native(hits[0])
 
     # Graceful empty fallback on network failure
     async def broken_fetch(_tags):
@@ -384,3 +385,228 @@ def test_codex_review_regressions_for_sources_anki_and_docx_order(tmp_path):
         ("image", "rId1"),
         ("text", "求面积？ 参考答案：6。"),
     ]
+
+
+# Issue #252. All listings, complete tasks and API replies below are synthetic.
+LISTING = "【Codeforces 1900B】Binary Search Demo\n请打开原题链接阅读完整输入输出格式与样例后，编写完整代码。"
+CODE_STEM = "输入一行两个空格分隔的整数 a 和 b，输出它们的和。"
+PROGRAMMING = {"language": "python", "tests": [{"input": "2 3", "expected": "5", "public": True}]}
+CODE_REQUEST = {
+    "material": {"title": "算法练习", "text": "二分查找与整数运算。可用加法求两个整数的和。"},
+    "question_types": ["code"], "question_count": 1, "source_mode": "prefer_authoritative",
+}
+
+
+def _code_reply(stem=CODE_STEM, **extra):
+    return {
+        "knowledge": [{"id": "k1", "title": "整数运算", "summary": "两个整数相加"}],
+        "questions": [{
+            "type": "code", "stem": stem, "programming": PROGRAMMING,
+            "answer": "print(sum(map(int, input().split())))", "knowledgeIds": ["k1"], "evidenceId": "E1",
+            **extra,
+        }],
+    }
+
+
+def _code_api(tmp_path, monkeypatch, replies, *, offline=False):
+    monkeypatch.setattr(router.visitors, "enabled", lambda: False)
+
+    async def fetch_listing(_tags):
+        if offline:
+            raise OSError("synthetic offline")
+        return [{"contestId": 1900, "index": "B", "name": "Binary Search Demo",
+                 "rating": 1200, "tags": ["binary search"]}]
+
+    pool = qs.LocalPoolProvider(tmp_path / "sources")
+    model = SequencedModel(replies)
+    api = FastAPI()
+    api.include_router(router.create_router(
+        get_job=lambda _: None, conversation_id=lambda _: None, children=lambda _: (),
+        messages=lambda _: [], get_client=lambda: model, vision_enabled=lambda: False,
+        source_pool=pool, public_source_providers=[qs.CodeforcesProvider(fetcher=fetch_listing)],
+    ))
+    return TestClient(api), pool, model
+
+
+@pytest.mark.parametrize("stream", [True, False])
+@pytest.mark.parametrize("offline", [True, False])
+def test_source_index_never_becomes_a_question_or_variant_seed(tmp_path, monkeypatch, stream, offline):
+    writer = _code_reply(seedId="S1", originKind="authoritative", sourceTag="Codeforces", reference={"url": "https://example.org"})
+    replies = [{"tool": "write_questions", "focus": "出一道编程题"}, writer] if stream else [writer]
+    api, _, model = _code_api(tmp_path, monkeypatch, replies, offline=offline)
+    search = api.post("/api/study/sources/search", json={
+        "query": "二分查找", "question_types": ["code"], "limit": 1,
+    }).json()
+    assert search["questions"] == []
+    if offline:
+        assert search["references"] == []
+    else:
+        [ref] = search["references"]
+        assert ref["url"] == "https://codeforces.com/problemset/problem/1900/B"
+        assert "Binary Search Demo" in ref["title"] and ref["tags"] == ["binary search"]
+        assert "缺少完整题面" in search["notes"][0]
+    request = {**CODE_REQUEST, "allow_variants": True}
+    if stream:
+        events = _stream_events(api.post("/api/study/questions/stream", json=request))
+        assert any(evt == "step" and "AI 根据当前素材原创" in data["text"] for evt, data in events)
+        event, bank = events[-1]
+        assert event == "result"
+    else:
+        response = api.post("/api/study/questions", json=request)
+        assert response.status_code == 200
+        bank = response.json()
+    [question] = bank["questions"]
+    assert question["originKind"] == "ai_generated" and question["sourceTag"] == "AI 生成"
+    assert question["programming"] == PROGRAMMING and "reference" not in question
+    assert bank.get("sourceReferences", []) == search["references"]
+    assert "AI 根据当前素材原创" in bank["importWarnings"][0]
+    assert "公开样例" in model.prompts[-1][0]["content"]
+    assert "Binary Search Demo" not in json.dumps(model.prompts, ensure_ascii=False)
+
+
+@pytest.mark.parametrize("source_kind", ["personal_pool", "open_dataset", "anki_pack"])
+def test_complete_local_code_beats_higher_ranked_listing_before_limit(tmp_path, monkeypatch, source_kind):
+    api, pool, model = _code_api(tmp_path, monkeypatch, [])
+    pool.save_pack(qs.QuestionSourcePackInput(
+        name="算法", sourceTag="自有完整题", sourceKind=source_kind, license="Synthetic",
+        questions=[
+            qs.SourceQuestionInput(type="code", stem=LISTING, tags=["二分查找", "算法练习", "整数运算"],
+                                   programming=PROGRAMMING, difficulty=1),
+            qs.SourceQuestionInput(type="code", stem="两数求和", passage=CODE_STEM,
+                                   referenceUrl="https://example.org/sum", tags=["整数运算"],
+                                   programming=PROGRAMMING, difficulty=3),
+        ],
+    ))
+    [question] = api.post("/api/study/questions", json=CODE_REQUEST).json()["questions"]
+    assert question["originKind"] == "authoritative" and question["sourceTag"] == "自有完整题"
+    assert question["answerSource"] == "missing" and question["reference"]["url"] == "https://example.org/sum"
+    assert CODE_STEM in question["stem"] and question["programming"] == PROGRAMMING
+    assert not model.prompts
+
+
+def test_anki_short_card_cannot_hide_a_listing_or_replace_a_real_card(tmp_path, monkeypatch):
+    api, pool, _ = _code_api(tmp_path, monkeypatch, [])
+    pack = qs.parse_apkg_bytes(_make_apkg_bytes([
+        (LISTING + "\x1f参考原题", "二分查找"),
+        ("什么是二分查找的使用前提？\x1f数据有序", "二分查找"),
+    ]))
+    pool.save_pack(pack)
+    body = api.post("/api/study/sources/search", json={"query": "二分查找", "limit": 2, "question_types": ["short"]}).json()
+    assert [q["stem"] for q in body["questions"]] == ["什么是二分查找的使用前提？"]
+    assert any("缺少完整题面" in note for note in body["notes"])
+
+
+@pytest.mark.parametrize("seed_id,expected", [("S1", "source_variant"), ("S9", "ai_generated"), ("", "ai_generated")])
+def test_code_variant_must_cite_a_supplied_complete_seed(tmp_path, monkeypatch, seed_id, expected):
+    api, pool, model = _code_api(tmp_path, monkeypatch, [_code_reply(seedId=seed_id)])
+    pool.save_pack(qs.QuestionSourcePackInput(
+        name="题源", sourceTag="题源", license="Synthetic", questions=[
+            qs.SourceQuestionInput(type="code", stem="读入两个整数，输出二者的积。", programming={
+                "language": "python", "tests": [{"input": "2 3", "expected": "6"}],
+            }, tags=["整数运算"], referenceUrl="https://example.org/multiply"),
+        ],
+    ))
+    bank = api.post("/api/study/questions", json={**CODE_REQUEST, "allow_variants": True}).json()
+    [question] = bank["questions"]
+    assert question["originKind"] == expected
+    assert ("reference" in question) == (expected == "source_variant")
+    prompt = json.loads(model.prompts[0][1]["content"][0]["text"])
+    assert prompt["权威母题"][0]["samples"][0]["expected"] == "6"
+
+
+def test_invalid_code_retries_in_stream_and_fails_explicitly_in_json(tmp_path, monkeypatch):
+    bad = _code_reply(LISTING)
+    api, _, _ = _code_api(tmp_path, monkeypatch, [bad, {"tool": "write_questions"}, bad, _code_reply()])
+    rejected = api.post("/api/study/questions", json=CODE_REQUEST)
+    assert rejected.status_code == 422 and "公开样例" in rejected.json()["detail"]
+    events = _stream_events(api.post("/api/study/questions/stream", json=CODE_REQUEST))
+    assert any(evt == "step" and "编程题不完整" in data["text"] for evt, data in events)
+    assert events[-1][0] == "result" and events[-1][1]["questions"][0]["stem"] == CODE_STEM
+
+
+def test_old_listing_stops_before_ai_review_or_revision(tmp_path, monkeypatch):
+    from modules.study.recall import code_review
+
+    api, _, model = _code_api(tmp_path, monkeypatch, [])
+    old = {"questions": [{"id": "legacy", "stem": LISTING, "type": "code", "answer": ""}]}
+    response = api.post("/api/study/questions/stream", json={**CODE_REQUEST, "previous_bank": old})
+    assert response.status_code == 422 and "保留上一版" in response.json()["detail"] and not model.prompts
+    judge = FastAPI()
+    judge.include_router(code_review.router)
+    monkeypatch.setattr(code_review, "reviewer_settings", lambda: pytest.fail("must not access settings"))
+    response = TestClient(judge).post("/api/judge/review", json={
+        "language": "python", "source": "print(5)", "problem": LISTING,
+    })
+    assert response.status_code == 422 and "无法可靠判分" in response.json()["detail"]
+
+
+@pytest.mark.parametrize("test", [
+    {"input": "2 3", "expected": "5", "public": False},
+    {"input": "2 3", "expected": "5", "public": "false"},
+    {"input": "2 3", "expected": "..."},
+    {"input": "2 3", "expected": "   "},
+    {"input": "   ", "expected": "5"},
+    {"input": "1" * 32769, "expected": "5"},
+])
+def test_invisible_or_unusable_sample_cannot_satisfy_code_quality(test):
+    from modules.study.code_statement import complete_code_statement
+
+    programming = qs.normalize_programming({"language": "python", "tests": [test]})
+    assert not complete_code_statement(CODE_STEM, programming)
+
+
+def test_recall_web_extraction_requires_a_complete_quote_and_ignores_generated_tests():
+    from modules.study.recall.exercise_search import parse_exercises, search_pages
+    from modules.study.recall.study_agent import parse_generated_questions
+
+    inline = CODE_STEM + "\n样例输入：2 3\n样例输出：5"
+    function = "实现函数 add(a, b)，其中 a 和 b 为整数，返回两数之和。"
+    pages = search_pages([{"url": "https://example.org/tasks", "content": "\n".join([LISTING, inline, function])}])
+    rows = [{**_code_reply(stem)["questions"][0], "sourceIndex": 1} for stem in [LISTING, CODE_STEM, inline, function]]
+    raw = json.dumps({"questions": rows, "hasMore": False})
+    sourced = parse_exercises(raw, {"k1": "k"}, pages, {"code"}, 6)
+    assert [q["stem"] for q in sourced] == [inline, function]
+    assert all(q["originKind"] == "authoritative" and "programming" not in q for q in sourced)
+    generated, skipped = parse_generated_questions(raw, {"k1": "k"}, {"code"})
+    assert len(generated) == 3 and skipped == 1
+    assert all(q["originKind"] == "ai_generated" and q["answerSource"] == "ai" for q in generated)
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_failed_ai_supplement_keeps_complete_local_exercise(tmp_path, monkeypatch, stream):
+    replies = [{"tool": "write_questions"}, _code_reply(LISTING), _code_reply(LISTING)] if stream else [_code_reply(LISTING)]
+    api, pool, _ = _code_api(tmp_path, monkeypatch, replies, offline=True)
+    pool.save_pack(qs.QuestionSourcePackInput(
+        name="题源", sourceTag="题源", license="Synthetic", questions=[
+            qs.SourceQuestionInput(type="code", stem=CODE_STEM, programming=PROGRAMMING, tags=["整数运算"]),
+        ],
+    ))
+    request = {**CODE_REQUEST, "question_count": 2}
+    if stream:
+        events = _stream_events(api.post("/api/study/questions/stream", json=request))
+        event, bank = events[-1]
+        assert event == "result"
+    else:
+        response = api.post("/api/study/questions", json=request)
+        assert response.status_code == 200
+        bank = response.json()
+    [question] = bank["questions"]
+    assert question["stem"] == CODE_STEM and question["originKind"] == "authoritative"
+    assert any("AI 补题未成功" in warning for warning in bank["importWarnings"])
+
+
+@pytest.mark.parametrize("stem,valid", [
+    ("输入输出格式见原题链接。", False),
+    ("Codeforces 1900B · Binary Search Demo", False),
+    ("样例输入：2 3\n样例输出：5", False),
+    ("输入格式：\n输出格式：\n样例输入：2 3\n样例输出：5", False),
+    (CODE_STEM + "\n样例输入：\n样例输出：5", False),
+    (CODE_STEM + "\n输入样例：2 3\n输出样例：...", False),
+    (CODE_STEM + "\n输入样例：2 3\n输出样例：5", True),
+    ("Given two integers as input, print their sum.\nExamples\nInput\n2 3\nOutput\n5", True),
+    ("Implement add(a, b). Return the sum of the two integers.", True),
+])
+def test_inline_examples_and_function_contracts(stem, valid):
+    from modules.study.code_statement import complete_code_statement
+
+    assert complete_code_statement(stem) is valid

@@ -24,6 +24,7 @@ from uuid import uuid4
 import httpx
 from pydantic import BaseModel, Field, field_validator
 
+from .code_statement import code_stem, complete_code_statement, is_short_listing
 from .evidence import safe_url
 from .question_types import QUESTION_TYPES, RecallQuestionType, matches_allowed_types, normalize_programming
 
@@ -132,6 +133,26 @@ class SourceQuestion:
     reference_url: str = ""
     reference_title: str = ""
     score: float = 0.0
+    index_only: bool = False
+
+    @property
+    def playable(self) -> bool:
+        if self.index_only:
+            return False
+        if self.type == "code":
+            return complete_code_statement(code_stem(self.stem, self.passage), self.programming)
+        return self.type != "short" or not is_short_listing(self.stem)
+
+    def index_reference(self) -> dict | None:
+        if not self.reference_url or not safe_url(self.reference_url):
+            return None
+        return {
+            "title": self.reference_title or self.source_tag,
+            "url": self.reference_url,
+            "sourceTag": self.source_tag,
+            "sourceLicense": self.license,
+            "tags": self.tags,
+        }
 
 
 class QuestionSourceProvider(Protocol):
@@ -494,7 +515,8 @@ class LocalPoolProvider:
                 q.score = score
                 scored.append(q)
 
-        scored.sort(key=lambda item: (-item.score, item.difficulty))
+        # An unusable high-scoring listing must never crowd out a complete local task.
+        scored.sort(key=lambda item: (not item.playable, -item.score, item.difficulty))
         return scored[:limit]
 
 
@@ -579,25 +601,20 @@ class CodeforcesProvider:
             url = f"https://codeforces.com/problemset/problem/{contest_id}/{index}"
             diff = 1 if isinstance(rating, int) and rating <= 1100 else (3 if isinstance(rating, int) and rating >= 1600 else 2)
             rating_note = f"（Rating {rating}）" if isinstance(rating, int) else ""
-            stem = (
-                f"【Codeforces {contest_id}{index}】{name}{rating_note}\n"
-                f"考查算法标签：{', '.join(prob_tags[:6]) or 'algorithm'}。\n"
-                f"请打开原题链接阅读完整输入输出格式与样例后，编写可通过全部测试点的完整代码（支持 Python / C++）。"
-            )
+            title = f"Codeforces {contest_id}{index} · {name}{rating_note}"
+            # problemset.problems is only a catalog. It cannot supply a statement or tests.
             results.append(SourceQuestion(
-                pack_id="codeforces_public",
+                pack_id=self.id,
                 source_tag="公开题源 · Codeforces",
-                source_kind="public_api",
+                source_kind=self.source_kind,
                 license=self.license,
                 type="code",
-                stem=stem,
-                answer="",
-                explanation=f"原题出处：Codeforces {contest_id}{index} - {name}（{url}）。建议结合标签「{', '.join(prob_tags[:4])}」设计算法与边界用例。",
-                programming={"language": "python", "tests": []},
+                stem=title,
+                index_only=True,
                 tags=prob_tags[:8],
                 difficulty=diff,
                 reference_url=url,
-                reference_title=f"Codeforces {contest_id}{index} · {name}",
+                reference_title=title,
                 score=5.0 + overlap * 3.0 + (1.0 if isinstance(rating, int) and 900 <= rating <= 1500 else 0.0),
             ))
             if len(results) >= limit * 3:
@@ -635,6 +652,9 @@ def source_question_to_native(
     knowledge_ids: list[str] | None = None,
 ) -> dict[str, Any]:
     """Convert a recalled SourceQuestion into a native FrameSeek/Recall study question dict."""
+    if not item.playable:
+        raise ValueError("题面不完整，不能作为练习题或变式母题")
+    stem = code_stem(item.stem, item.passage) if item.type == "code" else item.stem
     answer = item.answer.strip()
     answer_needs_review = False
     is_option_choice = item.type == "choice" or (item.type in ("reading", "passage_cloze") and len(item.options) >= 2)
@@ -645,11 +665,11 @@ def source_question_to_native(
     if answer_needs_review:
         warnings.append(f"题源答案「{item.answer.strip()[:40]}」与选项不匹配，请核对标准答案")
     elif not has_answer:
-        warnings.append("该公开题源仅提供原题元数据与链接，请对照原题链接自评或使用 AI 补解析")
+        warnings.append("题源未提供参考答案，请自行核对")
     result: dict[str, Any] = {
         "id": "q_" + uuid4().hex[:16],
         "type": item.type,
-        "stem": item.stem,
+        "stem": stem,
         "options": item.options,
         "answer": answer,
         "explanation": item.explanation,
@@ -661,13 +681,13 @@ def source_question_to_native(
         "knowledgeIds": list(knowledge_ids or []),
         "blankAnswers": item.blank_answers,
         "warnings": warnings,
-        "raw": item.stem,
+        "raw": stem,
         "confidence": 1.0 if has_answer else 0.9,
         "enabled": True,
     }
     if answer_needs_review:
         result["answerNeedsReview"] = True
-    if item.passage:
+    if item.passage and item.type != "code":
         result["passage"] = item.passage
     if item.programming:
         result["programming"] = item.programming
@@ -684,6 +704,7 @@ async def recall_authoritative_questions(
     limit: int = 10,
     pool: LocalPoolProvider | None = None,
     public_providers: list[QuestionSourceProvider] | None = None,
+    references_out: list[dict] | None = None,
 ) -> tuple[list[SourceQuestion], list[str]]:
     """Recall matching questions from enabled local packs first, then compliant public APIs."""
     local = pool or LocalPoolProvider()
@@ -693,33 +714,35 @@ async def recall_authoritative_questions(
     recalled: list[SourceQuestion] = []
     seen_stems: set[str] = set()
 
-    local_hits = await local.search(query, tags=tag_list, allowed_types=type_set, limit=limit)
-    for item in local_hits:
-        key = _normalize_stem_key(item.stem)
-        if key not in seen_stems:
+    seen_urls: set[str] = set()
+    providers = public_providers if public_providers is not None else [CodeforcesProvider()]
+    for provider in [local, *providers]:
+        remaining = limit - len(recalled)
+        if remaining <= 0:
+            break
+        hits = await provider.search(query, tags=tag_list, allowed_types=type_set, limit=remaining)
+        added = skipped = 0
+        for item in hits:
+            if not item.playable:
+                skipped += 1
+                if references_out is not None and len(references_out) < limit:
+                    ref = item.index_reference()
+                    if ref and ref["url"] not in seen_urls:
+                        seen_urls.add(ref["url"])
+                        references_out.append(ref)
+                continue
+            key = _normalize_stem_key(code_stem(item.stem, item.passage))
+            if key in seen_stems:
+                continue
             seen_stems.add(key)
             recalled.append(item)
-    if local_hits:
-        notes.append(f"本地题源池命中 {len(local_hits)} 道匹配真题/题卡")
-
-    remaining = max(0, limit - len(recalled))
-    providers = public_providers if public_providers is not None else [CodeforcesProvider()]
-    if remaining > 0 and providers:
-        for provider in providers:
-            hits = await provider.search(query, tags=tag_list, allowed_types=type_set, limit=remaining)
-            added = 0
-            for item in hits:
-                key = _normalize_stem_key(item.stem)
-                if key not in seen_stems:
-                    seen_stems.add(key)
-                    recalled.append(item)
-                    added += 1
-                    remaining -= 1
-                    if remaining <= 0:
-                        break
-            if added:
-                notes.append(f"{provider.name}命中 {added} 道公开题")
-            if remaining <= 0:
+            added += 1
+            if len(recalled) == limit:
                 break
+        name = "本地题源池" if provider is local else provider.name
+        if added:
+            notes.append(f"{name}命中 {added} 道可作答题目")
+        if skipped:
+            notes.append(f"{name}有 {skipped} 条记录缺少完整题面，已跳过，未用作练习题或变式母题")
 
-    return recalled[:limit], notes
+    return recalled, notes

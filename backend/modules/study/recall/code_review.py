@@ -20,6 +20,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ..code_statement import is_listing
 from . import code_judge
 from .settings_store import default_store, resolve_role_model
 
@@ -214,6 +215,8 @@ async def stepwise_review(chat, payload: dict, line_count: int, handwritten: boo
 
 @router.post("/review")
 async def review_code(data: ReviewInput):
+    if is_listing(data.problem):
+        raise HTTPException(422, "题面只有原题索引，无法可靠判分。请补全编程题的题意、输入输出和样例后再提交。")
     from .ai_import import chat_json  # Imported lazily: ai_import pulls in the import pipeline.
 
     settings, model = await reviewer_settings()
