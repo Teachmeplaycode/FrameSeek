@@ -2111,12 +2111,15 @@ test('long statements and code use a resizable focused workspace without losing 
   await expect(divider).toHaveAttribute('aria-valuenow', '46')
   await expect(prompt).toContainText('最佳置换')
   await divider.press('Enter')
+  // WebKit applies the new grid width on the next layout pass. Wait for the
+  // reset to settle before using screen coordinates for the pointer gesture.
+  await expect.poll(async () => (await prompt.boundingBox()).width).toBeCloseTo(left.width, 0)
   const grip = await divider.boundingBox()
   await page.mouse.move(grip.x + 8, grip.y + 32)
   await page.mouse.down()
   await page.mouse.move(grip.x + 108, grip.y + 32, { steps: 6 })
   await page.mouse.up()
-  expect((await prompt.boundingBox()).width).toBeGreaterThan(left.width + 75)
+  await expect.poll(async () => (await prompt.boundingBox()).width).toBeGreaterThan(left.width + 75)
   await divider.dblclick()
   await expect(divider).toHaveAttribute('aria-valuenow', '44')
   await quiz.getByRole('button', { name: '上下排列' }).click()
