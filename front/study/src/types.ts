@@ -181,6 +181,7 @@ export type StudySetAiOrganization = {
   warning?: string
   error?: string
   retrySameRequest?: boolean
+  resumeFromFile?: boolean
 }
 
 export type StudySet = {
@@ -462,6 +463,9 @@ export type QuestionTypeReview = {
 }
 
 export type AiImportJob = {
+  canResume?: boolean
+  errorKind?: string
+  incompleteBatches?: number[]
   id: string
   status: 'processing' | 'complete' | 'failed' | 'cancelled'
   stage: string

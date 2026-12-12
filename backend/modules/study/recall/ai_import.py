@@ -19,6 +19,7 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, ValidationError
 
 from . import bank_intake
+from .import_progress import ImportProgress, digest, failure_kind, resumable
 from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_text
 from .blank_answers import (
     blank_answer_warning, count_blank_slots, normalize_blank_stem_and_answers, split_multi_blank_answers,
@@ -236,9 +237,13 @@ class AiImportService:
             for job_id, value in db.execute("SELECT id, value FROM ai_imports").fetchall():
                 job = json.loads(value)
                 if job["status"] == "processing":
-                    job.update(status="failed", error="服务重启，导入已中断，请重新上传。")
+                    job.update(status="failed", errorKind="interrupted", failedStage=job["stage"],
+                               error="服务重启，导入已中断，请选择原件恢复。")
+                    job["canResume"] = resumable(job)
                     db.execute("UPDATE ai_imports SET value=? WHERE id=?", (json.dumps(job), job_id))
             db.execute("DELETE FROM ai_imports WHERE created_at < ?", (time.time() - 7 * 86400,))
+
+        self.progress = ImportProgress(self.connect)
 
     def connect(self):
         return sqlite3.connect(self.db_path, timeout=10)
@@ -259,7 +264,13 @@ class AiImportService:
             raise HTTPException(422, str(error)) from error
 
     def put_job(self, job):
+        job["canResume"] = resumable(job)
         with self.connect() as db:
+            db.execute("BEGIN IMMEDIATE")
+            if not self.progress.current(db, job):
+                return
+            if job["status"] == "complete" and not job.get("incompleteBatches"):
+                db.execute("DELETE FROM import_batches WHERE job_id=?", (job["id"],))
             db.execute("INSERT OR REPLACE INTO ai_imports VALUES (?, ?, ?)", (job["id"], json.dumps(job, ensure_ascii=False), job["createdAt"]))
 
     def find_job(self, job_id):
@@ -286,26 +297,51 @@ class AiImportService:
             except ValueError as error:
                 raise HTTPException(422, "导入请求编号必须为标准 UUID") from error
             if existing := self.find_job(job_id):
-                return self.verify_request_job(existing, filename, mode)
+                return self.verify_request_job(existing, filename, mode, content)
         settings = self.settings(secret=True)
         settings, _ = await resolve_role_model(settings, "generator", "model", "ollamaModel", transport=self.transport)
         if settings["generator"] == "api" and not settings["apiKey"]:
             raise HTTPException(400, "请先在设置里填写云端 API Key，或改用本地 Ollama")
         job = {"id": job_id, "status": "processing", "stage": "等待处理", "completedBatches": 0, "questionCount": 0,
                "knowledgeCount": 0, "mode": mode, "createdAt": time.time(), "sourceFile": filename, "error": ""}
+        job.update(attempt=1, sourceDigest=digest(content), canResume=False)
+        if mode == "questions" and isinstance(content, bytes):
+            job["fileImport"] = True
+            job["sourceLayout"] = (options or {}).get("sourceLayout")
+            job["backgroundExplanations"] = bool((options or {}).get("backgroundExplanations"))
         with self.connect() as db:
             reserved = db.execute("INSERT OR IGNORE INTO ai_imports VALUES (?, ?, ?)",
                                   (job_id, json.dumps(job, ensure_ascii=False), job["createdAt"])).rowcount
         if not reserved:
-            return self.verify_request_job(self.get_job(job_id), filename, mode)
+            return self.verify_request_job(self.get_job(job_id), filename, mode, content)
+        return self.launch(job, content, settings, options)
+
+    async def resume(self, job_id, filename, content):
+        job = self.get_job(job_id)
+        self.verify_request_job(job, filename, "questions", content)
+        if job["status"] == "processing" or (job["status"] == "complete" and not job.get("incompleteBatches")):
+            return job
+        if not resumable(job):
+            raise HTTPException(409, "此任务无法继续恢复，请新建导入任务")
+        settings, _ = await resolve_role_model(self.settings(secret=True), "generator", "model", "ollamaModel",
+                                               transport=self.transport)
+        if settings["generator"] == "api" and not settings["apiKey"]:
+            raise HTTPException(400, "请先配置模型或改用本地 Ollama")
+        self.progress.restart(job, content)
+        return self.launch(job, content, settings, {"sourceLayout": job.get("sourceLayout"),
+                                                    "backgroundExplanations": job.get("backgroundExplanations")})
+
+    def launch(self, job, content, settings, options):
+        job_id = job["id"]
         task = asyncio.create_task(self.run_job(job, content, settings, options or {}))
         self.tasks[job_id] = task
-        task.add_done_callback(lambda _: self.tasks.pop(job_id, None))
+        task.add_done_callback(lambda done: self.tasks.pop(job_id, None) if self.tasks.get(job_id) is done else None)
         return job
 
     @staticmethod
-    def verify_request_job(job, filename, mode):
-        if job["sourceFile"] != filename or job["mode"] != mode:
+    def verify_request_job(job, filename, mode, content):
+        if (job["sourceFile"] != filename or job["mode"] != mode or
+                (job.get("sourceDigest") and job["sourceDigest"] != digest(content))):
             raise HTTPException(409, "导入请求编号已用于其他任务")
         return job
 
@@ -320,8 +356,11 @@ class AiImportService:
                 await task
             except asyncio.CancelledError:
                 pass
-        job = self.get_job(job_id)
-        job.update(status="cancelled", stage="已取消", error="")
+        current = self.get_job(job_id)
+        if current["status"] == "complete" or current.get("attempt") != job.get("attempt"):
+            return current
+        job = current
+        job.update(status="cancelled", stage="已取消", error="", errorKind="cancelled")
         self.put_job(job)
         return job
 
@@ -349,7 +388,7 @@ class AiImportService:
                     if inspection.formula_warnings:
                         count = sum(item["count"] for item in inspection.formula_warnings)
                         notices.append(f"原文有 {count} 处 Word 公式待核对，请对照原件确认题干和标答。")
-                    plan = await self.inspect_bank(job, client, settings, [
+                    plan = job.get("requestedInspectionTools") or await self.inspect_bank(job, client, settings, [
                         {"type": "text", "text": json.dumps(inspection.preview(), ensure_ascii=False)},
                     ], inspection.tools)
                     text, edits, applied = inspection.apply(plan)
@@ -364,7 +403,7 @@ class AiImportService:
                         job.update(status="complete", stage="已检查原文，按原稿整理题库", result=result)
                         return
                     chunks = chunk_text(text)
-                    job["totalBatches"] = len(chunks)
+                    job.update(totalBatches=len(chunks), completedBatches=0, questionCount=0)
                     questions = []
                     for index, chunk in enumerate(chunks):
                         job.update(stage=f"整理第 {index + 1}/{len(chunks)} 批题目")
@@ -374,9 +413,13 @@ class AiImportService:
                         has_figures = bool(docx and FIGURE_MARKER.search(chunk))
                         if has_figures:
                             instruction += FIGURE_INSTRUCTION
+                        batch = self.progress.read(job, index, chunk)
                         try:
-                            batch = await self.generate(job, client, settings, [{"type": "text", "text": chunk}], instruction,
-                                                        allow_figures=has_figures)
+                            if batch is None:
+                                batch = await self.generate(job, client, settings, [{"type": "text", "text": chunk}],
+                                                            instruction, allow_figures=has_figures)
+                                if not batch["hasMore"] and not batch.get("skippedRows"):
+                                    self.progress.save(job, index, chunk, batch)
                         except ModelOutputError as error:
                             incomplete_batches.append(index + 1)
                             last_output_error = error
@@ -425,6 +468,7 @@ class AiImportService:
                 normalize_source_labels(questions)
                 result = {"title": Path(filename).stem, "sourceFile": filename, "text": "", "questions": questions}
                 if incomplete_batches:
+                    job.update(incompleteBatches=incomplete_batches, errorKind="partial", failedStage="整理题目")
                     batch_labels = "、".join(map(str, incomplete_batches))
                     notices.append(f"第 {batch_labels} 批未完整整理，已保留可读题目，请对照原文补录。")
                 if skipped_rows:
@@ -462,14 +506,15 @@ class AiImportService:
                             notices.append(f"{len(unassigned)} 张原图无法可靠定位到题目，原图仍随题库保存。")
                     if docx.missing:
                         notices.append(f"{docx.missing} 个内嵌图片引用无法读取，建议核对原文。")
-                await self.fill_import_explanations(job, client, settings, questions)
+                if not job.get("backgroundExplanations"):
+                    await self.fill_import_explanations(job, client, settings, questions)
                 if notices:
                     result["importWarnings"] = notices
                 if settings["localTypeReview"]:
                     result["typeReview"] = await self.review_types(job, questions)
                 job.update(status="complete", stage="题库整理完成", result=result)
         except asyncio.CancelledError:
-            job.update(status="cancelled", stage="已取消")
+            job.update(status="cancelled", failedStage=job["stage"], stage="已取消", errorKind="cancelled")
             raise
         except Exception as error:
             if isinstance(error, httpx.TimeoutException):
@@ -480,7 +525,8 @@ class AiImportService:
                 message = str(error)
             if settings["apiKey"]:
                 message = message.replace(settings["apiKey"], "[已隐藏]")
-            job.update(status="failed", stage="处理失败", error=message[:500])
+            job.update(status="failed", failedStage=job["stage"], stage="处理失败",
+                       errorKind=failure_kind(error), error=message[:500])
         finally:
             if remote_file:
                 try:
@@ -1533,7 +1579,7 @@ def create_ai_router(service: AiImportService):
     @router.post("/imports", status_code=202)
     async def import_file(file: UploadFile = File(...), mode: str = Form("questions"), perPoint: int = Form(2),
                           types: str = Form(""), search: bool = Form(False), request_id: Optional[str] = Form(None),
-                          source_layout: Optional[str] = Form(None)):
+                          source_layout: Optional[str] = Form(None), background_explanations: bool = Form(False)):
         filename = Path(file.filename or "上传文件").name
         if Path(filename).suffix.lower() not in SUPPORTED_EXTENSIONS:
             raise HTTPException(415, "支持 docx、doc、pptx、ppt、pdf、txt、md 和 PNG、JPEG、WebP、GIF 图片")
@@ -1546,6 +1592,8 @@ def create_ai_router(service: AiImportService):
         if mode == "knowledge":
             raise HTTPException(422, "从题库归纳知识点请使用 /imports/knowledge")
         options = {"perPoint": max(1, min(perPoint, 4)), "types": [kind for kind in types.split(",") if kind], "search": search}
+        if background_explanations:
+            options["backgroundExplanations"] = True
         if mode == "questions" and source_layout == "annotated-docx":
             options["sourceLayout"] = source_layout
         return await service.create_job(filename, content, mode, options, request_id=request_id)
@@ -1564,6 +1612,14 @@ def create_ai_router(service: AiImportService):
     @router.get("/imports/{job_id}")
     def job(job_id: str):
         return service.get_job(job_id)
+
+    @router.post("/imports/{job_id}/resume", status_code=202)
+    async def resume(job_id: str, file: UploadFile = File(...)):
+        content = await file.read(MAX_FILE_BYTES + 1)
+        await file.close()
+        if not content or len(content) > MAX_FILE_BYTES:
+            raise HTTPException(422, "请重新选择不超过 25MB 的原件")
+        return await service.resume(job_id, Path(file.filename or "").name, content)
 
     @router.post("/imports/{job_id}/cancel")
     async def cancel(job_id: str):

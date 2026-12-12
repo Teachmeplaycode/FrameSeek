@@ -326,9 +326,9 @@ export async function retryOrganizingStudySet(
     return
   }
 
-  set.aiOrganization = failed.retrySameRequest
+  set.aiOrganization = failed.retrySameRequest || failed.resumeFromFile
     ? {
-      status: 'queued', requestId: failed.requestId, jobId: failed.jobId,
+      status: 'queued', requestId: failed.requestId, jobId: failed.jobId, resumeFromFile: failed.resumeFromFile,
       completedBatches: failed.completedBatches, totalBatches: failed.totalBatches,
     }
     : { status: 'queued', requestId: newRequestId }

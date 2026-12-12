@@ -253,6 +253,14 @@ export function useBankOrganization(store: ReviewStore) {
       if (!original) throw new Error('找不到已保存的源文件')
       const file = new File([original.blob], set.sourceFile, { type: original.mimeType })
       let jobId = state.jobId
+      if (jobId && state.resumeFromFile) {
+        const body = new FormData()
+        body.append('file', file)
+        await aiRequest<AiImportJob>(`/imports/${encodeURIComponent(jobId)}/resume`, {
+          method: 'POST', body, signal: abort.signal,
+        })
+        await update({ ...state, resumeFromFile: false, stage: '正在恢复未完成的批次' })
+      }
       if (!jobId) {
         await update({ ...state, status: 'processing', stage: '正在提交原文件' })
         const job = await retryTransport(
@@ -310,6 +318,7 @@ export function useBankOrganization(store: ReviewStore) {
         ...state, status: 'failed',
         error: error instanceof Error ? error.message : 'AI 整理暂时失败',
         retrySameRequest: isRetryableOrganizationTransport(error),
+        resumeFromFile: Boolean(error && typeof error === 'object' && 'canResume' in error && error.canResume),
       })
     }
   }
