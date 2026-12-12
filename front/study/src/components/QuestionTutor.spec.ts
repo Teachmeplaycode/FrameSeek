@@ -4,6 +4,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useReviewStore } from '../stores/review'
 import type { QuizQuestion } from '../types'
 import QuestionTutor from './QuestionTutor.vue'
+import TutorComposer from './TutorComposer.vue'
 import QuizSlide from '../slides/QuizSlide.vue'
 
 function makeChoiceQuestion(id = 'q1'): QuizQuestion {
@@ -38,6 +39,94 @@ afterEach(() => {
 })
 
 describe('QuestionTutor', () => {
+  it('keeps one composer, dismisses one tool at a time and retains the draft across quick actions', async () => {
+    const ask = vi.fn(async () => Response.json({ answer: '先看初始状态。' }))
+    vi.stubGlobal('fetch', ask)
+    const wrapper = mount(QuestionTutor, {
+      attachTo: document.body,
+      props: { question: makeChoiceQuestion(), open: true, revealAnswer: false, messages: [] },
+      global: { plugins: [createPinia()] },
+    })
+    try {
+      const form = wrapper.get('.question-tutor__composer')
+      expect(wrapper.findAll('textarea')).toHaveLength(1)
+      expect(wrapper.findAll('button[type="submit"]')).toHaveLength(1)
+      expect(wrapper.find('.question-tutor__messages button').exists()).toBe(false)
+      const input = form.get<HTMLTextAreaElement>('textarea')
+      await input.setValue('我的草稿')
+      await form.get('[aria-label="查证方式"]').trigger('click')
+      expect(wrapper.get('.tutor-popup [aria-pressed="true"]').text()).toBe('仅当前资料')
+      expect(wrapper.text()).toContain('仅检索公开概念')
+      await form.get('[aria-label="快捷提问"]').trigger('click')
+      expect(wrapper.findAll('.tutor-popup')).toHaveLength(1)
+      expect(wrapper.get('.tutor-popup').text()).toContain('不剧透给点思路')
+      expect(wrapper.text()).not.toContain('仅检索公开概念')
+      await wrapper.get('.question-tutor__messages').trigger('pointerdown')
+      expect(wrapper.find('.tutor-popup').exists()).toBe(false)
+      await form.get('[aria-label="快捷提问"]').trigger('click')
+      await wrapper.get('.question-tutor__chips button').trigger('click')
+      await flushPromises()
+      expect(ask).toHaveBeenCalledTimes(1)
+      expect(input.element.value).toBe('我的草稿')
+      expect(wrapper.find('.tutor-popup').exists()).toBe(false)
+      await form.get('[aria-label="查看题干与题图"]').trigger('click')
+      await wrapper.setProps({ question: makeChoiceQuestion('other') })
+      expect(wrapper.find('.tutor-popup').exists()).toBe(false)
+      expect(wrapper.get<HTMLTextAreaElement>('textarea').element.value).toBe('')
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('handles Chinese composition, Shift+Enter, stop, and a follow-up drafted while waiting', async () => {
+    let signal: AbortSignal | undefined
+    const ask = vi.fn((_url: string, init: RequestInit) => {
+      signal = init.signal!
+      return new Promise<Response>((_, reject) => signal!.addEventListener('abort', () => reject(new Error('cancelled'))))
+    })
+    vi.stubGlobal('fetch', ask)
+    const wrapper = mount(QuestionTutor, {
+      props: { question: makeChoiceQuestion(), open: true, revealAnswer: false, messages: [] },
+      global: { plugins: [createPinia()] },
+    })
+    try {
+      const input = wrapper.get<HTMLTextAreaElement>('textarea')
+      await input.setValue('为什么？')
+      await input.trigger('keydown', { key: 'Enter', shiftKey: true })
+      input.element.dispatchEvent(new KeyboardEvent('keydown', { key: 'Enter', isComposing: true }))
+      expect(ask).not.toHaveBeenCalled()
+      await input.trigger('keydown', { key: 'Enter' })
+      await flushPromises()
+      expect(ask).toHaveBeenCalledTimes(1)
+      await input.setValue('下一步')
+      await input.trigger('keydown', { key: 'Enter' })
+      expect(ask).toHaveBeenCalledTimes(1)
+      await wrapper.get('.question-tutor__composer [aria-label="停止"]').trigger('click')
+      await flushPromises()
+      expect(signal?.aborted).toBe(true)
+      expect(input.element.value).toBe('下一步')
+      expect(wrapper.get('button[type="submit"]').attributes('disabled')).toBeUndefined()
+      expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('keeps explicit repair and undo actions distinct from checking the original', async () => {
+    const wrapper = mount(TutorComposer, {
+      props: { modelValue: '草稿', search: 'local', sourceAction: '确认修复', busy: false, imageCount: 0,
+        prompts: [], preview: true },
+    })
+    expect(wrapper.get('.tutor-popup').text()).toContain('题干与题图')
+    expect(wrapper.emitted('ask')).toBeUndefined()
+    await wrapper.get('form .mini-command').trigger('click')
+    await wrapper.setProps({ sourceAction: '撤销修复' })
+    await wrapper.get('form .mini-command').trigger('click')
+    expect(wrapper.emitted('ask')).toEqual([['确认修复'], ['撤销修复']])
+    expect(wrapper.emitted('update:modelValue')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('submits quick prompt with context, supports multi-turn follow-up, and clears history', async () => {
     const fetchMock = vi.fn(async (_url: string, init: RequestInit) => {
       const body = JSON.parse(String(init.body))
@@ -72,6 +161,7 @@ describe('QuestionTutor', () => {
       global: { plugins: [pinia] },
     })
 
+    await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
     await wrapper.get('.question-tutor__chips button').trigger('click')
     await flushPromises()
 
@@ -134,8 +224,10 @@ describe('QuestionTutor', () => {
       global: { plugins: [pinia] },
     })
 
+    await wrapper.get('[aria-label="查看题干与题图"]').trigger('click')
     expect(wrapper.get('.question-tutor__ctx-badge').text()).toContain('已带题干 · 含 1 张图')
 
+    await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
     await wrapper.get('.question-tutor__chips button').trigger('click')
     await flushPromises()
 
@@ -179,6 +271,7 @@ describe('QuizSlide tutor sidebar integration', () => {
     expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.get('.question-tutor__mode').text()).toBe('思路引导 · 不剧透')
 
+    await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
     await wrapper.get('.question-tutor__chips button').trigger('click')
     await flushPromises()
     const beforeAnswerPayload = JSON.parse(String(fetchMock.mock.calls[0][1].body))
@@ -194,6 +287,7 @@ describe('QuizSlide tutor sidebar integration', () => {
     expect(wrapper.get('.question-tutor__mode').text()).toBe('已结合解析')
 
     // Ask inside revealed state
+    await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
     await wrapper.get('.question-tutor__chips button').trigger('click')
     await flushPromises()
     const afterAnswerPayload = JSON.parse(String(fetchMock.mock.calls[1][1].body))
@@ -234,6 +328,7 @@ describe('Question tutor responsive layout', () => {
       const width = Number(handle.attributes('aria-valuenow'))
       await handle.trigger('keydown', { key: 'ArrowLeft' })
       expect(Number(handle.attributes('aria-valuenow'))).toBe(width + 20)
+      await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
       await wrapper.get('.question-tutor__chips button').trigger('click')
       await wrapper.get('.quiz-nav button:last-child').trigger('click')
       resolve(Response.json({ answer: '第一题的迟到回复' }))
@@ -268,10 +363,16 @@ describe('Question tutor responsive layout', () => {
     try {
       const panel = document.querySelector('.question-tutor--fullscreen')!
       expect(panel.getAttribute('role')).toBe('dialog')
-      expect(panel.querySelector('details')?.textContent).toContain(question.stem)
-      expect(panel.querySelector('details')?.textContent).not.toContain(question.explanation)
+      panel.querySelector<HTMLButtonElement>('[aria-label="查看题干与题图"]')!.click()
+      await flushPromises()
+      expect(panel.querySelector('.question-tutor__stem')?.textContent).toContain(question.stem)
+      expect(panel.querySelector('.question-tutor__stem')?.textContent).not.toContain(question.explanation)
       expect(panel.querySelector('img')?.getAttribute('src')).toBe('fig.png')
       expect(panel.querySelectorAll('img')).toHaveLength(1)
+      panel.querySelector('.tutor-popup')!.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape', bubbles: true }))
+      await flushPromises()
+      expect(panel.querySelector('.tutor-popup')).toBeNull()
+      expect(wrapper.emitted('update:open')).toBeUndefined()
       panel.dispatchEvent(new KeyboardEvent('keydown', { key: 'Escape' }))
       expect(wrapper.emitted('update:open')).toEqual([[false]])
     } finally {
@@ -300,11 +401,12 @@ it('keeps original checks local, hides prior revealed messages and submits only 
   expect(wrapper.text()).toContain('上一轮的解答')
   await wrapper.setProps({ revealAnswer: false })
   expect(wrapper.text()).not.toContain('上一轮的解答')
-  await wrapper.get('.tutor-tools button').trigger('click')
+  await wrapper.get('.tutor-tools [aria-label="核查原文"]').trigger('click')
   await flushPromises()
   expect(fetch).not.toHaveBeenCalled()
   expect(wrapper.text()).toContain('没有保存原件')
-  await wrapper.get('select').setValue('verify')
+  await wrapper.get('.tutor-tools [aria-label="查证方式"]').trigger('click')
+  await wrapper.findAll('.tutor-popup .tool-option').find(button => button.text().includes('主动查证'))!.trigger('click')
   await wrapper.get('textarea').setValue('查证 FIFO')
   await wrapper.get('form').trigger('submit')
   await flushPromises()
