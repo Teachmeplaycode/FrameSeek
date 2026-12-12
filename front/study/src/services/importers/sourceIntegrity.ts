@@ -114,6 +114,15 @@ export function planSourceRepair(row: ParsedQuestion, original: ParsedQuestion) 
       warnings: next.warnings.filter(s => !/^(?:选项标号不连续|选择项不完整或重复|答案与选项不匹配|未识别到标准答案)/.test(s)) }
   }
   if (next === row) return
+  const verification = row.verification
+  if (verification?.status === 'needs_review') {
+    const resolved = /^(?:选项标号不连续|题干引用的图表没有定位到|选项答案与原件不一致|题干或选项与原件不一致)/
+    const issues = verification.issues?.filter(reason => !resolved.test(reason))
+    const complete = Boolean(verification.issues?.length && !issues?.length && canConfirmQuestionAnswer(next))
+    next = { ...next, verification: { ...verification, issues, ...(complete && { status: 'verified', manuallyConfirmed: true }) },
+      answerNeedsReview: complete ? undefined : true,
+      warnings: next.warnings.filter(reason => !resolved.test(reason)) }
+  }
   confirm ||= stemKey(next) !== stemKey(original)
   // Repeat the structural checks before offering a change. Unknown review reasons must survive.
   if (changeFigures && !sameFigures(next, original)) return
