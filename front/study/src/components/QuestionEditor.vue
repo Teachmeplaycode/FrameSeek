@@ -6,6 +6,7 @@ import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from 
 import { inspectBlankAnswer } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer } from '../services/questions/questionTypes'
 import { isMathQuestionType } from '../services/questions/mathResponse'
+import { hasPendingWordMath } from '../services/questions/formulaValidation'
 import { hasStudyMath } from '../services/questions/mathText'
 import MathText from './MathText.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
@@ -39,6 +40,7 @@ const emit = defineEmits<{
   aiRegenerate: [autoSubmit?: boolean]
 }>()
 
+const pendingWordMath = computed(() => hasPendingWordMath(props.question))
 const verificationStatus = computed(() => props.question.verification?.status)
 const originKind = computed(() => props.question.originKind || (props.question.sourceTag ? 'authoritative' : undefined))
 const sourceOriginLabel = computed(() => {
@@ -132,7 +134,8 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         <span v-if="blankCountBadge" class="muted" aria-label="填空数量">已识别 {{ blankCountBadge }}</span>
         <span v-if="question.visual" class="page-meta">第 {{ question.visual.pageNumber }} 页</span>
         <span v-if="question.visual?.engine" class="engine-meta">{{ question.visual.engine }}</span>
-        <span class="confidence">{{ Math.round(question.confidence * 100) }}%</span>
+        <span v-if="pendingWordMath" class="verification-badge verification-badge--needs_review">公式待核对</span>
+        <span v-else class="confidence">{{ Math.round(question.confidence * 100) }}%</span>
         <span
           v-if="sourceOriginLabel"
           class="source-origin-badge"
@@ -140,7 +143,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
           :title="question.sourceLicense ? `许可协议：${question.sourceLicense}` : sourceOriginLabel"
         >{{ sourceOriginLabel }}</span>
         <span
-          v-if="verificationBadgeLabel"
+          v-if="verificationBadgeLabel && !pendingWordMath"
           class="verification-badge"
           :class="`verification-badge--${verificationStatus}`"
           :title="verificationTooltip"

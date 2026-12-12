@@ -69,7 +69,21 @@ function render(el: Element): string {
   throw UNSUPPORTED
 }
 
+function readable(el: Element): string {
+  if (el.localName === 't') return el.textContent ?? ''
+  if (el.namespaceURI === MATH_NS && ['m', 'mr'].includes(el.localName)) {
+    const cells = Array.from(el.children).filter(child => !child.localName.endsWith('Pr'))
+    return '[' + cells.map(readable).join(', ') + ']'
+  }
+  return Array.from(el.children).map(readable).join('')
+}
+
 function rawText(el: Element): string {
+  try {
+    return readable(el)
+  } catch (error) {
+    if (!(error instanceof RangeError)) throw error
+  }
   return [el, ...Array.from(el.getElementsByTagName('*'))]
     .filter((node) => node.localName === 't')
     .map((node) => node.textContent ?? '')

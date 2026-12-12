@@ -32,12 +32,13 @@ function checkFormulas() {
   formulaReport.value = validateQuestionBankFormulas(questions.value)
 }
 
-function showPendingMath() {
+async function showPendingMath() {
   const first = pendingMath.value[0]
   if (!first) return
   missingOnly.value = false
   selectedSourceSection.value = ''
   previewFilter.value = 'needs_review'
+  await nextTick()
   selectQuestion(first, true)
 }
 
@@ -115,7 +116,8 @@ const verificationStats = computed(() => {
   let needsReview = 0
   for (const q of questions.value) {
     if (q.ignored) continue
-    if (q.verification?.status === 'verified') verified += 1
+    if (pendingMathIds.value.has(q.id)) needsReview += 1
+    else if (q.verification?.status === 'verified') verified += 1
     else if (q.verification?.status === 'auto_fixed') autoFixed += 1
     else if (q.verification?.status === 'needs_review') needsReview += 1
   }

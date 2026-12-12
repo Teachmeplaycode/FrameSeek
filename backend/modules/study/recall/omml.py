@@ -83,8 +83,21 @@ def _render(el):
     raise LookupError(name)
 
 
+def _readable(el):
+    if _name(el.tag) == "t":
+        return el.text or ""
+    if el.tag in {M + "m", M + "mr"}:
+        cells = [_readable(child) for child in el if not _name(child.tag).endswith("Pr")]
+        return "[" + ", ".join(cells) + "]"
+    return "".join(_readable(child) for child in el)
+
+
 def _raw(el):
-    return "".join(n.text or "" for n in el.iter() if _name(n.tag) == "t")
+    # Preserve row/cell boundaries without inferring mathematical semantics.
+    try:
+        return _readable(el)
+    except RecursionError:
+        return "".join(n.text or "" for n in el.iter() if _name(n.tag) == "t")
 
 
 def render_omml(element) -> str:

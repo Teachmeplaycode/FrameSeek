@@ -80,3 +80,11 @@ def test_unsupported_stacked_values_and_missing_parts_are_never_guessed(tmp_path
     assert inspect_file(path)["formulaWarnings"] == [{"line": 2, "count": 2}]
     assert main(["inspect", str(path)]) == 0
     assert path.read_bytes() == data
+
+
+def test_unsupported_matrix_keeps_row_and_cell_boundaries_for_review():
+    rows = "".join("<m:mr>" + "".join(f"<m:e>{_mrun(n)}</m:e>" for n in row) + "</m:mr>"
+                   for row in (("1", "2"), ("3", "4")))
+    math = _math(f"<m:d><m:e><m:m>{rows}</m:m></m:e></m:d>")
+    data = _docx(f"<w:p>{_run('求矩阵')}{math}{_run('的行列式。')}</w:p>")
+    assert extract_docx_text(data) == "求矩阵【公式待核对】[[1, 2], [3, 4]]的行列式。"

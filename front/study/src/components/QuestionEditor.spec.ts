@@ -107,6 +107,17 @@ describe('QuestionEditor math formula preview', () => {
     expect(hasPendingWordMath({ ...question, answer: '【公式待核对】83' })).toBe(true)
   })
 
+  it('shows a pending Word formula instead of a confidence score until corrected', async () => {
+    const wrapper = mount(QuestionEditor, {
+      props: { question: makeQuestion({ answer: '【公式待核对】83' }), index: 0, canMergeNext: false },
+    })
+    expect(wrapper.get('.verification-badge').text()).toBe('公式待核对')
+    expect(wrapper.find('.confidence').exists()).toBe(false)
+    await wrapper.setProps({ question: makeQuestion() })
+    expect(wrapper.find('.verification-badge').exists()).toBe(false)
+    expect(wrapper.get('.confidence').text()).toBe('100%')
+  })
+
   it('validates bank formulas for syntax errors and unbalanced dollar delimiters', () => {
     const valid = validateQuestionBankFormulas([makeQuestion()])
     expect(valid.checked).toBe(1)

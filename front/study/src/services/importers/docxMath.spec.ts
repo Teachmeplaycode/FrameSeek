@@ -47,9 +47,10 @@ describe('Word equations before Mammoth', () => {
   it('flags stacked values, incomplete fractions and matrices without guessing', async () => {
     const stacked = frac('<q:fPr><q:type q:val="noBar"/></q:fPr>')
     const partial = '<q:f><q:num>' + run('5') + '</q:num><q:den/></q:f>'
-    const matrix = '<q:m><q:mr><q:e>' + run('x') + '</q:e></q:mr></q:m>'
+    const matrix = '<q:m>' + [['1', '2'], ['3', '4']].map(row => '<q:mr>'
+      + row.map(cell => '<q:e>' + run(cell) + '</q:e>').join('') + '</q:mr>').join('') + '</q:m>'
     const input = await docx('<w:p>' + math(stacked) + math(partial) + math(matrix) + '</w:p>')
     expect((await read(await convertDocxMath(input))).documentElement.textContent)
-      .toBe('【公式待核对】83【公式待核对】5【公式待核对】x')
+      .toBe('【公式待核对】83【公式待核对】5【公式待核对】[[1, 2], [3, 4]]')
   })
 })
