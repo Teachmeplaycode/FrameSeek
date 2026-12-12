@@ -1,5 +1,6 @@
 import type { useReviewStore } from '../../stores/review'
 import type { ParsedQuestion, QuizQuestion } from '../../types'
+import { findStatementSupplement } from '../questions/statementSupplements'
 import { updateBankSupplement } from '../db/indexedDb'
 import { codeStatementIssue, codeStatementLink, isCodeReferenceOnly, prepareCodeStatement, storedStatement } from '../questions/codeStatement'
 
@@ -18,6 +19,15 @@ export function bankStatement(q: ParsedQuestion, source?: ParsedQuestion) {
   return source?.type === 'code' && sameSource(q, source) && !codeStatementIssue(source.stem, source.programming?.tests) ? source : undefined
 }
 
+export function availableStatement(q: ParsedQuestion, source?: ParsedQuestion) {
+  const local = bankStatement(q, source)?.stem || storedStatement(q) || (source && storedStatement(source))
+  if (local) return { stem: local }
+  const supplement = findStatementSupplement(q)
+  if (supplement && source && findStatementSupplement(source) === supplement) {
+    return { stem: supplement.stem, supplement }
+  }
+}
+
 function draftWithStatement(q: QuizQuestion, updated: ParsedQuestion): QuizQuestion {
   return { ...updated, id: q.id, sourceType: updated.type, knowledgeIds: q.knowledgeIds }
 }
@@ -32,10 +42,20 @@ export async function restoreCodeStatement(store: Store, q: ParsedQuestion, text
     !sameSource(q, bank) || store.submitting) throw new Error(stale)
   const snapshot = JSON.stringify(bank)
   const already = bankStatement(q, bank)
-  const stored = storedStatement(q) || storedStatement(bank)
+  const stored = availableStatement(q, bank)
   if (already && (!fromStored || text !== already.stem)) throw new Error('题库已有完整题面，请使用已保存的题面。')
-  if (fromStored && !already && text !== stored) throw new Error(stale)
-  const next = already ?? prepareCodeStatement(bank, text, fromStored)
+  if (fromStored && !already && text !== stored?.stem) throw new Error(stale)
+  const supplement = fromStored && stored?.supplement
+  const next = already ?? prepareCodeStatement(supplement ? {
+    ...bank,
+    programming: { language: bank.programming?.language ?? 'python', tests: supplement.samples.map(test => ({ ...test })) },
+  } : bank, text, fromStored)
+  if (supplement) {
+    next.sourceTag = '中文整理版 · ' + supplement.source.title
+    next.sourceLabel = next.sourceTag
+    // The original license field only described the metadata API.
+    delete next.sourceLicense
+  }
   const active = () => store.currentSet === set && !store.submitting && set.questions.includes(bank) &&
     JSON.stringify(bank) === snapshot && (!draft || store.quizQuestions.includes(draft))
   let savedRow = false

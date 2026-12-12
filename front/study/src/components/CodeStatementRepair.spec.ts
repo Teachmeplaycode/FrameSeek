@@ -110,3 +110,32 @@ it('keeps the draft and a concurrent edit on conflict or storage errors', async 
   expect(store.currentSet!.questions[0].stem).toBe(old.stem)
   expect(state()).toBe(snapshot)
 })
+
+it('offers a sourced Chinese restatement only for the matching legacy identifier and title', async () => {
+  const title = 'Yet Another Black Cell Problem'
+  const row = { ...old, stem: '【Codeforces 2272C】' + title + '（Rating 1300）\n请打开原题链接阅读完整输入输出格式与样例。',
+    reference: { title, url: 'https://codeforces.com/problemset/problem/2272/C' } }
+  const { store, pinia, saved, state } = fixture(row)
+  store.quizQuestions = [{ ...copy(row), sourceType: 'code' }]
+  const snapshot = state()
+  const wrapper = mount(CodeStatementRepair, { props: { question: store.quizQuestions[0] }, global: { plugins: [pinia] } })
+  expect(wrapper.get('details').text()).toContain('已经涂黑的格子可以重复选择')
+  expect(wrapper.get('.btn-dark').text()).toBe('使用中文整理版')
+  await wrapper.get('.btn-dark').trigger('click')
+  await flushPromises()
+  expect(state()).toEqual(snapshot)
+  expect(saved.questions[0].sourceTag).toContain('中文整理版')
+  expect(store.quizQuestions[0].programming?.tests[0].expected).toBe('2\n1\n2\n3')
+  expect(isCodeReferenceOnly(store.quizQuestions[0])).toBe(false)
+  expect(store.enabledQuestions).toHaveLength(1)
+  expect(store.codeSubmissions).toEqual({})
+  expect(saved.questions[0].reference).toEqual(row.reference)
+  wrapper.unmount()
+  for (const other of [{ ...row, reference: old.reference }, { ...row, originKind: 'source_variant' as const },
+    { ...row, stem: row.stem.replace(title, 'Another problem'), reference: { ...row.reference, title: 'Another problem' } }]) {
+    const { store: another, pinia: otherPinia } = fixture(other)
+    const panel = mount(CodeStatementRepair, { props: { question: another.currentSet!.questions[0] }, global: { plugins: [otherPinia] } })
+    expect(panel.text()).not.toContain('使用中文整理版')
+    panel.unmount()
+  }
+})

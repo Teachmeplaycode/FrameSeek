@@ -2,15 +2,15 @@
 import { computed, ref, watch } from 'vue'
 import type { ParsedQuestion } from '../types'
 import { useReviewStore } from '../stores/review'
-import { codeStatementLink, storedStatement } from '../services/questions/codeStatement'
-import { bankStatement, restoreCodeStatement } from '../services/importers/restoreCodeStatement'
+import { codeStatementLink } from '../services/questions/codeStatement'
+import { availableStatement, bankStatement, restoreCodeStatement } from '../services/importers/restoreCodeStatement'
 
 const props = defineProps<{ question: ParsedQuestion }>()
 const store = useReviewStore()
 const link = computed(() => codeStatementLink(props.question))
 const bank = computed(() => store.currentSet?.questions.find(q => q.id === props.question.id))
-const saved = computed(() => bankStatement(props.question, bank.value)?.stem || storedStatement(props.question)
-  || (bank.value && storedStatement(bank.value)))
+const saved = computed(() => availableStatement(props.question, bank.value))
+const supplement = computed(() => saved.value?.supplement)
 const title = computed(() => props.question.stem.split('\n')[0]?.trim() || link.value?.title || '编程题')
 const editing = ref(false)
 const text = ref('')
@@ -27,7 +27,7 @@ async function apply(fromStored: boolean) {
   busy.value = true
   error.value = ''
   try {
-    await restoreCodeStatement(store, target, fromStored ? saved.value || '' : text.value, fromStored)
+    await restoreCodeStatement(store, target, fromStored ? saved.value?.stem || '' : text.value, fromStored)
   } catch (cause) {
     if (target === props.question) error.value = cause instanceof Error ? cause.message : '未能保存题面，请重试。'
   } finally {
@@ -39,15 +39,25 @@ async function apply(fromStored: boolean) {
 <template>
   <section class="code-repair" aria-label="补齐编程题面">
     <h3>{{ title }}</h3>
-    <p>题面不完整，暂不抽题或判分。补齐后可继续作答，已有代码和历史成绩会保留。</p>
+    <p v-if="supplement">已按题号和标题匹配到中文整理版，题意与样例核对自
+      <a :href="supplement.source.url" target="_blank" rel="noopener noreferrer">{{ supplement.source.title }}</a>。
+      补齐后保留已写的代码和历史成绩。
+    </p>
+    <p v-else>题面不完整，暂不抽题或判分。补齐后可继续作答，已有代码和历史成绩会保留。</p>
     <div class="code-repair__actions">
-      <button v-if="saved" type="button" class="btn-dark btn-sm" :disabled="busy" @click="apply(true)">恢复已保存的题面</button>
+      <button v-if="saved" type="button" class="btn-dark btn-sm" :disabled="busy" @click="apply(true)">
+        {{ supplement ? '使用中文整理版' : '恢复已保存的题面' }}
+      </button>
       <a v-if="link" :href="link.url" target="_blank" rel="noopener noreferrer">打开原题</a>
       <button v-if="!editing && !bankStatement(question, bank)" type="button" class="btn-outline btn-sm" @click="editing = true">粘贴完整题面</button>
     </div>
-    <details v-if="saved">
-      <summary>核对已保存的题面</summary>
-      <pre>{{ saved }}</pre>
+    <details v-if="saved" :open="!!supplement && !editing">
+      <summary>{{ supplement ? '查看题面与样例' : '核对已保存的题面' }}</summary>
+      <pre>{{ saved.stem }}</pre>
+      <div v-for="(sample, index) in supplement?.samples" :key="index" class="code-case-fields">
+        <section><span>样例输入</span><pre>{{ sample.input }}</pre></section>
+        <section><span>样例输出</span><pre>{{ sample.expected }}</pre></section>
+      </div>
     </details>
     <template v-if="editing">
       <label class="field">
@@ -82,6 +92,7 @@ async function apply(fromStored: boolean) {
 .code-repair [role="alert"] { color: var(--alert); }
 .code-repair__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
 .code-repair a { color: var(--blue); text-underline-offset: 3px; }
-.code-repair pre { white-space: pre-wrap; }
+.code-repair pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-repair details > pre { font: inherit; }
 .code-repair textarea { width: 100%; min-width: 0; resize: vertical; }
 </style>
