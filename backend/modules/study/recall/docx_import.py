@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
+from . import omml
+
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PARAGRAPHS = f".//{{{WORD_NS}}}body//{{{WORD_NS}}}p"
@@ -110,6 +112,12 @@ def _iter_paragraph_tokens(paragraph):
 
     def walk(node):
         nonlocal prev_was_blank
+        if node.tag == omml.OMATH_TAG:
+            prev_was_blank = False
+            latex = omml.render_omml(node)
+            if latex:
+                yield ("text", latex)
+            return
         if node.tag.endswith("}r"):
             underlined = _run_is_underlined(node)
             run_text_parts = []
