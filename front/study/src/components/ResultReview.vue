@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref } from 'vue'
 import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
@@ -219,7 +220,7 @@ function isExpectedOption(label: string): boolean {
     <div class="compare-grid">
       <section>
         <span><XCircle :size="14" /> 你的答案</span>
-        <MathAnswerView v-if="mathType || visualOnly" :type="mathType ?? undefined" :value="props.result.userAnswer" />
+        <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
         <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>

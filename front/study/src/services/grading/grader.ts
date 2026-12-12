@@ -1,4 +1,5 @@
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
+import { hasShortDrawing } from '../quiz/answerLayout'
 import { isReadingWritingQuestionType } from '../questions/questionTypes'
 import { hasMathAnswer, isMathQuestionType } from '../questions/mathResponse'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
@@ -22,6 +23,10 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   if (isMathQuestionType(question.type)) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
       detail: hasMathAnswer(question.type, userAnswer) ? '等待 AI 判题' : '未提交作答' }
+  }
+
+  if (hasShortDrawing(question, userAnswer)) {
+    return { ...gradeVisual(question, userAnswer), expectedAnswer: question.answer }
   }
 
   if (isVisualOnlyQuestion(question)) {

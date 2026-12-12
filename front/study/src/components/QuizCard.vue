@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, shallowRef, watch } from 'vue'
 import { Check, Circle, PenLine } from 'lucide-vue-next'
 import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
@@ -13,6 +13,11 @@ import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerFields from './MathAnswerFields.vue'
 import AnswerAssist from './AnswerAssist.vue'
+import EssayPaper from './EssayPaper.vue'
+import AnswerScratchpad from './AnswerScratchpad.vue'
+import AnswerGrid from './AnswerGrid.vue'
+import { answerPlan, editorValue, hasShortDrawing, withTable } from '../services/quiz/answerLayout'
+import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import { useReviewStore } from '../stores/review'
 
 const props = defineProps<{
@@ -30,6 +35,28 @@ const emit = defineEmits<{
 }>()
 
 const store = useReviewStore()
+const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
+// A new hint arriving during input must never replace a live editor.
+const plan = shallowRef(answerPlan(props.question, props.figureUrls))
+watch([() => props.question.id, () => props.question.type, () => props.question.stem], () => {
+  plan.value = answerPlan(props.question, props.figureUrls)
+})
+const conditions = computed(() => workspace.value.conditions ?? plan.value.placement)
+const table = computed(() => plan.value.table ? workspace.value.table : undefined)
+const editable = computed(() => editorValue(props.question, props.value, table.value))
+const drawAnswer = computed(() => plan.value.drawing || hasShortDrawing(props.question, props.value))
+const oversized = computed(() => answerTooLong(props.question, props.value))
+
+function write(value: string | string[]) {
+  const textOnly = props.question.type === 'short' && !visualOnly.value && Array.isArray(value) && !value[2]
+  emit('answer', props.question.id, withTable(textOnly ? value[1] : value, table.value))
+}
+function editGrid(rows: string[][]) {
+  const answer = withTable(editable.value, rows)
+  store.updateWorkspace(props.question.id, { table: rows })
+  emit('answer', props.question.id, answer)
+}
+
 const assist = ref<InstanceType<typeof AnswerAssist> | null>(null)
 const knowledgeTitles = computed(() => store.knowledgePoints.filter((point) => props.question.knowledgeIds?.includes(point.id)).map((point) => point.title))
 
@@ -37,10 +64,11 @@ function insertSuggestion(text: string) {
   const draft = selectedText.value
   const separateWords = props.question.type === 'writing' && /[\p{Script=Latin}\d.,!?;:]$/u.test(draft)
     && /^[\p{Script=Latin}\d]/u.test(text)
-  emit('answer', props.question.id, `${draft}${separateWords ? ' ' : ''}${text}`)
+  write(`${draft}${separateWords ? ' ' : ''}${text}`)
 }
 
 function onEssayKey(event: KeyboardEvent) {
+  if (event.isComposing) return
   if (event.key === 'Tab' && !event.shiftKey && assist.value?.hasSuggestion()) {
     event.preventDefault()
     assist.value.accept()
@@ -49,7 +77,7 @@ function onEssayKey(event: KeyboardEvent) {
   }
 }
 
-const selectedText = computed(() => (Array.isArray(props.value) ? props.value.join(' ') : props.value ?? ''))
+const selectedText = computed(() => Array.isArray(editable.value) ? editable.value.join(' ') : editable.value)
 const mathType = computed(() => isMathQuestionType(props.question.type) ? props.question.type : null)
 const visualOnly = computed(() => isVisualOnlyQuestion(props.question))
 const typeLabel = computed(() => visualQuestionTypeLabel(props.question))
@@ -80,15 +108,6 @@ const blankCount = computed(() => {
 })
 const inlinePassage = computed(() => !visualOnly.value && passageBlankCount.value > 0 && passageBlankCount.value === blankCount.value)
 const multiple = computed(() => choice.value && /^[A-H]{2,}$/.test(props.question.answer))
-const writingLanguage = computed(() => props.question.type === 'writing' ? props.question.answerLanguage : undefined)
-const essayLabel = computed(() => {
-  if (props.question.type === 'translation') return '输入你的译文'
-  if (props.question.type !== 'writing') return '输入你的答案'
-  if (writingLanguage.value === 'en') return '用英文写作'
-  if (writingLanguage.value === 'zh') return '用中文写作'
-  return '输入你的作文'
-})
-
 function select(value: string) {
   if (multiple.value) {
     const selected = Array.isArray(props.value) ? [...props.value] : []
@@ -103,7 +122,7 @@ function isSelected(value: string) {
 }
 
 function setText(event: Event) {
-  emit('answer', props.question.id, (event.target as HTMLTextAreaElement).value)
+  write((event.target as HTMLTextAreaElement).value)
 }
 
 function setBlank(index: number, event: Event) {
@@ -141,121 +160,188 @@ function blankIndex(part: string): number {
       </span>
     </header>
 
-    <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
-    <div class="question-stem-block">
-      <h2 v-if="!inlinePassage" :class="{ 'reading-stem': question.type === 'reading' }">
-        <template v-if="question.type === 'code'">{{ question.stem }}</template>
-        <MathText v-else :text="displayStem" :infer="Boolean(mathType)" />
-      </h2>
-      <div v-else class="cloze-answer cloze-passage">
-        <p>
-          <template v-for="(part, index) in passageParts" :key="index">
-            <input
-              v-if="index % 2"
-              :value="blankValue(Math.floor(index / 2))"
-              :aria-label="`第 ${Math.floor(index / 2) + 1} 空`"
-              autocomplete="off"
-              spellcheck="false"
-              @input="setBlank(Math.floor(index / 2), $event)"
-            />
-            <MathText v-else :text="part" :infer="false" />
-          </template>
-        </p>
-      </div>
-      <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
-    </div>
-
-    <QuestionVisualImage
-      v-if="question.visual && assetUrl"
-      :visual="question.visual"
-      :asset-url="assetUrl"
-    />
-    <p v-if="visualOnly && !assetUrl" class="error-line" role="status">题目截图暂未加载。</p>
-
-    <MathAnswerFields
-      v-if="mathType || visualOnly"
-      :type="mathType ?? undefined"
-      :model-value="value"
-      :disabled="store.submitting"
-      @update:model-value="emit('answer', question.id, $event)"
-      @busy="emit('busy', $event)"
-    />
-
-    <template v-else>
-      <p v-if="multiple" class="setup-hint">本题为多选题，请选择所有符合的选项。</p>
-      <div v-if="choice" class="choice-grid">
-        <button
-          v-for="option in question.options"
-          :key="option.label"
-          type="button"
-          :class="{ selected: isSelected(option.label) }"
-          :aria-pressed="isSelected(option.label)"
-          @click="select(option.label)"
-        >
-          <span>{{ option.label }}</span>
-          <MathText :text="option.text" :infer="false" />
-        </button>
-      </div>
-
-      <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
-        <button type="button" :class="{ selected: selectedText === '√' }" @click="select('√')">
-          <Check :size="18" /> 正确
-        </button>
-        <button type="button" :class="{ selected: selectedText === '×' }" @click="select('×')">
-          <Circle :size="18" /> 错误
-        </button>
-      </div>
-
-      <div v-else-if="question.type === 'cloze'" class="cloze-answer">
-        <p>
-          <template v-for="(part, partIndex) in clozeParts()" :key="`${question.id}-${partIndex}`">
-            <input
-              v-if="part.startsWith('[[blank:')"
-              :value="blankValue(blankIndex(part))"
-              :aria-label="`第 ${blankIndex(part) + 1} 个空`"
-              @input="setBlank(blankIndex(part), $event)"
-            />
-            <MathText v-else :text="part" :infer="false" />
-          </template>
-        </p>
-      </div>
-
-      <div v-else-if="question.type === 'blank'" class="blank-list">
-        <input
-          v-for="blank in blankCount"
-          :key="blank"
-          :value="blankValue(blank - 1)"
-          :placeholder="`第 ${blank} 空`"
-          @input="setBlank(blank - 1, $event)"
-        />
-      </div>
-
-      <template v-else-if="question.type === 'vocabulary' || question.type === 'passage_cloze'">
-        <div v-if="!inlinePassage" class="blank-list">
-          <input
-            v-for="blank in blankCount"
-            :key="blank"
-            :value="blankValue(blank - 1)"
-            :aria-label="question.type === 'vocabulary' && blankCount === 1 ? '填写词汇或释义' : `第 ${blank} 空`"
-            :placeholder="question.type === 'vocabulary' && blankCount === 1 ? '填写词汇或释义' : `第 ${blank} 空`"
-            autocomplete="off"
-            spellcheck="false"
-            @input="setBlank(blank - 1, $event)"
-          />
+    <div class="answer-layout" :class="plan.conditions && `answer-layout--${conditions}`">
+      <div class="answer-layout__prompt">
+        <div v-if="plan.conditions" class="condition-controls">
+          <span>原始条件 · 只读</span>
+          <button type="button" class="mini-command" :aria-pressed="conditions !== 'flow'"
+            @click="store.updateWorkspace(question.id, { conditions: conditions === 'flow' ? 'side' : 'flow' })">
+            {{ conditions === 'flow' ? '固定题面' : '取消固定' }}
+          </button>
+          <button v-if="conditions !== 'flow'" type="button" class="mini-command condition-switch"
+            @click="store.updateWorkspace(question.id, { conditions: conditions === 'top' ? 'side' : 'top' })">
+            {{ conditions === 'top' ? '左右排列' : '上下排列' }}
+          </button>
         </div>
-      </template>
+        <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
+        <div class="question-stem-block">
+          <h2 v-if="!inlinePassage" :class="{ 'reading-stem': question.type === 'reading' }">
+            <template v-if="question.type === 'code'">{{ question.stem }}</template>
+            <MathText v-else :text="displayStem" :infer="Boolean(mathType)" />
+          </h2>
+          <div v-else class="cloze-answer cloze-passage">
+            <p>
+              <template v-for="(part, index) in passageParts" :key="index">
+                <input
+                  v-if="index % 2"
+                  :value="blankValue(Math.floor(index / 2))"
+                  :aria-label="`第 ${Math.floor(index / 2) + 1} 空`"
+                  autocomplete="off"
+                  spellcheck="false"
+                  @input="setBlank(Math.floor(index / 2), $event)"
+                />
+                <MathText v-else :text="part" :infer="false" />
+              </template>
+            </p>
+          </div>
+          <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
+        </div>
 
-      <label v-else class="essay-box">
-        <span><PenLine :size="16" /> {{ essayLabel }}</span>
-        <textarea :value="selectedText" :lang="writingLanguage" :rows="question.type === 'translation' ? 5 : 8" @input="setText" @keydown="onEssayKey" />
-      </label>
+        <QuestionVisualImage
+          v-if="question.visual && assetUrl"
+          :visual="question.visual"
+          :asset-url="assetUrl"
+        />
+        <p v-if="visualOnly && !assetUrl" class="error-line" role="status">题目截图暂未加载。</p>
+      </div>
+      <div class="answer-layout__response">
+        <span v-if="!inlinePassage" class="answer-caption">正式答案</span>
+        <AnswerGrid v-if="plan.table" label="作答表格 · 随卷提交" :model-value="table" :source="plan.source"
+          :disabled="store.submitting" @update:model-value="editGrid" />
+        <MathAnswerFields
+          v-if="mathType || visualOnly || drawAnswer"
+          :type="mathType ?? undefined"
+          :allow-drawing="drawAnswer"
+          :model-value="editable"
+          :disabled="store.submitting"
+          @update:model-value="write"
+          @busy="emit('busy', $event)"
+        />
 
-      <AnswerAssist v-if="assistEligible" ref="assist" :question="question" :value="value" @insert="insertSuggestion" />
-    </template>
+        <template v-else>
+          <p v-if="multiple" class="setup-hint">本题为多选题，请选择所有符合的选项。</p>
+          <div v-if="choice" class="choice-grid">
+            <button
+              v-for="option in question.options"
+              :key="option.label"
+              type="button"
+              :class="{ selected: isSelected(option.label) }"
+              :aria-pressed="isSelected(option.label)"
+              @click="select(option.label)"
+            >
+              <span>{{ option.label }}</span>
+              <MathText :text="option.text" :infer="false" />
+            </button>
+          </div>
+
+          <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
+            <button type="button" :class="{ selected: selectedText === '√' }" @click="select('√')">
+              <Check :size="18" /> 正确
+            </button>
+            <button type="button" :class="{ selected: selectedText === '×' }" @click="select('×')">
+              <Circle :size="18" /> 错误
+            </button>
+          </div>
+
+          <div v-else-if="question.type === 'cloze'" class="cloze-answer">
+            <p>
+              <template v-for="(part, partIndex) in clozeParts()" :key="`${question.id}-${partIndex}`">
+                <input
+                  v-if="part.startsWith('[[blank:')"
+                  :value="blankValue(blankIndex(part))"
+                  :aria-label="`第 ${blankIndex(part) + 1} 个空`"
+                  @input="setBlank(blankIndex(part), $event)"
+                />
+                <MathText v-else :text="part" :infer="false" />
+              </template>
+            </p>
+          </div>
+
+          <div v-else-if="question.type === 'blank'" class="blank-list">
+            <input
+              v-for="blank in blankCount"
+              :key="blank"
+              :value="blankValue(blank - 1)"
+              :placeholder="`第 ${blank} 空`"
+              @input="setBlank(blank - 1, $event)"
+            />
+          </div>
+
+          <template v-else-if="question.type === 'vocabulary' || question.type === 'passage_cloze'">
+            <div v-if="!inlinePassage" class="blank-list">
+              <input
+                v-for="blank in blankCount"
+                :key="blank"
+                :value="blankValue(blank - 1)"
+                :aria-label="question.type === 'vocabulary' && blankCount === 1 ? '填写词汇或释义' : `第 ${blank} 空`"
+                :placeholder="question.type === 'vocabulary' && blankCount === 1 ? '填写词汇或释义' : `第 ${blank} 空`"
+                autocomplete="off"
+                spellcheck="false"
+                @input="setBlank(blank - 1, $event)"
+              />
+            </div>
+          </template>
+
+          <EssayPaper v-else-if="question.type === 'writing'" :model-value="selectedText"
+            :language="question.answerLanguage" :stem="question.stem" :disabled="store.submitting"
+            @update:model-value="write" @keydown="onEssayKey" />
+          <label v-else class="essay-box">
+            <span><PenLine :size="16" /> {{ question.type === 'translation' ? '输入你的译文' : '输入你的答案' }}</span>
+            <textarea :value="selectedText" :disabled="store.submitting" :rows="question.type === 'translation' ? 5 : 8" @input="setText" @keydown="onEssayKey" />
+          </label>
+
+          <AnswerAssist v-if="assistEligible" ref="assist" :question="question" :value="value" @insert="insertSuggestion" />
+        </template>
+        <p v-if="oversized && question.type !== 'writing'" class="error-line" role="alert">
+          作答超过 {{ REVIEW_LIMIT }} 字符送评上限。请精简后再交卷，当前内容已保留。
+        </p>
+        <AnswerScratchpad :question-id="question.id" :default-tool="plan.scratch" @busy="emit('busy', $event)" />
+      </div>
+    </div>
   </article>
 </template>
 
 <style scoped>
+.answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .9rem; }
+.answer-layout__response, .answer-layout__prompt { min-width: 0; }
+.answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }
+.answer-caption, .condition-controls { color: var(--muted); font-size: .82rem; font-weight: 600; }
+.answer-caption { display: block; margin-bottom: .55rem; }
+.condition-controls {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: .4rem;
+  margin-bottom: .65rem;
+}
+.condition-controls span { margin-right: auto; }
+.condition-switch { display: none; }
+
+:is(.answer-layout--side, .answer-layout--top) .answer-layout__prompt {
+  position: sticky;
+  top: 0;
+  max-height: min(30dvh, 21rem);
+  overflow: auto;
+  padding: .55rem 0;
+  border-bottom: 1px solid var(--line);
+  background: var(--panel-solid);
+  z-index: 2;
+}
+
+@container (min-width: 45rem) {
+  .answer-layout--side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1.25rem; }
+  .answer-layout--side .answer-layout__prompt { max-height: max(11rem, calc(100dvh - var(--header-height) - 175px)); }
+  .answer-layout--side .question-stem-block:has(.question-figure:only-child) { display: block; }
+  .condition-switch { display: inline-flex; }
+}
+
+@media (max-height: 500px) {
+  .answer-layout--top .answer-layout__prompt, .answer-layout--side .answer-layout__prompt {
+    position: static;
+    max-height: none;
+  }
+}
+
 .cloze-passage p {
   white-space: pre-wrap;
 }

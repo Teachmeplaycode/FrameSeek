@@ -2,6 +2,8 @@
 import { ArrowLeft, ArrowRight, CheckCircle2, MessageCircleQuestion, Sparkles, XCircle } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QuizCard from '../components/QuizCard.vue'
+import SubmissionPreview from '../components/SubmissionPreview.vue'
+import { answerTooLong } from '../services/quiz/answerLimits'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
 import QuestionStrip from '../components/QuestionStrip.vue'
 import QuestionNumbers from '../components/QuestionNumbers.vue'
@@ -44,6 +46,7 @@ const currentSource = computed(() => {
   return typeof value === 'string' ? value : ''
 })
 const confirmSubmit = ref(false)
+const preview = ref(false)
 const runningCode = ref(false)
 const editingAnswerImage = ref(false)
 const tutorOpen = ref(false)
@@ -172,7 +175,7 @@ function instantStatusText(): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (preview.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.composedPath().some((target) => target instanceof Element && target.matches(
     'input, textarea, select, [role="combobox"], [contenteditable], .programming-workbench, .math-entry, math-field, dialog, .question-tutor',
   ))) return
@@ -289,7 +292,7 @@ onBeforeUnmount(() => {
             <button
               type="button"
               class="btn-dark"
-              :disabled="locked || currentChecking"
+              :disabled="locked || currentChecking || answerTooLong(currentQuestion, store.answers[currentQuestion.id])"
               @click="store.checkQuestionNow(currentQuestion.id)"
             >
               {{ currentChecking ? 'AI 判题中…' : '判这一题' }}
@@ -403,11 +406,15 @@ onBeforeUnmount(() => {
       @update:messages="setTutorMessages"
     />
 
+    <SubmissionPreview v-if="preview" @close="preview = false" @edit="jump" />
     <footer class="quiz-nav">
       <button class="btn-outline" type="button" :disabled="locked || store.activeQuestionIndex === 0" @click="store.previousQuestion">
         <ArrowLeft :size="16" /> 上一题
       </button>
-      <span class="shortcut-hint"><kbd>←</kbd><kbd>→</kbd> 切换题目</span>
+      <div class="quiz-nav__center">
+        <button type="button" class="btn-ghost btn-sm" :disabled="locked || !total" @click="preview = true">交卷预览</button>
+        <span class="shortcut-hint"><kbd>←</kbd><kbd>→</kbd> 切换题目</span>
+      </div>
       <button class="btn-outline" type="button" :disabled="locked || store.activeQuestionIndex >= total - 1" @click="store.nextQuestion">
         下一题 <ArrowRight :size="16" />
       </button>
@@ -484,6 +491,17 @@ onBeforeUnmount(() => {
 }
 
 .quiz-controls .quiz-bar, .quiz-page .quiz-nav { position: static; }
+.quiz-nav__center { display: flex; align-items: center; gap: 1rem; }
+.quiz-page .quiz-nav { container-type: inline-size; }
+@container (max-width: 35rem) {
+  .quiz-nav__center .shortcut-hint { display: none; }
+  .quiz-nav > .btn-outline { padding-inline: .65rem; }
+}
+@container (max-width: 20rem) {
+  .quiz-nav > .btn-outline { padding-inline: .45rem; }
+  .quiz-nav > .btn-outline svg { display: none; }
+  .quiz-nav__center .btn-ghost { padding-inline: 2px; white-space: nowrap; }
+}
 .quiz-page .quiz-nav { grid-area: 3 / 1; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
 .quiz-stage {
   grid-area: 2 / 1;
@@ -495,6 +513,9 @@ onBeforeUnmount(() => {
 .quiz-stage__main > .quiz-card {
   width: min(820px, 100%);
   margin-inline: auto;
+}
+.quiz-stage__main > .quiz-card:has(.answer-layout--side) {
+  width: min(1140px, 100%);
 }
 
 @media (max-height: 520px) {

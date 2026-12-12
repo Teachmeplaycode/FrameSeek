@@ -22,16 +22,21 @@ const source = defineModel<string>({ required: true })
 const editor = ref<InstanceType<typeof CodeEditor>>()
 const assistEnabled = ref(readLocal(ASSIST_PREFERENCE) === 'on')
 const assistStatus = ref<AssistStatus>({ phase: 'idle' })
-const tab = ref<'problem' | 'code'>('problem')
+const store = useReviewStore()
+const saved = store.answerWorkspaces[props.question.id]?.code
+const tab = ref<'problem' | 'code'>(saved?.tab ?? (source.value ? 'code' : 'problem'))
 const tabs = ref<HTMLElement>()
-const customInput = ref('')
-const inputMode = ref<'samples' | 'custom'>('samples')
+const customInput = ref(saved?.input ?? '')
+const inputMode = ref<'samples' | 'custom'>(saved?.mode ?? 'samples')
+const consoleOpen = ref(true)
+watch([customInput, inputMode, tab], ([input, mode, current]) => {
+  store.updateWorkspace(props.question.id, { code: { input, mode, tab: current } })
+}, { flush: 'sync' })
 const busy = ref<'run' | 'submit' | null>(null)
 const panel = ref<CodeRunResult>()
 const panelTitle = ref('')
 const error = ref('')
 const formatNote = ref('')
-const store = useReviewStore()
 const review = computed(() => store.codeReviews[props.question.id])
 const reviewStale = computed(() => Boolean(review.value && review.value.source !== source.value))
 const reviewing = computed(() => store.reviewingCode === props.question.id)
@@ -67,7 +72,10 @@ const displayResult = computed(() => panel.value ?? props.submission?.result)
 
 watch(assistEnabled, (enabled) => writeLocal(ASSIST_PREFERENCE, enabled ? 'on' : 'off'))
 
-watch([source, () => props.language], () => {
+watch(source, (value) => {
+  if (value && tab.value !== 'code') tab.value = 'code'
+})
+watch([source, () => props.language, customInput, inputMode], () => {
   panel.value = undefined
   error.value = ''
 })
@@ -118,7 +126,7 @@ async function execute(mode: 'run' | 'submit') {
 
     <section class="programming-problem">
       <header><span class="mono">第 {{ index + 1 }} / {{ total }} 题</span><span class="type-pill">编程题</span></header>
-      <h2>题目描述</h2>
+      <h2>题目描述 · 只读</h2>
       <div class="question-stem-block">
         <p class="programming-stem">{{ question.stem }}</p>
         <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="store.assetUrls" />
@@ -138,7 +146,7 @@ async function execute(mode: 'run' | 'submit') {
 
     <section class="programming-code">
       <header class="programming-editor-header">
-        <h2>代码编辑器</h2>
+        <h2>代码编辑器 · 正式答案</h2>
         <StudyFilter compact label="编程语言" :model-value="language" :disabled="Boolean(busy) || locked" :options="codeLanguageOptions"
           @update:model-value="value => emit('language', value)" />
       </header>
@@ -166,31 +174,57 @@ async function execute(mode: 'run' | 'submit') {
       </div>
 
       <div class="programming-console">
-        <div class="programming-input-toolbar">
-          <button v-if="samples.length" type="button" class="mini-command" :class="{ active: inputMode === 'samples' }" :aria-pressed="inputMode === 'samples'" @click="inputMode = 'samples'">样例输入</button>
-          <button type="button" class="mini-command" :class="{ active: inputMode === 'custom' || !samples.length }" :aria-pressed="inputMode === 'custom' || !samples.length" @click="inputMode = 'custom'">自定义输入</button>
+        <button type="button" class="mini-command console-toggle" :aria-expanded="consoleOpen" @click="consoleOpen = !consoleOpen">
+          {{ consoleOpen ? '收起输入与运行结果' : '展开输入与运行结果' }}
+        </button>
+        <div v-show="consoleOpen" class="console-panel">
+          <div class="programming-input-toolbar">
+            <button v-if="samples.length" type="button" class="mini-command" :class="{ active: inputMode === 'samples' }" :aria-pressed="inputMode === 'samples'" @click="inputMode = 'samples'">样例输入</button>
+            <button type="button" class="mini-command" :class="{ active: inputMode === 'custom' || !samples.length }" :aria-pressed="inputMode === 'custom' || !samples.length" @click="inputMode = 'custom'">自定义输入</button>
+          </div>
+          <label v-if="inputMode === 'custom' || !samples.length" class="field">
+            <span>标准输入 stdin · 运行前一次性读取，不支持实时交互。仅用于试运行，不交卷。</span>
+            <textarea v-model="customInput" :disabled="locked || Boolean(busy)" rows="2" maxlength="32768" class="programming-stdin" placeholder="程序需要读取数据时，在这里输入" />
+          </label>
+          <div class="programming-actions">
+            <button type="button" class="btn-outline" :disabled="!canRun" @click="execute('run')"><Play :size="15" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
+            <button v-if="tests.length" type="button" class="btn-dark" :disabled="!canRun" @click="execute('submit')"><Send :size="15" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
+            <button v-else type="button" class="btn-dark" :disabled="!canRun || reviewing" @click="aiReview">
+              <Loader2 v-if="reviewing" :size="15" class="spin" /><ClipboardCheck v-else :size="15" />
+              {{ reviewing ? '运行并评判中…' : review && !reviewStale ? '重新评判' : 'AI 评判' }}
+            </button>
+          </div>
+          <p v-if="reviewError" class="error-line" role="alert">{{ reviewError }}</p>
+          <p v-if="addedImports.length" class="auto-imports-note">运行时自动补上：<code v-for="line in addedImports" :key="line">{{ line }}</code></p>
+          <p v-if="error" class="error-line" role="alert">{{ error }}</p>
+          <section v-if="displayResult" class="programming-console__output" aria-live="polite">
+            <h3>{{ panel ? panelTitle : '判题结果' }}</h3>
+            <CodeRunPanel :result="displayResult" />
+          </section>
+          <CodeReviewPanel v-if="review" :review="review" :stale="reviewStale" @jump="editor?.gotoLine($event)" />
         </div>
-        <label v-if="inputMode === 'custom' || !samples.length" class="field">
-          <span>标准输入 stdin</span>
-          <textarea v-model="customInput" rows="2" maxlength="32768" class="programming-stdin" placeholder="程序需要读取数据时，在这里输入" />
-        </label>
-        <div class="programming-actions">
-          <button type="button" class="btn-outline" :disabled="!canRun" @click="execute('run')"><Play :size="15" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
-          <button v-if="tests.length" type="button" class="btn-dark" :disabled="!canRun" @click="execute('submit')"><Send :size="15" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
-          <button v-else type="button" class="btn-dark" :disabled="!canRun || reviewing" @click="aiReview">
-            <Loader2 v-if="reviewing" :size="15" class="spin" /><ClipboardCheck v-else :size="15" />
-            {{ reviewing ? '运行并评判中…' : review && !reviewStale ? '重新评判' : 'AI 评判' }}
-          </button>
-        </div>
-        <p v-if="reviewError" class="error-line" role="alert">{{ reviewError }}</p>
-        <p v-if="addedImports.length" class="auto-imports-note">运行时自动补上：<code v-for="line in addedImports" :key="line">{{ line }}</code></p>
-        <p v-if="error" class="error-line" role="alert">{{ error }}</p>
-        <section v-if="displayResult" class="programming-console__output" aria-live="polite">
-          <h3>{{ panel ? panelTitle : '判题结果' }}</h3>
-          <CodeRunPanel :result="displayResult" />
-        </section>
-        <CodeReviewPanel v-if="review" :review="review" :stale="reviewStale" @jump="editor?.gotoLine($event)" />
       </div>
     </section>
   </article>
 </template>
+
+<style scoped>
+.console-panel { display: grid; gap: .7rem; min-width: 0; }
+.console-toggle { justify-self: start; }
+.programming-stdin { font-family: var(--mono, monospace); }
+.programming-console__output { min-width: 0; overflow: auto; }
+@container (max-width: 48rem) {
+  .programming-workbench[data-tab] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+    height: auto;
+  }
+  .programming-tabs { display: flex; gap: .4rem; border-bottom: 1px solid var(--line); padding: .55rem; }
+  .programming-workbench[data-tab='problem'] .programming-code,
+  .programming-workbench[data-tab='code'] .programming-problem { display: none; }
+  .programming-problem { border-right: 0; }
+  .programming-open-editor { display: inline-flex; margin-top: 1rem; }
+  .programming-workbench .programming-code .code-editor-host { min-height: clamp(240px, 38dvh, 480px); }
+  .programming-workbench .programming-console { max-height: min(420px, 55dvh); }
+}
+</style>

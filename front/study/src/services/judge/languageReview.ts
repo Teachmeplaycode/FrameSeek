@@ -5,6 +5,7 @@ import { languageAnswerGroups } from '../grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { hasMathAnswer, isMathImage, isMathQuestionType, mathResponse } from '../questions/mathResponse'
 import { exceedsReviewLimit, REVIEW_LIMIT } from '../quiz/answerLimits'
+import { hasShortDrawing } from '../quiz/answerLayout'
 import { judgeRequest } from './codeReview'
 import {
   buildLanguageReviewCacheKey,
@@ -81,7 +82,7 @@ export async function requestLanguageReview(
   let answer = Array.isArray(userAnswer) ? userAnswer.join(isChoice ? ', ' : '\n') : userAnswer
   let image: string | undefined
   let problemImage: string | undefined
-  if (isMathQuestionType(type) || visualOnly || (type === 'short' && Array.isArray(userAnswer) && isMathImage(userAnswer[2] ?? ''))) {
+  if (isMathQuestionType(type) || visualOnly || hasShortDrawing(question, userAnswer)) {
     const [, working, attachment] = mathResponse(userAnswer, isMathQuestionType(type) ? type : 'proof')
     answer = working
     image = isMathImage(attachment) ? attachment : undefined

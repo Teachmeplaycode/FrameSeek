@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
@@ -255,7 +256,7 @@ function resetFilters() {
             <div class="mistake-compare__mine">
               <p class="section-label">你上次的答案</p>
               <MathAnswerView v-if="isMathQuestionType(question(entry).type)" :type="question(entry).type as MathQuestionType" :value="entry.lastAnswer" />
-              <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry))" :value="entry.lastAnswer" />
+              <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry)) || hasShortDrawing(question(entry), entry.lastAnswer)" :value="entry.lastAnswer" />
               <pre v-else-if="question(entry).type === 'code'">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
               <p v-else><MathText :text="answerText(entry.lastAnswer, question(entry))" :infer="false" /></p>
             </div>

@@ -10,6 +10,7 @@ const MathEntry = defineAsyncComponent(() => import('./MathEntry.vue'))
 
 const props = defineProps<{
   type?: MathQuestionType
+  allowDrawing?: boolean
   modelValue?: string | string[]
   disabled?: boolean
 }>()
@@ -26,16 +27,17 @@ const error = ref('')
 let mounted = true
 const response = computed(() => mathResponse(props.modelValue, props.type ?? 'proof'))
 const isDrawing = computed(() => props.type === 'drawing')
+const showBoard = computed(() => isDrawing.value || props.allowDrawing)
 const image = computed(() => isMathImage(response.value[2]) ? response.value[2] : '')
 // The pad exports PNG. Photos are normalized to JPEG so reopening a draft can restore the right editor.
-const boardImage = computed(() => isDrawing.value && image.value.startsWith('data:image/png;base64,') ? image.value : '')
+const boardImage = computed(() => showBoard.value && image.value.startsWith('data:image/png;base64,') ? image.value : '')
 const photo = computed(() => boardImage.value ? '' : image.value)
 const mediaLocked = computed(() => props.disabled || uploading.value || padBusy.value)
 const notesLabel = computed(() => props.type === 'calculation' ? '计算过程' : props.type === 'proof' ? '证明过程' : '输入你的答案')
 const uploadLabel = computed(() => {
   if (photo.value) return '更换图片'
   if (boardImage.value) return '用图片替换画图'
-  return isDrawing.value ? '上传作图图片' : '上传手写图片'
+  return showBoard.value ? '上传作图图片' : '上传手写图片'
 })
 
 function update(slot: 1 | 2, value: string) {
@@ -86,7 +88,7 @@ onBeforeUnmount(() => {
     </label>
 
     <DrawingPad
-      v-if="isDrawing && !photo"
+      v-if="showBoard && !photo"
       :model-value="boardImage"
       :disabled="disabled || uploading"
       @update:model-value="update(2, $event)"
