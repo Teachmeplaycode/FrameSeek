@@ -39,3 +39,59 @@ async def inspect_bank(directory, name):
 ```
 
 `SkillCatalog(directory)` 先加载内置声明，再加载指定目录下的声明，`issues` 列出损坏、冲突、未知工具和非法场景。声明不能覆盖已有技能、添加脚本、提供工具参数或扩大目录权限。说明文件在查看或调用时读取。CLI 在受控工具中执行一次真实检查或检索，不运行 Markdown 中的任何命令。学习应用调用方自行选择是否接受本地说明，使用前应先核对来源。
+
+## 帧寻命令行
+
+源码环境要求 Python 3.11 及以上。在仓库的 `backend` 目录运行以下命令。激活虚拟环境后也可直接运行 `./frameseek`，或使用 `python -m modules.agent_runtime`。旧入口 `python -m modules.study.cli inspect 试题.docx --json` 保持原报告格式。
+
+```sh
+uv sync --extra study
+.venv/bin/python frameseek --help
+.venv/bin/python frameseek doctor --json
+.venv/bin/python frameseek tools list --workspace ./题库
+.venv/bin/python frameseek bank inspect ./题库/试题.docx --json
+.venv/bin/python frameseek skills list --skills-dir ./我的技能
+.venv/bin/python frameseek skills show study.verify
+.venv/bin/python frameseek skills run study.bank --file ./题库/试题.docx
+.venv/bin/python frameseek skills run study.verify --query "牛顿第二定律" --network
+```
+
+`tools list` 显示所有工具的参数和当前可用性。题库检查不需要桌面服务。仅明确提供 `--network` 的查证技能可发出检索，仍遵守 `LLM_WEB` 设置。`skills list/show/run` 都支持 `--skills-dir`。文件或检索词决定调用哪个工具，技能必须允许对应的工具和 CLI 场景。
+
+桌面版通过 Electron 的 `extraResources` 带上 `backend/frameseek`。以下示例使用应用管理的解释器。若启动时手选了解释器，请使用该解释器。Windows 源码版则使用 `.venv\Scripts\python.exe`。
+
+```sh
+# macOS
+data="$HOME/Library/Application Support/帧寻 FrameSeek"
+"$data/backend-venv/bin/python" "/Applications/帧寻 FrameSeek.app/Contents/Resources/backend/frameseek" doctor --desktop-dir "$data"
+```
+
+```powershell
+# Windows，在应用安装目录下运行
+$data = Join-Path $env:APPDATA "帧寻 FrameSeek"
+& "$data\backend-venv\Scripts\python.exe" ".\resources\backend\frameseek" doctor --desktop-dir $data
+```
+
+`doctor` 检查 Python 和模块、命令行组件、数据目录，以及本机服务报告的文本模型和视觉能力。只检查配置状态，不向模型发请求。未启动服务时模型状态为 `null`。不显示账号、密钥、模型名称或路径，不修改配置。服务端口依次取 `--port`、`FRAMESEEK_PORT`、桌面用户目录 `desktop-config.json` 中的 `preferredPort`、默认 41890。若首次迁移或端口被占用时应用换了端口，请以应用实际端口为准。命令只访问 `127.0.0.1` 的指定端口，不使用系统代理，不跟随重定向。
+
+`--desktop-dir` 指 Electron 的用户目录，包括 `config` 与 `data` 两个子目录。开发时默认使用 `backend` 和 `backend/data`。环境变量 `GONGJING_CONFIG_DIR`、`GONGJING_DATA_DIR` 可分别指定其他位置。源码命令需要读取桌面端联网设置时，可给 `skills run` 加上 `--desktop-dir`。
+
+### 查询和恢复导入
+
+使用桌面端导入时获得的任务 ID。当前按单个 ID 调用导入服务，不扫描数据库。输出仅包含状态、计数、ID 和能否恢复。先查询，再决定是否取消正在处理的任务或恢复中断的任务。
+
+```sh
+.venv/bin/python frameseek tasks show "$JOB_ID" --port 41890 --json
+.venv/bin/python frameseek tasks cancel "$JOB_ID" --port 41890
+.venv/bin/python frameseek tasks resume "$JOB_ID" --file ./题库/试题.docx --port 41890
+```
+
+只有服务返回 `canResume=true` 且文件名和 SHA‑256 都匹配时才把原件发给本机服务，服务端还会复核。恢复会继续使用应用配置的导入模型，云端模型可能接收资料并产生费用。命令返回成功表示服务已接受恢复，最终状态请再次查询。请只向可信的本机帧寻服务提交原件。
+
+`--json` 可放在命令前或末尾。成功写标准输出，失败写标准错误。退出码 0 表示成功，1 表示工具执行失败、原件不符或任务不支持恢复，2 表示输入或技能声明错误，3 表示服务、依赖、网络权限或模型配置不可用。`doctor` 对可选组件缺失和未配置模型提供建议，核心依赖及服务正常时仍返回 0。
+
+```sh
+.venv/bin/python -m pytest -q tests/test_frameseek_cli.py tests/test_import_progress.py tests/test_study_cli.py
+```
+
+测试在临时数据库中重建一次中断，启动本机 HTTP 服务并用命令行子进程恢复。导入路由、原件校验和任务状态使用真实代码，健康响应和模型回答使用测试数据。
