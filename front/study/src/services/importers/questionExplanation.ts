@@ -4,7 +4,8 @@ import { isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { collectQuestionImages } from '../assist/questionTutor'
 import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
 import { recallApiUrl } from '../recallApi'
-import { answerSuggestionInput } from './answerSuggestions'
+import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { answerSuggestionInput, isDiagramPlaceholder } from './answerSuggestions'
 import { aiRequest } from './aiImporter'
 
 type Task = NonNullable<ParsedQuestion['explanationTask']>
@@ -26,7 +27,7 @@ export function bankPaused(id: string) { return paused.has(id) || readLocal('stu
 
 export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
   if (q.explanationEdited && !q.explanation?.trim()) return '手动清空了原解析'
-  if (!q.stem.trim() || q.optionNeedsReview || q.verification?.status === 'needs_review') return '原题条件待核对'
+  if (!q.stem.trim() || (!q.answer.trim() && isDiagramPlaceholder(q)) || q.optionNeedsReview || q.verification?.status === 'needs_review') return '原题条件待核对'
   if (q.answerNeedsReview || !canConfirmQuestionAnswer(q)) return '标答缺失或待核对'
   if (needsReadingPassage(q, origin) || isVisualOnlyQuestion(q)) return '缺少可核对的材料'
   const source = [q.stem, q.passage, ...q.options.map(o => o.text), q.answer].join('\n')
@@ -51,6 +52,19 @@ export function explanationVersion(q: ParsedQuestion) {
     b = Math.imul(b, 33) ^ input.charCodeAt(i)
   }
   return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36)
+}
+
+/** Only the on-load, deterministic rendering of the same numbered slots can reuse an existing task. */
+export function retainAlignedExplanation(before: ParsedQuestion, after: ParsedQuestion): ParsedQuestion {
+  const task = after.explanationTask
+  if (before === after || before.type !== 'blank' || after.type !== 'blank' || before.stem === after.stem ||
+    task?.status !== 'complete' || after.explanationSource !== 'ai' || after.explanationEdited ||
+    !after.explanation?.trim() || after.answerNeedsReview || !/^①[\s\S]*②/u.test(after.answer.trim())) return after
+  if (task.version !== explanationVersion(before) || task.version !== explanationVersion({ ...after, stem: before.stem })) return after
+  const aligned = inspectBlankAnswer(before)
+  if (!aligned?.gradable || aligned.stem !== after.stem || aligned.slots < 2 ||
+    before.stem.replace(/[\s_]/g, '') !== after.stem.replace(/[\s_]/g, '')) return after
+  return { ...after, explanationTask: { ...task, version: explanationVersion(after) } }
 }
 
 export function invalidateGenerated(q: ParsedQuestion, changed = false) {

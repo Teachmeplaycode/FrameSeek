@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StudySet, ParsedQuestion } from '../../types'
-import { applyExplanation, explainBatch, explanationState, explanationSummary, fillExplanations } from './questionExplanation'
+import { repairQuestionStructure } from '../questions/questionTypes'
+import { applyExplanation, explainBatch, explanationVersion, retainAlignedExplanation, explanationState, explanationSummary, fillExplanations } from './questionExplanation'
 
 const row = (id: string): ParsedQuestion => ({
   id, type: 'choice', stem: '计算整数 1 + 1', answer: 'B', raw: '', confidence: 1,
@@ -101,4 +102,38 @@ it('drops a stale generated result, never spends twice when another tab has alre
   }, async () => live)
   expect(fetch).toHaveBeenCalledTimes(2)
   expect(explanationState(q).attempts).toBe(1)
+})
+
+it('reuses the completed explanation only when opening a bank merely aligns its numbered blanks', async () => {
+  const q: ParsedQuestion = { ...row('q'), type: 'blank', stem: '包含 ① 和 ② 两项。 ① 是基础。',
+    answer: '①甲 ②乙', answerSource: 'source', options: [], blankAnswers: [['甲'], ['乙']],
+    explanation: '含义和顺序。', explanationSource: 'ai' }
+  const original = explanationVersion(q)
+  q.explanationTask = { version: original, attempts: 2, status: 'complete' }
+  const repaired = repairQuestionStructure(q)
+  expect(repaired.stem).not.toBe(q.stem)
+  const kept = retainAlignedExplanation(q, repaired)
+  expect(explanationState(kept)).toMatchObject({ attempts: 2, status: 'complete' })
+  expect(q.explanationTask.version).toBe(original)
+  const fetch = vi.fn()
+  vi.stubGlobal('fetch', fetch)
+  await fill({ ...bank(), questions: [kept] })
+  expect(fetch).not.toHaveBeenCalled()
+
+  for (const delta of [
+    { answer: '①乙 ②甲' }, { blankAnswers: [['乙'], ['甲']] },
+    { figureAssetIds: ['new'] }, { stem: '①____和②____分别表示什么？' },
+    { passage: '新条件' }, { explanationTask: { ...q.explanationTask, version: 'stale' } },
+  ]) {
+    const changed = { ...repaired, ...delta }
+    expect(retainAlignedExplanation(q, changed)).toBe(changed)
+    expect(explanationState(changed).status).toBe('pending')
+  }
+})
+
+it('identifies a diagram without a usable prompt in an older bank', () => {
+  const missing = { ...row('q'), type: 'short' as const, stem: '题目见原图', answer: '', options: [],
+    answerNeedsReview: true, figureAssetIds: ['diagram'] }
+  expect(explanationState(missing).reason).toBe('原题条件待核对')
+  expect(explanationState({ ...missing, stem: '根据图计算等待时间。' }).reason).toBe('标答缺失或待核对')
 })

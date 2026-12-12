@@ -66,7 +66,7 @@ import { inspectOrderedChoice, orderedChoiceWarning } from '../services/question
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
-import { bankPaused, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
+import { bankPaused, retainAlignedExplanation, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
 import { fetchAssistStatus, hintPenalty, writeAssistSettings, type AssistSettings } from '../services/assist/answerAssist'
 import { scheduleRecall } from '../services/knowledge/recall'
 import { ratingsFromRound } from '../services/knowledge/roundMemory'
@@ -572,7 +572,8 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) delete this.quizConfig.sourceSections
       this.currentSet = cloneStudySet(studySet)
       const activeSet = this.currentSet
-      const questions = activeSet.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
+      const questions = activeSet.questions.map((question) =>
+        retainAlignedExplanation(question, repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile))))
       const repaired = questions.some((question, index) => question !== activeSet.questions[index])
       if (repaired) {
         activeSet.questions = questions

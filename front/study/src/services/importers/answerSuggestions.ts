@@ -6,10 +6,14 @@ import { aiRequest } from './aiImporter'
 
 type AnswerSuggestion = { suggestedAnswer: string; answerRepairNote?: string }
 
+export function isDiagramPlaceholder(question: ParsedQuestion) {
+  return Boolean(question.figureAssetIds?.length && /^(?:第\s*\d+\s*题\s*)?[（(]?题目见原图[）)]?$/.test(question.stem.trim()))
+}
+
 export function canSuggestAnswer(question: ParsedQuestion) {
   if (question.ignored || question.answer.trim() || !question.stem.trim() || isVisualOnlyQuestion(question) || question.type === 'cloze') return false
   // The Word importer may retain an isolated diagram behind a numbered placeholder.
-  if (question.figureAssetIds?.length && /^(?:第\s*\d+\s*题\s*)?[（(]?题目见原图[）)]?$/.test(question.stem.trim())) return false
+  if (isDiagramPlaceholder(question)) return false
   if (inspectBlankAnswer(question)?.groups.length) return false
   if (isChoiceQuestion(question)) return hasCompleteChoiceOptions(question.options)
   return !question.optionNeedsReview && !question.options.length
