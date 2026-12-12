@@ -34,11 +34,11 @@ test('normalizeStudyPrefs clamps count, dedupes valid question types, migrates l
       count: '99',
       sourceMode: 'prefer_authoritative',
     }),
-    { types: ['single_choice', 'calculation', 'code_debug', 'passage_cloze'], model: 'recall-ollama', count: '30', sourceMode: 'prefer_authoritative' },
+    { types: ['single_choice', 'calculation', 'code_debug', 'passage_cloze'], model: 'recall-ollama', count: '30', sourceMode: 'prefer_authoritative', allowVariants: false },
   )
   assert.deepEqual(
     normalizeStudyPrefs({ types: null, model: 'unknown-model', count: '-4', sourceMode: 'bogus_mode' }),
-    { types: [], model: 'frameseek', count: '1', sourceMode: 'material_only' },
+    { types: [], model: 'frameseek', count: '1', sourceMode: 'material_only', allowVariants: false },
   )
   assert.deepEqual(
     normalizeStudyPrefs({ count: 'not-a-number' }),
@@ -52,9 +52,28 @@ test('loadStudyPrefs and saveStudyPrefs persist normalized preferences and survi
 
   const storage = memoryStorage()
   const saved = saveStudyPrefs({ types: ['proof', 'translation', 'invalid'], model: 'recall-api', count: 12, sourceMode: 'prefer_authoritative' }, storage)
-  assert.deepEqual(saved, { types: ['proof', 'translation'], model: 'recall-api', count: '12', sourceMode: 'prefer_authoritative' })
+  assert.deepEqual(saved, { types: ['proof', 'translation'], model: 'recall-api', count: '12', sourceMode: 'prefer_authoritative', allowVariants: false })
   assert.deepEqual(loadStudyPrefs(storage), saved)
 
   const patched = saveStudyPrefs({ count: 5 }, storage)
-  assert.deepEqual(patched, { types: ['proof', 'translation'], model: 'recall-api', count: '5', sourceMode: 'prefer_authoritative' })
+  assert.deepEqual(patched, { ...saved, count: '5' })
+})
+
+test('only a boolean true opts in to question variants', () => {
+  for (const allowVariants of [undefined, null, false, 'false', 'true', '0', 0, 1, [], {}]) {
+    const storage = memoryStorage({ 'frameseek.study.quiz-prefs.v1': JSON.stringify({ allowVariants }) })
+    assert.equal(loadStudyPrefs(storage).allowVariants, false, `stored value: ${JSON.stringify(allowVariants)}`)
+    assert.equal(saveStudyPrefs({ allowVariants }, storage).allowVariants, false)
+  }
+})
+
+test('partial preference updates preserve variant opt-in until explicitly switched off', () => {
+  const storage = memoryStorage()
+  saveStudyPrefs({ sourceMode: 'prefer_authoritative', allowVariants: true }, storage)
+  assert.equal(loadStudyPrefs(storage).allowVariants, true)
+  const patched = saveStudyPrefs({ count: 3 }, storage)
+  assert.equal(patched.allowVariants, true)
+  assert.deepEqual(loadStudyPrefs(storage), patched)
+  saveStudyPrefs({ allowVariants: false }, storage)
+  assert.deepEqual(loadStudyPrefs(storage), { ...patched, allowVariants: false })
 })

@@ -98,7 +98,7 @@ export function normalizeStudyPrefs(raw = {}) {
   const sourceMode = typeof input.sourceMode === 'string' && VALID_SOURCE_MODES.has(input.sourceMode)
     ? input.sourceMode
     : DEFAULT_STUDY_PREFS.sourceMode
-  const allowVariants = Boolean(input.allowVariants)
+  const allowVariants = input.allowVariants === true
   return { types, model, count, sourceMode, allowVariants }
 }
 

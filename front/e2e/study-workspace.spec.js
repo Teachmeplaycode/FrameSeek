@@ -1838,9 +1838,18 @@ test('verification badges, warnings, and one-click regenerate close the loop fro
   expect(requests[1].previous_bank.questions).toHaveLength(3)
 })
 
+async function seedVariantPreference(page, allowVariants) {
+  await page.addInitScript((value) => {
+    if (window === window.top) {
+      localStorage.setItem('frameseek.study.quiz-prefs.v1', JSON.stringify({ allowVariants: value }))
+    }
+  }, allowVariants)
+}
+
 test('source mode switch sends prefer_authoritative and renders source provenance badges across check and practice views', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
+  await seedVariantPreference(page, 'false')
   const requests = await captureQuestions(page, () => ({
     title: '双轨题源练习',
     sourceFile: '双轨题源练习.txt',
@@ -1877,6 +1886,7 @@ test('source mode switch sends prefer_authoritative and renders source provenanc
   await study.getByRole('button', { name: '发送' }).click()
   await expect(study.getByText('已生成 2 道题')).toBeVisible()
   expect(requests[0].source_mode).toBe('prefer_authoritative')
+  expect(requests[0]).not.toHaveProperty('allow_variants')
 
   // Open check page and verify distinct source provenance badges
   await study.getByRole('button', { name: '打开题库' }).last().click()
@@ -1887,4 +1897,33 @@ test('source mode switch sends prefer_authoritative and renders source provenanc
   await embed.getByRole('button', { name: '保存并练习' }).click()
   await embed.getByRole('button', { name: '开始作答' }).click()
   await expect(embed.locator('.source-origin-pill')).toHaveText(/公开题源 · Codeforces|AI 生成/)
+})
+
+test('source mode switch sends an explicit variant opt-in only with authoritative sources', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  await seedVariantPreference(page, true)
+  const requests = await captureQuestions(page)
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+
+  const settings = await openQuestionSettings(study, embed)
+  await settings.getByLabel('题目数量').fill('2')
+  await settings.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(settings).toBeHidden()
+  await expect(page.getByRole('dialog', { name: '学习设置窗口' })).toBeHidden()
+  await study.getByLabel('练习要求').fill('出 2 道排序题')
+  await study.getByRole('button', { name: '发送' }).click()
+  await expect(study.getByText('已生成 2 道题')).toBeVisible()
+  expect(requests[0]).not.toHaveProperty('allow_variants')
+
+  const updated = await openQuestionSettings(study, embed)
+  await updated.getByRole('radio', { name: '优先匹配权威题源，不足由 AI 补充' }).check()
+  await updated.getByRole('button', { name: '确认', exact: true }).click()
+  await expect(updated).toBeHidden()
+  await expect(page.getByRole('dialog', { name: '学习设置窗口' })).toBeHidden()
+  await study.getByLabel('练习要求').fill('换成 2 道二分查找题')
+  await study.getByRole('button', { name: '发送' }).click()
+  await expect(study.getByText('已调整题库 · 共 2 道题')).toBeVisible()
+  expect(requests[1]).toMatchObject({ source_mode: 'prefer_authoritative', allow_variants: true })
 })
