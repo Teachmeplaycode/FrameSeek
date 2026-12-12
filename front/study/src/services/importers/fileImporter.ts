@@ -21,7 +21,8 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (extension === 'docx') {
-    const arrayBuffer = await file.arrayBuffer()
+    const { convertDocxMath } = await import('./docxMath')
+    const arrayBuffer = await convertDocxMath(await file.arrayBuffer())
     const rawText = await extractDocxRawTextPreservingBlanks(arrayBuffer)
     const original = normalizeText(rawText)
     const { text, unmatched } = options.documentEdits?.length
