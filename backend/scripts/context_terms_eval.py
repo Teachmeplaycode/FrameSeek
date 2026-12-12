@@ -10,6 +10,7 @@ With --golden, a hand-annotated glossary per video, it also reports term recall 
 
 Written to --out:
   <ID>/transcript.json, context.json   what the backend answered, and what the glossary changed
+  <ID>/screentext.json                with --save-screentext, the same job's timed captions for #165
   summary.csv                          one row per video (opens in Excel)
   context-terms-<date>.md              a table to paste into docs/evals/context-terms.md
 
@@ -94,13 +95,25 @@ def load_golden(path: Path | None) -> dict[str, list[str]]:
             for key, value in data.items()}
 
 
+def save_response(client: httpx.Client, job: str, folder: Path, channel: str) -> dict:
+    response = client.get(f"/api/link-jobs/{job}/{channel}").raise_for_status()
+    data = response.json()
+    if not isinstance(data, dict) or not isinstance(data.get("segments"), list):
+        raise ValueError(f"{channel} 缺少 segments")
+    (folder / f"{channel}.json").write_bytes(response.content)
+    return data
+
+
 def run_one(client: httpx.Client, sid: str, url: str, out: Path, golden: list[str] | None = None,
-            poll: float = 5.0, wait: float = 1800.0) -> dict:
+            poll: float = 5.0, wait: float = 1800.0, *, save_screentext: bool = False) -> dict:
     row = {"id": sid, "url": url}
     started = time.monotonic()
     folder = out / sid
     folder.mkdir(parents=True, exist_ok=True)
     try:
+        # Never pair a new transcript with an earlier job's captions if a re-run fails.
+        if (folder / "screentext.json").exists() or (save_screentext and (folder / "transcript.json").exists()):
+            raise ValueError("该 ID 已有识别结果，请使用新的输出目录")
         created = client.post("/api/link-jobs", json={"url": url})
         created.raise_for_status()
         job = created.json()["job_id"]
@@ -109,14 +122,13 @@ def run_one(client: httpx.Client, sid: str, url: str, out: Path, golden: list[st
         row["title"], duration = video.get("title", ""), float(video.get("duration") or 0)
         row["duration"] = duration
         while True:
-            snapshot = client.get(f"/api/link-jobs/{job}").json()
+            snapshot = client.get(f"/api/link-jobs/{job}").raise_for_status().json()
             if not busy(snapshot):
                 break
             if time.monotonic() - started > wait:
                 raise TimeoutError(f"导入超过 {int(wait)} 秒还没完成")
             time.sleep(poll)
-        transcript = client.get(f"/api/link-jobs/{job}/transcript").json()
-        (folder / "transcript.json").write_text(json.dumps(transcript, ensure_ascii=False, indent=1), encoding="utf-8")
+        transcript = save_response(client, job, folder, "transcript")
         lines = corrected_lines(transcript)
         terms = predicted_terms(transcript)
         stats = term_stats(terms, golden)
@@ -125,6 +137,8 @@ def run_one(client: httpx.Client, sid: str, url: str, out: Path, golden: list[st
         row.update({"segments": len(transcript.get("segments") or []), "corrected": len(lines),
                     "corrections": sum(len(line["corrections"]) for line in lines), "terms": "|".join(terms)})
         row.update({key: stats[key] for key in ("recall", "precision")})
+        if save_screentext:
+            save_response(client, job, folder, "screentext")
     except Exception as exc:  # noqa: BLE001 — written down, the next video goes on
         row["error"] = f"{type(exc).__name__}: {exc}"[:300]
     row["seconds"] = round(time.monotonic() - started)
@@ -157,7 +171,7 @@ def write_markdown(rows: list[dict], out: Path, date: str) -> Path:
     return path
 
 
-def main() -> int:
+def main(argv=None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.split("\n")[0])
     parser.add_argument("--urls", type=Path, required=True)
     parser.add_argument("--out", type=Path, required=True)
@@ -166,13 +180,15 @@ def main() -> int:
     parser.add_argument("--poll", type=float, default=5.0)
     parser.add_argument("--wait", type=float, default=1800.0)
     parser.add_argument("--date", default=time.strftime("%Y-%m-%d"))
-    args = parser.parse_args()
+    parser.add_argument("--save-screentext", action="store_true", help="保存同一任务的画面文字，供 #165 离线评分")
+    args = parser.parse_args(argv)
     golden = load_golden(args.golden)
     args.out.mkdir(parents=True, exist_ok=True)
     rows = []
     with httpx.Client(base_url=args.api, timeout=120) as client:
         for sid, url in read_urls(args.urls):
-            row = run_one(client, sid, url, args.out, golden.get(sid), args.poll, args.wait)
+            row = run_one(client, sid, url, args.out, golden.get(sid), args.poll, args.wait,
+                          save_screentext=args.save_screentext)
             rows.append(row)
             tail = f", {row['error']}" if row.get("error") else ""
             print(f"{sid}: {row.get('corrected', 0)} corrected lines, "
