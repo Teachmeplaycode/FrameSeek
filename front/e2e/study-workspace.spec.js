@@ -2059,6 +2059,12 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await page.setViewportSize({ width: 1440, height: 780 })
   const mock = new MockApi(page)
   await mock.install()
+  await page.addInitScript(() => {
+    localStorage.setItem('review.answer-assist', JSON.stringify({ enabled: true, autoComplete: false }))
+  })
+  await page.route('**/api/assist/status', route => route.fulfill({ json: {
+    available: true, reason: 'ok', models: ['deepseek-flash'], defaultModel: 'deepseek-flash',
+  } }))
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await captureQuestions(page, () => {
@@ -2117,6 +2123,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await expect(answer).toBeFocused()
   await expect(scratch).toHaveAttribute('aria-description', /已有草稿/)
   await paper.fill('A clear goal can turn a difficult task into a series of small steps.')
+  await expect(quiz.locator('.answer-assist')).toBeVisible()
   await capture('essay-answer')
   await quiz.locator('.quiz-stage').evaluate(node => { node.scrollTop = node.scrollHeight })
   await hit(scratch)
@@ -2132,6 +2139,8 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await expect(paper).toHaveValue('')
   await paper.fill('In conclusion, students should use AI to test their ideas and check their own reasoning.')
   const panel = quiz.getByRole('tabpanel', { name: '正式答案' })
+  await expect(quiz.locator('.answer-assist')).toBeVisible()
+  await capture('split-top')
   await panel.evaluate(node => { node.scrollTop = node.scrollHeight })
   await hit(scratch)
   await scratch.click({ trial: true })
@@ -2139,6 +2148,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   const bounds = await scratch.boundingBox()
   await scratch.click()
   await expect(notes).toHaveValue('')
+  await expect(quiz.locator('.answer-assist')).toBeHidden()
   await notes.fill('先表明立场，再提建议，最后展望未来。')
   await expect.poll(async () => (await scratch.boundingBox()).y).toBeCloseTo(bounds.y, 0)
   await capture('split-notes')
@@ -2237,6 +2247,10 @@ test('long statements and code use a resizable focused workspace without losing 
   const divider = quiz.getByRole('separator', { name: '调整题目与作答区宽度' })
   const textarea = response.locator('.essay-box textarea')
   await expect(divider).toBeVisible()
+  // The iframe enters the host's modal asynchronously. Measure both columns
+  // only after the inner viewport and the divider have settled at full width.
+  await expect.poll(() => divider.evaluate(el => el.ownerDocument.defaultView.innerWidth)).toBe(1440)
+  await divider.click({ trial: true })
   const left = await prompt.boundingBox()
   const right = await response.boundingBox()
   expect(left.x + left.width).toBeLessThan(right.x)
