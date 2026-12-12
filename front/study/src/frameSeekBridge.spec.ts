@@ -291,7 +291,7 @@ it('loads the requested studySetId before opening mistakes from a global search 
 
   send({ type: 'navigate', view: 'mistakes', studySetId: 'set-second', questionId: 'q2' })
   await vi.waitFor(() => {
-    expect(loadSpy).toHaveBeenCalledWith(secondSet, true)
+    expect(loadSpy).toHaveBeenCalledWith(secondSet, 'preserve-draft')
     expect(store.currentSet?.id).toBe('set-second')
     expect(store.focusMistakeQuestionId).toBe('q2')
     expect(store.station).toBe('mistakes')
@@ -300,7 +300,7 @@ it('loads the requested studySetId before opening mistakes from a global search 
   // Returning to practice restores the original set AND the unfinished quiz answers/slide
   send({ type: 'navigate', view: 'practice' })
   await vi.waitFor(() => {
-    expect(loadSpy).toHaveBeenLastCalledWith(firstSet, true)
+    expect(loadSpy).toHaveBeenLastCalledWith(firstSet, 'preserve-draft')
     expect(store.currentSet?.id).toBe('set-first')
     expect(store.station).toBeNull()
     expect(store.slideIndex).toBe(3)

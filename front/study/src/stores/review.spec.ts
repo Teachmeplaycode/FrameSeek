@@ -1,7 +1,9 @@
 import { createPinia, setActivePinia } from 'pinia'
+import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
-import { listAttempts, listMistakes, listReviewStats, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudySet } from '../services/db/indexedDb'
+import { listAttempts, listMistakes, listReviewStats, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudySet } from '../services/db/indexedDb'
+import * as drafts from '../services/quiz/draft'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
 import { useReviewStore } from './review'
 import { judgeRequest, requestCodeReview } from '../services/judge/codeReview'
@@ -52,6 +54,46 @@ describe('review store recent study sets', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     setBrowserOcrAdapter(null)
+  })
+
+  it.each([
+    { type: 'choice', destination: 3 },
+    { type: 'reading', destination: 1 }, // A reading question with no passage cannot be resumed.
+  ] as const)('restores a $type draft without visiting intermediate pages', async ({ type, destination }) => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    set.origin = 'material'
+    set.knowledge = [{ id: 'k1', title: '点', chapter: '', summary: 's', keyPoints: [], terms: [], importance: 2, prerequisites: [], related: [] }]
+    vi.mocked(listStudySets).mockResolvedValueOnce([set])
+    const read = vi.spyOn(drafts, 'readQuizDraft').mockResolvedValueOnce({
+      studySetId: set.id, questions: [{ ...set.questions[0], type, sourceType: type }],
+      answers: { q_1: 'A' }, hintUsage: { q_1: 1 }, activeQuestionIndex: 0, config: { ...store.quizConfig, count: 1 },
+    })
+    const clear = vi.spyOn(drafts, 'clearQuizDraft').mockResolvedValue(undefined)
+    vi.spyOn(store, 'refreshAssistStatus').mockResolvedValue(undefined)
+    vi.spyOn(store, 'loadAiSettings').mockResolvedValue(undefined)
+    vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    const views: Array<string | number> = []
+    const stop = watch(() => store.station ?? store.slideIndex, view => views.push(view), { flush: 'sync' })
+    try {
+      await store.init()
+      expect(views).toEqual([destination])
+      expect(store.loadedStudySetId).toBe(set.id)
+      expect(store.unlockedIndex).toBe(destination)
+      expect(clear).not.toHaveBeenCalled()
+      if (destination === 3) {
+        expect(store.answers).toEqual({ q_1: 'A' })
+        expect(store.hintUsage).toEqual({ q_1: 1 })
+        expect(store.persistQuizDraft).toHaveBeenCalledOnce()
+      } else {
+        expect(store.quizQuestions).toEqual([])
+        expect(store.persistQuizDraft).not.toHaveBeenCalled()
+      }
+    } finally {
+      stop()
+      read.mockRestore()
+      clear.mockRestore()
+    }
   })
 
   it('opens a recent study set and navigates to preview', () => {

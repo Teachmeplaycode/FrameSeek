@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
@@ -8,16 +8,28 @@ import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
-import PreviewSlide from './slides/PreviewSlide.vue'
-import SetupSlide from './slides/SetupSlide.vue'
-import QuizSlide from './slides/QuizSlide.vue'
-import ResultSlide from './slides/ResultSlide.vue'
-import KnowledgeStation from './stations/KnowledgeStation.vue'
-import ReciteStation from './stations/ReciteStation.vue'
-import MistakeStation from './stations/MistakeStation.vue'
 import LibraryStation from './stations/LibraryStation.vue'
-import MemoryStation from './stations/MemoryStation.vue'
-import TutorialStation from './stations/TutorialStation.vue'
+
+// Keep both landing pages and the settings dialog synchronous. The host expects
+// the settings dialog to be available as soon as the bridge acknowledges it.
+function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
+  return defineAsyncComponent({
+    loader,
+    timeout: 15_000,
+    loadingComponent: () => h('p', { class: 'banner', role: 'status' }, '正在加载学习页面…'),
+    errorComponent: () => h('p', { class: 'banner banner--error', role: 'alert' }, '学习页面加载失败，请检查网络后刷新页面。'),
+  })
+}
+
+const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
+const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
+const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
+const ResultSlide = studyView(() => import('./slides/ResultSlide.vue'))
+const KnowledgeStation = studyView(() => import('./stations/KnowledgeStation.vue'))
+const ReciteStation = studyView(() => import('./stations/ReciteStation.vue'))
+const MistakeStation = studyView(() => import('./stations/MistakeStation.vue'))
+const MemoryStation = studyView(() => import('./stations/MemoryStation.vue'))
+const TutorialStation = studyView(() => import('./stations/TutorialStation.vue'))
 
 const store = useReviewStore()
 useBankOrganization(store)

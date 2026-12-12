@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import QuestionEditor from './QuestionEditor.vue'
-import { validateQuestionBankFormulas } from '../services/questions/mathText'
+import { validateQuestionBankFormulas } from '../services/questions/formulaValidation'
 import type { ParsedQuestion } from '../types'
 
 function makeQuestion(overrides: Partial<ParsedQuestion> = {}): ParsedQuestion {

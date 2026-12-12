@@ -5,7 +5,7 @@ import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
 import { requestAssist } from '../services/assist/answerAssist'
-import { validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/mathText'
+import { validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
 import { needsReadingPassage } from '../services/questions/questionTypes'
 import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { useReviewStore } from '../stores/review'
