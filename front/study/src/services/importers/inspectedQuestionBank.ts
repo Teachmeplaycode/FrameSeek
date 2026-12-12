@@ -1,4 +1,5 @@
 import type { ImportedText, ParsedQuestion } from '../../types'
+import { withoutFencedCode } from '../parser/markdownFences'
 import { annotatedAnswerMarker, annotatedQuestionSection } from '../parser/annotatedQuestions'
 import { applyQuestionExplanation, normalizeQuestionText } from '../questions/questionExplanation'
 import { questionFigureIds } from '../questions/questionFigureFields'
@@ -24,7 +25,7 @@ function hasNoQuestionText(stem: string) {
 
 function hasSourceAnswer(question: ParsedQuestion) {
   if (!question.sourceSection || !numberedLine.test(question.raw.normalize('NFKC'))) return false
-  return question.raw.split('\n').some((line) => annotatedAnswerMarker.test(line)) &&
+  return withoutFencedCode(question.raw).split('\n').some((line) => annotatedAnswerMarker.test(line)) &&
     question.answerSource === 'source' && (canConfirmQuestionAnswer(question) || Boolean(inspectBlankAnswer(question)?.warning))
 }
 

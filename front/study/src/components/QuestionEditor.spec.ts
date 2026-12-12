@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import QuestionEditor from './QuestionEditor.vue'
-import { validateQuestionBankFormulas } from '../services/questions/formulaValidation'
+import { hasPendingWordMath, validateQuestionBankFormulas } from '../services/questions/formulaValidation'
 import type { ParsedQuestion } from '../types'
 
 function makeQuestion(overrides: Partial<ParsedQuestion> = {}): ParsedQuestion {
@@ -98,6 +98,13 @@ describe('QuestionEditor math formula preview', () => {
     await wrapper.find('.editor-toggle-btn').trigger('click')
     expect(wrapper.find('[aria-label="选项 A 公式预览"]').findAll('.katex').length).toBe(1)
     expect(wrapper.find('[aria-label="选项 B 公式预览"]').exists()).toBe(false)
+  })
+
+  it('distinguishes unresolved Word math from syntax errors and literal code', () => {
+    const question = makeQuestion({ stem: '说明程序\n~~~text\n【公式待核对】$\n~~~' })
+    expect(hasPendingWordMath(question)).toBe(false)
+    expect(validateQuestionBankFormulas([question]).issues).toEqual([])
+    expect(hasPendingWordMath({ ...question, answer: '【公式待核对】83' })).toBe(true)
   })
 
   it('validates bank formulas for syntax errors and unbalanced dollar delimiters', () => {

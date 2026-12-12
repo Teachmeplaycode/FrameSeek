@@ -1,3 +1,4 @@
+import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
 import { getStoredStudySet } from './services/db/indexedDb'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
@@ -144,11 +145,12 @@ function isQuizPayload(payload: unknown): payload is ImportedText {
 function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
   if (question.sourceSection && question.stem.trim()) return true
   if (hasSection && question.figureAssetIds?.length && /^\d{1,3}$/.test(question.raw.trim()) && /（题目见原图）$/.test(question.stem)) return true
-  const [firstLine = '', ...lines] = question.raw.trim().split('\n')
+  const prose = withoutFencedCode(question.raw)
+  const [firstLine = '', ...lines] = prose.trim().split('\n')
   const stem = firstLine.replace(NUMBERED_STEM, '').trim() || question.stem
   const numbered = NUMBERED_STEM.test(firstLine)
   const prompt = QUESTION_PROMPT.test(stem) || Boolean(specializedPromptType(stem))
-  const labels = new Set(Array.from(question.raw.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
+  const labels = new Set(Array.from(prose.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
   const options = new Set(question.options.filter((option) => option.text.trim()).map((option) => option.label.trim().toUpperCase())
     .filter((label) => labels.has(label)))
   const hasOptions = options.has('A') && options.has('B')
@@ -160,7 +162,7 @@ function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
 
 function existingQuestionBank(imported: ImportedText): ImportedText | undefined {
   if (imported.questions?.length && !imported.figureAssets?.length) return imported
-  const hasSection = imported.text.split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
+  const hasSection = withoutFencedCode(imported.text).split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
     || hasAnnotatedSections(imported.text)
   if (imported.questions?.length && imported.figureAssets?.length) {
     const questions = imported.questions.filter((question) => isStructuredQuestion(question, hasSection))

@@ -5,7 +5,7 @@ import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
 import { requestAssist } from '../services/assist/answerAssist'
-import { validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
+import { hasPendingWordMath, validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
 import { needsReadingPassage } from '../services/questions/questionTypes'
 import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { useReviewStore } from '../stores/review'
@@ -30,6 +30,15 @@ const jumpInput = ref('')
 
 function checkFormulas() {
   formulaReport.value = validateQuestionBankFormulas(questions.value)
+}
+
+function showPendingMath() {
+  const first = pendingMath.value[0]
+  if (!first) return
+  missingOnly.value = false
+  selectedSourceSection.value = ''
+  previewFilter.value = 'needs_review'
+  selectQuestion(first, true)
 }
 
 async function exportCurrentBank() {
@@ -93,10 +102,12 @@ const questions = computed(() => store.currentSet?.questions ?? [])
 const missingPassageIds = computed(() => new Set(
   questions.value.filter((question) => needsReadingPassage(question, store.currentSet?.origin)).map((question) => question.id),
 ))
+const pendingMath = computed(() => questions.value.filter(q => !q.ignored && hasPendingWordMath(q)))
+const pendingMathIds = computed(() => new Set(pendingMath.value.map(q => q.id)))
 const pendingReview = computed(() => questions.value.filter((question) =>
   !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || question.suggestedType
     || question.ocrReviewState === 'needs_review' || question.verification?.status === 'needs_review'
-    || missingPassageIds.value.has(question.id)),
+    || pendingMathIds.value.has(question.id) || missingPassageIds.value.has(question.id)),
 ))
 const verificationStats = computed(() => {
   let verified = 0
@@ -191,7 +202,10 @@ watch(
   { immediate: true },
 )
 
-watch(() => store.currentSet?.id, () => { selectedSourceSection.value = '' })
+watch(() => store.currentSet?.id, () => {
+  selectedSourceSection.value = ''
+  formulaReport.value = null
+})
 
 watch(
   visibleQuestions,
@@ -348,10 +362,16 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       </div>
     </header>
 
-    <div v-if="store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || formulaReport || aiActionNote" class="banners">
+    <div v-if="store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || pendingMath.length || formulaReport || aiActionNote" class="banners">
+      <div v-if="pendingMath.length" class="banner banner--error" role="status">
+        <button type="button" class="btn-ghost" @click="showPendingMath">
+          第 {{ questionIndex(pendingMath[0]) + 1 }} 题{{ pendingMath.length > 1 ? '等 ' + pendingMath.length + ' 题' : '' }}有 Word 公式待核对
+        </button>
+        已保留可读字符，请对照原件确认公式结构。
+      </div>
       <div v-if="formulaReport" class="banner" :class="{ 'banner--error': formulaReport.issues.length > 0 }" role="status">
         <template v-if="!formulaReport.issues.length">
-          <CheckCircle2 :size="15" /> 已校验 {{ formulaReport.checked }} 题（含 {{ formulaReport.formulaFields }} 处公式），全部通过 KaTeX 语法检查。
+          <CheckCircle2 :size="15" /> 已校验 {{ formulaReport.checked }} 题，识别出的 {{ formulaReport.formulaFields }} 个公式字段全部通过 KaTeX 语法检查。{{ pendingMath.length ? '待核对的 Word 公式未计入。' : '' }}
         </template>
         <div v-else class="formula-report-list">
           <strong>发现 {{ formulaReport.issues.length }} 处公式语法问题（共校验 {{ formulaReport.checked }} 题）：</strong>

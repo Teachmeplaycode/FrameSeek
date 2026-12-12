@@ -1,3 +1,4 @@
+import { withoutFencedCode, protectFences } from './markdownFences'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
@@ -57,10 +58,30 @@ function isSpecializedType(type: QuestionType | undefined): boolean {
 }
 
 export function hasAnnotatedSections(text: string): boolean {
-  return text.split('\n').some((line) => annotatedQuestionSection(line))
+  return withoutFencedCode(text).split('\n').some((line) => annotatedQuestionSection(line))
+}
+
+export type FenceCheck = (line: string) => boolean
+
+export function parseWithFences(input: string, parse: (text: string, isFence: FenceCheck) => ParsedQuestion[]): ParsedQuestion[] {
+  const source = protectFences(input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))
+  const questions = parse(source.text, source.isFence)
+  if (!source.hasFences) return questions
+  const { restore } = source
+  return questions.map(question => ({
+    ...question, stem: restore(question.stem), answer: restore(question.answer), raw: restore(question.raw),
+    ...(question.explanation && { explanation: restore(question.explanation) }),
+    ...(question.passage && { passage: restore(question.passage) }),
+    ...(question.blankAnswers && { blankAnswers: question.blankAnswers.map(group => group.map(restore)) }),
+    options: question.options.map(option => ({ ...option, text: restore(option.text) })),
+  }))
 }
 
 export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
+  return parseWithFences(text, parseAnnotatedLines)
+}
+
+export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQuestion[] {
   const blocks: Block[] = []
   let current: Block | undefined
   let hint: QuestionType | undefined
@@ -89,7 +110,7 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
       answerState = 'none'
       continue
     }
-    if (!line.trim()) {
+    if (!line.trim() || isFence(line)) {
       if (current) current.lines.push(line)
       else if (passage.length) passage.push(line)
       continue
@@ -126,7 +147,7 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
     || (!block.hint && specializedPromptType(block.lines[0] ?? ''))
     || block.lines.some((line) => annotatedAnswerMarker.test(line))
     || (block.sourceSection && numberedMarker.test(block.lines[0] ?? ''))
-    || hasNumberedChoiceOptions(block)).map(parseBlock)
+    || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isFence))
 }
 
 function parseOptions(lines: string[]) {
@@ -172,7 +193,7 @@ function implicitNumericAnswerIndex(block: Block): number {
     ? answers[0].index : -1
 }
 
-function parseBlock(block: Block, index: number): ParsedQuestion {
+function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQuestion {
   const markerIndex = block.lines.findIndex((line) => annotatedAnswerMarker.test(line))
   const implicitAnswerIndex = markerIndex < 0 ? implicitNumericAnswerIndex(block) : -1
   const inferredType = implicitAnswerIndex >= 0 ? 'calculation' : specializedPromptType(block.lines[0] ?? '')
@@ -185,8 +206,9 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
   const firstLine = before.shift() ?? ''
   const firstRaw = firstLine.match(numberedMarker)?.[2] ?? firstLine
   const first = firstRaw.replace(/^\s+/, '').replace(/(?<=\S)[ \t]$/, '')
-  const letteredOptions = parseOptions(before)
-  const numericOptions = typeHint === 'choice' && !letteredOptions.length ? parseNumericOptions(before) : []
+  const optionLines = before.filter(line => !isFence(line))
+  const letteredOptions = parseOptions(optionLines)
+  const numericOptions = typeHint === 'choice' && !letteredOptions.length ? parseNumericOptions(optionLines) : []
   const detectedOptions = numericOptions.length ? numericOptions : letteredOptions
   const answerTail = block.lines.slice(markerIndex + 1, analysisIndex > markerIndex ? analysisIndex : undefined)
   const rawAnswer = implicitAnswerIndex >= 0

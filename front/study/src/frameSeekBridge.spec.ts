@@ -309,3 +309,13 @@ it('loads the requested studySetId before opening mistakes from a global search 
     expect(store.quizQuestions).toHaveLength(1)
   })
 })
+
+it('returns fenced sample exercises as original material without publishing a quiz', async () => {
+  const { read, result, persist } = await setupBridge(true)
+  const text = '1. 什么是模板？\n~~~md\n## 选择题\n1. 实例？\nA. 甲\nB. 乙\n答案：A\n~~~'
+  read(new File([text], '围栏样例.md'))
+  const message = await result('read')
+  expect(message.material.text).toBe(text)
+  expect(message.quiz).toBeUndefined()
+  expect(persist).not.toHaveBeenCalled()
+})

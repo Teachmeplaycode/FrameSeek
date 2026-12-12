@@ -1,5 +1,12 @@
 import katex from 'katex'
+import { withoutFencedCode } from '../parser/markdownFences'
+import type { ParsedQuestion } from '../../types'
 import { hasStudyMath, studyMathParts } from './mathText'
+
+export function hasPendingWordMath(question: Pick<ParsedQuestion, 'stem' | 'answer' | 'options' | 'explanation'>): boolean {
+  return [question.stem, question.answer, question.explanation, ...question.options.map(option => option.text)]
+    .some(value => value?.includes('【公式待核对】') && withoutFencedCode(value).includes('【公式待核对】'))
+}
 
 export interface FormulaIssue {
   questionId: string
@@ -93,7 +100,8 @@ export function validateQuestionBankFormulas(
       ['标准答案', q.answer, q.type === 'calculation'],
       ['解析', q.explanation, false],
     ]
-    for (const [label, value, mathOnly] of fields) {
+    for (const [label, raw, mathOnly] of fields) {
+      const value = raw && withoutFencedCode(raw)
       if (hasStudyMath(value, mathOnly, isMath) || (value && value.includes('$'))) {
         formulaFields += 1
         issues.push(...validateFormulaText(value, label, q.id, index, { mathOnly, infer: isMath }))
