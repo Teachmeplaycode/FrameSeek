@@ -1,0 +1,8 @@
+{
+  "id": "study.verify",
+  "description": "检索可公开查询的资料并核对来源",
+  "scenes": ["study", "cli"],
+  "tools": ["web.search"],
+  "completion": "给出可核对的来源，区分有证据、无结果和检索不可用。",
+  "keywords": ["查证", "核实", "联网", "公开来源", "权威资料", "查资料", "搜索"]
+}

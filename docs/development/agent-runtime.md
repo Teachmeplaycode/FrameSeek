@@ -20,3 +20,22 @@ async def inspect_bank(directory, name):
 `result.audit` 和 `rt.audit` 分别提供本次及任务内调用记录，只含步骤、工具、技能、阶段、状态、耗时和证据条数。工具结果可能包含网页内容，持久化时只保留审计摘要。
 
 应用可调用 `rt.register("study.lookup", Args, handler, description="查询当前题")` 绑定可信的异步函数。Args 使用 Pydantic 的 BaseModel，严格校验类型，拒绝额外参数。handler 接收一个 Args 实例，只通过闭包取得该题允许的资源，返回可序列化的数据。联网工具需声明 `network=True`。注册由应用代码完成，用户技能和模型输入均不能注册可执行代码。
+
+## 学习技能
+
+内置 `study.tutor` 用于单题答疑，`study.bank` 检查已授权原件，`study.verify` 查找公开来源。应用用 `select_skill(intent, explicit=None)` 选择，显式 ID 优先，意图同时提到原件缺失和查证时优先核查原件。选择后用 `skill.instructions` 读取说明，`build_runtime(skill=skill, ...)` 会进一步收窄可用工具。选中技能不会自动授权访问文件或联网。外部配置缺失、越权、服务失败或无结果时应提示未完成，不能编造结论。
+
+内置与本地技能均由同名 JSON 声明及 UTF-8 Markdown 说明组成。只读取显式指定的本地目录。以下声明保存为 `local.check.json`，另在同目录的 `local.check.md` 写入纯文字说明，例如“列出需人工复查的行号”。两份文件的大小上限分别为 8 和 16 KiB。
+
+```json
+{
+  "id": "local.check",
+  "description": "核对练习册中的填空",
+  "scenes": ["cli", "study"],
+  "tools": ["bank.inspect"],
+  "completion": "列出需人工复查的行号",
+  "keywords": ["我的练习册"]
+}
+```
+
+`SkillCatalog(directory)` 先加载内置声明，再加载指定目录下的声明，`issues` 列出损坏、冲突、未知工具和非法场景。声明不能覆盖已有技能、添加脚本、提供工具参数或扩大目录权限。说明文件在查看或调用时读取。CLI 在受控工具中执行一次真实检查或检索，不运行 Markdown 中的任何命令。学习应用调用方自行选择是否接受本地说明，使用前应先核对来源。
