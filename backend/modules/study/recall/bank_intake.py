@@ -1,6 +1,7 @@
 """Inspect the source before batching an existing bank. Tools can only transform verified source lines."""
 import json
 import re
+import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
@@ -71,7 +72,45 @@ def _numeric_choice_edit(lines, start, end):
 
 
 TABLE_KEY = re.compile(r"(\d{1,4})[.．、)）]\s*([A-Ha-h]+)(?=\s|[,，;；]|$)")
-OPTION_LABEL = re.compile(r"(?:^|\s)([A-H])[.．、)）]")
+OPTION_LABEL = re.compile(r"(?:^|\s)([A-HＡ-Ｈ])\s*[.．、)）]")
+# A punctuation-free label after a wide gap can explain a diagnostic gap,
+# but never constitutes sufficient evidence to attach an answer-table key.
+DIAGNOSTIC_LABEL = re.compile(OPTION_LABEL.pattern + r"|(?:\s{2,}|\t)([A-HＡ-Ｈ])(?=[\u4e00-\u9fff])")
+
+
+def _option_labels(text):
+    return "".join(unicodedata.normalize("NFKC", label) for label in OPTION_LABEL.findall(text))
+
+
+def _complete_labels(labels):
+    return len(labels) >= 2 and "".join(sorted(labels)) == "ABCDEFGH"[:len(labels)]
+
+
+def option_diagnostics(lines, fenced):
+    """Report mixed widths or gaps in numbered choice sections without disclosing question text."""
+    in_choices = False
+    start = None
+    labels = []
+    for i in range(len(lines) + 1):
+        if i in fenced:
+            continue
+        line = lines[i] if i < len(lines) else ""
+        heading = SECTION.fullmatch(line)
+        number = NUMBER.match(line)
+        boundary = heading or CHAPTER_HEADING.match(line) or REFERENCE_SECTION.fullmatch(line.strip())
+        if boundary or number or ANSWER.match(line) or i == len(lines):
+            if start is not None and labels:
+                raw = "".join(labels)
+                normalized = unicodedata.normalize("NFKC", raw)
+                complete = _complete_labels(normalized)
+                if not complete or raw != normalized:
+                    yield {"stemLine": start + 1, "labels": normalized, "status": "normalized" if complete else "needs_review"}
+            if boundary:
+                in_choices = bool(heading and heading[1].endswith("选择"))
+            start = i if in_choices and number else None
+            labels = []
+        if start is not None:
+            labels.extend(a or b for a, b in DIAGNOSTIC_LABEL.findall(line))
 
 
 def _answer_table_edits(lines, fenced):
@@ -107,8 +146,8 @@ def _answer_table_edits(lines, fenced):
             return []
         start, stop = span
         body = [lines[i] for i in range(start, stop) if i not in fenced]
-        options = set(OPTION_LABEL.findall("\n".join(body)))
-        if len(options) < 2 or not set(key) <= options or any(
+        labels = _option_labels("\n".join(body))
+        if not _complete_labels(labels) or not set(key) <= set(labels) or any(
                 ANSWER.match(line) or SECTION.fullmatch(line) or CHAPTER_HEADING.match(line) for line in body):
             return []
         last = max(i for i in range(start, stop) if lines[i].strip())

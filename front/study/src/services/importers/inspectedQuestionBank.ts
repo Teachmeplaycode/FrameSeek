@@ -8,13 +8,14 @@ import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, repairQuestionStru
 import { importStudyFile } from './fileImporter'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { validateIntakeQuestion } from './intakeQuestion'
+import { choiceConflict, inspectImportedRow, planSourceRepair, quarantine, sourceCandidates, sourceFigureFields, stemKey as keyOf } from './sourceIntegrity'
 
 const numberedLine = /^\s*(?:第\s*\d+\s*题|\d+\s*[.．、)）：:])/
 const questionNumber = /^(?:第\s*[\d零〇一二三四五六七八九十百千两]+\s*题\s*[.、:)]?|\([\d零〇一二三四五六七八九十百千两]+\)|[\d零〇一二三四五六七八九十百千两]+\s*(?:[.](?!\d)|[、):]|$))\s*/
 const punctuationOnly = /^[\s、。,.():;?!—-]*$/
 const picturePlaceholder = /^\(?\s*(?:题目文字待核对|题干缺失|如图所示|(?:题目|题干)?(?:请)?[见看](?:原图|下图|题图|图)(?:\s*F?\d+)?(?:\s*\/\s*见题图\s*F?\d+)*)\s*\)?[。.]?$/i
 const answerHeading = /^(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|参考解析|answer key)(?:\s*\([^)]*\))?\s*:?$/i
-const keyOf = (question: ParsedQuestion) => normalizeQuestionText(question.stem).replace(/_{2,}/g, '____').replace(/\s+/g, '')
+
 
 function hasNoQuestionText(stem: string) {
   const body = normalizeQuestionText(stem).replace(questionNumber, '')
@@ -32,7 +33,14 @@ function hasSourceAnswer(question: ParsedQuestion) {
 /** Trust unambiguous original fields, while retaining model corrections to malformed source rows. */
 function applySourceFields(candidate: ParsedQuestion, source: ParsedQuestion) {
   let question: ParsedQuestion
-  if (hasSourceAnswer(source)) {
+  if (candidate.verification?.manuallyConfirmed) return candidate
+  if (choiceConflict(candidate, source)) {
+    question = quarantine(candidate, '选项答案与原件不一致，请核对后确认。')
+    question.suggestedAnswer = source.answer
+    question.suggestedOptions = source.options
+  } else if (source.optionNeedsReview) {
+    question = quarantine(candidate, '原件的选项标号不完整，请核对后确认。', true)
+  } else if (hasSourceAnswer(source)) {
     question = { ...source, id: candidate.id }
     // Keep an incomplete Word key visible. A model reconstruction is a proposal
     // until the learner accepts it, and can never displace a complete source key.
@@ -50,57 +58,78 @@ function applySourceFields(candidate: ParsedQuestion, source: ParsedQuestion) {
       question.type = source.type
     }
   }
-  question.figureAssetIds = source.figureAssetIds?.length ? source.figureAssetIds : candidate.figureAssetIds
-  question.explanationFigureAssetIds = source.explanationFigureAssetIds?.length ? source.explanationFigureAssetIds : candidate.explanationFigureAssetIds
+  // If the source has an image, both roles are authoritative, including an empty side.
+  Object.assign(question, sourceFigureFields(questionFigureIds(source).length ? source : candidate))
   return question
 }
 
-function indexUnique(rows: ParsedQuestion[]) {
-  const byStem = new Map<string, ParsedQuestion | null>()
-  for (const question of rows) {
-    const key = keyOf(question)
-    byStem.set(key, byStem.has(key) ? null : question)
+function groupRows(rows: ParsedQuestion[]) {
+  const grouped = new Map<string, ParsedQuestion[]>()
+  for (const row of rows) {
+    const key = keyOf(row)
+    const items = grouped.get(key) ?? []
+    items.push(row)
+    grouped.set(key, items)
   }
-  return byStem
+  return grouped
 }
 
 /** Fill independently proven Word omissions only when all model rows have an exact unique source anchor. */
 export function reconcileInspectedWord(result: ImportedText, source: ImportedText): ImportedText {
-  const modelRows = result.questions ?? []
   const sourceRows = buildQuestionsFromImport(source)
-  const sourceByStem = indexUnique(sourceRows)
-  const modelByStem = indexUnique(modelRows)
-  const omitted = [...sourceByStem].filter(([key, row]) =>
-    row && !modelByStem.has(key) && !hasNoQuestionText(row.stem))
+  const sourceByStem = groupRows(sourceRows)
+  const modelRows = (result.questions ?? []).map(row => {
+    if (row.verification?.manuallyConfirmed || sourceByStem.has(keyOf(row)) || row.type !== 'choice') return row
+    const matches = sourceCandidates(row, sourceRows)
+    if (matches.length > 1) return quarantine(row, '原件中有多个候选，无法唯一定位。', true)
+    if (!matches.length) return row
+    const plan = planSourceRepair(row, matches[0])
+    if (!plan) return row
+    return plan.confirm ? quarantine(row, '题干或选项与原件不一致，请核对后确认。', true) : plan.next
+  })
+  const modelByStem = groupRows(modelRows)
+  const omitted = [...sourceByStem].filter(([key, rows]) =>
+    rows.length === 1 && !modelByStem.has(key) && !hasNoQuestionText(rows[0].stem))
   const covered = new Set<string>()
-  const matched = new Map<string, ParsedQuestion>()
-  const ordered = modelRows.map((question) => {
-    const key = keyOf(question)
-    const original = sourceByStem.get(key)
-    if (!original || modelByStem.get(key) !== question) return question
+  const matched = new Map<ParsedQuestion, ParsedQuestion>()
+  const candidates = modelRows.map(row => sourceCandidates(row, sourceByStem.get(keyOf(row)) ?? []))
+  const claimed = new Map<ParsedQuestion, number>()
+  for (const rows of candidates) {
+    if (rows.length === 1) claimed.set(rows[0], (claimed.get(rows[0]) ?? 0) + 1)
+  }
+  const ordered = modelRows.map((question, index) => {
+    const rows = sourceByStem.get(keyOf(question))
+    if (!rows) return question
+    const anchors = candidates[index]
+    if (anchors.length > 1 || (anchors.length && claimed.get(anchors[0]) !== 1)) {
+      return quarantine(question, '原件或导入结果中有重复题干，请核对题号与章节。')
+    }
     const modelText = normalizeQuestionText([question.stem, question.raw, question.passage ?? '',
       ...question.options.map((item) => item.text)].join(' ')).replace(/\s+/g, '')
-    const combined = omitted.flatMap(([stem, row]) => {
-      if (!row || !modelText.includes(stem)) return []
+    const combined = omitted.flatMap(([stem, [row]]) => {
+      if (!modelText.includes(stem)) return []
       covered.add(stem)
       return [row]
     })
+    // A model merge can carry the next prompt as passage text, unlike a single source row.
+    const original = anchors[0] ?? (combined.length && rows.length === 1 && modelByStem.get(keyOf(question))?.length === 1 ? rows[0] : undefined)
+    if (!original) return question
     const recovered = combined.length ? { ...question, sourceSection: question.sourceSection ?? original.sourceSection,
       figureAssetIds: [...new Set([question, original, ...combined].flatMap((row) => row.figureAssetIds ?? []))],
       explanationFigureAssetIds: [...new Set([question, original, ...combined].flatMap((row) => row.explanationFigureAssetIds ?? []))],
     } : applySourceFields(question, original)
-    matched.set(key, recovered)
+    matched.set(original, recovered)
     return recovered
   })
-  if (!matched.size) return result
+  if (!matched.size) return { ...result, questions: ordered }
   let questions = ordered
   if (matched.size === modelRows.length) {
     questions = sourceRows.flatMap((original) => {
-      const key = keyOf(original)
-      const kept = matched.get(key)
+      const kept = matched.get(original)
       if (kept) return [kept]
+      const key = keyOf(original)
       const imageOnly = original.figureAssetIds?.length && hasNoQuestionText(original.stem)
-      if (sourceByStem.get(key) !== original || (!hasSourceAnswer(original) && !imageOnly) ||
+      if (sourceByStem.get(key)?.length !== 1 || (!hasSourceAnswer(original) && !imageOnly) ||
         covered.has(key)) return []
       return [original]
     })
@@ -111,7 +140,7 @@ export function reconcileInspectedWord(result: ImportedText, source: ImportedTex
   const figureAssets = [...new Map([...(result.figureAssets ?? []), ...(source.figureAssets ?? [])]
     .filter((asset) => needed.has(asset.id)).map((asset) => [asset.id, asset])).values()]
   return { ...result, questions, figureAssets, unassignedFigureAssetIds,
-    importWarnings: [...(result.importWarnings ?? []), ...(source.importWarnings ?? [])] }
+    importWarnings: [...new Set([...(result.importWarnings ?? []), ...(source.importWarnings ?? [])])] }
 }
 
 export async function finishDocumentInspection(result: ImportedText, original: File, signal: AbortSignal): Promise<ImportedText> {
@@ -125,7 +154,7 @@ export async function finishDocumentInspection(result: ImportedText, original: F
         ? { ...source, text: result.text }
         : source
       checked = { ...effectiveSource, questions: buildQuestionsFromImport(effectiveSource),
-        importWarnings: [...(result.importWarnings ?? []), ...(source.importWarnings ?? [])] }
+        importWarnings: [...new Set([...(result.importWarnings ?? []), ...(source.importWarnings ?? [])])] }
     } else if (result.questions?.length) {
       try {
         const source = await importStudyFile(original, { textOcrEnabled: false }, signal)
@@ -145,7 +174,7 @@ export async function finishDocumentInspection(result: ImportedText, original: F
       row.stem = '题目见原图'
     }
     if (!row.answerNeedsReview && !row.optionNeedsReview) validateIntakeQuestion(row)
-    return [row]
+    return [/\.docx$/i.test(original.name) ? inspectImportedRow(row) : row]
   })
   if (!questions.length) throw Object.assign(new Error('检查后未找到有题干或题图的题目，原文件已保留。'), { terminal: true })
   return { ...checked, questions }

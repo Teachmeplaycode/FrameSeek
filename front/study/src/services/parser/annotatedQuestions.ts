@@ -128,7 +128,7 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
       }
     }
     const detachedChoiceKey = hint === 'choice' && answerState === 'bare'
-      && /^(?:[A-H](?:[\s、,，]*[A-H])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
+      && /^(?:[A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
     const nextUnnumbered = answerState !== 'none' && ['choice', 'blank', 'true_false'].includes(hint ?? '')
       && !answerMarker && !detachedChoiceKey
     if (numbered || nextUnnumbered || (!current && hint)) {
@@ -151,8 +151,8 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
 }
 
 function parseOptions(lines: string[]) {
-  const matched = Array.from(lines.join('\n').matchAll(/(?:^|\n|(?<=[^A-Za-z]))([A-H])\s*[.．、]\s*([\s\S]*?)(?=\s*[A-H]\s*[.．、]|$)/g))
-    .map((match) => ({ label: match[1], text: match[2].trim() }))
+  const matched = Array.from(lines.join('\n').matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-HＡ-Ｈ]\s*[.．、]|$)/g))
+    .map((match) => ({ label: match[1].normalize('NFKC'), text: match[2].trim() }))
   return splitGluedChoiceOptions(matched)
 }
 
@@ -222,11 +222,11 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   if (choice || type === 'true_false') {
     const token = rawAnswer.match(numericOptions.length
       ? /^([（(][1-8][）)](?:[\s、,，]+[（(][1-8][）)])*)/
-      : choice ? /^([A-H](?:[\s、,，]*[A-H])*)/i : /^([√×对错])/)
+      : choice ? /^([A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*)/i : /^([√×对错])/)
     if (token) {
       const normalized = numericOptions.length
         ? [...token[1].matchAll(/[（(]([1-8])[）)]/g)].map((match) => numericOptions[Number(match[1]) - 1]?.label)
-        : [token[1].replace(/[\s、,，]/g, '').toUpperCase().replace('对', '√').replace('错', '×')]
+        : [token[1].normalize('NFKC').replace(/[\s、,，]/g, '').toUpperCase().replace('对', '√').replace('错', '×')]
       if (normalized.length && normalized.every(Boolean)) {
         answer = normalized.join('')
         explanation = rawAnswer.slice(token[0].length).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
@@ -244,7 +244,7 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
       explanation = rawAnswer.slice(split).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
     }
   }
-  const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-H]\s*[.．、]/
+  const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-HＡ-Ｈ]\s*[.．、]/
   const questionText = [first, ...(options.length ? before.filter((line) => !optionPrefix.test(line)) : before)].join('\n').replace(/^\s+/, '')
   const rawStem = [block.passage, questionText].filter(Boolean).join('\n\n')
   const stem = type === 'blank' ? normalizeBlankStem(rawStem, answer) : rawStem.trim()

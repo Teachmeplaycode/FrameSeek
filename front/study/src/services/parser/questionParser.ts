@@ -1,5 +1,5 @@
 import type { ParsedQuestion, QuestionOption, QuestionType } from '../../types'
-import { normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
+import { inspectChoiceLabels, normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
 import { annotatedAnswerMarker, hasAnnotatedSections, parseAnnotatedLines, parseWithFences, specializedPromptType, type FenceCheck } from './annotatedQuestions'
 
 type Block = {
@@ -10,7 +10,7 @@ type Block = {
 
 const ANSWER_PATTERN = annotatedAnswerMarker
 const NUMBERED_PATTERN = /^\s*(?:#{1,6}\s*)?(?:(?:\d+[.)．。、]?)|(?:[（(]\d+[）)])|[①②③④⑤⑥⑦⑧⑨⑩]|(?:[一二三四五六七八九十]+[、.)．。]))\s*(.+?)\s*$/
-const OPTION_PREFIX_PATTERN = /^\s*([A-Ha-h])\s*[.．、]\s*(.+)\s*$/
+const OPTION_PREFIX_PATTERN = /^\s*([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]\s*(.+)\s*$/
 const TRUE_FALSE_PATTERN = /^[√×xX对错正确错误TＦFtf]+$/
 const BLANK_PATTERN = /_{2,}|（\s*）|\(\s*\)|\s{4,}/
 const QUESTION_HINTS = [
@@ -31,7 +31,7 @@ const QUESTION_HINTS = [
 ]
 
 export function parseQuestions(input: string): ParsedQuestion[] {
-  return parseWithFences(input, parseSource)
+  return parseWithFences(input, parseSource).map(inspectChoiceLabels)
 }
 
 function parseSource(input: string, isFence: FenceCheck): ParsedQuestion[] {
@@ -179,13 +179,13 @@ function makeQuestion(
 function parseOptions(lines: string[]): QuestionOption[] {
   const optionText = lines.join('\n')
   const compactMatches = Array.from(
-    optionText.matchAll(/([A-Ha-h])\s*[.．、]\s*([\s\S]*?)(?=(?:[A-Ha-h]\s*[.．、])|$)/g),
+    optionText.matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-Ha-hＡ-Ｈａ-ｈ]\s*[.．、]|$)/g),
   )
 
   if (compactMatches.length >= 2) {
     return splitGluedChoiceOptions(compactMatches
       .map((match) => ({
-        label: match[1].toUpperCase(),
+        label: match[1].normalize('NFKC').toUpperCase(),
         text: cleanMarkdown(match[2]).trim(),
       }))
       .filter((option) => option.text.length > 0))
@@ -195,7 +195,7 @@ function parseOptions(lines: string[]): QuestionOption[] {
     .map((line) => line.match(OPTION_PREFIX_PATTERN))
     .filter((match): match is RegExpMatchArray => Boolean(match))
     .map((match) => ({
-      label: match[1].toUpperCase(),
+      label: match[1].normalize('NFKC').toUpperCase(),
       text: cleanMarkdown(match[2]).trim(),
     })))
 }

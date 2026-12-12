@@ -319,6 +319,7 @@ def extract_docx_figures(content):
                         previous_number = candidate
                         in_solution = False
                 reference = REFERENCE_START.search(text)
+                marker = reference.start() + len(reference[0]) - len(reference[0].lstrip()) if reference else None
                 fragments = []
                 offset = 0
                 for tok_kind, value in _iter_paragraph_tokens(paragraph):
@@ -338,7 +339,8 @@ def extract_docx_figures(content):
                         continue
                     seen += 1
                     ref = f"F{seen:03}"
-                    if answer_section or in_solution or (reference and offset >= reference.start()):
+                    # offset counts preceding text. An equal offset places this image before the marker.
+                    if answer_section or in_solution or (marker is not None and offset > marker):
                         fragments.append(f"〔DOCX 参考图 {ref}〕")
                         explanation_refs[ref] = asset["id"]
                     else:

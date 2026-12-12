@@ -72,6 +72,12 @@ def inspect_file(path: Path) -> dict:
         "estimatedBatches": len(chunks), "batchCharacters": [len(chunk) for chunk in chunks],
         "repairCandidates": candidates,
         "formulaWarnings": inspection.formula_warnings,
+        "optionDiagnostics": list(bank.option_diagnostics(inspection.lines, fenced)),
+        "figureDiagnostics": [
+            {"line": i + 1, "questionFigures": line.count("〔DOCX 题图 "), "referenceFigures": line.count("〔DOCX 参考图 ")}
+            for i, line in enumerate(inspection.lines)
+            if docx and "〔DOCX 题图 " in line and "〔DOCX 参考图 " in line
+        ],
         "blankWarnings": list(_blank_warnings(inspection.lines, fenced)),
     }
     if docx:
@@ -86,6 +92,11 @@ def _summary(report):
     if docx := report.get("docx"):
         print(f"Word 题图 {docx['questionFigures']} 处，参考图 {docx['referenceFigures']} 处，"
               f"未读取 {docx['missingFigures']} 处。")
+    for item in report["optionDiagnostics"]:
+        status = "已统一全角标号" if item["status"] == "normalized" else "标号不完整或重复，待核对"
+        print(f"  第 {item['stemLine']} 行选项 {item['labels']}，{status}。")
+    for item in report["figureDiagnostics"]:
+        print(f"  第 {item['line']} 行按解答标记分开题图 {item['questionFigures']} 张和解析图 {item['referenceFigures']} 张。")
     for item in report["formulaWarnings"]:
         print(f"  第 {item['line']} 行有 {item['count']} 处 Word 公式待核对，请对照原件。")
     print(f"可修复位置 {len(report['repairCandidates'])} 处，未修改文件。")

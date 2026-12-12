@@ -186,7 +186,8 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
     if (current) {
       for (const figure of block.figures) {
         const attached = byQuestion.get(current.id) ?? { question: [], explanation: [] }
-        const target = inSolution || (answerAt >= 0 && figure.offset >= answerAt) ? 'explanation' : 'question'
+        // The offset counts preceding text. At equality the image comes BEFORE the answer marker.
+        const target = inSolution || (answerAt >= 0 && figure.offset > answerAt) ? 'explanation' : 'question'
         attached[target].push(figure.id)
         byQuestion.set(current.id, attached)
         remaining.delete(figure.id)

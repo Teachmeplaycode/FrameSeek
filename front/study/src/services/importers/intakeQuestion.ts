@@ -15,6 +15,7 @@ export function validateIntakeQuestion(question: ParsedQuestion) {
     Object.assign(question, withBlankReview(question, blank))
     return
   }
+  if (question.optionNeedsReview && question.verification?.status === 'needs_review') return
   const partialLanguageOptions = ['reading', 'passage_cloze'].includes(question.type) && question.options.length === 1
   if (!isChoiceQuestion(question) && !partialLanguageOptions) {
     if (canSuggestAnswer(question)) {

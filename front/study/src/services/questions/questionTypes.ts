@@ -52,6 +52,22 @@ export function canConfirmQuestionAnswer(question: ParsedQuestion): boolean {
   return Boolean(question.answer.trim())
 }
 
+/** A gap is evidence of a possible omission. Never infer a fixed number of choices. */
+export function hasChoiceLabelGap(options: QuestionOption[]): boolean {
+  const labels = new Set(options.map(option => option.label.trim().toUpperCase()))
+  return [...labels].some(label => /^[B-H]$/.test(label) && !labels.has(String.fromCharCode(label.charCodeAt(0) - 1)))
+}
+
+/** Only quarantine new imports. Opening a saved attempt must not invalidate a confirmed layout. */
+export function inspectChoiceLabels(question: ParsedQuestion): ParsedQuestion {
+  if (!isChoiceQuestion(question) || question.optionNeedsReview || question.verification?.manuallyConfirmed ||
+    !hasChoiceLabelGap(question.options)) return question
+  const issue = '选项标号不连续，请核对原件，已保留现有选项。'
+  return { ...question, optionNeedsReview: true, answerNeedsReview: true,
+    verification: { ...question.verification, status: 'needs_review', issues: [...new Set([...(question.verification?.issues ?? []), issue])] },
+    warnings: [...new Set([issue, ...question.warnings])] }
+}
+
 export function hasCompleteChoiceOptions(options: QuestionOption[]): boolean {
   const labels = options.map((option) => option.label.trim().toUpperCase())
   return labels.length >= 2 && new Set(labels).size === labels.length
