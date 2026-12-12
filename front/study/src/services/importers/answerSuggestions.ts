@@ -1,5 +1,6 @@
 import type { ImportMode, ParsedQuestion } from '../../types'
-import { canConfirmQuestionAnswer, hasCompleteChoiceOptions, needsReadingPassage } from '../questions/questionTypes'
+import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { canConfirmSuggestedAnswer, hasCompleteChoiceOptions, needsReadingPassage } from '../questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { aiRequest } from './aiImporter'
 
@@ -7,6 +8,7 @@ type AnswerSuggestion = { suggestedAnswer: string; answerRepairNote?: string }
 
 export function canSuggestAnswer(question: ParsedQuestion) {
   if (question.ignored || question.answer.trim() || !question.stem.trim() || isVisualOnlyQuestion(question) || question.type === 'cloze') return false
+  if (inspectBlankAnswer(question)?.groups.length) return false
   if (isChoiceQuestion(question)) return hasCompleteChoiceOptions(question.options)
   return !question.optionNeedsReview && !question.options.length
 }
@@ -41,7 +43,7 @@ export function applyAnswerSuggestion(question: ParsedQuestion, suggestion?: Ans
   const answer = suggestion?.suggestedAnswer?.trim()
   const explanation = suggestion?.answerRepairNote?.trim()
   if (!answer || !explanation || !canSuggestAnswer(question)
-    || !canConfirmQuestionAnswer({ ...question, answer })) return false
+    || !canConfirmSuggestedAnswer({ ...question, suggestedAnswer: answer, suggestedOptions: undefined, answerNeedsReview: true })) return false
   if (question.suggestedAnswer?.trim() && question.suggestedAnswer.trim() !== answer) return false
   question.answerNeedsReview = true
   question.suggestedAnswer = answer

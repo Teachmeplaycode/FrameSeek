@@ -67,6 +67,54 @@ describe('review store recent study sets', () => {
     expect(store.quizConfig.count).toBe(1)
   })
 
+  it('preserves partial blank answers and requires alignment and confirmation before practice', async () => {
+    const store = useReviewStore()
+    const text = '一、填空题\n1. 甲____，乙____。\n答案：A\n2. 先____，后____。\n答案：读；写'
+    const bank = await store.persistImportedFile({ title: '测试', sourceFile: '练习.txt', text },
+      undefined, { organize: false, aiReviewDisabled: true })
+    const [partial, valid] = bank.questions
+    expect(partial).toMatchObject({ type: 'blank', answer: 'A', answerSource: 'source', answerNeedsReview: true })
+    expect(partial.warnings).toHaveLength(1)
+    expect(partial.warnings[0]).toContain('2 个空')
+    partial.warnings.push('保留原提示')
+    await store.loadStudySet(bank)
+    const row = store.currentSet!.questions[0]
+    expect(row.warnings).toHaveLength(2)
+    store.confirmQuestionAnswer(row.id)
+    expect(store.enabledQuestions.map((q) => q.id)).toEqual([valid.id])
+    store.updateQuestion(row.id, { answer: 'A；B；C' })
+    store.confirmQuestionAnswer(row.id)
+    expect(row.answerNeedsReview).toBe(true)
+    store.updateQuestion(row.id, { answer: 'A；B' })
+    expect(store.enabledQuestions).toHaveLength(1)
+    store.confirmQuestionAnswer(row.id)
+    expect(row.warnings).toEqual(['保留原提示'])
+    expect(store.enabledQuestions).toHaveLength(2)
+    expect(gradeQuestion({ ...row, sourceType: 'blank' }, ['A', '错']).score).toBe(0.5)
+    store.updateQuestion(row.id, { stem: '甲____，乙____，丙____。' })
+    expect(row.answerNeedsReview).toBe(true)
+    expect(store.enabledQuestions).toHaveLength(1)
+  })
+
+  it('revalidates a proposed blank key, replaces stale groups on acceptance, and respects manual edits', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const partial = { ...set.questions[0], type: 'blank' as const, options: [], stem: '先____再____。',
+      answer: '读', blankAnswers: [['读']], suggestedAnswer: '读；写', answerSource: 'source' as const }
+    set.questions = [partial, { ...partial, id: 'invalid', suggestedAnswer: 'user mode' }, { ...partial, id: 'manual' }]
+    await store.loadStudySet(set)
+    expect(store.enabledQuestions).toHaveLength(0)
+    store.confirmQuestionAnswer('invalid', true)
+    expect(store.currentSet!.questions[1]).toMatchObject({ answer: '读', answerNeedsReview: true })
+    store.confirmQuestionAnswer(partial.id, true)
+    expect(store.enabledQuestions).toHaveLength(1)
+    expect(store.enabledQuestions[0]).toMatchObject({ answer: '读；写', blankAnswers: [['读'], ['写']], answerSource: 'ai', warnings: [] })
+    store.updateQuestion('manual', { answer: '改' })
+    store.confirmQuestionAnswer('manual', true)
+    expect(store.currentSet!.questions[2]).toMatchObject({ answer: '改', answerNeedsReview: true })
+    expect(store.currentSet!.questions[2].suggestedAnswer).toBeUndefined()
+  })
+
   it('keeps conflicting import keys out of practice until explicitly confirmed', async () => {
     const store = useReviewStore()
     const studySet = makeStudySet()

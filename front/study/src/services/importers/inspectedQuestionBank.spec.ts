@@ -31,6 +31,32 @@ describe('document inspection', () => {
     ])
   })
 
+  it('keeps a partial Word key for review even if the model skips or completes that row', () => {
+    const original = { ...document([]), questions: undefined, text: '一、填空题\n1. 先____再____。\n答案：读\n2. 最后____。\n答案：写' }
+    const last = question('最后____。', { type: 'blank', answer: '写' })
+    const partial = { type: 'blank', answer: '读', answerSource: 'source', answerNeedsReview: true }
+    expect(reconcileInspectedWord(document([last]), original).questions).toMatchObject([partial, { answer: '写' }])
+    const repaired = question('先____再____。', { type: 'blank', answer: '读；算', id: 'model-1' })
+    expect(reconcileInspectedWord(document([repaired, last]), original).questions?.[0])
+      .toMatchObject({ ...partial, id: 'model-1', suggestedAnswer: '读；算' })
+  })
+
+  it.each(['user mode', '读；；写', '读；未知', '读；写 / 略'])('rejects an ambiguous Word repair %s', (answer) => {
+    const original = { ...document([]), questions: undefined, text: '一、填空题\n1. 先____再____。\n答案：读' }
+    const model = question('先____再____。', { type: 'blank', answer })
+    const row = reconcileInspectedWord(document([model]), original).questions?.[0]
+    expect(row).toMatchObject({ answer: '读', answerNeedsReview: true })
+    expect(row?.suggestedAnswer).toBeUndefined()
+  })
+
+  it('does not replace a valid Word key with a longer conflicting model key', () => {
+    const original = { ...document([]), questions: undefined, text: '一、填空题\n1. 先____再____。\n答案：读；算' }
+    const conflict = question('先____再____。', { type: 'blank', answer: '读；算；写' })
+    const row = reconcileInspectedWord(document([conflict]), original).questions?.[0]
+    expect(row?.blankAnswers).toEqual([['读'], ['算']])
+    expect(row?.answerNeedsReview).toBeUndefined()
+  })
+
   it('keeps merged and rewritten model boundaries without re-inserting local split rows', () => {
     const model = document([question('结合管理与调度，解释线程的作用。')])
     expect(reconcileInspectedWord(model, source).questions).toEqual(model.questions)

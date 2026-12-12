@@ -2,7 +2,8 @@ import type { ImportedText, ParsedQuestion } from '../../types'
 import { annotatedAnswerMarker, annotatedQuestionSection } from '../parser/annotatedQuestions'
 import { applyQuestionExplanation, normalizeQuestionText } from '../questions/questionExplanation'
 import { questionFigureIds } from '../questions/questionFigureFields'
-import { canConfirmQuestionAnswer, countBlankSlots, repairQuestionStructure, resolveBlankAnswers } from '../questions/questionTypes'
+import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, repairQuestionStructure } from '../questions/questionTypes'
 import { importStudyFile } from './fileImporter'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { validateIntakeQuestion } from './intakeQuestion'
@@ -21,25 +22,24 @@ function hasNoQuestionText(stem: string) {
     /^(?:参考答案|标准答案|答案|回答|答|answer)\s*[:;]/i.test(body)
 }
 
-function completeSourceRow(question: ParsedQuestion) {
+function hasSourceAnswer(question: ParsedQuestion) {
   if (!question.sourceSection || !numberedLine.test(question.raw.normalize('NFKC'))) return false
   return question.raw.split('\n').some((line) => annotatedAnswerMarker.test(line)) &&
-    question.answerSource === 'source' && canConfirmQuestionAnswer(question)
+    question.answerSource === 'source' && (canConfirmQuestionAnswer(question) || Boolean(inspectBlankAnswer(question)?.warning))
 }
 
 /** Trust unambiguous original fields, while retaining model corrections to malformed source rows. */
 function applySourceFields(candidate: ParsedQuestion, source: ParsedQuestion) {
   let question: ParsedQuestion
-  if (completeSourceRow(source)) {
+  if (hasSourceAnswer(source)) {
     question = { ...source, id: candidate.id }
-    if (source.type === 'blank' && candidate.type === 'blank') {
-      const candidateSlots = countBlankSlots(candidate.stem)
-      const sourceSlots = countBlankSlots(source.stem)
-      if (candidateSlots > sourceSlots) question.stem = candidate.stem
-      const candidateBlanks = resolveBlankAnswers(candidate)
-      const sourceBlanks = resolveBlankAnswers(source)
-      if (candidateBlanks.length > sourceBlanks.length) {
-        question.blankAnswers = candidateBlanks
+    // Keep an incomplete Word key visible. A model reconstruction is a proposal
+    // until the learner accepts it, and can never displace a complete source key.
+    if (inspectBlankAnswer(source)?.warning && candidate.type === 'blank') {
+      const proposed = candidate.suggestedAnswer || candidate.answer
+      if (proposed && canConfirmSuggestedAnswer({ ...source, suggestedAnswer: proposed })) {
+        question.suggestedAnswer = proposed
+        question.answerRepairNote = candidate.answerRepairNote
       }
     }
     applyQuestionExplanation(question, candidate)
@@ -99,7 +99,7 @@ export function reconcileInspectedWord(result: ImportedText, source: ImportedTex
       const kept = matched.get(key)
       if (kept) return [kept]
       const imageOnly = original.figureAssetIds?.length && hasNoQuestionText(original.stem)
-      if (sourceByStem.get(key) !== original || (!completeSourceRow(original) && !imageOnly) ||
+      if (sourceByStem.get(key) !== original || (!hasSourceAnswer(original) && !imageOnly) ||
         covered.has(key)) return []
       return [original]
     })
