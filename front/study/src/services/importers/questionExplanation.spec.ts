@@ -85,3 +85,20 @@ describe('explanation queue', () => {
     expect(set.questions[1].explanationTask?.attempts).toBe(3)
   })
 })
+
+it('drops a stale generated result, never spends twice when another tab has already covered the next question', async () => {
+  const set = bank('q1', 'q2')
+  const q = set.questions[0]
+  const fetch = vi.fn(async () => Response.json({ explanations: { q1: '版本一', q2: '另一题' } }))
+  vi.stubGlobal('fetch', fetch)
+  applyExplanation(q, (await explainBatch(set.id, [q], {}))[0])
+  q.answer = 'A'
+  expect(explanationSummary(set).done).toBe(0)
+  const live = structuredClone(set)
+  live.questions[1].explanation = '手工编辑'
+  await fillExplanations(set, {}, new AbortController().signal, () => 'q1', async rows => {
+    if (rows.get('q1')) applyExplanation(q, rows.get('q1')!)
+  }, async () => live)
+  expect(fetch).toHaveBeenCalledTimes(2)
+  expect(explanationState(q).attempts).toBe(1)
+})

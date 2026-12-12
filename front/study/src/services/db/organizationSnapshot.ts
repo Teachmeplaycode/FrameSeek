@@ -1,5 +1,6 @@
 import type { StudySet } from '../../types'
 import { restoreDocxChoiceQuestion } from '../importers/docxChoiceRecovery'
+import { invalidateGenerated } from '../importers/questionExplanation'
 import { applyQuestionExplanation } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 
@@ -32,6 +33,7 @@ export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
       for (const id of figures) assigned.add(id)
     }
     if (!question.explanationEdited) {
+      invalidateGenerated(question)
       applyQuestionExplanation(question, saved)
       if (saved.explanationTask) question.explanationTask = saved.explanationTask
     }

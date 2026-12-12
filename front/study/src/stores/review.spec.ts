@@ -1054,6 +1054,37 @@ describe('review store learning loop', () => {
     expect(store.results[0].languageReview).toBeUndefined()
   })
 
+  it('never prefetches explanations for an offline import, a paused bank, or exhausted retries', async () => {
+    const { pauseBank, explanationVersion } = await import('../services/importers/questionExplanation')
+    const store = useReviewStore()
+    const set = makeStudySet()
+    set.questions[0].options.push({ label: 'B', text: '其他' })
+    set.aiReviewDisabled = true
+    store.currentSet = set
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'))
+    try {
+      await store.ensureQuestionExplanation('q_1', false)
+      store.currentSet.aiReviewDisabled = false
+      pauseBank(set.id, true)
+      await store.ensureQuestionExplanation('q_1', false)
+      pauseBank(set.id, false)
+      const q = store.currentSet.questions[0]
+      q.explanationTask = { status: 'retry', attempts: 3, version: explanationVersion(q) }
+      await store.ensureQuestionExplanation('q_1', false)
+      expect(fetch).not.toHaveBeenCalled()
+      q.explanation = '旧版'
+      q.explanationSource = 'ai'
+      store.updateQuestion('q_1', { answer: 'B' })
+      expect(q.explanation).toBeUndefined()
+      store.updateQuestion('q_1', { explanation: '人工核对' })
+      store.updateQuestion('q_1', { answer: 'A' })
+      expect(q.explanation).toBe('人工核对')
+    } finally {
+      pauseBank(set.id, false)
+      fetch.mockRestore()
+    }
+  })
+
   it('deduplicates concurrent explanation requests and syncs stats/mistakes after manual review', async () => {
     const store = useReviewStore()
     const studySet = makeStudySet()

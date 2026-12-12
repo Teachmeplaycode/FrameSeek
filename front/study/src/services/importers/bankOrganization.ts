@@ -13,7 +13,7 @@ import { buildQuestionsFromImport } from './importedQuestions'
 import { finishDocumentInspection } from './inspectedQuestionBank'
 import { aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
 import { applyAnswerSuggestion, needsAnswerSuggestion, answerSuggestionInput, requestAnswerSuggestions } from './answerSuggestions'
-import { applyExplanation, canGenerateQuestionExplanation, explanationSummary, fillExplanations, hasFigures } from './questionExplanation'
+import { applyExplanation, bankPaused, pauseBank, explanationState, canGenerateQuestionExplanation, explanationSummary, fillExplanations, hasFigures } from './questionExplanation'
 
 type ReviewStore = ReturnType<typeof useReviewStore>
 
@@ -158,8 +158,9 @@ async function retryTransport<T>(request: () => Promise<T>, signal: AbortSignal)
 
 const retryBank = ref({ id: '', serial: 0 })
 const controls = new Map<string, AbortController>()
-export function cancelExplanations(id: string) { controls.get(id)?.abort() }
+export function cancelExplanations(id: string) { pauseBank(id, true); controls.get(id)?.abort() }
 export function retryExplanations(id: string) {
+  pauseBank(id, false)
   retryBank.value = { id, serial: retryBank.value.serial + 1 }
 }
 export function useBankOrganization(store: ReviewStore) {
@@ -258,7 +259,7 @@ export function useBankOrganization(store: ReviewStore) {
   const attempted = new Set<string>()
   async function supplementSavedBank(id: string, reset: boolean) {
     let set = await getStoredStudySet(id)
-    if (!set || set.aiReviewDisabled || pending(set.aiOrganization)) return
+    if (!set || set.aiReviewDisabled || bankPaused(id) || pending(set.aiOrganization)) return
     const controller = new AbortController()
     const signal = AbortSignal.any([abort.signal, controller.signal])
     controls.set(id, controller)
@@ -312,7 +313,7 @@ export function useBankOrganization(store: ReviewStore) {
           bank.aiSupplemented = summary.done === summary.total && !bank.questions.some(q => needsAnswerSuggestion(q, bank.origin))
         })
         if (saved) publish(saved, true)
-      })
+      }, () => getStoredStudySet(id))
     } finally {
       Object.values(urls).forEach(url => URL.revokeObjectURL(url))
       controls.delete(id)
@@ -326,10 +327,10 @@ export function useBankOrganization(store: ReviewStore) {
       pending(set.aiOrganization) && set.aiOrganization && !unavailable.has(set.aiOrganization.requestId),
     )
     const current = store.currentSet
-    const eligible = (set: StudySet) => !set.aiReviewDisabled && !attempted.has(set.id) &&
+    const eligible = (set: StudySet) => !set.aiReviewDisabled && !bankPaused(set.id) && !attempted.has(set.id) &&
       (!set.aiOrganization || set.aiOrganization.status === 'complete') &&
-      (set.origin === 'questions' || (set.sourceAssetId && /\.docx$/i.test(set.sourceFile))) &&
-      set.questions.some(q => needsAnswerSuggestion(q, set.origin) || (!q.ignored && !q.explanation?.trim()))
+      (retryBank.value.id === set.id || set.origin === 'questions' || (set.sourceAssetId && /\.docx$/i.test(set.sourceFile))) &&
+      set.questions.some(q => needsAnswerSuggestion(q, set.origin) || (!q.ignored && explanationState(q, set.origin).status !== 'complete'))
     const active = current && current.id === store.loadedStudySetId && eligible(current) ? current : undefined
     const target = request ?? active ?? store.recentSets.find(set => scheduled.has(set.id) && eligible(set))
     if (!target) return

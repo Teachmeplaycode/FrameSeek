@@ -80,7 +80,7 @@ const quickPrompts = computed(() => {
 async function scrollBottom() {
   await nextTick()
   if (listRef.value) {
-    listRef.value.scrollTop = listRef.value.scrollHeight
+    listRef.value.scrollTop = visible.value.length || busy.value ? listRef.value.scrollHeight : 0
   }
 }
 

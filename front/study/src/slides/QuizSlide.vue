@@ -16,7 +16,7 @@ import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/vi
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
-import { canGenerateQuestionExplanation } from '../services/importers/questionExplanation'
+import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import type { QuizGradingMode } from '../services/db/uiPrefs'
 
@@ -26,7 +26,7 @@ const liveCurrentQuestion = computed(() => {
   const q = currentQuestion.value
   if (!q) return undefined
   const live = store.currentSet?.questions.find((item) => item.id === q.id)
-  if (!live) return q
+  if (!live || explanationVersion(live) !== explanationVersion(q)) return q
   const nextFigures = q.figureAssetIds?.length ? q.figureAssetIds : live.figureAssetIds
   const nextExpFigures = q.explanationFigureAssetIds?.length ? q.explanationFigureAssetIds : live.explanationFigureAssetIds
   if ((!q.explanation?.trim() && live.explanation?.trim()) || nextFigures !== q.figureAssetIds || nextExpFigures !== q.explanationFigureAssetIds) {

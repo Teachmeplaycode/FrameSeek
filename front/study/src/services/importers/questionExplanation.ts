@@ -2,6 +2,7 @@ import type { ImportMode, ParsedQuestion, StudySet } from '../../types'
 import { canConfirmQuestionAnswer, needsReadingPassage } from '../questions/questionTypes'
 import { isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { collectQuestionImages } from '../assist/questionTutor'
+import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
 import { recallApiUrl } from '../recallApi'
 import { answerSuggestionInput } from './answerSuggestions'
 import { aiRequest } from './aiImporter'
@@ -10,6 +11,18 @@ type Task = NonNullable<ParsedQuestion['explanationTask']>
 export type ExplanationResult = Task & { text?: string }
 type Urls = Record<string, string>
 export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && q.visual.source !== 'synthetic_text'))
+
+const paused = new Set<string>()
+export function pauseBank(id: string, pause: boolean) {
+  if (pause) {
+    paused.add(id)
+    writeLocal('study.pause.' + id, 'true')
+  } else {
+    paused.delete(id)
+    removeLocal('study.pause.' + id)
+  }
+}
+export function bankPaused(id: string) { return paused.has(id) || readLocal('study.pause.' + id) === 'true' }
 
 export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
   if (q.explanationEdited && !q.explanation?.trim()) return '手动清空了原解析'
@@ -40,10 +53,19 @@ export function explanationVersion(q: ParsedQuestion) {
   return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36)
 }
 
+export function invalidateGenerated(q: ParsedQuestion, changed = false) {
+  if (q.explanationEdited || q.explanationSource !== 'ai') return
+  if (!changed && (!q.explanationTask || q.explanationTask.version === explanationVersion(q))) return
+  delete q.explanation
+  delete q.explanationSource
+  delete q.explanationTask
+}
+
 export function explanationState(q: ParsedQuestion, origin?: ImportMode): Task {
   const version = explanationVersion(q)
   const task = q.explanationTask?.version === version ? q.explanationTask : undefined
   const attempts = task?.attempts ?? 0
+  if (q.explanationSource === 'ai' && q.explanationTask && !task && !q.explanationEdited) return { version, attempts: 0, status: 'pending' }
   if (q.explanation?.trim()) return { version, attempts, status: 'complete' }
   const reason = explanationBlock(q, origin)
   if (reason) return { version, attempts, status: 'review', reason }
@@ -64,7 +86,9 @@ export function explanationSummary(set: StudySet) {
 }
 
 export function applyExplanation(q: ParsedQuestion, result: ExplanationResult, origin?: ImportMode) {
-  if (q.ignored || q.explanation?.trim() || explanationVersion(q) !== result.version) return false
+  if (q.ignored || explanationVersion(q) !== result.version) return false
+  invalidateGenerated(q)
+  if (q.explanation?.trim()) return false
   const { text, ...task } = result
   if (text && !explanationBlock(q, origin)) {
     q.explanation = text
@@ -131,7 +155,8 @@ export async function explainBatch(bankId: string, rows: ParsedQuestion[], urls:
 
 /** Persist successful rows before retrying only the missing IDs, even after a partial HTTP 200. */
 export async function fillExplanations(set: StudySet, urls: Urls, signal: AbortSignal, currentId: () => string | undefined,
-  save: (items: Map<string, ExplanationResult>) => Promise<void>) {
+  save: (items: Map<string, ExplanationResult>) => Promise<void>,
+  latest?: () => Promise<StudySet | undefined>) {
   const pending: ParsedQuestion[] = []
   const blocked = new Map<string, ExplanationResult>()
   const ids = new Set<string>()
@@ -141,6 +166,7 @@ export async function fillExplanations(set: StudySet, urls: Urls, signal: AbortS
     ids.add(q.id)
   }
   for (const q of set.questions) {
+    invalidateGenerated(q)
     if (q.ignored || q.explanation?.trim()) continue
     const state = explanationState(q, set.origin)
     if (duplicates.has(q.id)) blocked.set(q.id, { ...state, status: 'review', reason: '题目编号重复' })
@@ -159,10 +185,24 @@ export async function fillExplanations(set: StudySet, urls: Urls, signal: AbortS
         batch.push(pending.shift()!)
       }
     }
-    const results = await explainBatch(set.id, batch, urls, signal)
+    let work = batch
+    if (latest) {
+      const live = await latest()
+      if (!live || live.aiReviewDisabled) return
+      const byId = new Map(live.questions.map(q => [q.id, q]))
+      work = batch.filter(q => {
+        const now = byId.get(q.id)
+        if (!now || explanationVersion(now) !== explanationVersion(q)) return false
+        invalidateGenerated(now)
+        return canGenerateQuestionExplanation(now, live.origin) && explanationState(now, live.origin).attempts < 3
+      })
+    }
+    if (!work.length) continue
     signal.throwIfAborted()
-    await save(new Map(batch.map((q, index) => [q.id, results[index]])))
-    batch.forEach((q, index) => {
+    const results = await explainBatch(set.id, work, urls, signal)
+    signal.throwIfAborted()
+    await save(new Map(work.map((q, index) => [q.id, results[index]])))
+    work.forEach((q, index) => {
       const task = results[index]
       if (task.status === 'retry' && task.attempts < 3 && !hasFigures(q)) {
         q.explanationTask = task

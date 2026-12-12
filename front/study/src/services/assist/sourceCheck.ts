@@ -3,6 +3,7 @@ import type { useReviewStore } from '../../stores/review'
 import type { ParsedQuestion, StudyAsset, StudySet } from '../../types'
 import { getStoredStudySet, listStudyAssets, updateSourceQuestion } from '../db/indexedDb'
 import { prepareQuestionFigureAssets } from '../importers/figureAssets'
+import { invalidateGenerated } from '../importers/questionExplanation'
 import { importStudyFile } from '../importers/fileImporter'
 import { buildQuestionsFromImport } from '../importers/importedQuestions'
 import { missingCondition, planSourceRepair, sameFigures, sourceCandidates, sourceFigureFields, stemKey } from '../importers/sourceIntegrity'
@@ -74,7 +75,9 @@ function applySnapshot(store: Store, saved: StudySet, change: Change) {
     active?.id !== before.id || active.raw !== before.raw || active.stem !== before.stem ||
     !same(active.options, before.options) || !sameFigures(active, before)) return false
   // Do not mutate a result or share question objects with a saved attempt.
-  store.quizQuestions[store.activeQuestionIndex] = { ...active, ...sourceFigureFields(after) }
+  const visible = { ...active, ...sourceFigureFields(after) }
+  invalidateGenerated(visible, true)
+  store.quizQuestions[store.activeQuestionIndex] = visible
   return true
 }
 
@@ -161,6 +164,7 @@ export function useSourceCheck(store: Store | null) {
           required.has(ref) && !questionFigureIds(row).includes(ref)))) {
           return local(position + '。候选图片已被其他题目使用，无法安全确认归属。')
         }
+        invalidateGenerated(plan.next, true)
         change = { source, before: row, after: plan.next, position, figuresOnly: plan.figuresOnly,
           assets: assets.filter(asset => required.has(asset.id)) }
         if (plan.confirm) {

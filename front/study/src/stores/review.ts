@@ -65,7 +65,7 @@ import { isChoiceQuestion } from '../services/questions/visualQuestion'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
-import { canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
+import { bankPaused, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
 import { fetchAssistStatus, hintPenalty, writeAssistSettings, type AssistSettings } from '../services/assist/answerAssist'
 import { scheduleRecall } from '../services/knowledge/recall'
 import { ratingsFromRound } from '../services/knowledge/roundMemory'
@@ -692,6 +692,7 @@ export const useReviewStore = defineStore('review', {
     updateQuestion(id: string, patch: Partial<ParsedQuestion>) {
       const question = this.currentSet?.questions.find((item) => item.id === id)
       if (!question) return
+      const previousVersion = explanationVersion(question)
       const substantiveEdit = (
         patch.stem !== undefined
         || patch.answer !== undefined
@@ -708,6 +709,7 @@ export const useReviewStore = defineStore('review', {
         question.explanationEdited = patch.explanationSource !== 'ai'
         delete question.explanationTask
       }
+      if (patch.explanation === undefined && explanationVersion(question) !== previousVersion) invalidateGenerated(question, true)
       if (substantiveEdit && (wasBlank || question.type === 'blank')) {
         Object.assign(question, withBlankReview(question))
         delete question.suggestedAnswer
@@ -1234,14 +1236,17 @@ export const useReviewStore = defineStore('review', {
       return question
     },
 
-    async ensureQuestionExplanation(questionId: string): Promise<string> {
+    async ensureQuestionExplanation(questionId: string, explicit = true): Promise<string> {
       const studySet = this.currentSet
       const quizQuestion = this.quizQuestions.find((item) => item.id === questionId)
       const bankQuestion = studySet?.questions.find((item) => item.id === questionId)
       const target = bankQuestion ?? quizQuestion
       if (!target) return ''
+      if (!explicit && (studySet?.aiReviewDisabled || (studySet && bankPaused(studySet.id))
+        || explanationState(target, studySet?.origin).attempts >= 3)) return ''
+      invalidateGenerated(target)
       if (quizQuestion) this.syncLiveQuestion(quizQuestion)
-      const existing = target.explanation?.trim() || quizQuestion?.explanation?.trim() || ''
+      const existing = target.explanation?.trim() || ''
       if (existing) return existing
       if (!canGenerateQuestionExplanation(target, studySet?.origin)) return ''
       const version = explanationVersion(target)
@@ -1257,7 +1262,7 @@ export const useReviewStore = defineStore('review', {
           await updateBankSupplement(studySet.id, bank => {
             const item = bank.questions.find(q => q.id === questionId)
             if (item) applyExplanation(item, result, bank.origin)
-          }, true).catch(() => undefined)
+          }, explicit).catch(() => undefined)
         }
         if (studySet !== this.currentSet || !result.text) return ''
         const copies = [quizQuestion, this.instantChecks[questionId]?.question,
@@ -1284,7 +1289,7 @@ export const useReviewStore = defineStore('review', {
         if (!question.explanation?.trim() && canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
           this.prefetchingCount += 1
           try {
-            await this.ensureQuestionExplanation(questionId)
+            await this.ensureQuestionExplanation(questionId, false)
           } catch {
             // Silent background explanation fill ignores transient errors.
           } finally {
@@ -1336,7 +1341,7 @@ export const useReviewStore = defineStore('review', {
         this.checkingQuestions[questionId] = true
         try {
           if (canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
-            await this.ensureQuestionExplanation(questionId)
+            await this.ensureQuestionExplanation(questionId, Boolean(options?.includeAiFeedback))
             return
           }
           if (options?.includeAiFeedback && canRequestLanguageReview(grade)) {
