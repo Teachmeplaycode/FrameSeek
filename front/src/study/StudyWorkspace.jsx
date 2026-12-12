@@ -96,6 +96,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   const [context, setContext] = useState(EMPTY_CONTEXT)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
+  const [quizExpanded, setQuizExpanded] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
   const [pendingPracticeRequest, setPendingPracticeRequest] = useState(null)
@@ -116,6 +117,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
 
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
+  const focusOpen = quizExpanded && showFrame && !settingsOpen
   const videos = useMemo(() => {
     const recent = sessions.filter((item) => item.kind !== 'images')
     return conversationId && sourceId && !sessions.some((item) => item.id === conversationId)
@@ -233,7 +235,9 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       if (event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow) return
       const message = event.data
       if (message?.channel !== CHANNEL) return
+      if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
       if (message.type === 'ready') {
+        setQuizExpanded(false)
         setReady(true)
         frameStartup.current?.()
       }
@@ -331,7 +335,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   useLayoutEffect(() => {
     const host = frameHost.current
     if (!host) return
-    if (settingsOpen) {
+    if (settingsOpen || focusOpen) {
       if (!host.matches(':modal')) {
         if (host.open) host.close()
         host.showModal()
@@ -340,7 +344,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       if (host.matches(':modal') || (!showFrame && host.open)) host.close()
       if (showFrame && !host.open) host.show()
     }
-  }, [mounted, publicDemo, settingsOpen, showFrame])
+  }, [mounted, publicDemo, settingsOpen, showFrame, focusOpen])
 
   useEffect(() => {
     if (ready && settingsOpen) post({ type: 'open-quiz-settings', ...settings })
@@ -633,9 +637,15 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       ) : null}
       {mounted && !publicDemo ? (
         <dialog ref={frameHost} className="study-workspace__frame" hidden={!active || !showFrame}
-          role={settingsOpen ? 'dialog' : 'presentation'} aria-label={settingsOpen ? '学习设置窗口' : undefined}
+          data-quiz-focus={focusOpen || undefined}
+          role={settingsOpen || focusOpen ? 'dialog' : 'presentation'}
+          aria-label={settingsOpen ? '学习设置窗口' : focusOpen ? '专注作答' : undefined}
           onCancel={(event) => {
             event.preventDefault()
+            if (focusOpen) {
+              post({ type: 'exit-quiz-focus' })
+              return
+            }
             post({ type: 'close-quiz-settings' })
             setSettings(null)
           }}>

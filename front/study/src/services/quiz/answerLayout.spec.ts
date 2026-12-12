@@ -82,3 +82,13 @@ describe('answer workspace boundaries', () => {
     } finally { vi.unstubAllGlobals() }
   })
 })
+
+it('separates long prompts and reading passages without changing the answer type or splitting inline blanks', () => {
+  const plain = { ...question, stem: '请计算。', figureAssetIds: [], answerLayout: undefined }
+  const long = '给定下列一组数据。'.repeat(25)
+  expect(answerPlan(plain).placement).toBe('flow')
+  expect(answerPlan({ ...plain, stem: long })).toMatchObject({ placement: 'side', conditions: true, drawing: false, table: false })
+  expect(answerPlan({ ...plain, type: 'reading', passage: long }).placement).toBe('side')
+  expect(answerPlan({ ...plain, type: 'passage_cloze', stem: long + '___' }).placement).toBe('flow')
+  expect(answerPlan({ ...plain, type: 'choice', stem: long }).placement).toBe('side')
+})

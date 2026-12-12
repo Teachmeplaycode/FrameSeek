@@ -214,6 +214,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (embedded && !disposed) window.parent.postMessage({ channel: CHANNEL, ...message }, window.location.origin)
   }
 
+  const quizExpanded = shallowRef(false)
+  watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
+
   const finishQuizSettings = (preferences?: QuizPreferences) => {
     if (!quizSettings.value) return
     const result = preferences && { ...preferences, sources: [...preferences.sources], types: [...preferences.types] }
@@ -253,6 +256,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const receive = (event: MessageEvent) => {
     if (!ready || event.origin !== window.location.origin || event.source !== window.parent || event.data?.channel !== CHANNEL) return
     const message = event.data
+    if (message.type === 'exit-quiz-focus') {
+      quizExpanded.value = false
+      return
+    }
     if (message.type === 'theme') {
       if (message.theme === 'light' || message.theme === 'dark') document.documentElement.dataset.frameseekTheme = message.theme
       return
@@ -451,6 +458,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   })
 
   return {
+    quizExpanded,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),

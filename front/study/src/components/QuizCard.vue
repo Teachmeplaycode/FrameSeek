@@ -8,6 +8,7 @@ import { inspectBlankAnswer } from '../services/questions/blankAnswers'
 import { orderedChoice } from '../services/questions/orderedChoice'
 import { normalizeRichQuestionText } from '../services/questions/richTextBlocks'
 import { isMathQuestionType } from '../services/questions/mathResponse'
+import WorkspaceDivider from './WorkspaceDivider.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import ReadingPassage from './ReadingPassage.vue'
@@ -35,6 +36,7 @@ const emit = defineEmits<{
   busy: [value: boolean]
 }>()
 
+const ratio = defineModel<number>('ratio', { default: 44 })
 const store = useReviewStore()
 const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
 // A new hint arriving during input must never replace a live editor.
@@ -154,33 +156,31 @@ function blankIndex(part: string): number {
 </script>
 
 <template>
-  <article class="quiz-card" :class="{ 'visual-only': visualOnly }" data-allow-scroll="true">
-    <header>
-      <span class="type-pill">{{ typeLabel }}</span>
-      <span
-        v-if="sourceOriginLabel"
-        class="source-origin-pill"
-        :class="question.originKind ? `source-origin-pill--${question.originKind}` : ''"
-        :title="question.sourceLicense ? `许可协议：${question.sourceLicense}` : sourceOriginLabel"
-      >{{ sourceOriginLabel }}</span>
-      <span v-if="knowledgeTitles.length" class="quiz-card__tags">
-        <span v-for="title in knowledgeTitles" :key="title" class="chip chip--static">{{ title }}</span>
-      </span>
-    </header>
-
+  <article class="quiz-card" :class="{ 'visual-only': visualOnly }" data-allow-scroll="true" :style="{ '--prompt-width': ratio + '%' }">
     <div class="answer-layout" :class="plan.conditions && `answer-layout--${conditions}`">
       <div class="answer-layout__prompt">
-        <div v-if="plan.conditions" class="condition-controls">
-          <span>原始条件 · 只读</span>
-          <button type="button" class="mini-command" :aria-pressed="conditions !== 'flow'"
-            @click="store.updateWorkspace(question.id, { conditions: conditions === 'flow' ? 'side' : 'flow' })">
-            {{ conditions === 'flow' ? '固定题面' : '取消固定' }}
-          </button>
-          <button v-if="conditions !== 'flow'" type="button" class="mini-command condition-switch"
-            @click="store.updateWorkspace(question.id, { conditions: conditions === 'top' ? 'side' : 'top' })">
-            {{ conditions === 'top' ? '左右排列' : '上下排列' }}
-          </button>
-        </div>
+        <header>
+          <span class="type-pill">{{ typeLabel }}</span>
+          <span
+            v-if="sourceOriginLabel"
+            class="source-origin-pill"
+            :class="question.originKind ? `source-origin-pill--${question.originKind}` : ''"
+            :title="question.sourceLicense ? `许可协议：${question.sourceLicense}` : sourceOriginLabel"
+          >{{ sourceOriginLabel }}</span>
+          <span v-if="knowledgeTitles.length" class="quiz-card__tags">
+            <span v-for="title in knowledgeTitles" :key="title" class="chip chip--static">{{ title }}</span>
+          </span>
+          <div v-if="plan.conditions" class="condition-controls">
+            <button type="button" class="mini-command" :aria-pressed="conditions !== 'flow'"
+              @click="store.updateWorkspace(question.id, { conditions: conditions === 'flow' ? 'side' : 'flow' })">
+              {{ conditions === 'flow' ? '固定题面' : '取消固定' }}
+            </button>
+            <button v-if="conditions !== 'flow'" type="button" class="mini-command condition-switch"
+              @click="store.updateWorkspace(question.id, { conditions: conditions === 'top' ? 'side' : 'top' })">
+              {{ conditions === 'top' ? '左右排列' : '上下排列' }}
+            </button>
+          </div>
+        </header>
         <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
         <div class="question-stem-block">
           <h2 v-if="!inlinePassage" :class="{ 'reading-stem': question.type === 'reading' }">
@@ -212,6 +212,7 @@ function blankIndex(part: string): number {
         />
         <p v-if="visualOnly && !assetUrl" class="error-line" role="status">题目截图暂未加载。</p>
       </div>
+      <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
       <div class="answer-layout__response">
         <span v-if="!inlinePassage" class="answer-caption">正式答案</span>
         <AnswerGrid v-if="plan.table" label="作答表格 · 随卷提交" :model-value="table" :source="plan.source"
@@ -309,6 +310,7 @@ function blankIndex(part: string): number {
           作答超过 {{ REVIEW_LIMIT }} 字符送评上限。请精简后再交卷，当前内容已保留。
         </p>
         <AnswerScratchpad :question-id="question.id" :default-tool="plan.scratch" @busy="emit('busy', $event)" />
+        <slot />
       </div>
     </div>
   </article>
@@ -326,15 +328,14 @@ function blankIndex(part: string): number {
   align-items: center;
   flex-wrap: wrap;
   gap: .4rem;
-  margin-bottom: .65rem;
+  margin-inline-start: auto;
 }
-.condition-controls span { margin-right: auto; }
 .condition-switch { display: none; }
 
 :is(.answer-layout--side, .answer-layout--top) .answer-layout__prompt {
   position: sticky;
   top: 0;
-  max-height: min(30dvh, 21rem);
+  max-height: min(38dvh, 25rem);
   overflow: auto;
   padding: .55rem 0;
   border-bottom: 1px solid var(--line);
@@ -342,10 +343,32 @@ function blankIndex(part: string): number {
   z-index: 2;
 }
 
-@container (min-width: 45rem) {
-  .answer-layout--side { grid-template-columns: minmax(0, 1fr) minmax(0, 1.2fr); gap: 1.25rem; }
-  .answer-layout--side .answer-layout__prompt { max-height: max(11rem, calc(100dvh - var(--header-height) - 175px)); }
+@container quiz-stage (width > 48rem) {
+  .answer-layout--side {
+    grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
+    grid-template-rows: minmax(0, 1fr);
+    gap: 0;
+    align-items: stretch;
+    height: 100%;
+    min-height: 0;
+  }
+  .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) {
+    padding: clamp(16px, 1.8vw, 28px);
+    min-height: 0;
+    position: static;
+    max-height: none;
+    border: none;
+    overflow: auto;
+    overscroll-behavior: contain;
+    overflow-wrap: anywhere;
+    background: var(--panel-solid);
+  }
   .answer-layout--side .question-stem-block:has(.question-figure:only-child) { display: block; }
+  .answer-layout--side h2 { font-size: 1.06rem; font-weight: 500; line-height: 1.9; text-wrap: wrap; }
+  .answer-layout--side .answer-caption { font-size: .95rem; color: var(--ink); margin-bottom: 1rem; }
+  .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
+  .answer-layout--side .essay-box textarea { min-height: clamp(200px, 48dvh, 660px); }
+  .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
   .condition-switch { display: inline-flex; }
 }
 

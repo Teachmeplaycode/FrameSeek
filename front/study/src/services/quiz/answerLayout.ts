@@ -1,7 +1,8 @@
 import type { AnswerLayout, QuizQuestion } from '../../types'
 import { isMathImage, isMathQuestionType, mathResponse } from '../questions/mathResponse'
 import { parseRichTextBlocks } from '../questions/richTextBlocks'
-import { isVisualOnlyQuestion } from '../questions/visualQuestion'
+import { isLongPrompt } from './longPrompt'
+import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 
 const COMPONENTS = new Set(['paper', 'table', 'timeline', 'drawing'])
 const TABLE_REQUEST = /填(?:写|好|入|充)?(?:下列|下面的?|以下|如下|下|结果|空白|相应的?|该|此)?表(?:格|中|内)?|补(?:充|全|齐)(?:下列|下|该|此)?表|(?:列|制|绘制)(?:出)?(?:结果)?表格|(?:用|以)表格(?:形式)?(?:作答|写出|列出|表示|说明)|(?:complete|fill (?:in|out)) (?:the |this |following )*(?:table|chart)\b/iu
@@ -38,6 +39,13 @@ export function validLayout(question: QuizQuestion, assets: Record<string, strin
   return hint
 }
 
+export function hasLongStatement(question: QuizQuestion) {
+  // Inline cloze fields belong to the passage, not a second answer column.
+  if (question.type === 'code' || question.type === 'cloze'
+    || (question.type === 'passage_cloze' && !isChoiceQuestion(question))) return false
+  return isLongPrompt(question.stem, question.type === 'reading' ? question.passage : undefined)
+}
+
 export function answerPlan(question: QuizQuestion, assets?: Record<string, string>) {
   const hint = validLayout(question, assets)
   const open = !question.cloze && (question.type === 'short' || isMathQuestionType(question.type))
@@ -45,12 +53,13 @@ export function answerPlan(question: QuizQuestion, assets?: Record<string, strin
   const table = open && explicitlyRequests(question.stem, TABLE_REQUEST)
   const drawing = question.type === 'drawing' || (open && explicitlyRequests(question.stem, DRAW_REQUEST))
   const scratch = hint?.components.find((name) => name !== 'paper' && !(name === 'table' && table) && !(name === 'drawing' && drawing))
-  const conditions = open && Boolean(source.length || question.figureAssetIds?.length || question.visual || hint?.refs?.length || table || drawing)
+  const long = hasLongStatement(question)
+  const conditions = long || open && Boolean(source.length || question.figureAssetIds?.length || question.visual || hint?.refs?.length || table || drawing)
   const defaultTool = open && /调度|周转时间|时间轴|甘特图|scheduling/iu.test(question.stem)
     ? 'timeline' : source.length && !table ? 'table' : 'notes'
   return {
     table, drawing, conditions,
-    placement: hint?.placement ?? (conditions ? 'side' : 'flow'),
+    placement: long ? 'side' : hint?.placement ?? (conditions ? 'side' : 'flow'),
     scratch: scratch && scratch !== 'paper' ? scratch : defaultTool,
     source: source.find((block) => block.rows.some((cells) => cells.some((cell) => /^(?:_{2,}|[？?]|\s*)$/u.test(cell)))) ?? source[0],
   } as const

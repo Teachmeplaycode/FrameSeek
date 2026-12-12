@@ -1,5 +1,4 @@
-const HAN = /\p{Script=Han}/gu
-const LATIN = /[A-Za-z0-9]/g
+const WIDE = /[\p{Script=Han}\p{Script=Katakana}\p{Script=Hiragana}\p{Script=Hangul}\u3000-\u303f\uff01-\uff60]/u
 const MATH_LINE = /(?:\$\$?|\\\(|\\\[)/
 const MULTILINE_MATH = [
   /\$\$[\s\S]*\n[\s\S]*?\$\$/,
@@ -13,8 +12,6 @@ const QUESTION_MARKERS = [
   /^\s*([一二三四五六七八九十]{1,3})[、.．]\s*/gm,
 ]
 
-const HAN_LONG = 200
-const LATIN_LONG = 400
 const VISUAL_LONG = 200
 const VISUAL_QUESTIONS = 120
 const VISUAL_SHORT = 80
@@ -53,13 +50,13 @@ export function isLongPrompt(stem: string, material?: string): boolean {
   const lines = content.split('\n')
   if (lines.filter((line) => line.trim().length > 0).length >= MIN_LINES) return true
 
-  const hanCount = content.match(HAN)?.length ?? 0
-  const latinCount = content.match(LATIN)?.length ?? 0
-  const visualLength = hanCount + latinCount / 2
-  if (hanCount >= HAN_LONG || latinCount >= LATIN_LONG || visualLength >= VISUAL_LONG) return true
-
-  if (countQuestionMarkers(content) >= 2 && visualLength >= VISUAL_QUESTIONS) return true
-
+  // Separators, punctuation and digit sequences also occupy space on the page.
+  let visualLength = 0
+  for (const char of content.replace(/\s+/g, ' ')) {
+    visualLength += WIDE.test(char) ? 1 : .5
+    if (visualLength >= VISUAL_LONG) return true
+  }
   if (visualLength < VISUAL_SHORT) return false
+  if (visualLength >= VISUAL_QUESTIONS && countQuestionMarkers(content) >= 2) return true
   return hasMultilineMath(content, lines) || hasTable(content, lines)
 }

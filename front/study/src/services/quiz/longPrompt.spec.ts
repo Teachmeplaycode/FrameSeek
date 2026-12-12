@@ -42,3 +42,11 @@ describe('isLongPrompt', () => {
     expect(isLongPrompt('阅读材料。', '材'.repeat(201))).toBe(true)
   })
 })
+
+it('keeps a numbered, mixed numeric multi-part problem beside the answer', () => {
+  const prompt = `在一个请求分页存储管理系统中，一个作业的页面走向为4、3、2、1、4、3、5、4、3、2、1、5，当分配给该作业的物理块数分别为3、4时，试计算采用下述页面淘汰算法时的缺页次数(假设开始执行时主存中没有页面)，并比较所得结果。
+(1)最佳置换法(OPT)
+(2)先进先出法(FIFO)`
+  expect(isLongPrompt(prompt)).toBe(true)
+  expect(isLongPrompt('给出函数 f(x) 和 g(y) 的值。')).toBe(false)
+})

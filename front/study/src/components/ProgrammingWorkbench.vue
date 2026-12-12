@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, watch } from 'vue'
 import { AlignLeft, ClipboardCheck, Loader2, Play, Send, Sparkles } from 'lucide-vue-next'
+import WorkspaceDivider from './WorkspaceDivider.vue'
 import StudyFilter from './StudyFilter.vue'
 import { codeLanguageOptions } from './studyOptions'
 import CodeRunPanel from './CodeRunPanel.vue'
@@ -18,6 +19,7 @@ const CodeEditor = defineAsyncComponent(() => import('./CodeEditor.vue'))
 const ASSIST_PREFERENCE = 'review.programming-assist'
 const props = defineProps<{ question: QuizQuestion; index: number; total: number; language: CodeLanguage; submission?: CodeSubmission; locked: boolean }>()
 const emit = defineEmits<{ language: [value: CodeLanguage]; submit: [question: QuizQuestion, submission: CodeSubmission]; busy: [value: boolean] }>()
+const ratio = defineModel<number>('ratio', { default: 44 })
 const source = defineModel<string>({ required: true })
 const editor = ref<InstanceType<typeof CodeEditor>>()
 const assistEnabled = ref(readLocal(ASSIST_PREFERENCE) === 'on')
@@ -66,6 +68,14 @@ function onFormatted(changed: boolean) {
   formatTimer = setTimeout(() => { formatNote.value = '' }, 2400)
 }
 const tests = computed(() => props.question.programming?.tests ?? [])
+const statement = computed(() => {
+  const { stem } = props.question
+  // Only lift an isolated heading. Preserve code, indentation and every line of the task.
+  const title = stem.match(/^([\p{L}\p{N}][\p{L}\p{N} ·—-]{1,79})\r?\n\s*\n(?=\S)/u)
+  return title
+    ? { title: title[1], body: stem.slice(title[0].length) }
+    : { title: '题目描述', body: stem }
+})
 const samples = computed(() => tests.value.filter((test) => test.public))
 const canRun = computed(() => Boolean(source.value.trim()) && !busy.value && !props.locked)
 const displayResult = computed(() => panel.value ?? props.submission?.result)
@@ -118,17 +128,21 @@ async function execute(mode: 'run' | 'submit') {
 </script>
 
 <template>
-  <article class="programming-workbench" :data-tab="tab">
+  <article class="programming-workbench" :data-tab="tab" :style="{ '--prompt-width': ratio + '%' }">
     <nav ref="tabs" class="programming-tabs" aria-label="编程工作区">
       <button type="button" class="mini-command" :class="{ active: tab === 'problem' }" :aria-pressed="tab === 'problem'" @click="tab = 'problem'">题目</button>
       <button type="button" class="mini-command" :class="{ active: tab === 'code' }" :aria-pressed="tab === 'code'" @click="tab = 'code'">代码与结果</button>
     </nav>
 
     <section class="programming-problem">
-      <header><span class="mono">第 {{ index + 1 }} / {{ total }} 题</span><span class="type-pill">编程题</span></header>
-      <h2>题目描述 · 只读</h2>
+      <header>
+        <span class="mono">第 {{ index + 1 }} / {{ total }} 题</span>
+        <span class="type-pill">编程题</span>
+        <span v-if="question.sourceTag" class="muted small">{{ question.sourceTag }}</span>
+      </header>
+      <h2>{{ statement.title }}</h2>
       <div class="question-stem-block">
-        <p class="programming-stem">{{ question.stem }}</p>
+        <p class="programming-stem">{{ statement.body }}</p>
         <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="store.assetUrls" />
         <QuestionReferenceLink v-if="question.reference" :source="question.reference" />
       </div>
@@ -139,11 +153,13 @@ async function execute(mode: 'run' | 'submit') {
           <section><span>输出</span><pre>{{ sample.expected || '（空）' }}</pre></section>
         </div>
       </section>
-      <p v-if="handwritten" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
+      <p v-if="samples.length && samples.length === tests.length" class="sample-note muted small">提交仅核对所列样例。</p>
+      <p v-if="handwritten && !tests.length" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
       <p v-if="!tests.length" class="programming-hint">这题没有标准输入输出用例。写完后点「AI 评判」：先在沙箱里运行你的代码，再对照题目逐条检查；交卷时没评过的也会自动评判。</p>
       <button type="button" class="btn-dark programming-open-editor" @click="showCode">开始写代码</button>
     </section>
 
+    <WorkspaceDivider v-model="ratio" />
     <section class="programming-code">
       <header class="programming-editor-header">
         <h2>代码编辑器 · 正式答案</h2>
@@ -209,11 +225,31 @@ async function execute(mode: 'run' | 'submit') {
 </template>
 
 <style scoped>
+.programming-problem { container-type: inline-size; }
+.programming-problem h2 { font-size: 1.2rem; line-height: 1.45; overflow-wrap: anywhere; }
+.programming-stem { margin: 0 0 1rem; }
+.programming-sample pre { background: var(--soft); }
+.sample-note { margin: .75rem 0; }
+@container (min-width: 28rem) {
+  .programming-sample .code-case-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; }
+}
 .console-panel { display: grid; gap: .7rem; min-width: 0; }
 .console-toggle { justify-self: start; }
 .programming-stdin { font-family: var(--mono, monospace); }
 .programming-console__output { min-width: 0; overflow: auto; }
-@container (max-width: 48rem) {
+@container (width > 48rem) {
+  .programming-workbench[data-tab] {
+    grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
+    height: 100%;
+    min-height: 0;
+    border-radius: var(--radius);
+  }
+  .programming-workbench .programming-problem { border: none; }
+  .programming-workbench .programming-code { overflow: auto; }
+  .programming-workbench .programming-console { min-height: min(10rem, 35%); }
+  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="false"]) { min-height: 0; }
+}
+@container quiz-stage (max-width: 48rem) {
   .programming-workbench[data-tab] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
