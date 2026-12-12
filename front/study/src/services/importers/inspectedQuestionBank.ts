@@ -34,7 +34,20 @@ function hasSourceAnswer(question: ParsedQuestion) {
 function applySourceFields(candidate: ParsedQuestion, source: ParsedQuestion) {
   let question: ParsedQuestion
   if (candidate.verification?.manuallyConfirmed) return candidate
-  if (choiceConflict(candidate, source)) {
+  if (source.answerNeedsReview && !source.answer.trim() && source.figureAssetIds?.length && hasNoQuestionText(source.stem)) {
+    // A diagram behind a bare number supplies neither a verified prompt nor a key.
+    return { ...source, id: candidate.id }
+  }
+  if (source.type === 'choice' && source.answerNeedsReview && !source.answer.trim() && !source.optionNeedsReview) {
+    question = { ...source, id: candidate.id }
+    const proposed = candidate.suggestedAnswer || candidate.answer
+    const options = candidate.suggestedOptions ?? candidate.options
+    if (proposed && JSON.stringify(options) === JSON.stringify(source.options) &&
+      canConfirmSuggestedAnswer({ ...source, suggestedAnswer: proposed })) {
+      question.suggestedAnswer = proposed
+      question.answerRepairNote = candidate.answerRepairNote || candidate.explanation
+    }
+  } else if (choiceConflict(candidate, source)) {
     question = quarantine(candidate, '选项答案与原件不一致，请核对后确认。')
     question.suggestedAnswer = source.answer
     question.suggestedOptions = source.options

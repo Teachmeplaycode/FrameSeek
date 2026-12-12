@@ -102,6 +102,7 @@ function claimAnchor(index: Map<string, number | null>, key: string, position: n
 }
 
 function imageOnlyQuestion(number: string, figures: string[], sourceSection?: string): ParsedQuestion {
+  const issue = '仅题号和图，缺少题干或标答。请对照原件补充，未推测答案。'
   return {
     id: `q_${figures[0]}`,
     type: 'short',
@@ -111,7 +112,10 @@ function imageOnlyQuestion(number: string, figures: string[], sourceSection?: st
     raw: number,
     ...(sourceSection ? { sourceSection, sourceLabel: `${sourceSection} ${number}` } : {}),
     confidence: 0.75,
-    warnings: [],
+    answerSource: 'missing',
+    answerNeedsReview: true,
+    verification: { status: 'needs_review', issues: [issue] },
+    warnings: [issue],
     enabled: true,
   }
 }

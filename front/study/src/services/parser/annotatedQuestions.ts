@@ -81,6 +81,24 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
   return parseWithFences(text, parseAnnotatedLines)
 }
 
+/** A wrapped numbered key must continue the exact slot order printed in the prompt. */
+function continuesBlankKey(block: Block, lines: string[], at: number) {
+  const line = lines[at]
+  if (!/^\s*[②-⑳]\s*\S/.test(line) || /_{2,}|＿{2,}|[（(]\s*[）)]/.test(line)) return false
+  let following = at + 1
+  while (following < lines.length && !lines[following].trim()) following++
+  if (annotatedAnswerMarker.test(lines[following] ?? '')) return false
+
+  const marker = block.lines.findIndex(item => annotatedAnswerMarker.test(item))
+  if (marker <= 0) return false
+  const slots = block.lines.slice(0, marker).join('\n').match(/[①-⑳]/g) ?? []
+  if (slots.length < 2 || !slots.every((label, i) => label.charCodeAt(0) === '①'.charCodeAt(0) + i)) return false
+  const key = [block.lines[marker].match(annotatedAnswerMarker)?.[1], ...block.lines.slice(marker + 1), line].join('\n').trim()
+  const keys = key.match(/[①-⑳]/g) ?? []
+  return key.startsWith('①') && keys.length <= slots.length && keys.every((label, i) => slots[i] === label) &&
+    key.split(/[①-⑳]/).slice(1).every(part => part.trim())
+}
+
 export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQuestion[] {
   const blocks: Block[] = []
   let current: Block | undefined
@@ -90,7 +108,8 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
   let number = 0
   let answerState: 'none' | 'bare' | 'present' = 'none'
 
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  for (const [at, line] of lines.entries()) {
     const section = annotatedQuestionSection(line)
     if (section || annotatedChapterHeading.test(line)) {
       if (current) blocks.push(current)
@@ -131,6 +150,7 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
       && /^(?:[A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
     const nextUnnumbered = answerState !== 'none' && ['choice', 'blank', 'true_false'].includes(hint ?? '')
       && !answerMarker && !detachedChoiceKey
+      && !(hint === 'blank' && current && answerState === 'present' && continuesBlankKey(current, lines, at))
     if (numbered || nextUnnumbered || (!current && hint)) {
       if (current) blocks.push(current)
       number = numberedMatch ? Number(numberedMatch[1]) : number + 1
@@ -263,6 +283,7 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
     sourceLabel: `${block.sourceSection === '应用题' ? block.sourceSection : labels[type]} ${block.number}`,
     ...(block.sourceSection ? { sourceSection: block.sourceSection } : {}),
     answerSource: answer ? 'source' : 'missing', raw: block.lines.join('\n'), confidence: answer ? 0.95 : 0.5,
+    ...(choice && markerIndex >= 0 && !answer.trim() && hasCompleteChoiceOptions(options) ? { answerNeedsReview: true } : {}),
     warnings: answer ? [] : ['未识别到标准答案'], enabled: true,
   }
 }
