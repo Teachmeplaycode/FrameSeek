@@ -202,3 +202,23 @@ def test_cloud_app_serves_html_entrypoints_without_store(tmp_path):
     assert "no-store" in c.get("/study/").headers.get("cache-control", "")
     assert "no-store" in c.get("/study/index.html").headers.get("cache-control", "")
     assert "no-store" not in c.get("/study/app.js").headers.get("cache-control", "")
+
+
+def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypatch):
+    from modules.study.recall import interactive_models
+    client, store = tutor_client
+    data = {"stem": "按下图选出正确值", "answer": "B", "options": ["A. 3", "B. 4"], "passage": "阅读材料",
+            "images": [{"label": "题图", "dataUrl": "data:image/jpeg;base64,SGVsbG8="}]}
+    route = "/api/assist/explain-figure"
+    assert client.post(route, json={**data, "images": []}).status_code == 422
+    assert client.post(route, json=data).status_code == 400
+
+    async def fake(selected, payload, timeout):
+        assert selected["model"] == "mock-vision"
+        parts = payload["messages"][1]["content"]
+        assert parts[1]["image_url"]["url"] == data["images"][0]["dataUrl"]
+        assert all(item in parts[0]["text"] for item in ("阅读材料", "B. 4", '"answer": "B"'))
+        return '{"explanation":"由图中两行各两列可知共有四格。"}'
+    monkeypatch.setattr(interactive_models, "cloud_text", fake)
+    store.save({"visionReviewer": "api", "visionReviewApiModel": "mock-vision"})
+    assert client.post(route, json=data).json()["explanation"].endswith("四格。")

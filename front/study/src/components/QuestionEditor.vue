@@ -292,7 +292,10 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
           <label :for="`explanation-${question.id}`">
             <span>{{ explanationLabel }}</span>
             <small v-if="question.explanationSource === 'ai'"> · AI 生成</small>
+            <small v-else-if="question.explanationEdited && question.explanation?.trim()"> · 手动编辑</small>
+            <small v-else-if="question.explanation?.trim() && question.answerSource === 'source'"> · 原文</small>
             <small v-else-if="question.answerSource === 'ai'"> · AI 生成答案</small>
+            <small v-if="!question.explanation?.trim() && question.explanationTask?.reason"> · {{ question.explanationTask.reason }}</small>
           </label>
           <div v-if="renderedMode" class="math-field-rendered" aria-label="解析公式视图">
             <MathText :text="question.explanation || '（暂无）'" :infer="isMathQuestion" />

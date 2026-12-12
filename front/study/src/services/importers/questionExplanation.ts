@@ -1,25 +1,173 @@
-import type { ImportMode, ParsedQuestion } from '../../types'
+import type { ImportMode, ParsedQuestion, StudySet } from '../../types'
 import { canConfirmQuestionAnswer, needsReadingPassage } from '../questions/questionTypes'
 import { isVisualOnlyQuestion } from '../questions/visualQuestion'
+import { collectQuestionImages } from '../assist/questionTutor'
+import { recallApiUrl } from '../recallApi'
 import { answerSuggestionInput } from './answerSuggestions'
 import { aiRequest } from './aiImporter'
 
-export function canGenerateQuestionExplanation(question: ParsedQuestion, origin?: ImportMode) {
-  return !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
-    && !question.explanation?.trim() && Boolean(question.stem.trim())
-    && !isVisualOnlyQuestion(question) && canConfirmQuestionAnswer(question)
-    && !needsReadingPassage(question, origin)
+type Task = NonNullable<ParsedQuestion['explanationTask']>
+export type ExplanationResult = Task & { text?: string }
+type Urls = Record<string, string>
+export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && q.visual.source !== 'synthetic_text'))
+
+export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
+  if (q.explanationEdited && !q.explanation?.trim()) return '手动清空了原解析'
+  if (!q.stem.trim() || q.optionNeedsReview || q.verification?.status === 'needs_review') return '原题条件待核对'
+  if (q.answerNeedsReview || !canConfirmQuestionAnswer(q)) return '标答缺失或待核对'
+  if (needsReadingPassage(q, origin) || isVisualOnlyQuestion(q)) return '缺少可核对的材料'
+  const source = [q.stem, q.passage, ...q.options.map(o => o.text), q.answer].join('\n')
+  if (!hasFigures(q) && /如[上下左右附]?图(?!书|形|像)|[见据合][上下左右附题]?图|下图所示|(?:figure|diagram|graph)\s+(?:above|below|\d)|(?:如下表|见下表|根据下表)(?![\s\S]*\|.+\|)/i.test(source)) return '缺少原题图表'
+  return ''
+}
+
+export function canGenerateQuestionExplanation(q: ParsedQuestion, origin?: ImportMode) {
+  return !q.ignored && !q.explanation?.trim() && !explanationBlock(q, origin)
 }
 
 export function questionExplanationInput(question: ParsedQuestion) {
   return { ...answerSuggestionInput(question), answer: question.answer.trim() }
 }
 
+// Store a content token, never a duplicate copy of the supplied problem or its answer.
+export function explanationVersion(q: ParsedQuestion) {
+  const input = JSON.stringify([questionExplanationInput(q), q.figureAssetIds, q.visual, q.blankAnswers, q.explanationEdited])
+  let a = 2166136261, b = 5381
+  for (let i = 0; i < input.length; i++) {
+    a = Math.imul(a ^ input.charCodeAt(i), 16777619)
+    b = Math.imul(b, 33) ^ input.charCodeAt(i)
+  }
+  return (a >>> 0).toString(36) + '-' + (b >>> 0).toString(36)
+}
+
+export function explanationState(q: ParsedQuestion, origin?: ImportMode): Task {
+  const version = explanationVersion(q)
+  const task = q.explanationTask?.version === version ? q.explanationTask : undefined
+  const attempts = task?.attempts ?? 0
+  if (q.explanation?.trim()) return { version, attempts, status: 'complete' }
+  const reason = explanationBlock(q, origin)
+  if (reason) return { version, attempts, status: 'review', reason }
+  if (task?.status === 'retry' || task?.reason === '题目编号重复') return task
+  return { version, attempts, status: 'pending' }
+}
+
+export function explanationSummary(set: StudySet) {
+  const tasks = set.questions.filter(q => !q.ignored).map(q => explanationState(q, set.origin))
+  const counts = new Map<string, number>()
+  let done = 0, failed = 0
+  for (const task of tasks) {
+    if (task.status === 'complete') done++
+    if (task.status === 'retry') failed++
+    if (task.reason) counts.set(task.reason, (counts.get(task.reason) ?? 0) + 1)
+  }
+  return { total: tasks.length, done, failed, reasons: [...counts].map(([key, count]) => key + ' ' + count + ' 题').join(' · ') }
+}
+
+export function applyExplanation(q: ParsedQuestion, result: ExplanationResult, origin?: ImportMode) {
+  if (q.ignored || q.explanation?.trim() || explanationVersion(q) !== result.version) return false
+  const { text, ...task } = result
+  if (text && !explanationBlock(q, origin)) {
+    q.explanation = text
+    q.explanationSource = 'ai'
+    q.explanationTask = task
+    return true
+  }
+  if (!text && task.attempts >= explanationState(q, origin).attempts) q.explanationTask = task
+  return false
+}
+
 export function requestQuestionExplanations(questions: ParsedQuestion[], signal?: AbortSignal) {
   return aiRequest<{ explanations: Record<string, string> }>('/answers/explain/batch', {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ questions: questions.map(questionExplanationInput) }),
-    signal,
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ questions: questions.map(questionExplanationInput) }), signal,
   })
+}
+
+async function explainFigure(q: ParsedQuestion, urls: Urls, signal: AbortSignal) {
+  const images = await collectQuestionImages(q, urls, undefined, false)
+  const expected = new Set(q.figureAssetIds ?? [])
+  if (q.visual && q.visual.source !== 'synthetic_text') expected.add(q.visual.assetId)
+  if (!images.length || images.length !== expected.size) throw new Error('题图不完整或无法读取')
+  const response = await fetch(recallApiUrl('/api/assist/explain-figure'), {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
+    body: JSON.stringify({ stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
+      options: q.options.map(o => o.label + '. ' + o.text) }),
+  })
+  if (!response.ok) throw new Error('视觉模型不可用或未配置')
+  return { [q.id]: (await response.json()).explanation }
+}
+
+const inflight = new Map<string, Promise<ExplanationResult>>()
+
+/** A queue batch contains either text questions or one picture question. Manual requests join it by version. */
+export async function explainBatch(bankId: string, rows: ParsedQuestion[], urls: Urls, signal?: AbortSignal) {
+  const keys = rows.map(q => JSON.stringify([bankId, q.id, explanationVersion(q)]))
+  const fresh = rows.filter((_q, i) => !inflight.has(keys[i]))
+  if (fresh.length) {
+    const timeout = AbortSignal.timeout(75_000)
+    const active = signal ? AbortSignal.any([timeout, signal]) : timeout
+    const vision = hasFigures(fresh[0])
+    const request = vision ? explainFigure(fresh[0], urls, active)
+      : requestQuestionExplanations(fresh, active).then(r => r.explanations)
+    for (const q of fresh) {
+      const version = explanationVersion(q)
+      const key = JSON.stringify([bankId, q.id, version])
+      const attempts = explanationState(q).attempts + 1
+      const task = request.then((results): ExplanationResult => {
+        const text = typeof results?.[q.id] === 'string' ? results[q.id].trim() : ''
+        return text ? { version, attempts, status: 'complete', text } :
+          { version, attempts, status: 'retry', reason: '模型未返回有效解析' }
+      }).catch((error): ExplanationResult => {
+        signal?.throwIfAborted()
+        const reason = timeout.aborted || error?.name === 'TimeoutError' ? '请求超时' : vision ? (error?.message === '题图不完整或无法读取'
+          ? error.message : '视觉模型不可用或未配置') : '解析请求失败'
+        return { version, attempts, status: 'retry', reason }
+      }).finally(() => inflight.delete(key))
+      inflight.set(key, task)
+    }
+  }
+  return Promise.all(keys.map(key => inflight.get(key)!))
+}
+
+/** Persist successful rows before retrying only the missing IDs, even after a partial HTTP 200. */
+export async function fillExplanations(set: StudySet, urls: Urls, signal: AbortSignal, currentId: () => string | undefined,
+  save: (items: Map<string, ExplanationResult>) => Promise<void>) {
+  const pending: ParsedQuestion[] = []
+  const blocked = new Map<string, ExplanationResult>()
+  const ids = new Set<string>()
+  const duplicates = new Set<string>()
+  for (const q of set.questions) {
+    if (ids.has(q.id)) duplicates.add(q.id)
+    ids.add(q.id)
+  }
+  for (const q of set.questions) {
+    if (q.ignored || q.explanation?.trim()) continue
+    const state = explanationState(q, set.origin)
+    if (duplicates.has(q.id)) blocked.set(q.id, { ...state, status: 'review', reason: '题目编号重复' })
+    else if (state.status === 'review') blocked.set(q.id, state)
+    else if (state.attempts < 3) pending.push(q)
+  }
+  if (blocked.size) await save(blocked)
+  while (pending.length) {
+    signal.throwIfAborted()
+    const selected = currentId()
+    const i = pending.findIndex(q => q.id === selected)
+    const first = pending.splice(Math.max(0, i), 1)[0]
+    const batch = [first]
+    if (!hasFigures(first) && !explanationState(first).attempts && i < 0) {
+      while (batch.length < 12 && pending.length && !hasFigures(pending[0]) && !explanationState(pending[0]).attempts) {
+        batch.push(pending.shift()!)
+      }
+    }
+    const results = await explainBatch(set.id, batch, urls, signal)
+    signal.throwIfAborted()
+    await save(new Map(batch.map((q, index) => [q.id, results[index]])))
+    batch.forEach((q, index) => {
+      const task = results[index]
+      if (task.status === 'retry' && task.attempts < 3 && !hasFigures(q)) {
+        q.explanationTask = task
+        pending.push(q)
+      }
+    })
+  }
 }

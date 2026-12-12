@@ -23,7 +23,10 @@ export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
       question[field] = [...(question[field] ?? []), ...figures]
       for (const id of figures) assigned.add(id)
     }
-    applyQuestionExplanation(question, saved)
+    if (!question.explanationEdited) {
+      applyQuestionExplanation(question, saved)
+      if (saved.explanationTask) question.explanationTask = saved.explanationTask
+    }
     if (!question.answer.trim() && saved.answerNeedsReview && saved.suggestedAnswer &&
       question.passage === saved.passage && JSON.stringify(question.options) === JSON.stringify(saved.options) &&
       (!question.suggestedAnswer || (question.suggestedAnswer === saved.suggestedAnswer && !question.answerRepairNote))) {
@@ -41,7 +44,7 @@ export function applyOrganizationExplanations(current: StudySet, stored: StudySe
   const byId = new Map(stored.questions.map((question) => [question.id, question]))
   for (const question of current.questions) {
     const saved = byId.get(question.id)
-    if (saved) applyQuestionExplanation(question, saved)
+    if (saved && !question.explanationEdited) applyQuestionExplanation(question, saved)
   }
 }
 

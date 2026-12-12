@@ -235,9 +235,10 @@ export async function updateOrganizingStudySet(
 export async function updateBankSupplement(
   id: string,
   update: (set: StudySet) => void,
+  explicit = false,
 ): Promise<StudySet | undefined> {
   return updateStudySetWithAssets(id, (set) => {
-    if (set.aiReviewDisabled || set.aiSupplemented || set.aiOrganization?.status === 'queued' ||
+    if ((!explicit && set.aiReviewDisabled) || set.aiOrganization?.status === 'queued' ||
       set.aiOrganization?.status === 'processing') return false
     update(set)
     return true

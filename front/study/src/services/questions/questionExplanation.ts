@@ -24,6 +24,9 @@ function answerKey(question: ParsedQuestion) {
 /** Only adopt an explanation for the same question, evidence, and answer. */
 export function applyQuestionExplanation(question: ParsedQuestion, candidate: ParsedQuestion) {
   const explanation = candidate.explanation?.trim()
+  if (question.explanationEdited || (candidate.explanationSource === 'ai' && (
+    JSON.stringify(question.figureAssetIds ?? []) !== JSON.stringify(candidate.figureAssetIds ?? []) ||
+    JSON.stringify(question.visual) !== JSON.stringify(candidate.visual)))) return false
   if (!explanation || question.explanation?.trim() || question.ignored || candidate.ignored ||
     question.answerNeedsReview || question.optionNeedsReview || candidate.answerNeedsReview || candidate.optionNeedsReview ||
     explanationQuestionKey(question) !== explanationQuestionKey(candidate) ||

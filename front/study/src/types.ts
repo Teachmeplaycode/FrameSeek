@@ -141,6 +141,8 @@ export type ParsedQuestion = {
   answer: string
   explanation?: string
   explanationSource?: 'ai'
+  explanationTask?: { version: string; attempts: number; status: 'pending' | 'retry' | 'review' | 'complete'; reason?: string }
+  explanationEdited?: boolean
   answerLanguage?: AnswerLanguage
   reference?: QuestionReference
   answerSource?: 'source' | 'ai' | 'missing'

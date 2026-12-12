@@ -65,7 +65,7 @@ import { isChoiceQuestion } from '../services/questions/visualQuestion'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
-import { canGenerateQuestionExplanation, requestQuestionExplanations } from '../services/importers/questionExplanation'
+import { canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
 import { fetchAssistStatus, hintPenalty, writeAssistSettings, type AssistSettings } from '../services/assist/answerAssist'
 import { scheduleRecall } from '../services/knowledge/recall'
 import { ratingsFromRound } from '../services/knowledge/roundMemory'
@@ -704,6 +704,10 @@ export const useReviewStore = defineStore('review', {
       if (patch.type !== undefined) question.suggestedType = undefined
       const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (patch.explanation !== undefined) {
+        question.explanationEdited = patch.explanationSource !== 'ai'
+        delete question.explanationTask
+      }
       if (substantiveEdit && (wasBlank || question.type === 'blank')) {
         Object.assign(question, withBlankReview(question))
         delete question.suggestedAnswer
@@ -1219,7 +1223,7 @@ export const useReviewStore = defineStore('review', {
 
     syncLiveQuestion(question: QuizQuestion): QuizQuestion {
       const live = this.currentSet?.questions.find((item) => item.id === question.id)
-      if (!live) return question
+      if (!live || explanationVersion(live) !== explanationVersion(question)) return question
       if (!question.explanation?.trim() && live.explanation?.trim()) {
         question.explanation = live.explanation
         question.explanationSource = live.explanationSource
@@ -1240,45 +1244,26 @@ export const useReviewStore = defineStore('review', {
       const existing = target.explanation?.trim() || quizQuestion?.explanation?.trim() || ''
       if (existing) return existing
       if (!canGenerateQuestionExplanation(target, studySet?.origin)) return ''
-      const key = `${studySet?.id ?? ''}::${questionId}`
+      const version = explanationVersion(target)
+      const key = JSON.stringify([studySet?.id, questionId, version])
       const inFlight = pendingExplanations.get(key)
       if (inFlight) return inFlight
       const task = (async () => {
-        const response = await requestQuestionExplanations([target])
-        const explanation = response.explanations[target.id]?.trim() ?? ''
-        if (!explanation) return ''
-        if (bankQuestion && !bankQuestion.explanation?.trim()) {
-          bankQuestion.explanation = explanation
-          bankQuestion.explanationSource = 'ai'
-        }
-        if (quizQuestion && !quizQuestion.explanation?.trim()) {
-          quizQuestion.explanation = explanation
-          quizQuestion.explanationSource = 'ai'
-        }
-        if (this.instantChecks[questionId] && !this.instantChecks[questionId].question.explanation?.trim()) {
-          this.instantChecks[questionId] = {
-            ...this.instantChecks[questionId],
-            question: { ...this.instantChecks[questionId].question, explanation, explanationSource: 'ai' },
-          }
-        }
-        const resIdx = this.results.findIndex((item) => item.question.id === questionId)
-        if (resIdx >= 0 && !this.results[resIdx].question.explanation?.trim()) {
-          this.results[resIdx] = {
-            ...this.results[resIdx],
-            question: { ...this.results[resIdx].question, explanation, explanationSource: 'ai' },
-          }
-          this.results = [...this.results]
-        }
+        const [result] = await explainBatch(studySet?.id ?? '', [target], this.assetUrls)
+        if (studySet !== this.currentSet || explanationVersion(target) !== version || target.explanation?.trim()) return ''
+        if (studySet && !studySet.questions.includes(target)) return ''
+        applyExplanation(target, result, studySet?.origin)
         if (studySet) {
-          await updateBankSupplement(studySet.id, (bank) => {
-            const item = bank.questions.find((q) => q.id === questionId)
-            if (item && !item.explanation?.trim()) {
-              item.explanation = explanation
-              item.explanationSource = 'ai'
-            }
-          }).catch(() => undefined)
+          await updateBankSupplement(studySet.id, bank => {
+            const item = bank.questions.find(q => q.id === questionId)
+            if (item) applyExplanation(item, result, bank.origin)
+          }, true).catch(() => undefined)
         }
-        return explanation
+        if (studySet !== this.currentSet || !result.text) return ''
+        const copies = [quizQuestion, this.instantChecks[questionId]?.question,
+          this.results.find(r => r.question.id === questionId)?.question]
+        for (const q of copies) if (q && explanationVersion(q) === version) applyExplanation(q, result, studySet?.origin)
+        return result.text
       })().finally(() => {
         if (pendingExplanations.get(key) === task) pendingExplanations.delete(key)
       })

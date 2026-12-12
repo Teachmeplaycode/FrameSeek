@@ -4,7 +4,8 @@ import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, 
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
-import { requestAssist } from '../services/assist/answerAssist'
+import { explanationBlock, explanationSummary } from '../services/importers/questionExplanation'
+import { cancelExplanations, retryExplanations } from '../services/importers/bankOrganization'
 import { hasPendingWordMath, validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
 import { needsReadingPassage } from '../services/questions/questionTypes'
 import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -57,17 +58,23 @@ async function generateExplanation(question: ParsedQuestion) {
   aiExplainingId.value = question.id
   aiActionNote.value = ''
   try {
-    const text = await requestAssist({
-      mode: 'hint',
-      stem: `请为以下题目写出清晰、完整的解析与评分要点（数学公式请使用 $...$ 包裹）：\n${question.stem}`,
-      reference: question.answer || '',
-      userAnswer: '',
-      level: 3,
-    })
-    if (text.trim()) {
-      store.updateQuestion(question.id, { explanation: text.trim(), explanationSource: 'ai' })
-      aiActionNote.value = `已为第 ${questionIndex(question) + 1} 题补全 AI 解析。`
+    const set = store.currentSet
+    if (question.explanation?.trim()) {
+      aiActionNote.value = '已保留已有解析。'
+      return
     }
+    if (question.explanationEdited) {
+      delete question.explanationEdited
+      await store.saveCurrentSet()
+    }
+    const reason = explanationBlock(question, set?.origin)
+    if (reason) {
+      aiActionNote.value = reason
+      return
+    }
+    const text = await store.ensureQuestionExplanation(question.id)
+    if (set === store.currentSet) aiActionNote.value = text ? '已补全本题 AI 解析。' :
+      question.explanationTask?.reason || '未得到可靠解析，已保留原题。'
   } catch (cause) {
     aiActionNote.value = cause instanceof Error ? `AI 补解析失败：${cause.message}` : 'AI 补解析暂时不可用'
   } finally {
@@ -176,6 +183,7 @@ const currentPositionLabel = computed(() => {
   return `${String(idx + 1).padStart(2, '0')} / ${String(visibleQuestions.value.length).padStart(2, '0')}`
 })
 
+const progress = computed(() => store.currentSet && explanationSummary(store.currentSet))
 const isBackfillingAnswers = computed(() => Boolean(store.currentSet?.id && store.answerBackfillBankId === store.currentSet.id))
 
 const lowConfidenceCount = computed(() => questions.value.filter((question) => question.confidence < 0.65 && !question.ignored).length)
@@ -364,7 +372,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       </div>
     </header>
 
-    <div v-if="store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || pendingMath.length || formulaReport || aiActionNote" class="banners">
+    <div v-if="progress?.total || store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || pendingMath.length || formulaReport || aiActionNote" class="banners">
       <div v-if="pendingMath.length" class="banner banner--error" role="status">
         <button type="button" class="btn-ghost" @click="showPendingMath">
           第 {{ questionIndex(pendingMath[0]) + 1 }} 题{{ pendingMath.length > 1 ? '等 ' + pendingMath.length + ' 题' : '' }}有 Word 公式待核对
@@ -393,7 +401,15 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         :organization="store.currentSet.aiOrganization" :inspected-document="store.currentSet.inspectedDocument"
         @retry="store.currentSet && store.retryAiOrganization(store.currentSet.id)"
       />
-      <p v-if="isBackfillingAnswers" class="banner" role="status"><Loader2 :size="15" class="spin" /> AI 正在补全缺失答案与解析</p>
+      <div v-if="progress?.total && store.currentSet" class="banner" role="status">
+        <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
+        <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
+        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : '仍有题目缺少解析' }}</span>
+        <small v-if="progress.reasons">{{ progress.reasons }}</small>
+        <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="cancelExplanations(store.currentSet.id)">暂停补写</button>
+        <button v-else-if="!store.currentSet.aiReviewDisabled && progress.done < progress.total"
+          type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">继续补写缺失解析</button>
+      </div>
       <p v-if="store.importing && store.aiJob" class="banner" role="status"><Loader2 :size="15" class="spin" /> {{ store.aiJob.stage }}</p>
       <p v-if="ocrProgressText" class="banner" :class="{ 'banner--error': store.currentSet?.ocr?.status === 'failed' }">{{ ocrProgressText }}</p>
       <p v-if="typeReviewText" class="banner" role="status">{{ typeReviewText }}</p>
