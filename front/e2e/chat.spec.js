@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
+import { COMMANDS } from '../src/lib/commands.js'
 import { MockApi, replayAnswer, researchAnswer, openSettings } from './mock-api.js'
 
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
@@ -130,7 +131,8 @@ test('"/" opens the task menu and selects a task separately from user text', asy
   await enterChat(page)
   const input = page.locator('.composer__input')
   await input.fill('/')
-  await expect(page.locator('.slash-menu__item')).toHaveCount(10)
+  const menu = page.getByRole('listbox', { name: '常用任务' })
+  await expect(menu.locator('.slash-menu__key')).toHaveText(COMMANDS.map(({ key }) => '/' + key))
   await input.press('ArrowDown')
   await input.press('Enter')
   await expect(input).toHaveValue('')

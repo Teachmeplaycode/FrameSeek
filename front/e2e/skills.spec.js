@@ -87,7 +87,8 @@ test('skills: the composer\'s quick tasks name them, beside 卡点 for software 
   const menu = page.getByRole('listbox', { name: '常用任务' })
   await expect(menu).toContainText('卡点')
   await expect(menu).toContainText('科普核查')
-  await expect(menu).not.toContainText('反诈识别')
+  await expect(menu.getByRole('option', { name: /反诈识别/ })).toBeVisible()
+  await expect(menu.getByRole('option', { name: /抄作业/ })).toBeVisible()
 })
 
 test('skills: 抄作业 sums up the finished node graph, opened, and opens it on its own canvas page', async ({ page }) => {

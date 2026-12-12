@@ -1,4 +1,5 @@
 import { test, expect } from '@playwright/test'
+import { COMMANDS } from '../src/lib/commands.js'
 import { MockApi } from './mock-api.js'
 
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
@@ -42,12 +43,12 @@ test('commands: the command menu and task changes preserve the person\'s own wor
   const input = page.locator('.composer__input')
   await input.fill(NOTE)
   const commands = page.getByRole('button', { name: '常用任务', exact: true })
-  await expect(commands.locator('[data-glyph="pinwheel"]')).toBeVisible()
+  await expect(commands.locator('svg.lucide-square-slash')).toBeVisible()
   await commands.click()
   const science = page.locator('.slash-menu__item', { hasText: '/科普核查' })
-  await expect(science.locator('[data-glyph="spark"]')).toBeVisible()
+  await expect(science.locator('svg.command-icon.lucide-microscope')).toBeVisible()
   await page.locator('.slash-menu__item', { hasText: '/核实' }).click()
-  await expect(command(page).locator('[data-glyph="star"]')).toBeVisible()
+  await expect(command(page).locator('svg.command-icon.lucide-search-check')).toBeVisible()
   await expect(input).toHaveValue(NOTE)
   await page.getByRole('button', { name: '常用任务', exact: true }).click()
   await page.locator('.slash-menu__item', { hasText: '/总结' }).click()
@@ -87,9 +88,23 @@ test('commands: a skill can run without pretending its instruction was user-writ
   await expect(page.locator('.composer__input')).toHaveValue('')
 })
 
+for (const key of ['反诈识别', '抄作业']) {
+  test(`commands: /${key} sends the skill separately from the original draft`, async ({ page }) => {
+    const mock = await chat(page)
+    await pick(page, key)
+    await expect(command(page)).toContainText('技能')
+    await page.locator('.composer__input').fill(NOTE)
+    await page.getByRole('button', { name: '发送', exact: true }).click()
+    await expect.poll(() => mock.explicitRunsSent()).toMatchObject([{ command: key, question: NOTE }])
+    const user = page.locator('.msg--user').last()
+    await expect(user.locator('.message-command')).toContainText(key)
+    await expect(user.locator('.bubble__text')).toHaveText(NOTE)
+  })
+}
+
 test('commands: the menu entries select a task without injecting their templates', async ({ page }) => {
   await chat(page)
-  for (const key of ['总结', '时间线', '卡点', '科普核查', '出题', '核实', '论文', '细看', '慢放', 'GIF']) {
+  for (const { key } of COMMANDS) {
     await pick(page, key)
     await expect(command(page)).toHaveAttribute('data-command', key)
     await expect(page.locator('.composer__input')).toHaveValue('')
