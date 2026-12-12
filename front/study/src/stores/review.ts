@@ -744,6 +744,8 @@ export const useReviewStore = defineStore('review', {
         if (!canConfirmQuestionAnswer(question)) return
         if (question.answerSource === 'missing') delete question.answerSource
       }
+      // A task created while the key was missing does not describe the accepted rationale.
+      delete question.explanationTask
       if (question.type === 'blank') Object.assign(question, repairQuestionStructure(question))
       const verificationIssues = new Set(question.verification?.issues ?? [])
       if (question.verification?.status === 'needs_review') {

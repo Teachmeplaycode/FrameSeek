@@ -55,7 +55,7 @@ export function explanationVersion(q: ParsedQuestion) {
 
 export function invalidateGenerated(q: ParsedQuestion, changed = false) {
   if (q.explanationEdited || q.explanationSource !== 'ai') return
-  if (!changed && (!q.explanationTask || q.explanationTask.version === explanationVersion(q))) return
+  if (!changed && (q.explanationTask?.status !== 'complete' || q.explanationTask.version === explanationVersion(q))) return
   delete q.explanation
   delete q.explanationSource
   delete q.explanationTask
@@ -65,7 +65,7 @@ export function explanationState(q: ParsedQuestion, origin?: ImportMode): Task {
   const version = explanationVersion(q)
   const task = q.explanationTask?.version === version ? q.explanationTask : undefined
   const attempts = task?.attempts ?? 0
-  if (q.explanationSource === 'ai' && q.explanationTask && !task && !q.explanationEdited) return { version, attempts: 0, status: 'pending' }
+  if (q.explanationSource === 'ai' && q.explanationTask?.status === 'complete' && !task && !q.explanationEdited) return { version, attempts: 0, status: 'pending' }
   if (q.explanation?.trim()) return { version, attempts, status: 'complete' }
   const reason = explanationBlock(q, origin)
   if (reason) return { version, attempts, status: 'review', reason }
