@@ -144,6 +144,8 @@ def test_swarm_parallel_workers_board_anchors_dedup_and_pixel_isolation(tmp_path
     in_flight = 0
     max_in_flight = 0
     verifier_payloads: list[dict] = []
+    second_started = asyncio.Event()
+    anchor_posted = asyncio.Event()
 
     class AsyncMockTransport(httpx.AsyncBaseTransport):
         async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
@@ -161,14 +163,23 @@ def test_swarm_parallel_workers_board_anchors_dedup_and_pixel_isolation(tmp_path
                 ).encode("utf-8")
                 return httpx.Response(200, content=body_bytes)
 
-            # Worker request: pause briefly so parallel coroutines overlap on the event loop
-            in_flight += 1
-            max_in_flight = max(max_in_flight, in_flight)
-            await asyncio.sleep(0.04)
-            in_flight -= 1
-
+            # Either worker can finish preparing its frames first. Overlap the
+            # initial calls, then read the board only after shard 1's tool ran.
             has_tool_reply = any(m.get("role") == "tool" for m in body["messages"])
-            if "你负责的分片：1/2" in user_blob:
+            first = "你负责的分片：1/2" in user_blob
+            if not has_tool_reply:
+                in_flight += 1
+                max_in_flight = max(max_in_flight, in_flight)
+                if first:
+                    await asyncio.wait_for(second_started.wait(), timeout=5)
+                else:
+                    second_started.set()
+                    await asyncio.wait_for(anchor_posted.wait(), timeout=5)
+                in_flight -= 1
+            elif first:
+                anchor_posted.set()
+
+            if first:
                 if not has_tool_reply:
                     text = tool_call_sse("a1", "post_board_anchor", {
                         "timestamp": 12.0,
