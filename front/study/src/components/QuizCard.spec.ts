@@ -198,3 +198,61 @@ describe('image question answers', () => {
     wrapper.unmount()
   })
 })
+
+describe('answer and scratch tabs', () => {
+  it('keeps inline passage blanks on the answer tab and read-only context on the scratch tab', async () => {
+    const q: QuizQuestion = { ...openQuestion('writing'), type: 'passage_cloze', sourceType: 'passage_cloze',
+      stem: 'A ____ day.', blankAnswers: [['sunny']] }
+    const { wrapper, store } = mountQuiz(q, ['sunny'], false)
+    store.quizQuestions = [q]
+    vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    try {
+      const [answer, scratch] = wrapper.findAll('[role=tab]')
+      const [paper, pad] = wrapper.findAll('[role=tabpanel]')
+      expect(answer.attributes('aria-controls')).toBe(paper.attributes('id'))
+      expect(scratch.attributes('aria-controls')).toBe(pad.attributes('id'))
+      await scratch.trigger('click')
+      expect(paper.isVisible()).toBe(false)
+      expect(pad.text()).toContain('A ____ day.')
+      expect(pad.find('input').exists()).toBe(false)
+      await pad.get('textarea').setValue('Maybe rainy')
+      expect(store.answerWorkspaces.q1.notes).toBe('Maybe rainy')
+      expect(wrapper.emitted('answer')).toBeUndefined()
+      await answer.trigger('click')
+      expect(paper.get<HTMLInputElement>('input').element.value).toBe('sunny')
+      expect(pad.isVisible()).toBe(false)
+      await wrapper.setProps({ locked: true })
+      expect(scratch.attributes('disabled')).toBeDefined()
+      await wrapper.setProps({ locked: false })
+      store.submitting = true
+      await flushPromises()
+      expect(scratch.attributes('disabled')).toBeDefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('cancels automatic advance when switching to scratch immediately after a choice', async () => {
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    const q: QuizQuestion = { ...openQuestion('reading'), type: 'true_false', sourceType: 'true_false', answer: '√' }
+    store.quizQuestions = [q, { ...q, id: 'q2' }]
+    store.uiPrefs.autoAdvance = true
+    store.uiPrefs.gradingMode = 'submit'
+    vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    vi.spyOn(store, 'prefetchQuestionReview').mockResolvedValue(undefined)
+    const wrapper = mount(QuizSlide, { global: { plugins: [pinia], stubs: { QuestionNumbers: true } } })
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('.choice-grid button').trigger('click')
+      await wrapper.findAll('[role=tab]')[1].trigger('click')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(store.activeQuestionIndex).toBe(0)
+      expect(store.answers.q1).toBe('√')
+      expect(wrapper.get('.scratchpad').isVisible()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      wrapper.unmount()
+    }
+  })
+})

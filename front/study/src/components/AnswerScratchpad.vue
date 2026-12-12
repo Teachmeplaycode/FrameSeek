@@ -12,35 +12,54 @@ const workspace = computed(() => store.answerWorkspaces[props.questionId] ?? {})
 const tools = { notes: '便笺', table: '表格', timeline: '时间轴', drawing: '草图' }
 const selected = computed(() => workspace.value.scratchTool ?? props.defaultTool ?? 'notes')
 const drawing = ref(false)
-const open = ref(false)
 
 function save(patch: Partial<AnswerWorkspace>) { store.updateWorkspace(props.questionId, patch) }
 function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
 </script>
 
 <template>
-  <details class="scratchpad" @toggle="open = ($event.target as HTMLDetailsElement).open">
-    <summary>可选草稿 · 不交卷、不评分</summary>
-    <template v-if="open || drawing">
-      <div class="scratchpad__tools">
-        <button v-for="(label, key) in tools" :key="key" type="button" class="mini-command"
-          :aria-pressed="selected === key" :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">{{ label }}</button>
-      </div>
-      <AnswerGrid v-if="selected === 'table'" label="草稿表格" :model-value="workspace.scratchTable"
-        :disabled="store.submitting" @update:model-value="save({ scratchTable: $event })" />
-      <AnswerGrid v-else-if="selected === 'timeline'" label="时间轴草稿" timeline :model-value="workspace.timeline"
-        :disabled="store.submitting" @update:model-value="save({ timeline: $event })" />
-      <DrawingPad v-else-if="selected === 'drawing'" :model-value="workspace.sketch || ''" :disabled="store.submitting"
-        @update:model-value="save({ sketch: $event })" @busy="setBusy" />
-      <textarea v-else rows="4" aria-label="草稿便笺" :value="workspace.notes" :disabled="store.submitting"
-        @input="save({ notes: ($event.target as HTMLTextAreaElement).value })" />
-    </template>
-  </details>
+  <div class="scratchpad">
+    <div class="scratchpad__tools" role="group" aria-label="草稿工具">
+      <button v-for="(label, key) in tools" :key="key" type="button" class="mini-command"
+        :aria-pressed="selected === key" :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">{{ label }}</button>
+    </div>
+    <AnswerGrid v-if="selected === 'table'" label="草稿表格" :model-value="workspace.scratchTable"
+      :disabled="store.submitting" @update:model-value="save({ scratchTable: $event })" />
+    <AnswerGrid v-else-if="selected === 'timeline'" label="时间轴草稿" timeline :model-value="workspace.timeline"
+      :disabled="store.submitting" @update:model-value="save({ timeline: $event })" />
+    <DrawingPad v-else-if="selected === 'drawing'" :model-value="workspace.sketch || ''" :disabled="store.submitting"
+      @update:model-value="save({ sketch: $event })" @busy="setBusy" />
+    <textarea v-else rows="10" placeholder="随手记录思路…" aria-label="草稿便笺" :value="workspace.notes" :disabled="store.submitting"
+      @input="save({ notes: ($event.target as HTMLTextAreaElement).value })" />
+  </div>
 </template>
 
 <style scoped>
-.scratchpad { margin-top: 1.2rem; border-top: 1px solid var(--line); padding-top: .8rem; min-width: 0; }
-summary { color: var(--muted); font-size: .86rem; cursor: pointer; }
-.scratchpad__tools { display: flex; gap: .5rem; flex-wrap: wrap; margin: .7rem 0; }
-textarea { width: 100%; padding: .8rem; border: 1px solid var(--line); border-radius: var(--radius-sm); resize: vertical; }
+.scratchpad { display: flex; flex-direction: column; min-width: 0; height: 100%; }
+.scratchpad__tools, .answer-grid { flex: none; }
+.drawing-pad { flex: 1 1 auto; height: clamp(14rem, 51dvh, 34rem); grid-template-rows: auto minmax(0, 1fr); min-height: 12rem; }
+.drawing-pad :deep(.drawing-pad__board) {
+  container-type: size;
+  background: transparent;
+  border: 0;
+}
+.drawing-pad :deep(canvas) {
+  width: min(100%, 150cqh);
+  margin: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+.scratchpad__tools { display: flex; gap: .45rem; flex-wrap: wrap; margin-bottom: .85rem; }
+textarea {
+  display: block;
+  width: 100%;
+  flex: 1 1 auto;
+  height: clamp(12rem, 40dvh, 32rem);
+  min-height: 8rem;
+  padding: 1rem;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  line-height: 1.75;
+  resize: vertical;
+}
 </style>

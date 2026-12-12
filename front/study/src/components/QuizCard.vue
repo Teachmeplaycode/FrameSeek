@@ -16,7 +16,7 @@ import MathText from './MathText.vue'
 import MathAnswerFields from './MathAnswerFields.vue'
 import AnswerAssist from './AnswerAssist.vue'
 import EssayPaper from './EssayPaper.vue'
-import AnswerScratchpad from './AnswerScratchpad.vue'
+import AnswerTabs from './AnswerTabs.vue'
 import AnswerGrid from './AnswerGrid.vue'
 import { answerPlan, editorValue, hasShortDrawing, withTable } from '../services/quiz/answerLayout'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
@@ -29,6 +29,7 @@ const props = defineProps<{
   value: string | string[] | undefined
   assetUrl?: string
   figureUrls?: Record<string, string>
+  locked?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -36,6 +37,7 @@ const emit = defineEmits<{
   busy: [value: boolean]
 }>()
 
+const scratchOpen = defineModel<boolean>('scratchOpen', { default: false })
 const ratio = defineModel<number>('ratio', { default: 44 })
 const store = useReviewStore()
 const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
@@ -156,7 +158,7 @@ function blankIndex(part: string): number {
 </script>
 
 <template>
-  <article class="quiz-card" :class="{ 'visual-only': visualOnly }" data-allow-scroll="true" :style="{ '--prompt-width': ratio + '%' }">
+  <article class="quiz-card" :class="{ 'visual-only': visualOnly, 'quiz-card--pinned': plan.conditions && conditions !== 'flow' }" data-allow-scroll="true" :style="{ '--prompt-width': ratio + '%' }">
     <div class="answer-layout" :class="plan.conditions && `answer-layout--${conditions}`">
       <div class="answer-layout__prompt">
         <header>
@@ -187,21 +189,6 @@ function blankIndex(part: string): number {
             <template v-if="question.type === 'code'">{{ question.stem }}</template>
             <MathText v-else :text="displayStem" :infer="Boolean(mathType)" />
           </h2>
-          <div v-else class="cloze-answer cloze-passage">
-            <p>
-              <template v-for="(part, index) in passageParts" :key="index">
-                <input
-                  v-if="index % 2"
-                  :value="blankValue(Math.floor(index / 2))"
-                  :aria-label="`第 ${Math.floor(index / 2) + 1} 空`"
-                  autocomplete="off"
-                  spellcheck="false"
-                  @input="setBlank(Math.floor(index / 2), $event)"
-                />
-                <MathText v-else :text="part" :infer="false" />
-              </template>
-            </p>
-          </div>
           <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
         </div>
 
@@ -213,8 +200,11 @@ function blankIndex(part: string): number {
         <p v-if="visualOnly && !assetUrl" class="error-line" role="status">题目截图暂未加载。</p>
       </div>
       <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
-      <div class="answer-layout__response">
-        <span v-if="!inlinePassage" class="answer-caption">正式答案</span>
+      <AnswerTabs v-model="scratchOpen" class="answer-layout__response" :question-id="question.id"
+        :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)" @busy="emit('busy', $event)">
+        <template v-if="inlinePassage" #context>
+          <p class="cloze-context">{{ question.stem }}</p>
+        </template>
         <AnswerGrid v-if="plan.table" label="作答表格 · 随卷提交" :model-value="table" :source="plan.source"
           :disabled="store.submitting" @update:model-value="editGrid" />
         <MathAnswerFields
@@ -229,7 +219,22 @@ function blankIndex(part: string): number {
 
         <template v-else>
           <p v-if="multiple" class="setup-hint">本题为多选题，请选择所有符合的选项。</p>
-          <template v-if="choice">
+          <div v-if="inlinePassage" class="cloze-answer cloze-passage">
+            <p>
+              <template v-for="(part, index) in passageParts" :key="index">
+                <input
+                  v-if="index % 2"
+                  :value="blankValue(Math.floor(index / 2))"
+                  :aria-label="`第 ${Math.floor(index / 2) + 1} 空`"
+                  autocomplete="off"
+                  spellcheck="false"
+                  @input="setBlank(Math.floor(index / 2), $event)"
+                />
+                <MathText v-else :text="part" :infer="false" />
+              </template>
+            </p>
+          </div>
+          <template v-else-if="choice">
             <template v-for="(marker, position) in ordered?.markers ?? ['']" :key="position">
               <p v-if="marker" class="slot-label">{{ marker }} 每空选一项</p>
               <div class="choice-grid" role="group" :aria-label="marker ? '第 ' + (position + 1) + ' 空' : '选项'">
@@ -309,9 +314,8 @@ function blankIndex(part: string): number {
         <p v-if="oversized && question.type !== 'writing'" class="error-line" role="alert">
           作答超过 {{ REVIEW_LIMIT }} 字符送评上限。请精简后再交卷，当前内容已保留。
         </p>
-        <AnswerScratchpad :question-id="question.id" :default-tool="plan.scratch" @busy="emit('busy', $event)" />
         <slot />
-      </div>
+      </AnswerTabs>
     </div>
   </article>
 </template>
@@ -320,10 +324,12 @@ function blankIndex(part: string): number {
 .answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .9rem; }
 .answer-layout__response, .answer-layout__prompt { min-width: 0; }
 .answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }
-.answer-caption, .condition-controls { color: var(--muted); font-size: .82rem; font-weight: 600; }
-.answer-caption { display: block; margin-bottom: .55rem; }
+.cloze-context { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slot-label { margin: .9rem 0 .4rem; font-weight: 600; }
 .condition-controls {
+  color: var(--muted);
+  font-size: .82rem;
+  font-weight: 600;
   display: flex;
   align-items: center;
   flex-wrap: wrap;
@@ -332,19 +338,27 @@ function blankIndex(part: string): number {
 }
 .condition-switch { display: none; }
 
-:is(.answer-layout--side, .answer-layout--top) .answer-layout__prompt {
-  position: sticky;
-  top: 0;
-  max-height: min(38dvh, 25rem);
-  overflow: auto;
-  padding: .55rem 0;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-solid);
-  z-index: 2;
+/* Keep the prompt and the tabs visible while each panel scrolls independently.
+   With a very short stage (e.g. the keyboard open) use one continuous column. */
+@container quiz-stage (height >= 340px) {
+  .quiz-card--pinned { height: 100%; }
+  .quiz-card--pinned .answer-layout {
+    height: 100%;
+    grid-template-rows: auto minmax(0, 1fr);
+    align-items: stretch;
+    gap: .35rem;
+  }
+  .quiz-card--pinned .answer-layout__prompt {
+    max-height: min(40cqh, 25rem);
+    overflow: auto;
+    border-bottom: 1px solid var(--line);
+    padding-bottom: .55rem;
+  }
+  .quiz-card--pinned .answer-layout__response { display: grid; }
 }
 
 @container quiz-stage (width > 48rem) {
-  .answer-layout--side {
+  .quiz-card--pinned .answer-layout--side {
     grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
     grid-template-rows: minmax(0, 1fr);
     gap: 0;
@@ -352,7 +366,7 @@ function blankIndex(part: string): number {
     height: 100%;
     min-height: 0;
   }
-  .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) {
+  .quiz-card--pinned .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) {
     padding: clamp(16px, 1.8vw, 28px);
     min-height: 0;
     position: static;
@@ -365,18 +379,11 @@ function blankIndex(part: string): number {
   }
   .answer-layout--side .question-stem-block:has(.question-figure:only-child) { display: block; }
   .answer-layout--side h2 { font-size: 1.06rem; font-weight: 500; line-height: 1.9; text-wrap: wrap; }
-  .answer-layout--side .answer-caption { font-size: .95rem; color: var(--ink); margin-bottom: 1rem; }
+  .answer-layout--side .answer-layout__response { display: grid; }
   .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
   .answer-layout--side .essay-box textarea { min-height: clamp(200px, 48dvh, 660px); }
   .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
   .condition-switch { display: inline-flex; }
-}
-
-@media (max-height: 500px) {
-  .answer-layout--top .answer-layout__prompt, .answer-layout--side .answer-layout__prompt {
-    position: static;
-    max-height: none;
-  }
 }
 
 .cloze-passage p {

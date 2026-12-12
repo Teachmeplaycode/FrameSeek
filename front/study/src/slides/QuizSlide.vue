@@ -50,8 +50,10 @@ const needsStatement = computed(() => Boolean(currentQuestion.value && isCodeRef
 const expanded = defineModel<boolean>('expanded', { default: false })
 const columnRatio = ref(44)
 const browsing = ref(false)
+const scratchOpen = ref(false)
 watch(() => currentQuestion.value?.id, () => {
   const question = currentQuestion.value
+  scratchOpen.value = false
   expanded.value = Boolean(question && (showWorkbench.value || hasLongStatement(question)))
 }, { immediate: true })
 const currentSource = computed(() => {
@@ -133,6 +135,7 @@ function submit() {
 }
 
 function jump(index: number) {
+  scratchOpen.value = false
   store.jumpToQuestion(index)
 }
 
@@ -144,6 +147,10 @@ function isDone(index: number): boolean {
 
 let advanceTimer: ReturnType<typeof setTimeout> | undefined
 let prefetchTimer: ReturnType<typeof setTimeout> | undefined
+
+watch(scratchOpen, open => {
+  if (open) clearTimeout(advanceTimer)
+})
 
 /** Single-answer questions move on by themselves after a short beat (or grade immediately in instant mode). */
 function onAnswer(questionId: string, value: string | string[]) {
@@ -306,6 +313,8 @@ onBeforeUnmount(() => {
         />
         <template v-else-if="currentQuestion">
           <QuizCard
+            v-model:scratch-open="scratchOpen"
+            :locked="locked"
             v-model:ratio="columnRatio"
             :key="currentQuestion.id"
             :question="currentQuestion"
@@ -551,6 +560,7 @@ onBeforeUnmount(() => {
   padding: clamp(8px, 1vw, 16px);
 }
 .quiz-stage__main { min-width: 0; height: 100%; container: quiz-stage / inline-size; }
+.quiz-stage__main:has(.quiz-card--pinned) { container-type: size; }
 .quiz-stage__main > .code-repair {
   width: min(48rem, 100%);
   margin: auto;
