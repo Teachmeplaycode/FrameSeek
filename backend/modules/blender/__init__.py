@@ -9,8 +9,9 @@ from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
+
+from ..settings import DEFAULT_BLENDER_BRIDGE_PORT, settings
 
 ADDON = Path(__file__).with_name("zhenxun_bridge.py")
 HOST = "127.0.0.1"
@@ -20,9 +21,10 @@ LINE_LIMIT = 16 * 1024 * 1024  # a preview picture comes back in one line
 
 def port() -> int:
     try:
-        return int(os.environ.get("BLENDER_BRIDGE_PORT", "9877"))
+        value = int(settings().get("BLENDER_BRIDGE_PORT", ""))
     except ValueError:
-        return 9877
+        return DEFAULT_BLENDER_BRIDGE_PORT
+    return value if 1 <= value <= 65535 else DEFAULT_BLENDER_BRIDGE_PORT
 
 
 class BridgeError(RuntimeError):
