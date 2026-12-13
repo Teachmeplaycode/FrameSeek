@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { CodeReview, CodeSubmission, QuizQuestion } from '../../types'
-import { gradeQuestion, isScoreIncluded, summarizeScore } from './grader'
+import { canRequestLanguageReview, needsLanguageReview } from '../judge/languageReview'
+import { canSelfAssessResult, gradeQuestion, isScoreIncluded, ruleBasedScore, summarizeScore } from './grader'
 
 const baseQuestion: QuizQuestion = {
   id: 'q1',
@@ -71,6 +72,26 @@ describe('gradeQuestion', () => {
 
     expect(gradeQuestion(question, 'B').status).toBe('correct')
     expect(gradeQuestion(question, 'A').status).toBe('wrong')
+  })
+
+  it.each([
+    { answer: '甲', blankAnswers: undefined },
+    { answer: '甲；乙；丙', blankAnswers: [['甲'], ['乙'], ['丙']] },
+    { answer: '甲', blankAnswers: [['甲'], ['  ']] },
+    { answer: '', blankAnswers: [['标准化', '归一化']] },
+    { answer: '读；写', blankAnswers: [['读', '阅读']] },
+  ])('keeps a misaligned legacy blank out of automatic grading ($answer)', (key) => {
+    const question: QuizQuestion = { ...baseQuestion, type: 'blank', sourceType: 'blank', stem: '先____，后____。', ...key }
+    const result = gradeQuestion(question, ['甲', '错'])
+    expect(result.status).toBe('review')
+    expect(result.detail).toContain('核对')
+    expect(ruleBasedScore(result)).toBeUndefined()
+    expect(isScoreIncluded(result)).toBe(false)
+    expect(canSelfAssessResult(result)).toBe(true)
+    expect(needsLanguageReview(result)).toBe(false)
+    expect(canRequestLanguageReview(result)).toBe(false)
+    const valid = gradeQuestion({ ...question, answer: '甲；乙', blankAnswers: undefined }, ['甲', '错'])
+    expect(summarizeScore([valid, result])).toBe(50)
   })
 
   it('grades blanks by position', () => {

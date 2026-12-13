@@ -1,4 +1,5 @@
 import type { ParsedQuestion } from '../../types'
+import { inspectBlankAnswer, withBlankReview } from '../questions/blankAnswers'
 import { normalizeAnswer } from '../grading/normalize'
 import { canConfirmQuestionAnswer, hasCompleteChoiceOptions } from '../questions/questionTypes'
 import { isChoiceQuestion } from '../questions/visualQuestion'
@@ -9,6 +10,11 @@ export function canonicalChoiceKey(answer: string): string {
 }
 
 export function validateIntakeQuestion(question: ParsedQuestion) {
+  const blank = inspectBlankAnswer(question)
+  if (blank?.groups.length) {
+    Object.assign(question, withBlankReview(question, blank))
+    return
+  }
   const partialLanguageOptions = ['reading', 'passage_cloze'].includes(question.type) && question.options.length === 1
   if (!isChoiceQuestion(question) && !partialLanguageOptions) {
     if (canSuggestAnswer(question)) {

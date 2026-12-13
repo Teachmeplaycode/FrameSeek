@@ -3,7 +3,8 @@ import { computed, ref } from 'vue'
 import { Check, Combine, EyeOff, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Scissors, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ParsedQuestion, QuestionOption } from '../types'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
-import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, countBlankSlots, resolveBlankAnswers } from '../services/questions/questionTypes'
+import { inspectBlankAnswer } from '../services/questions/blankAnswers'
+import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer } from '../services/questions/questionTypes'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { hasStudyMath } from '../services/questions/mathText'
 import MathText from './MathText.vue'
@@ -70,13 +71,8 @@ const hasQuestionCrop = computed(() => props.question.visual && props.question.v
 const allowsOptions = computed(() => ['choice', 'reading', 'passage_cloze'].includes(props.question.type))
 const allowsAliases = computed(() => ['vocabulary', 'passage_cloze', 'translation'].includes(props.question.type) && !isChoiceQuestion(props.question))
 const blankCountBadge = computed(() => {
-  if (props.question.type !== 'blank') return ''
-  const count = Math.max(
-    1,
-    countBlankSlots(props.question.stem, props.question.answer),
-    resolveBlankAnswers(props.question).length,
-  )
-  return `${count} 空`
+  const blank = inspectBlankAnswer(props.question)
+  return blank ? `${blank.inputCount} 空` : ''
 })
 const aliases = computed(() => props.question.blankAnswers?.map((group) => group.join(' | ')).join('\n') ?? '')
 const explanationLabel = computed(() => isMathQuestionType(props.question.type) ? '解析与评分要点' : '解析')
@@ -273,7 +269,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         <div v-if="question.suggestedAnswer || question.answerRepairNote" class="type-review-note">
           <strong v-if="question.suggestedAnswer">AI 建议答案：<MathText :text="question.suggestedAnswer" :infer="isMathQuestion" :math-only="question.type === 'calculation'" /></strong>
           <div v-if="question.answerRepairNote"><span class="muted">AI 解析</span><p class="pending-answer-explanation"><MathText :text="question.answerRepairNote" :infer="isMathQuestion" /></p></div>
-          <button v-if="question.suggestedAnswer && !question.answer.trim()" type="button" class="mini-command" :disabled="!canConfirmSuggestedAnswer(question)" @click="emit('confirmAnswer', question.id, true)">确认 AI 建议</button>
+          <button v-if="question.suggestedAnswer && (!question.answer.trim() || question.type === 'blank')" type="button" class="mini-command" :disabled="!canConfirmSuggestedAnswer(question)" @click="emit('confirmAnswer', question.id, true)">确认 AI 建议</button>
         </div>
         <div class="type-review-note">
           <small class="warning">{{ question.optionNeedsReview

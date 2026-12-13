@@ -57,6 +57,7 @@ import { restoreStoredDocxFigures } from '../services/importers/restoreStoredDoc
 import { restoreStoredDocxQuestions } from '../services/importers/restoreStoredDocxQuestions'
 import { applyDocxChoiceSnapshot, applyDocxFigureSnapshot, applyDocxSectionSnapshot } from '../services/db/organizationSnapshot'
 import { createManualVisualQuestion } from '../services/questions/manualVisualQuestion'
+import { withBlankReview } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, isPracticeQuestion, needsReadingPassage, repairQuestionStructure } from '../services/questions/questionTypes'
 import { isChoiceQuestion } from '../services/questions/visualQuestion'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
@@ -694,7 +695,13 @@ export const useReviewStore = defineStore('review', {
       )
       if (patch.answer !== undefined && !patch.blankAnswers) question.blankAnswers = undefined
       if (patch.type !== undefined) question.suggestedType = undefined
+      const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (substantiveEdit && (wasBlank || question.type === 'blank')) {
+        Object.assign(question, withBlankReview(question))
+        delete question.suggestedAnswer
+        delete question.answerRepairNote
+      }
       if (substantiveEdit && patch.verification === undefined && question.verification) {
         delete question.verification
       }
@@ -713,6 +720,7 @@ export const useReviewStore = defineStore('review', {
         if (!question.suggestedAnswer || !canConfirmSuggestedAnswer(question)) return
         if (question.suggestedOptions) question.options = question.suggestedOptions.map((option) => ({ ...option }))
         question.answer = question.suggestedAnswer
+        if (question.type === 'blank') delete question.blankAnswers
         question.answerSource = 'ai'
         const reason = question.answerRepairNote?.trim()
         if (reason && !question.explanation?.trim()) {
@@ -723,6 +731,7 @@ export const useReviewStore = defineStore('review', {
         if (!canConfirmQuestionAnswer(question)) return
         if (question.answerSource === 'missing') delete question.answerSource
       }
+      if (question.type === 'blank') Object.assign(question, repairQuestionStructure(question))
       const verificationIssues = new Set(question.verification?.issues ?? [])
       if (question.verification?.status === 'needs_review') {
         question.verification = {

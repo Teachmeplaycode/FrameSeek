@@ -118,6 +118,8 @@ def test_typed_suggestions_reject_guesses_invalid_keys_and_missing_explanations(
         {"id": "bad-judgment", "type": "true_false", "stem": "这是判断题。"},
         {"id": "wrong-shape", "type": "short", "stem": "说明。"},
         {"id": "no-rationale", "type": "blank", "stem": "缺字_____。"},
+        {"id": "phrase", "type": "blank", "stem": "状态为_____和_____。"},
+        {"id": "missing-slot", "type": "blank", "stem": "先（ ）再＿＿。"},
         {"id": "no-grounds", "type": "short", "stem": "解释。"},
         {"id": "diagram", "type": "calculation", "stem": "求结果。", "hasQuestionFigure": True},
     ]
@@ -133,6 +135,8 @@ def test_typed_suggestions_reject_guesses_invalid_keys_and_missing_explanations(
             {"id": "bad-judgment", "answer": "B", "note": "理由。"},
             {"id": "wrong-shape", "answer": "文本", "note": "理由。", "options": []},
             {"id": "no-rationale", "answer": "操作系统"},
+            {"id": "phrase", "answer": "user mode", "note": "两种工作状态。"},
+            {"id": "missing-slot", "answer": "读；；写", "note": "先后顺序。"},
             {"id": "no-grounds", "answer": "无法确定。", "note": "题目条件不足。"},
             {"id": "diagram", "answer": "4", "note": "题图给出的值。"},
         ])

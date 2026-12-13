@@ -762,3 +762,110 @@ def test_a_multi_blank_answer_lists_each_blank_and_its_synonyms():
 
     assert question["answer"] == "short video / short-video；rapidly"
     assert question["answerSource"] == "ai"
+
+
+@pytest.mark.parametrize(("stem", "answer", "blanks", "slots", "groups"), [
+    ("调度分为______和______。", "抢占式", [], 2, 1),
+    ("算法有（ ）和＿＿。", "标准化（归一化）", [["标准化", "归一化"]], 2, 1),
+    ("方法为______和______。", "标准化 / 归一化", [["标准化", "归一化"]], 2, 1),
+    ("先______再______。", "读；写", [["读", "阅读"]], 2, 1),
+    ("三种状态为______、______和______。", "就绪；等待", [], 3, 2),
+    ("三种状态为______、______和______。", "(1) 就绪 (2) 等待", [], 3, 2),
+    ("两种状态是______和______。", "用户态；内核态；空闲", [], 2, 3),
+    ("状态是______。", "用户态；内核态", [["用户态"], ["内核态"]], 1, 2),
+])
+def test_blank_mismatch_keeps_original_key_and_reports_group_count(stem, answer, blanks, slots, groups):
+    original = {"type": "blank", "stem": stem, "answer": answer, "answerSource": "source", "blankAnswers": blanks}
+    [row] = normalize_batch(serialize([original]))["questions"]
+    assert row["answer"] == answer
+    assert row["answerSource"] == "source"
+    assert row["answerNeedsReview"] is True
+    assert not row.get("optionNeedsReview")
+    assert row["warnings"] == [f"填空答案待核对：题干有 {slots} 个空，答案有 {groups} 组。请按空位顺序用分号分隔答案。"]
+    if blanks:
+        assert row["blankAnswers"] == blanks
+
+
+@pytest.mark.parametrize(("stem", "answer", "blanks", "expected"), [
+    ("算法是______。", "标准化 / 归一化", [["标准化", "归一化"]], [["标准化", "归一化"]]),
+    ("坐标是______。", "(1,2)", [], []),
+    ("两种状态是______和______。", "用户态；内核态", [["用户态", "内核态"]], [["用户态"], ["内核态"]]),
+    ("两种状态是______和______。", "", [], []),
+    ("请列举状态。", "用户态；内核态", [], [["用户态"], ["内核态"]]),
+])
+def test_blank_review_preserves_aligned_synonymous_missing_and_implicit_keys(stem, answer, blanks, expected):
+    original = {"type": "blank", "stem": stem, "answer": answer, "answerSource": "source", "blankAnswers": blanks}
+    [row] = normalize_batch(serialize([original]))["questions"]
+    assert not row.get("answerNeedsReview")
+    assert row["blankAnswers"] == expected
+    assert row["answerSource"] == ("source" if answer or blanks else "missing")
+
+
+def test_blank_aliases_without_answer_text_cannot_prove_slot_order():
+    original = {"type": "blank", "stem": "两种方法为____和____。", "answer": "",
+                "blankAnswers": [["标准化", "归一化"]], "answerSource": "source"}
+    [row] = normalize_batch(serialize([original]))["questions"]
+    assert row["answerNeedsReview"] is True
+    assert row["blankAnswers"] == original["blankAnswers"]
+    assert row["answer"] == "标准化 / 归一化"
+
+
+@pytest.mark.parametrize("proposal", [
+    "用户态；内核态", "用户态", "用户态；内核态；空闲", "用户态；未知",
+    "用户态；；内核态", "用户态 / 目态", "user mode", None,
+])
+def test_import_only_suggests_aligned_blank_repairs_and_keeps_the_batch(tmp_path, proposal):
+    original = {"type": "blank", "stem": "两种状态为______和______。", "answer": "用户态", "answerSource": "source"}
+    aligned = {**original, "stem": "正常题______。", "explanation": "原稿已有解析。"}
+    requests = []
+
+    def upstream(request):
+        system, user = json.loads(request.content)["messages"]
+        requests.append(system["content"])
+        if len(requests) == 1:
+            return model_response(serialize([aligned, original, choice(3)]))
+        assert "repairs" in system["content"]
+        [target] = json.loads(user["content"][-2]["text"])
+        assert target["type"] == "blank" and target["stem"] == original["stem"]
+        assert target["answer"] == "用户态" and target["slotCount"] == 2
+        if proposal is None:
+            raise httpx.ReadTimeout("模拟复核超时")
+        return model_response(json.dumps({"repairs": [
+            {"id": target["id"], "answer": proposal, "note": "按原文顺序分组。"},
+        ]}))
+
+    job = upload_docx(tmp_path, ["两种状态为______和______。答案：用户态；内核态"], upstream)
+    assert job["status"] == "complete", job["error"]
+    assert len(requests) == 2  # No explanatory follow-up for an unverified key.
+    first, target, last = job["result"]["questions"]
+    assert first["answer"] == "用户态" and last["answer"] == "B"
+    assert target["answer"] == "用户态" and target["answerSource"] == "source"
+    assert target["answerNeedsReview"] is True and not target["explanation"]
+    assert target["blankAnswers"] == []
+    [warning] = job["result"]["importWarnings"]
+    assert "1 道填空题" in warning and "选项" not in warning
+    if proposal == "用户态；内核态":
+        assert target["suggestedAnswer"] == proposal
+        assert target["answerRepairNote"] == "按原文顺序分组。"
+    else:
+        assert "suggestedAnswer" not in target and "answerRepairNote" not in target
+
+
+def test_invalid_blank_repair_keeps_independent_choice_suggestion(tmp_path):
+    def upstream(request):
+        system, user = json.loads(request.content)["messages"]
+        if "repairs" not in system["content"]:
+            return model_response(serialize([choice(1, "D"), {
+                "type": "blank", "stem": "两种状态为______和______。", "answer": "用户态", "answerSource": "source",
+            }]))
+        first, second = json.loads(user["content"][-2]["text"])
+        return model_response(json.dumps({"repairs": [
+            {"id": second["id"], "answer": ["错误格式"]}, {"id": first["id"], "answer": "B"},
+        ]}))
+
+    job = upload_docx(tmp_path, ["两道题的原稿。"], upstream)
+    assert job["status"] == "complete", job["error"]
+    first, second = job["result"]["questions"]
+    assert first["suggestedAnswer"] == "B"
+    assert "suggestedAnswer" not in second
+    assert len(job["result"]["importWarnings"]) == 2

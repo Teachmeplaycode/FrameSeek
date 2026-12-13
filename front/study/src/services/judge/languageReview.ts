@@ -1,5 +1,6 @@
 import type { GradedQuestion, LanguageReview, QuestionVisual } from '../../types'
 import { ruleBasedScore, isManualAssessment, usesRuleBasedScore } from '../grading/grader'
+import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { languageAnswerGroups } from '../grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { hasMathAnswer, isMathImage, isMathQuestionType, mathResponse } from '../questions/mathResponse'
@@ -14,6 +15,7 @@ import {
 
 function hasReviewableAnswer(result: GradedQuestion): boolean {
   const { question, userAnswer } = result
+  if (inspectBlankAnswer(question)?.warning) return false
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, userAnswer)
   if (isVisualOnlyQuestion(question)) return hasMathAnswer('proof', userAnswer)
   return Array.isArray(userAnswer) ? userAnswer.some((item) => item.trim()) : Boolean(userAnswer.trim())
@@ -73,7 +75,7 @@ export async function requestLanguageReview(
   const isChoice = isChoiceQuestion(question) && !visualOnly
   const isGap = !isChoice && ['blank', 'cloze', 'passage_cloze', 'vocabulary'].includes(type)
   const submittedBlanks = isGap ? (Array.isArray(userAnswer) ? userAnswer : [userAnswer]) : undefined
-  const expectedBlanks = isGap ? question.cloze?.blanks.map((blank) => [blank.answer])
+  const expectedBlanks = isGap ? inspectBlankAnswer(question)?.groups ?? question.cloze?.blanks.map((blank) => [blank.answer])
     ?? question.blankAnswers ?? languageAnswerGroups(question) : undefined
   let answer = Array.isArray(userAnswer) ? userAnswer.join(isChoice ? ', ' : '\n') : userAnswer
   let image: string | undefined

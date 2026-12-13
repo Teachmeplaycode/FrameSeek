@@ -1927,3 +1927,46 @@ test('source mode switch sends an explicit variant opt-in only with authoritativ
   await expect(study.getByText('已调整题库 · 共 2 道题')).toBeVisible()
   expect(requests[1]).toMatchObject({ source_mode: 'prefer_authoritative', allow_variants: true })
 })
+
+test('local blank keys require every slot and preserve partial credit when review is offline', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  await captureQuestions(page)
+  const errors = []
+  const reviews = []
+  page.on('pageerror', (error) => errors.push(error.message))
+  await page.route('**/api/study/recall/api/language/review', (route) => {
+    reviews.push(route.request().postDataJSON())
+    return route.fulfill({ status: 503, json: { detail: '模拟复核暂不可用' } })
+  })
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByRole('button', { name: '导入资料出题', exact: true }).click()
+  await embed.getByRole('radio', { name: '现成题库' }).click()
+  await embed.getByRole('checkbox', { name: '用 AI 整理题干、选项和答案' }).uncheck()
+  await embed.getByLabel('选择题库文件').setInputFiles({
+    name: '数据结构.txt', mimeType: 'text/plain',
+    buffer: Buffer.from('填空题\n1. 栈的出入顺序是____，队列的出入顺序是____。\n答：后进先出'),
+  })
+  const key = embed.getByRole('textbox', { name: '标准答案', exact: true })
+  const confirm = embed.getByRole('button', { name: '确认答案', exact: true })
+  const practice = embed.getByRole('button', { name: '保存并练习' })
+  await expect(key).toHaveValue('后进先出')
+  await expect(embed.getByRole('note', { name: '题目校验提示' })).toContainText('题干有 2 个空，答案有 1 组')
+  await expect(confirm).toBeDisabled()
+  await expect(practice).toBeDisabled()
+  await key.fill('后进先出；先进先出')
+  await expect(confirm).toBeEnabled()
+  await expect(practice).toBeDisabled()
+  await confirm.click()
+  await practice.click()
+  await embed.getByRole('button', { name: '开始作答' }).click()
+  await embed.getByRole('radio', { name: '交卷判' }).click()
+  await embed.getByPlaceholder('第 1 空').fill('后进先出')
+  await embed.getByPlaceholder('第 2 空').fill('错误答案')
+  await embed.getByRole('button', { name: '交卷', exact: true }).click()
+  await expect(embed.locator('.result-hero__score .metric-xxl')).toHaveText('50')
+  await expect(embed.locator('.result-review')).toContainText('模拟复核暂不可用')
+  expect(reviews[0].expectedBlanks).toEqual([['后进先出'], ['先进先出']])
+  expect(errors).toEqual([])
+})

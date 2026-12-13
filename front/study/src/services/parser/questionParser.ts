@@ -35,7 +35,7 @@ export function parseQuestions(input: string): ParsedQuestion[] {
   if (!text) return []
   if (text.split('\n').some((line) => annotatedAnswerMarker.test(line)) || hasAnnotatedSections(text)) {
     const annotated = parseAnnotatedQuestions(text)
-    if (annotated.length) return annotated
+    if (annotated.length) return annotated.map(repairQuestionStructure)
   }
 
   const blocks = splitNumberedBlocks(text)
