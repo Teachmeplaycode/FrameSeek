@@ -15,11 +15,14 @@ describe('referencesCondition', () => {
 })
 
 describe('question context', () => {
-  it.each(['如下图示', '如下表格所示', '见附图', 'the diagram below'])(
+  it.each(['如下图示', '如下表格所示', '见附图', 'the diagram below', '参见题图 F2', '由图可知',
+    '如图甲所示', '按图（Ｂ）标出', '结合图乙判断', '根据图画出轨迹', '如图 a-2 所示', '图乙中',
+    '图 (a) 所示', '表甲所列', '见表（b）', 'the image shown', 'shown in the following chart', 'Figure A'])(
     'recognizes explicit references %s', text => expect(referencesCondition(text)).toBe(true),
   )
   it.each(['如下表示', '由此表和文件本身组成', '基本表项', '分析图像算法', '数据表中的主键', '下列表达式',
-    '根据图书馆的规定', '结合图论分析', '根据图像处理算法', '根据表格软件的特点', '数据表计算方法'])(
+    '根据图书馆的规定', '结合图论分析', '根据图像处理算法', '根据表格软件的特点', '数据表计算方法',
+    '例如图灵机', '根据图的定义', '根据图标名称选择', 'paragraph below', 'Figure a way out', '表面张力'])(
     'keeps ordinary prose %s', text => expect(referencesCondition(text)).toBe(false),
   )
   it('requires a visible table with data and never substitutes it for a diagram', () => {
@@ -29,6 +32,8 @@ describe('question context', () => {
     expect(needsConditionImage('根据表计算。', table)).toBe(false)
     expect(needsConditionImage('根据表计算。')).toBe(true)
     expect(needsConditionImage('根据图计算。', table)).toBe(true)
+    expect(needsConditionImage('见表（b）', table)).toBe(false)
+    expect(needsConditionImage('见表（b），再根据图甲计算。', table)).toBe(true)
     expect(needsConditionImage('根据下表计算。', header)).toBe(true)
     expect(needsConditionImage('根据下表和图3计算。', table)).toBe(true)
     expect(needsConditionImage('计算。', '根据下表')).toBe(true)

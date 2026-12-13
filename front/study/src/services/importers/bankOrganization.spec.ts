@@ -14,6 +14,7 @@ const upload = { title: '练习', sourceFile: '练习.pdf', text: '' }
 
 describe('intake after figure assignment', () => {
   it.each(['根据图计算物体的加速度。', '结合图回答问题。', '见题图，求合力。', '据图分析运动状态。',
+    '如图甲所示，求物体受到的合力。', '如图（a）所示，求物体的加速度。',
     '请选择速度较大的物体。\n对象 | 速度曲线\n--- | ---\n甲 | 如图1所示\n乙 | 如图2所示'])(
     'requires an actual diagram for practice and explanations of %s', stem => {
       const row = { ...diagram, stem }
