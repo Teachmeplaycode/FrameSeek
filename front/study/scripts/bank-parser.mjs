@@ -1,6 +1,6 @@
 // Private stdin/stdout bridge. No paths, web requests or browser storage.
 import { readFileSync } from 'node:fs'
-import { needsConditionImage } from '../src/services/importers/conditionReference.ts'
+import { promptNeedsImage } from '../src/services/importers/conditionReference.ts'
 import { parseQuestions } from '../src/services/parser/questionParser.ts'
 import { withoutFencedCode } from '../src/services/parser/markdownFences.ts'
 import { canConfirmQuestionAnswer, hasChoiceLabelGap, hasCompleteChoiceOptions } from '../src/services/questions/questionTypes.ts'
@@ -20,7 +20,7 @@ const rows = parseQuestions(text).map((q, i) => {
     validateFormulaText(part.source, '', q.id, i, { infer: false }).length > 0)
   return {
     question: q, tables, formulas: formulas.map(part => part.source), invalid,
-    needsConditionImage: needsConditionImage(q.stem, q.passage),
+    needsConditionImage: promptNeedsImage(q),
     incompleteOptions: (isChoiceQuestion(q) && (!hasCompleteChoiceOptions(q.options) || hasChoiceLabelGap(q.options))) ||
       (['reading', 'passage_cloze'].includes(q.type) && q.options.length === 1),
     confirmed: canConfirmQuestionAnswer(q),

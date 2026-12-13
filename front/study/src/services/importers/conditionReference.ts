@@ -1,3 +1,4 @@
+import type { ParsedQuestion } from '../../types'
 import { parseRichTextBlocks } from '../questions/richTextBlocks'
 
 // Require a directional reference, a figure number or a concrete reference verb.
@@ -18,10 +19,19 @@ export function referencesCondition(text: string, hasTable = false): boolean {
   })
 }
 
-/** Evaluate only visible question prose. A solution table or a literal inside code is not evidence. */
-export function needsConditionImage(stem: string, passage?: string): boolean {
-  const blocks = [passage, stem].flatMap(text => text ? parseRichTextBlocks(text) : [])
+/** Parse each field separately so fences and tables cannot spill into the next field. */
+export function needsConditionImage(...fields: (string | undefined)[]): boolean {
+  const blocks = fields.flatMap(text => text ? parseRichTextBlocks(text) : [])
   const hasTable = blocks.some(block => block.kind === 'table' && block.rows.length > 0)
-  return blocks.some(block => block.kind === 'text' &&
-    referencesCondition(block.text.replace(/`[^`\n]*`/g, ''), hasTable))
+  const dependsOnImage = (text: string) => referencesCondition(text.replace(/`[^`\n]*`/g, ''), hasTable)
+  return blocks.some(block => {
+    if (block.kind === 'code') return false
+    if (block.kind === 'text') return dependsOnImage(block.text)
+    return block.headers.some(dependsOnImage) || block.rows.some(row => row.some(dependsOnImage))
+  })
+}
+
+/** Only a table visible before submission can supply the conditions for an answer. */
+export function promptNeedsImage(q: Pick<ParsedQuestion, 'stem' | 'passage' | 'options'>): boolean {
+  return needsConditionImage(q.stem, q.passage, ...q.options.map(option => option.text))
 }

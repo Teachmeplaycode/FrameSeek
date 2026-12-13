@@ -13,7 +13,8 @@ const diagram: ParsedQuestion = {
 const upload = { title: '练习', sourceFile: '练习.pdf', text: '' }
 
 describe('intake after figure assignment', () => {
-  it.each(['根据图计算物体的加速度。', '结合图回答问题。', '见题图，求合力。', '据图分析运动状态。'])(
+  it.each(['根据图计算物体的加速度。', '结合图回答问题。', '见题图，求合力。', '据图分析运动状态。',
+    '请选择速度较大的物体。\n对象 | 速度曲线\n--- | ---\n甲 | 如图1所示\n乙 | 如图2所示'])(
     'requires an actual diagram for practice and explanations of %s', stem => {
       const row = { ...diagram, stem }
       expect(explanationBlock(row)).toBe('缺少原题图表')
@@ -24,6 +25,17 @@ describe('intake after figure assignment', () => {
       expect(explanationBlock(attached)).toBe('')
     },
   )
+
+  it('checks option references against the passage in both practice and explanation generation', () => {
+    const row = { ...diagram, stem: '请选择正确的说法。', type: 'choice' as const, answer: 'A',
+      passage: 'a | b\n-- | --\n1 | 2',
+      options: [{ label: 'A', text: '见表1' }, { label: 'B', text: '均不符合' }] }
+    const missing = { ...row, id: 'missing', options: [{ label: 'A', text: '见图1' }, row.options[1]] }
+    const rows = buildQuestionsFromImport({ ...upload, questions: [row, missing] })
+    expect(rows.map(q => isPracticeQuestion(q))).toEqual([true, false])
+    expect(explanationBlock(row)).toBe('')
+    expect(explanationBlock(missing)).toBe('缺少原题图表')
+  })
 
   it('checks model questions and offline text for missing diagrams and nonconsecutive choice labels', () => {
     const gap = { ...diagram, id: 'gap', type: 'choice' as const, stem: '选出偶数。', answer: 'D',

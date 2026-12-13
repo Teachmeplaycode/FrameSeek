@@ -254,7 +254,18 @@ a | b
 答：3
 | a | b |
 | --- | --- |
-| 1 | 2 |""", encoding="utf8")
+| 1 | 2 |
+6. 判断速度大小。
+对象 | 速度曲线
+--- | ---
+甲 | 如图1所示
+乙 | 如图2所示
+答：甲
+选择题
+7. 请选择正确的说法。
+A. 见图1
+B. 均不符合
+答：A""", encoding="utf8")
     _, _, report, _ = offline.compile_bank(source, repair=True)
-    assert [r['index'] for r in report["needsReview"]] == [1, 5]
+    assert [r['index'] for r in report["needsReview"]] == [1, 5, 6, 7]
     assert report["ready"] == 3

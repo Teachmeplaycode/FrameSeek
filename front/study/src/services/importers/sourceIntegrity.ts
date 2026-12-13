@@ -3,7 +3,7 @@ import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { canConfirmQuestionAnswer, hasChoiceLabelGap, inspectChoiceLabels } from '../questions/questionTypes'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 import { restoreDocxChoiceQuestion } from './docxChoiceRecovery'
-import { needsConditionImage } from './conditionReference'
+import { promptNeedsImage } from './conditionReference'
 import { orderedChoice } from '../questions/orderedChoice'
 
 const compact = (s = '') => s.normalize('NFKC').replace(/\s+/g, '')
@@ -50,7 +50,7 @@ export function quarantine(row: ParsedQuestion, reason: string, options = false)
 
 export function missingCondition(row: ParsedQuestion) {
   return !row.figureAssetIds?.length && (!row.visual || row.visual.source === 'synthetic_text') &&
-    needsConditionImage(row.stem, row.passage)
+    promptNeedsImage(row)
 }
 
 export function inspectImportedRow(row: ParsedQuestion, lostFigure = false) {

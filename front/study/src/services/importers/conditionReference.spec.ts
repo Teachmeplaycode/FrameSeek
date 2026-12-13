@@ -35,4 +35,11 @@ describe('question context', () => {
     expect(needsConditionImage('见下图。', '~~~\n' + table + '\n~~~')).toBe(true)
     expect(needsConditionImage('输出 `见下图` 的代码\n~~~\nprint("如表2所示")\n~~~')).toBe(false)
   })
+  it('reads visible table headers and cells without treating code or supplied tables as missing', () => {
+    const table = '对象 | 速度曲线\n--- | ---\n甲 | 见表1'
+    expect(needsConditionImage(table)).toBe(false)
+    expect(needsConditionImage(table + '\n乙 | `如图2所示`')).toBe(false)
+    expect(needsConditionImage('计算速度。', table + '\n乙 | 如图2所示')).toBe(true)
+    expect(needsConditionImage(table.replace('速度曲线', '曲线见图1'))).toBe(true)
+  })
 })
