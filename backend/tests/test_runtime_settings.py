@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import settings, spend
+from modules import blender, recipe_revise, settings, spend
 from modules.agent import run
 from modules.factcheck import extract
 from modules.transcript import asr, paraformer
@@ -24,6 +24,7 @@ def layers(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("name", "read", "values", "expected"), [
+    ("BLENDER_BRIDGE_PORT", blender.port, ("9878", "9879", "9880"), (9878, 9879, 9880)),
     ("LLM_MAX_IMAGES", run.max_images, ("4", "8", "12"), (4, 8, 12)),
     ("LLM_MAX_OUTPUT", run.max_output, ("2048", "4096", "6144"), (2048, 4096, 6144)),
     ("LLM_MAX_OUTPUT", extract.output_limit, ("2048", "4096", "6144"), (2048, 4096, 6144)),
@@ -48,6 +49,40 @@ def test_runtime_precedence(layers, monkeypatch, name, read, values, expected):
     assert read() == expected[1]
     monkeypatch.setenv(name, values[2])
     assert read() == expected[2]
+
+
+def test_blender_port_defaults_match_the_addon(layers, monkeypatch):
+    monkeypatch.delenv("BLENDER_BRIDGE_PORT", raising=False)
+    assert settings.SETTINGS_FIELDS["BLENDER_BRIDGE_PORT"]["default"] == "9877"
+    assert blender.port() == 9877
+    for value in ("", "invalid", "-1", "65536"):
+        settings.write_local({"BLENDER_BRIDGE_PORT": value})
+        assert blender.port() == 9877
+
+
+@pytest.mark.parametrize(("recipe_mode", "main_mode", "expected"), [
+    ("auto", "auto", "disabled"),
+    ("on", "auto", "enabled"),
+    ("1", "auto", "enabled"),
+    ("off", "auto", "disabled"),
+    ("off", "on", "disabled"),
+    ("on", "off", "enabled"),
+    ("auto", "on", "enabled"),
+    ("on", "unsupported", None),
+])
+def test_recipe_thinking_applies_to_the_revision_request(layers, monkeypatch, recipe_mode, main_mode, expected):
+    for key in ("RECIPE_THINKING", "RECIPE_MODEL", "LLM_THINKING"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LLM_PRESET", "deepseek")
+    monkeypatch.setenv("LLM_API_KEY", "fixture")
+    settings.write_local({"RECIPE_THINKING": recipe_mode, "LLM_THINKING": main_mode, "RECIPE_MODEL": "revision"})
+    client = recipe_revise.model_client()
+    try:
+        body = client.body([], max_tokens=64)
+        assert body["model"] == "revision"
+        assert body.get("thinking") == ({"type": expected} if expected else None)
+    finally:
+        asyncio.run(client.aclose())
 
 
 @pytest.mark.parametrize(("name", "read", "default", "minimum"), [
@@ -186,7 +221,6 @@ PROCESS_ONLY = {
     "APP_VERSION": "Version stamped by the image build.",
     "ARCHIVE_DIR": "Operator-selected archive mount and readiness path.",
     "BIND_PLATFORMS": "Member binding policy.",
-    "BLENDER_BRIDGE_PORT": "Port must agree with the local Blender bridge.",
     "GONGJING_CONFIG_DIR": "Config directory resolved at startup (e.g. packaged desktop app userData).",
     "GONGJING_DATA_DIR": "Storage path resolved at startup.",
     "KEEP_UPLOADS": "Upload retention policy resolved at startup.",

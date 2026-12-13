@@ -200,15 +200,23 @@ def undo(root: Path) -> dict | None:
 
 
 def model_client():
-    """RECIPE_MODEL picks a stronger model for this than the chat's (the same key and endpoint); RECIPE_THINKING=1
-    turns on DeepSeek's thinking (tried on the contour tutorial: three times slower, not better)."""
+    """Resolve the revision model and its thinking preference from the same settings snapshot."""
     from modules.llm import LLMConfig, create_client
     from modules.settings import settings
 
-    config = LLMConfig.from_env()
-    if settings().get("RECIPE_MODEL"):
-        config = dataclasses.replace(config, model=settings()["RECIPE_MODEL"])
-    return create_client(dataclasses.replace(config, thinking=settings().get("RECIPE_THINKING") == "1"))
+    env = settings()
+    config = LLMConfig.from_env(env)
+    preference = env.get("RECIPE_THINKING", "auto").strip().lower()
+    if preference == "1":
+        preference = "on"
+    # Keep automatic protocol detection and never force a parameter marked unsupported.
+    mode = config.thinking_mode
+    if preference in {"on", "off"} and mode in {"on", "off"}:
+        mode = preference
+    return create_client(dataclasses.replace(
+        config, model=env.get("RECIPE_MODEL", "").strip() or config.model,
+        thinking=preference == "on", thinking_mode=mode,
+    ))
 
 
 def _image(path: Path) -> dict:
