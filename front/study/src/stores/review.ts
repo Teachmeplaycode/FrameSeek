@@ -146,7 +146,7 @@ export const useReviewStore = defineStore('review', {
       const draft = await readQuizDraft()
       const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
       if (draft && studySet) {
-        await this.loadStudySet(studySet, true)
+        await this.loadStudySet(studySet, 'restore-draft')
         this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
           .filter((question) => !needsReadingPassage(question, studySet.origin))
         if (this.quizQuestions.length) {
@@ -548,11 +548,11 @@ export const useReviewStore = defineStore('review', {
       return studySet
     },
 
-    async loadStudySet(studySet: StudySet, restoringDraft = false) {
+    async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' = 'open') {
       this.stopOcrPolling()
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
-      if (!restoringDraft) void clearQuizDraft()
+      if (mode === 'open') void clearQuizDraft()
       this.quizQuestions = []
       this.results = []
       this.latestAttempt = null
@@ -574,7 +574,9 @@ export const useReviewStore = defineStore('review', {
         this.recentSets = this.recentSets.map((set) => set.id === studySet.id ? { ...set, questions } : set)
       }
       this.quizConfig.count = Math.min(20, Math.max(1, studySet.questions.length))
-      this.unlockTo(1)
+      // During startup init() picks the destination after validating the draft.
+      // Visiting preview or graph here would load their assets even for a resumed quiz.
+      if (mode !== 'restore-draft') this.unlockTo(1)
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -608,7 +610,7 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (studySet.knowledge?.length) this.openStation('graph')
+      if (mode !== 'restore-draft' && studySet.knowledge?.length) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {

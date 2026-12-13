@@ -6,7 +6,7 @@ import vue from '@vitejs/plugin-vue'
 export default defineConfig({
   plugins: [vue()],
   base: './',
-  build: { outDir: '../public/study', emptyOutDir: true },
+  build: { outDir: '../public/study', emptyOutDir: true, manifest: true },
   server: {
     proxy: {
       '/api': {

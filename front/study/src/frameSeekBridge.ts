@@ -116,7 +116,7 @@ async function navigate(store: ReviewStore, view: StudyView, studySetId?: string
   }
   if (studySetId && store.currentSet?.id !== studySetId && !store.importing && !store.submitting) {
     const requested = store.recentSets.find((set) => set.id === studySetId) ?? await getStoredStudySet(studySetId)
-    if (requested) await store.loadStudySet(requested, true)
+    if (requested) await store.loadStudySet(requested, 'preserve-draft')
   }
   if (!store.currentSet) {
     const candidate = view === 'knowledge'
@@ -298,7 +298,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
               if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
                 const target = store.recentSets.find((item) => item.id === snapshot.setId)
                   ?? await getStoredStudySet(snapshot.setId)
-                if (target) await store.loadStudySet(target, true)
+                if (target) await store.loadStudySet(target, 'preserve-draft')
               }
               if (switchedSet && store.currentSet?.id === snapshot.setId) {
                 restorePracticeSnapshot(store, snapshot)

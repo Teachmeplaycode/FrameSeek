@@ -57,7 +57,8 @@ hashFiles(sourceHash, 'src')
 hashFiles(sourceHash, 'public')
 const buildStamp = join(source, 'node_modules', '.frameseek-study-build')
 const revision = sourceHash.digest('hex')
-if (readStamp(buildStamp) !== revision || !existsSync(join(output, 'index.html'))) {
+if (readStamp(buildStamp) !== revision || !existsSync(join(output, 'index.html'))
+    || !existsSync(join(output, '.vite/manifest.json'))) {
   npm('run', 'build')
   writeFileSync(buildStamp, revision)
 }
