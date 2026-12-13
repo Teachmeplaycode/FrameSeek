@@ -37,7 +37,7 @@ python3 deploy/huawei/bundle.py   # 从 git 跟踪的 backend/、front/、deploy
 
 # 平台资源管理器上传到 /root/workspace 后，在平台命令行运行
 cd /root/workspace
-tar -xzf gongjing-cloud-source.tar.gz
+tar --no-same-owner -xzf gongjing-cloud-source.tar.gz
 # 系统 ffmpeg 需含 ffprobe；ARM openEuler 上使用官方系统仓库
 dnf install -y ffmpeg
 bash gongjing/deploy/huawei/prepare.sh
@@ -46,6 +46,8 @@ bash gongjing/deploy/huawei/download-asr.sh   # 可传目标目录；从固定 M
 bash gongjing/deploy/huawei/start.sh
 curl --fail http://127.0.0.1:17080/api/health   # 另开一个终端检查
 ```
+
+打包脚本保留文件权限位，将归档内的 UID 和 GID 统一设为 0，并清空用户名和组名。解压时使用 `--no-same-owner`，让文件归当前用户所有。旧包若在华为沙箱中报 `Cannot change ownership`，也可用上述命令解压到新的空目录。
 
 `prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。安装学习组件不改变本机访问限制，公开演示模式仍禁用学习接口。
 

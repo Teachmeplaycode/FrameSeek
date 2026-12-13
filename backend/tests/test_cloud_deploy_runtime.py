@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -44,6 +45,11 @@ def test_every_tracked_runtime_file_goes_in(tmp_path):
     bundle.build_bundle(ROOT, output)
     with tarfile.open(output) as archive:
         names = {n.removeprefix("gongjing/") for n in archive.getnames()}
+        for member in archive.getmembers():
+            assert member.uid == member.gid == 0
+            assert not member.uname and not member.gname
+            source = ROOT / member.name.removeprefix("gongjing/")
+            assert member.mode == stat.S_IMODE(source.stat().st_mode)
     # The public settings template is documentation. The cloud bundle excludes all .env files.
     tracked = {p for p in bundle.tracked(ROOT) if not p.startswith(bundle.SKIP_DIRS)}
     assert "backend/.env.example" in tracked
