@@ -44,8 +44,10 @@ def test_every_tracked_runtime_file_goes_in(tmp_path):
     bundle.build_bundle(ROOT, output)
     with tarfile.open(output) as archive:
         names = {n.removeprefix("gongjing/") for n in archive.getnames()}
-    runtime = {p for p in bundle.tracked(ROOT) if not p.startswith(bundle.SKIP_DIRS)}
-    assert runtime - names == set()
+    # The public settings template is documentation. The cloud bundle excludes all .env files.
+    tracked = {p for p in bundle.tracked(ROOT) if not p.startswith(bundle.SKIP_DIRS)}
+    assert "backend/.env.example" in tracked
+    assert names == tracked - {"backend/.env.example"}
     assert not bundle.wanted("backend/.env.local") and not bundle.wanted("backend/data/x.sqlite3")
     assert not bundle.wanted("front/node_modules/a.js") and bundle.wanted("front/scripts/prepare-ocr-assets.mjs")
 
