@@ -22,12 +22,16 @@ def extract_pdf(content: bytes) -> PdfExtraction:
         return extract_pdf_document(document)
 
 
+def extract_pdf_for_ai(content: bytes) -> PdfExtraction:
+    pdf = extract_pdf(content)
+    if len(pdf.text.strip()) < MIN_TEXT_LAYER_CHARS:
+        raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
+    return pdf
+
+
 def extract_text(content, extension):
     if extension == ".pdf":
-        text = extract_pdf(content).text
-        if len(text.strip()) < MIN_TEXT_LAYER_CHARS:
-            raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
-        return text
+        return extract_pdf_for_ai(content).text
     if extension != ".docx":
         try:
             return content.decode("utf-8-sig")

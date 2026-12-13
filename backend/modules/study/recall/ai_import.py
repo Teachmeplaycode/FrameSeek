@@ -21,7 +21,8 @@ from pydantic import BaseModel, Field, ValidationError
 from ..answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
 from . import bank_intake
 from .import_progress import ImportProgress, digest, failure_kind, resumable
-from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_text
+from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_pdf_for_ai, extract_text
+from .formula_check import question_math_issues
 from .blank_answers import (
     blank_answer_warning, count_blank_slots, normalize_blank_stem_and_answers, split_multi_blank_answers,
 )
@@ -386,7 +387,12 @@ class AiImportService:
                 skipped_rows = 0
                 notices = []
                 if isinstance(content, str) or extension in TEXT_EXTENSIONS or (text_pdf and extension == ".pdf"):
-                    text = docx.text if docx else content if isinstance(content, str) else extract_text(content, extension)
+                    if extension == ".pdf" and isinstance(content, bytes):
+                        pdf = extract_pdf_for_ai(content)
+                        text = pdf.text
+                        notices.extend(f"第 {item['page']} 页：{item['message']}" for item in pdf.warnings)
+                    else:
+                        text = docx.text if docx else content if isinstance(content, str) else extract_text(content, extension)
                     inspection = bank_intake.SourceInspection(text, allow_annotated=bool(docx and (options or {}).get("sourceLayout")))
                     if inspection.formula_warnings:
                         count = sum(item["count"] for item in inspection.formula_warnings)
@@ -511,6 +517,18 @@ class AiImportService:
                             notices.append(f"{len(unassigned)} 张原图无法可靠定位到题目，原图仍随题库保存。")
                     if docx.missing:
                         notices.append(f"{docx.missing} 个内嵌图片引用无法读取，建议核对原文。")
+                # Review the final normalized fields after targeted corrections. A malformed
+                # expression cannot be resolved by generating another answer or explanation.
+                math_pending = 0
+                for question in questions:
+                    if question_math_issues(question):
+                        warning = "公式结构异常，请对照原件核对。"
+                        question["answerNeedsReview"] = True
+                        question["warnings"] = list(dict.fromkeys([warning, *question["warnings"]]))
+                        question["verification"] = {"status": "needs_review", "issues": [warning]}
+                        math_pending += 1
+                if math_pending:
+                    notices.append(f"{math_pending} 道题的公式待核对，已保留原有内容。")
                 if not job.get("backgroundExplanations"):
                     await self.fill_import_explanations(job, client, settings, questions)
                 if notices:

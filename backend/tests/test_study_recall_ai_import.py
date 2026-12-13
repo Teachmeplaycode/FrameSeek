@@ -923,3 +923,49 @@ def test_empty_middle_batch_is_retryable_not_a_checkpoint(tmp_path):
     service = AiImportService(tmp_path / "ai.sqlite")
     with service.connect() as db:
         assert db.execute("SELECT position FROM import_batches ORDER BY position").fetchall() == [(0,), (2,)]
+
+
+def test_malformed_formula_in_model_result_quarantines_only_that_question(tmp_path):
+    def upstream(request):
+        rows = [choice(1), choice(2)]
+        rows[0]["stem"] = r"选择 \(x\] 的结果"
+        rows[1]["stem"] = r"选择 \(x\) 的结果"
+        return model_response(serialize(rows))
+
+    job = upload_docx(tmp_path, ["1. 第一道", "2. 第二道"], upstream)
+    assert job["status"] == "complete"
+    bad, good = job["result"]["questions"]
+    assert bad["answerNeedsReview"] and bad["verification"]["status"] == "needs_review"
+    assert bad["answer"] == "B" and not good.get("answerNeedsReview")
+    assert any("1 道题的公式待核对" in s for s in job["result"]["importWarnings"])
+
+
+def test_local_text_pdf_mixed_scan_surfaces_affected_page_in_job(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    with pdf.open() as document:
+        page = document.new_page()
+        page.insert_text((32, 60), "1. Which queue should we use when ordering by first arrival time?")
+        page.insert_text((32, 90), "A. first-in first-out  B. last-in first-out")
+        page.insert_text((32, 120), "Answer: A")
+        document.new_page()
+        content = document.tobytes()
+
+    def route(request):
+        body = json.loads(request.content)
+        if body["messages"][0]["content"].startswith("你负责在切题之前"):
+            return model_response('{"toolCalls":[{"name":"organize_questions"}]}')
+        return model_response(serialize([choice(1)]))
+
+    service = AiImportService(tmp_path / "job.sqlite", transport=httpx.MockTransport(route))
+    service.store.save({"provider": "openai", "generator": "api", "baseUrl": "https://model.test/v1",
+                        "model": "mock-model", "apiKey": "fixture"})
+
+    async def import_pdf():
+        job = await service.create_job("mock.pdf", content)
+        if task := service.tasks.get(job["id"]):
+            await task
+        return service.get_job(job["id"])
+
+    job = asyncio.run(import_pdf())
+    assert job["status"] == "complete", job.get("error")
+    assert any("第 2 页" in item and "扫描" in item for item in job["result"]["importWarnings"])

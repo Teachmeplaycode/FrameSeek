@@ -293,7 +293,7 @@ def _read_asset(archive, path, remaining):
     }, len(data)
 
 
-def extract_docx_figures(content):
+def extract_docx_figures(content, *, mark_missing=False):
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             blocks = list(_iter_body_blocks(_document(archive)))
@@ -336,6 +336,8 @@ def extract_docx_figures(content):
                     asset = assets_by_path[path]
                     if not asset:
                         missing += 1
+                        if mark_missing:
+                            fragments.append("【原图未读取】")
                         continue
                     seen += 1
                     ref = f"F{seen:03}"

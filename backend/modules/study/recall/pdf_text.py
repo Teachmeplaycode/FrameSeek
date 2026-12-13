@@ -312,6 +312,14 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
             for span in spans
         ):
             formula = True
+    # MuPDF sometimes emits a superscript as its own line without the span flag.
+    # Flag only a short, smaller index close to a preceding baseline, never splice it in.
+    for base, index in zip(lines, lines[1:]):
+        if (index.size <= base.size * .8 and re.fullmatch(r"[+-]?[0-9a-zA-Z]{1,3}", index.text)
+                and 0 <= index.box[0] - base.box[2] <= base.size
+                and base.size * .25 <= abs(base.baseline - index.baseline) <= base.size * .8):
+            formula = True
+            break
     if formula:
         report.warn("formula", "含上下标或复杂公式，文字层可能丢失二维结构，请对照原页核对。")
     for box, rows in tables:
