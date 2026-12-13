@@ -1,4 +1,4 @@
-import { onUnmounted, watch } from 'vue'
+import { onUnmounted, watch, ref } from 'vue'
 import type { AiImportJob, ImportedText, ParsedQuestion, QuestionOption, StudySet, StudySetAiOrganization } from '../../types'
 import type { useReviewStore } from '../../stores/review'
 import { getStoredStudySet, listStudyAssets, updateOrganizingStudySet, updateCompletedOrganization, updateBankSupplement } from '../db/indexedDb'
@@ -13,7 +13,7 @@ import { buildQuestionsFromImport } from './importedQuestions'
 import { finishDocumentInspection } from './inspectedQuestionBank'
 import { aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
 import { applyAnswerSuggestion, needsAnswerSuggestion, answerSuggestionInput, requestAnswerSuggestions } from './answerSuggestions'
-import { canGenerateQuestionExplanation, questionExplanationInput, requestQuestionExplanations } from './questionExplanation'
+import { applyExplanation, bankPaused, pauseBank, explanationState, canGenerateQuestionExplanation, explanationSummary, fillExplanations, hasFigures } from './questionExplanation'
 
 type ReviewStore = ReturnType<typeof useReviewStore>
 
@@ -59,7 +59,7 @@ function applySuggestion(question: ParsedQuestion, candidate: ParsedQuestion) {
   return true
 }
 
-function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string, string>) {
+export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string, string>, recoveredIds?: string[]) {
   const rows = buildQuestionsFromImport(result)
   const refs = (ids: string[] | undefined) => (ids ?? []).flatMap((id) => {
     const stored = figureIds.get(id)
@@ -82,6 +82,9 @@ function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string,
       const key = explanationQuestionKey(question)
       const candidate = sources.get(key) === question ? candidates.get(key) : null
       if (!candidate || question.ignored) continue
+      if (candidate.type === question.type && candidate.answerLayout && !question.answerLayout) {
+        question.answerLayout = candidate.answerLayout
+      }
       applyQuestionExplanation(question, candidate)
       suggestedCount += Number(applySuggestion(question, candidate))
       for (const field of questionFigureFields) {
@@ -90,6 +93,20 @@ function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string,
           question[field] = [...(question[field] ?? []), id]
           assigned.add(id)
         }
+      }
+    }
+    if (recoveredIds) {
+      // A resumed batch can contain both old rows and omissions. Never replace a user's edited row.
+      const ids = new Set(set.questions.map(q => q.id))
+      const labels = new Set(set.questions.filter(q => q.sourceLabel).map(q => JSON.stringify([q.sourceSection, q.sourceLabel])))
+      for (const q of rows) {
+        const key = explanationQuestionKey(q)
+        const label = JSON.stringify([q.sourceSection, q.sourceLabel])
+        if (ids.has(q.id) || sources.has(key) || candidates.get(key) !== q || (q.sourceLabel && labels.has(label))) continue
+        set.questions.push({ ...q, figureAssetIds: refs(q.figureAssetIds), explanationFigureAssetIds: refs(q.explanationFigureAssetIds) })
+        recoveredIds.push(q.id)
+        ids.add(q.id)
+        labels.add(label)
       }
     }
   }
@@ -139,82 +156,13 @@ async function retryTransport<T>(request: () => Promise<T>, signal: AbortSignal)
   }
 }
 
-function supplementCandidates(set: StudySet) {
-  return {
-    answers: set.questions.filter((question) => needsAnswerSuggestion(question, set.origin)),
-    explanations: set.questions.filter((question) => canGenerateQuestionExplanation(question, set.origin)),
-  }
+const retryBank = ref({ id: '', serial: 0 })
+const controls = new Map<string, AbortController>()
+export function cancelExplanations(id: string) { pauseBank(id, true); controls.get(id)?.abort() }
+export function retryExplanations(id: string) {
+  pauseBank(id, false)
+  retryBank.value = { id, serial: retryBank.value.serial + 1 }
 }
-
-async function collectBatches<T>(
-  questions: ParsedQuestion[], size: number, request: (rows: ParsedQuestion[]) => Promise<Record<string, T>>,
-  signal: AbortSignal, onBatch?: (rows: ParsedQuestion[], result: Record<string, T>) => Promise<void>,
-) {
-  const results: Record<string, T> = Object.create(null)
-  for (let index = 0; index < questions.length; index += size) {
-    try {
-      signal.throwIfAborted()
-      const rows = questions.slice(index, index + size)
-      const result = await request(rows)
-      signal.throwIfAborted()
-      await onBatch?.(rows, result)
-      Object.assign(results, result)
-    } catch {
-      signal.throwIfAborted()
-      return { results, interrupted: true }
-    }
-  }
-  return { results, interrupted: false }
-}
-
-type Supplements = {
-  candidates: ReturnType<typeof supplementCandidates>
-  answers: Awaited<ReturnType<typeof requestAnswerSuggestions>>['suggestions']
-  explanations: Awaited<ReturnType<typeof requestQuestionExplanations>>['explanations']
-  interrupted: boolean
-}
-
-async function collectSupplements(
-  candidates: Supplements['candidates'], signal: AbortSignal,
-  onBatch?: (result: Supplements) => Promise<void>,
-): Promise<Supplements> {
-  const answers = await collectBatches(candidates.answers, 12,
-    async (rows) => (await requestAnswerSuggestions(rows, signal)).suggestions, signal,
-    onBatch && ((rows, results) => onBatch({
-      candidates: { answers: rows, explanations: [] }, answers: results, explanations: {}, interrupted: true,
-    })),
-  )
-  const explanations = await collectBatches(candidates.explanations, 20,
-    async (rows) => (await requestQuestionExplanations(rows, signal)).explanations, signal,
-    onBatch && ((rows, results) => onBatch({
-      candidates: { answers: [], explanations: rows }, answers: {}, explanations: results, interrupted: true,
-    })),
-  )
-  return { candidates, answers: answers.results, explanations: explanations.results, interrupted: answers.interrupted || explanations.interrupted }
-}
-
-function applySupplements(bank: StudySet, result: Supplements) {
-  const answerFingerprints = new Map(result.candidates.answers.map((question) => [question.id, JSON.stringify(answerSuggestionInput(question))]))
-  const explanationFingerprints = new Map(result.candidates.explanations.map((question) => [question.id, JSON.stringify(questionExplanationInput(question))]))
-  let suggestions = 0
-  for (const question of bank.questions) {
-    if (needsAnswerSuggestion(question, bank.origin) &&
-      answerFingerprints.get(question.id) === JSON.stringify(answerSuggestionInput(question))) {
-      suggestions += Number(applyAnswerSuggestion(question, result.answers[question.id]))
-    }
-    if (canGenerateQuestionExplanation(question, bank.origin) &&
-      explanationFingerprints.get(question.id) === JSON.stringify(questionExplanationInput(question))) {
-      const explanation = result.explanations[question.id]
-      if (typeof explanation === 'string' && explanation.trim()) {
-        question.explanation = explanation.trim()
-        question.explanationSource = 'ai'
-      }
-    }
-  }
-  bank.aiSupplemented = !result.interrupted
-  return suggestions
-}
-
 export function useBankOrganization(store: ReviewStore) {
   const abort = new AbortController()
   let running = false
@@ -253,6 +201,14 @@ export function useBankOrganization(store: ReviewStore) {
       if (!original) throw new Error('找不到已保存的源文件')
       const file = new File([original.blob], set.sourceFile, { type: original.mimeType })
       let jobId = state.jobId
+      if (jobId && state.resumeFromFile) {
+        const body = new FormData()
+        body.append('file', file)
+        await aiRequest<AiImportJob>(`/imports/${encodeURIComponent(jobId)}/resume`, {
+          method: 'POST', body, signal: abort.signal,
+        })
+        await update({ ...state, resumeFromFile: false, stage: '正在恢复未完成的批次' })
+      }
       if (!jobId) {
         await update({ ...state, status: 'processing', stage: '正在提交原文件' })
         const job = await retryTransport(
@@ -268,6 +224,7 @@ export function useBankOrganization(store: ReviewStore) {
         ...state, status: 'processing',
         stage: job.typeReview?.total ? `${job.stage} ${job.typeReview.reviewed}/${job.typeReview.total} 题` : job.stage,
         completedBatches: job.completedBatches, totalBatches: job.totalBatches,
+        incompleteBatches: job.incompleteBatches, resumeFromFile: job.canResume,
       })
       const activeJobId = jobId
       const response = await retryTransport(() => waitForAiImport(activeJobId, progress, abort.signal), abort.signal)
@@ -276,30 +233,13 @@ export function useBankOrganization(store: ReviewStore) {
       const figures = await prepareQuestionFigureAssets(set, result, assets)
       const warnings = (result.importWarnings ?? []).filter((notice) => set.inspectedDocument || /批未完整整理|缺少可用题目字段/.test(notice))
       if (result.typeReview?.interrupted) warnings.push(`题型复核检查了 ${result.typeReview.reviewed}/${result.typeReview.total} 题后中断。`)
-      if (set.inspectedDocument) {
-        const saved = await updateOrganizingStudySet(id, requestId, (bank) => {
-          const suggestedCount = mergeResult(bank, result, figures.byId)
-          bank.importWarnings = result.importWarnings
-          bank.aiOrganization = {
-            requestId, jobId, status: 'complete', explanationsMerged: true, suggestedCount,
-            warning: warnings.join(' ') || undefined,
-          }
-        }, figures.assets)
-        if (saved) publish(saved)
-        return
-      }
-      const preview = await getStoredStudySet(id)
-      if (!preview || preview.aiOrganization?.requestId !== requestId) return
-      mergeResult(preview, result, figures.byId)
-      const candidates = supplementCandidates(preview)
-      if (candidates.answers.length || candidates.explanations.length) {
-        await update({ ...state, stage: 'AI 正在补全缺失答案与解析' })
-      }
-      const supplemental = await collectSupplements(candidates, abort.signal)
       const saved = await updateOrganizingStudySet(id, requestId, (bank) => {
-        const suggestedCount = mergeResult(bank, result, figures.byId) + applySupplements(bank, supplemental)
+        const recoveredIds: string[] = []
+        const suggestedCount = mergeResult(bank, result, figures.byId, bank.questions.length && set.inspectedDocument ? recoveredIds : undefined)
+        bank.importWarnings = result.importWarnings
         bank.aiOrganization = {
-          requestId, jobId, status: 'complete', explanationsMerged: true, suggestedCount,
+          requestId, jobId, status: 'complete', explanationsMerged: true, suggestedCount, recoveredIds,
+          incompleteBatches: state.incompleteBatches, resumeFromFile: state.resumeFromFile,
           warning: warnings.join(' ') || undefined,
         }
       }, figures.assets)
@@ -310,32 +250,73 @@ export function useBankOrganization(store: ReviewStore) {
         ...state, status: 'failed',
         error: error instanceof Error ? error.message : 'AI 整理暂时失败',
         retrySameRequest: isRetryableOrganizationTransport(error),
+        resumeFromFile: Boolean(error && typeof error === 'object' && 'canResume' in error && error.canResume),
       })
     }
   }
 
-  async function supplementSavedBank(id: string) {
+  const scheduled = new Set<string>()
+  const attempted = new Set<string>()
+  async function supplementSavedBank(id: string, reset: boolean) {
     let set = await getStoredStudySet(id)
-    if (!set || set.aiReviewDisabled || set.aiSupplemented || pending(set.aiOrganization)) return
+    if (!set || set.aiReviewDisabled || bankPaused(id) || pending(set.aiOrganization)) return
+    const controller = new AbortController()
+    const signal = AbortSignal.any([abort.signal, controller.signal])
+    controls.set(id, controller)
     store.answerBackfillBankId = id
+    const urls: Record<string, string> = {}
     try {
       const cached = await recoverBankExplanations(set).catch(() => undefined)
       if (cached) {
         publish(cached, true)
         set = cached
       }
-      const persist = async (supplemental: Supplements) => {
-        const saved = await updateBankSupplement(id, (bank) => {
-          const suggestions = applySupplements(bank, supplemental)
-          if (bank.aiOrganization && suggestions) {
-            bank.aiOrganization.suggestedCount = (bank.aiOrganization.suggestedCount ?? 0) + suggestions
+      if (reset) {
+        const saved = await updateBankSupplement(id, bank => {
+          for (const q of bank.questions) if (q.explanationTask?.status === 'retry') delete q.explanationTask
+          bank.aiSupplemented = false
+        })
+        if (saved) set = saved
+      }
+      const answers = set.questions.filter(q => needsAnswerSuggestion(q, set?.origin))
+      for (let i = 0; i < answers.length; i += 12) {
+        signal.throwIfAborted()
+        const batch = answers.slice(i, i + 12)
+        const fingerprints = new Map(batch.map(q => [q.id, JSON.stringify(answerSuggestionInput(q))]))
+        const result = await requestAnswerSuggestions(batch, signal).catch(() => undefined)
+        signal.throwIfAborted()
+        if (!result) break
+        const saved = await updateBankSupplement(id, bank => {
+          let count = 0
+          for (const q of bank.questions) {
+            if (fingerprints.get(q.id) === JSON.stringify(answerSuggestionInput(q)) && needsAnswerSuggestion(q, bank.origin)) {
+              count += Number(applyAnswerSuggestion(q, result.suggestions[q.id]))
+            }
           }
+          if (bank.aiOrganization) bank.aiOrganization.suggestedCount = (bank.aiOrganization.suggestedCount ?? 0) + count
         })
         if (saved) publish(saved, true)
       }
-      const supplemental = await collectSupplements(supplementCandidates(set), abort.signal, persist)
-      await persist(supplemental)
+      if (set.questions.some(q => hasFigures(q) && canGenerateQuestionExplanation(q, set?.origin))) {
+        for (const asset of await listStudyAssets(id)) {
+          if (asset.id !== set.sourceAssetId && asset.mimeType.startsWith('image/')) urls[asset.id] = URL.createObjectURL(asset.blob)
+        }
+      }
+      await fillExplanations(set, urls, signal, () => store.currentSet?.id === id
+        ? store.quizQuestions[store.activeQuestionIndex]?.id : undefined, async items => {
+        const saved = await updateBankSupplement(id, bank => {
+          for (const q of bank.questions) {
+            const result = items.get(q.id)
+            if (result) applyExplanation(q, result, bank.origin)
+          }
+          const summary = explanationSummary(bank)
+          bank.aiSupplemented = summary.done === summary.total && !bank.questions.some(q => needsAnswerSuggestion(q, bank.origin))
+        })
+        if (saved) publish(saved, true)
+      }, () => getStoredStudySet(id))
     } finally {
+      Object.values(urls).forEach(url => URL.revokeObjectURL(url))
+      controls.delete(id)
       store.answerBackfillBankId = ''
     }
   }
@@ -346,26 +327,35 @@ export function useBankOrganization(store: ReviewStore) {
       pending(set.aiOrganization) && set.aiOrganization && !unavailable.has(set.aiOrganization.requestId),
     )
     const current = store.currentSet
-    const oldBank = current && current.id === store.loadedStudySetId && !current.aiReviewDisabled &&
-      !current.aiSupplemented && !pending(current.aiOrganization) && !unavailable.has(current.id) &&
-      (current.origin === 'questions' || (current.sourceAssetId && /\.docx$/i.test(current.sourceFile))) &&
-      current.questions.some((question) =>
-        needsAnswerSuggestion(question, current.origin) || canGenerateQuestionExplanation(question, current.origin),
-      ) ? current : undefined
-    const target = request ?? oldBank
+    const eligible = (set: StudySet) => !set.aiReviewDisabled && !bankPaused(set.id) && !attempted.has(set.id) &&
+      (!set.aiOrganization || set.aiOrganization.status === 'complete') &&
+      (retryBank.value.id === set.id || set.origin === 'questions' || (set.sourceAssetId && /\.docx$/i.test(set.sourceFile))) &&
+      set.questions.some(q => needsAnswerSuggestion(q, set.origin) || (!q.ignored && explanationState(q, set.origin).status !== 'complete'))
+    const active = current && current.id === store.loadedStudySetId && eligible(current) ? current : undefined
+    const target = request ?? active ?? store.recentSets.find(set => scheduled.has(set.id) && eligible(set))
     if (!target) return
     const { id } = target
     const requestId = request?.aiOrganization?.requestId
     const operationId = requestId ?? id
+    const reset = retryBank.value.id === id && !requestId
+    if (!requestId) {
+      attempted.add(id)
+      scheduled.delete(id)
+      if (reset) retryBank.value.id = ''
+    }
     running = true
     try {
-      const work = () => requestId ? organize(id, requestId) : supplementSavedBank(id)
+      const work = () => requestId ? organize(id, requestId) : supplementSavedBank(id, reset)
       if (navigator.locks) {
         await navigator.locks.request(`recall-organize-${id}`, { signal: abort.signal }, work)
       } else await work()
       // Another tab may have finished while this one waited for the lock.
       const saved = await getStoredStudySet(id)
-      if (saved && !pending(saved.aiOrganization)) publish(saved)
+      if (saved && !pending(saved.aiOrganization)) publish(saved, !requestId)
+      if (requestId && saved?.aiOrganization?.status === 'complete') {
+        attempted.delete(id)
+        scheduled.add(id)
+      }
       if (!saved || pending(saved.aiOrganization) || (!requestId && !saved.aiSupplemented)) unavailable.add(operationId)
     } catch {
       unavailable.add(operationId)
@@ -375,6 +365,11 @@ export function useBankOrganization(store: ReviewStore) {
     }
   }
 
+  watch(retryBank, ({ id }) => {
+    attempted.delete(id)
+    scheduled.add(id)
+    void run()
+  })
   watch(() => [store.importing, store.recentSets, store.loadedStudySetId], () => void run(), { flush: 'post', immediate: true })
   onUnmounted(() => abort.abort())
 }

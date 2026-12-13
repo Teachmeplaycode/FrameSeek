@@ -138,6 +138,10 @@ def test_short_video_falls_back_to_sequential_without_swarm_overhead(tmp_path: P
 def test_swarm_parallel_workers_board_anchors_dedup_and_pixel_isolation(tmp_path: Path, monkeypatch):
     monkeypatch.setenv("AGENT_MODE", "swarm")
     monkeypatch.setenv("SWARM_SHARDS", "2")
+    # This rendezvous requires two workers on the injected transport, even on a serial host.
+    monkeypatch.setenv("SWARM_CONCURRENCY", "2")
+    monkeypatch.setenv("SWARM_MIN_DURATION", "90")
+    monkeypatch.delenv("SWARM_WORKER_MODEL", raising=False)
     monkeypatch.setenv("ACTIVE_STREAM_COT", "on")
     job = make_long_job(tmp_path, duration=240.0, n_slots=24)
 
@@ -170,12 +174,14 @@ def test_swarm_parallel_workers_board_anchors_dedup_and_pixel_isolation(tmp_path
             if not has_tool_reply:
                 in_flight += 1
                 max_in_flight = max(max_in_flight, in_flight)
-                if first:
-                    await asyncio.wait_for(second_started.wait(), timeout=5)
-                else:
-                    second_started.set()
-                    await asyncio.wait_for(anchor_posted.wait(), timeout=5)
-                in_flight -= 1
+                try:
+                    if first:
+                        await asyncio.wait_for(second_started.wait(), timeout=5)
+                    else:
+                        second_started.set()
+                        await asyncio.wait_for(anchor_posted.wait(), timeout=5)
+                finally:
+                    in_flight -= 1
             elif first:
                 anchor_posted.set()
 

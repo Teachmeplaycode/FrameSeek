@@ -1,7 +1,7 @@
 import { recallApiUrl } from '../recallApi'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { bindDocxFigures, extractDocxFigures } from './docxFigures'
-import { buildQuestionsFromImport } from './importedQuestions'
+import { parseImportedQuestions } from './importedQuestions'
 import { applyDocumentTextEdits } from './documentTextEdits'
 
 const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
@@ -21,7 +21,8 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (extension === 'docx') {
-    const arrayBuffer = await file.arrayBuffer()
+    const { convertDocxMath } = await import('./docxMath')
+    const arrayBuffer = await convertDocxMath(await file.arrayBuffer())
     const rawText = await extractDocxRawTextPreservingBlanks(arrayBuffer)
     const original = normalizeText(rawText)
     const { text, unmatched } = options.documentEdits?.length
@@ -39,7 +40,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
       const { html, figureAssets, unreadable } = await extractDocxFigures(arrayBuffer, signal)
       const importWarnings = unreadable ? [`${unreadable} 张 Word 内嵌图片无法读取或超过导入容量。`] : []
       if (figureAssets.length) {
-        const bindings = bindDocxFigures(html, figureAssets, buildQuestionsFromImport(imported))
+        const bindings = bindDocxFigures(html, figureAssets, parseImportedQuestions(imported))
         if (bindings.unassignedFigureAssetIds.length) {
           importWarnings.push(`${bindings.unassignedFigureAssetIds.length} 张原图无法可靠定位到题目，原图仍随题库保存。`)
         }

@@ -1,4 +1,5 @@
 import type {
+  AnswerWorkspace,
   Attempt,
   GradedQuestion,
   AiImportJob,
@@ -46,6 +47,7 @@ export type ReviewState = {
   quizQuestions: QuizQuestion[]
   activeQuestionIndex: number
   answers: Record<string, string | string[]>
+  answerWorkspaces: Record<string, AnswerWorkspace>
   instantChecks: Record<string, GradedQuestion>
   checkingQuestions: Record<string, boolean>
   prefetchedReviews: Record<string, { signature: string; review: LanguageReview }>
@@ -116,6 +118,7 @@ export function createReviewState(): ReviewState {
     quizQuestions: [],
     activeQuestionIndex: 0,
     answers: {},
+    answerWorkspaces: {},
     instantChecks: {},
     checkingQuestions: {},
     prefetchedReviews: {},

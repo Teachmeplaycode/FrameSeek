@@ -8,13 +8,15 @@
   "private": true,
   "scripts": {
     "dev": "electron .",
-    "test": "node --test test/runtime.test.mjs",
+    "test": "node --test test/runtime.test.mjs test/bank-parser.test.mjs",
     "icons": "node scripts/generate-icons.mjs",
     "prepare:alcedo": "node scripts/prepare-alcedo.mjs",
     "prepare:web": "npm --prefix ../front run build",
-    "pack": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --dir",
-    "dist:mac": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --mac dmg zip",
-    "dist:win": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --win nsis zip"
+    "prepare:bank-parser": "node scripts/prepare-bank-parser.mjs",
+    "prepare:resources": "npm run icons && npm run prepare:alcedo && npm run prepare:web && npm run prepare:bank-parser",
+    "pack": "npm run prepare:resources && electron-builder --dir",
+    "dist:mac": "npm run prepare:resources && electron-builder --mac dmg zip",
+    "dist:win": "npm run prepare:resources && electron-builder --win nsis zip"
   },
   "devDependencies": {
     "electron": "^35.1.5",
@@ -42,7 +44,8 @@
         "to": "bin",
         "filter": [
           "alcedo",
-          "alcedo.exe"
+          "alcedo.exe",
+          "bank-parser.mjs"
         ]
       },
       {

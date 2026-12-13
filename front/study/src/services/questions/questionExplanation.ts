@@ -2,6 +2,7 @@ import type { ParsedQuestion } from '../../types'
 import { normalizeAnswer } from '../grading/normalize'
 import { canConfirmQuestionAnswer } from './questionTypes'
 import { isChoiceQuestion } from './visualQuestion'
+import { orderedChoice } from './orderedChoice'
 
 export const normalizeQuestionText = (text: string) => text.normalize('NFKC').replace(/\s+/g, ' ').trim()
 
@@ -18,12 +19,17 @@ function optionSignature(question: ParsedQuestion) {
 
 function answerKey(question: ParsedQuestion) {
   if (!isChoiceQuestion(question)) return normalizeQuestionText(question.answer)
+  const ordered = orderedChoice(question)
+  if (ordered?.labels) return 'ordered:' + ordered.labels.join('')
   return [...new Set(normalizeAnswer(question.answer).toUpperCase())].sort().join('')
 }
 
 /** Only adopt an explanation for the same question, evidence, and answer. */
 export function applyQuestionExplanation(question: ParsedQuestion, candidate: ParsedQuestion) {
   const explanation = candidate.explanation?.trim()
+  if (question.explanationEdited || (candidate.explanationSource === 'ai' && (
+    JSON.stringify(question.figureAssetIds ?? []) !== JSON.stringify(candidate.figureAssetIds ?? []) ||
+    JSON.stringify(question.visual) !== JSON.stringify(candidate.visual)))) return false
   if (!explanation || question.explanation?.trim() || question.ignored || candidate.ignored ||
     question.answerNeedsReview || question.optionNeedsReview || candidate.answerNeedsReview || candidate.optionNeedsReview ||
     explanationQuestionKey(question) !== explanationQuestionKey(candidate) ||

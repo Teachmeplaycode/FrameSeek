@@ -1,3 +1,4 @@
+import { withoutFencedCode, protectFences } from './markdownFences'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
@@ -57,10 +58,48 @@ function isSpecializedType(type: QuestionType | undefined): boolean {
 }
 
 export function hasAnnotatedSections(text: string): boolean {
-  return text.split('\n').some((line) => annotatedQuestionSection(line))
+  return withoutFencedCode(text).split('\n').some((line) => annotatedQuestionSection(line))
+}
+
+export type FenceCheck = (line: string) => boolean
+
+export function parseWithFences(input: string, parse: (text: string, isFence: FenceCheck) => ParsedQuestion[]): ParsedQuestion[] {
+  const source = protectFences(input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))
+  const questions = parse(source.text, source.isFence)
+  if (!source.hasFences) return questions
+  const { restore } = source
+  return questions.map(question => ({
+    ...question, stem: restore(question.stem), answer: restore(question.answer), raw: restore(question.raw),
+    ...(question.explanation && { explanation: restore(question.explanation) }),
+    ...(question.passage && { passage: restore(question.passage) }),
+    ...(question.blankAnswers && { blankAnswers: question.blankAnswers.map(group => group.map(restore)) }),
+    options: question.options.map(option => ({ ...option, text: restore(option.text) })),
+  }))
 }
 
 export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
+  return parseWithFences(text, parseAnnotatedLines)
+}
+
+/** A wrapped numbered key must continue the exact slot order printed in the prompt. */
+function continuesBlankKey(block: Block, lines: string[], at: number) {
+  const line = lines[at]
+  if (!/^\s*[②-⑳]\s*\S/.test(line) || /_{2,}|＿{2,}|[（(]\s*[）)]/.test(line)) return false
+  let following = at + 1
+  while (following < lines.length && !lines[following].trim()) following++
+  if (annotatedAnswerMarker.test(lines[following] ?? '')) return false
+
+  const marker = block.lines.findIndex(item => annotatedAnswerMarker.test(item))
+  if (marker <= 0) return false
+  const slots = block.lines.slice(0, marker).join('\n').match(/[①-⑳]/g) ?? []
+  if (slots.length < 2 || !slots.every((label, i) => label.charCodeAt(0) === '①'.charCodeAt(0) + i)) return false
+  const key = [block.lines[marker].match(annotatedAnswerMarker)?.[1], ...block.lines.slice(marker + 1), line].join('\n').trim()
+  const keys = key.match(/[①-⑳]/g) ?? []
+  return key.startsWith('①') && keys.length <= slots.length && keys.every((label, i) => slots[i] === label) &&
+    key.split(/[①-⑳]/).slice(1).every(part => part.trim())
+}
+
+export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQuestion[] {
   const blocks: Block[] = []
   let current: Block | undefined
   let hint: QuestionType | undefined
@@ -69,7 +108,8 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
   let number = 0
   let answerState: 'none' | 'bare' | 'present' = 'none'
 
-  for (const line of text.split('\n')) {
+  const lines = text.split('\n')
+  for (const [at, line] of lines.entries()) {
     const section = annotatedQuestionSection(line)
     if (section || annotatedChapterHeading.test(line)) {
       if (current) blocks.push(current)
@@ -89,7 +129,7 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
       answerState = 'none'
       continue
     }
-    if (!line.trim()) {
+    if (!line.trim() || isFence(line)) {
       if (current) current.lines.push(line)
       else if (passage.length) passage.push(line)
       continue
@@ -107,9 +147,10 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
       }
     }
     const detachedChoiceKey = hint === 'choice' && answerState === 'bare'
-      && /^(?:[A-H](?:[\s、,，]*[A-H])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
+      && /^(?:[A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
     const nextUnnumbered = answerState !== 'none' && ['choice', 'blank', 'true_false'].includes(hint ?? '')
       && !answerMarker && !detachedChoiceKey
+      && !(hint === 'blank' && current && answerState === 'present' && continuesBlankKey(current, lines, at))
     if (numbered || nextUnnumbered || (!current && hint)) {
       if (current) blocks.push(current)
       number = numberedMatch ? Number(numberedMatch[1]) : number + 1
@@ -126,12 +167,12 @@ export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
     || (!block.hint && specializedPromptType(block.lines[0] ?? ''))
     || block.lines.some((line) => annotatedAnswerMarker.test(line))
     || (block.sourceSection && numberedMarker.test(block.lines[0] ?? ''))
-    || hasNumberedChoiceOptions(block)).map(parseBlock)
+    || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isFence))
 }
 
 function parseOptions(lines: string[]) {
-  const matched = Array.from(lines.join('\n').matchAll(/(?:^|\n|(?<=[^A-Za-z]))([A-H])\s*[.．、]\s*([\s\S]*?)(?=\s*[A-H]\s*[.．、]|$)/g))
-    .map((match) => ({ label: match[1], text: match[2].trim() }))
+  const matched = Array.from(lines.join('\n').matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-HＡ-Ｈ]\s*[.．、]|$)/g))
+    .map((match) => ({ label: match[1].normalize('NFKC'), text: match[2].trim() }))
   return splitGluedChoiceOptions(matched)
 }
 
@@ -172,7 +213,7 @@ function implicitNumericAnswerIndex(block: Block): number {
     ? answers[0].index : -1
 }
 
-function parseBlock(block: Block, index: number): ParsedQuestion {
+function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQuestion {
   const markerIndex = block.lines.findIndex((line) => annotatedAnswerMarker.test(line))
   const implicitAnswerIndex = markerIndex < 0 ? implicitNumericAnswerIndex(block) : -1
   const inferredType = implicitAnswerIndex >= 0 ? 'calculation' : specializedPromptType(block.lines[0] ?? '')
@@ -185,8 +226,9 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
   const firstLine = before.shift() ?? ''
   const firstRaw = firstLine.match(numberedMarker)?.[2] ?? firstLine
   const first = firstRaw.replace(/^\s+/, '').replace(/(?<=\S)[ \t]$/, '')
-  const letteredOptions = parseOptions(before)
-  const numericOptions = typeHint === 'choice' && !letteredOptions.length ? parseNumericOptions(before) : []
+  const optionLines = before.filter(line => !isFence(line))
+  const letteredOptions = parseOptions(optionLines)
+  const numericOptions = typeHint === 'choice' && !letteredOptions.length ? parseNumericOptions(optionLines) : []
   const detectedOptions = numericOptions.length ? numericOptions : letteredOptions
   const answerTail = block.lines.slice(markerIndex + 1, analysisIndex > markerIndex ? analysisIndex : undefined)
   const rawAnswer = implicitAnswerIndex >= 0
@@ -200,11 +242,11 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
   if (choice || type === 'true_false') {
     const token = rawAnswer.match(numericOptions.length
       ? /^([（(][1-8][）)](?:[\s、,，]+[（(][1-8][）)])*)/
-      : choice ? /^([A-H](?:[\s、,，]*[A-H])*)/i : /^([√×对错])/)
+      : choice ? /^([A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*)/i : /^([√×对错])/)
     if (token) {
       const normalized = numericOptions.length
         ? [...token[1].matchAll(/[（(]([1-8])[）)]/g)].map((match) => numericOptions[Number(match[1]) - 1]?.label)
-        : [token[1].replace(/[\s、,，]/g, '').toUpperCase().replace('对', '√').replace('错', '×')]
+        : [token[1].normalize('NFKC').replace(/[\s、,，]/g, '').toUpperCase().replace('对', '√').replace('错', '×')]
       if (normalized.length && normalized.every(Boolean)) {
         answer = normalized.join('')
         explanation = rawAnswer.slice(token[0].length).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
@@ -222,7 +264,7 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
       explanation = rawAnswer.slice(split).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
     }
   }
-  const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-H]\s*[.．、]/
+  const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-HＡ-Ｈ]\s*[.．、]/
   const questionText = [first, ...(options.length ? before.filter((line) => !optionPrefix.test(line)) : before)].join('\n').replace(/^\s+/, '')
   const rawStem = [block.passage, questionText].filter(Boolean).join('\n\n')
   const stem = type === 'blank' ? normalizeBlankStem(rawStem, answer) : rawStem.trim()
@@ -241,6 +283,7 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
     sourceLabel: `${block.sourceSection === '应用题' ? block.sourceSection : labels[type]} ${block.number}`,
     ...(block.sourceSection ? { sourceSection: block.sourceSection } : {}),
     answerSource: answer ? 'source' : 'missing', raw: block.lines.join('\n'), confidence: answer ? 0.95 : 0.5,
+    ...(choice && markerIndex >= 0 && !answer.trim() && hasCompleteChoiceOptions(options) ? { answerNeedsReview: true } : {}),
     warnings: answer ? [] : ['未识别到标准答案'], enabled: true,
   }
 }

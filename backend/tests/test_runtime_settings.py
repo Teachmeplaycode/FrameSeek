@@ -7,7 +7,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import settings, spend
+from modules import blender, recipe_revise, settings, spend
 from modules.agent import run
 from modules.factcheck import extract
 from modules.transcript import asr, paraformer
@@ -24,6 +24,7 @@ def layers(tmp_path, monkeypatch):
 
 
 @pytest.mark.parametrize(("name", "read", "values", "expected"), [
+    ("BLENDER_BRIDGE_PORT", blender.port, ("9878", "9879", "9880"), (9878, 9879, 9880)),
     ("LLM_MAX_IMAGES", run.max_images, ("4", "8", "12"), (4, 8, 12)),
     ("LLM_MAX_OUTPUT", run.max_output, ("2048", "4096", "6144"), (2048, 4096, 6144)),
     ("LLM_MAX_OUTPUT", extract.output_limit, ("2048", "4096", "6144"), (2048, 4096, 6144)),
@@ -48,6 +49,40 @@ def test_runtime_precedence(layers, monkeypatch, name, read, values, expected):
     assert read() == expected[1]
     monkeypatch.setenv(name, values[2])
     assert read() == expected[2]
+
+
+def test_blender_port_defaults_match_the_addon(layers, monkeypatch):
+    monkeypatch.delenv("BLENDER_BRIDGE_PORT", raising=False)
+    assert settings.SETTINGS_FIELDS["BLENDER_BRIDGE_PORT"]["default"] == "9877"
+    assert blender.port() == 9877
+    for value in ("", "invalid", "-1", "65536"):
+        settings.write_local({"BLENDER_BRIDGE_PORT": value})
+        assert blender.port() == 9877
+
+
+@pytest.mark.parametrize(("recipe_mode", "main_mode", "expected"), [
+    ("auto", "auto", "disabled"),
+    ("on", "auto", "enabled"),
+    ("1", "auto", "enabled"),
+    ("off", "auto", "disabled"),
+    ("off", "on", "disabled"),
+    ("on", "off", "enabled"),
+    ("auto", "on", "enabled"),
+    ("on", "unsupported", None),
+])
+def test_recipe_thinking_applies_to_the_revision_request(layers, monkeypatch, recipe_mode, main_mode, expected):
+    for key in ("RECIPE_THINKING", "RECIPE_MODEL", "LLM_THINKING"):
+        monkeypatch.delenv(key, raising=False)
+    monkeypatch.setenv("LLM_PRESET", "deepseek")
+    monkeypatch.setenv("LLM_API_KEY", "fixture")
+    settings.write_local({"RECIPE_THINKING": recipe_mode, "LLM_THINKING": main_mode, "RECIPE_MODEL": "revision"})
+    client = recipe_revise.model_client()
+    try:
+        body = client.body([], max_tokens=64)
+        assert body["model"] == "revision"
+        assert body.get("thinking") == ({"type": expected} if expected else None)
+    finally:
+        asyncio.run(client.aclose())
 
 
 @pytest.mark.parametrize(("name", "read", "default", "minimum"), [
@@ -186,7 +221,6 @@ PROCESS_ONLY = {
     "APP_VERSION": "Version stamped by the image build.",
     "ARCHIVE_DIR": "Operator-selected archive mount and readiness path.",
     "BIND_PLATFORMS": "Member binding policy.",
-    "BLENDER_BRIDGE_PORT": "Port must agree with the local Blender bridge.",
     "GONGJING_CONFIG_DIR": "Config directory resolved at startup (e.g. packaged desktop app userData).",
     "GONGJING_DATA_DIR": "Storage path resolved at startup.",
     "KEEP_UPLOADS": "Upload retention policy resolved at startup.",
@@ -203,6 +237,13 @@ PROCESS_ONLY = {
     "PUBLIC_URL": "Canonical public URL and OAuth redirect origin.",
     "SAMPLE_SESSIONS": "Operator-selected public sample sessions.",
     "VISITOR_SECRET": "Signing secret for public visitor sessions.",
+}
+# The CLI must find Electron's userData directory and port before it has a settings file.
+# Permit these host hints only in the desktop discovery module.
+DESKTOP_PROCESS_ONLY = {
+    "APPDATA": "Windows roaming application data root.",
+    "XDG_CONFIG_HOME": "Linux user configuration root.",
+    "FRAMESEEK_PORT": "Desktop process port, overridden by an explicit CLI --port.",
 }
 # Bundled Recall keeps private settings in its own SQLite database, independent
 # of FrameSeek's layers. These are narrowly scoped process defaults for Recall.
@@ -243,6 +284,9 @@ def test_direct_environment_reads_are_explicitly_allowed():
                 continue
             if isinstance(key, ast.Constant) and key.value in PROCESS_ONLY:
                 continue
+            if (relative == "modules/agent_runtime/desktop.py" and isinstance(key, ast.Constant)
+                    and key.value in DESKTOP_PROCESS_ONLY):
+                continue
             if (relative.startswith("modules/study/recall/") and isinstance(key, ast.Constant)
                     and key.value in RECALL_PROCESS_ONLY):
                 continue
@@ -250,3 +294,23 @@ def test_direct_environment_reads_are_explicitly_allowed():
                 continue
             unexpected.append(f"{relative}:{node.lineno}: {ast.unparse(node)}")
     assert not unexpected, "Use layered settings or document a process-only exception:\n" + "\n".join(unexpected)
+
+
+@pytest.mark.parametrize(("platform", "variable"), [("win32", "APPDATA"), ("linux", "XDG_CONFIG_HOME")])
+def test_desktop_discovery_uses_the_platform_config_root(tmp_path, monkeypatch, platform, variable):
+    from modules.agent_runtime import desktop
+
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform=platform))
+    root = tmp_path / "profile"
+    monkeypatch.setenv(variable, str(root))
+    profile = root / "帧寻 FrameSeek"
+    assert desktop.desktop_dir() == profile
+    assert not root.exists()
+
+    profile.mkdir(parents=True)
+    (profile / "desktop-config.json").write_text('{"preferredPort":41912}', encoding="utf-8")
+    monkeypatch.delenv("FRAMESEEK_PORT", raising=False)
+    assert desktop.port_for(None, None) == (41912, "desktop")
+    monkeypatch.setenv("FRAMESEEK_PORT", "43811")
+    assert desktop.port_for(None, None) == (43811, "environment")
+    assert desktop.port_for("42513", None) == (42513, "argument")

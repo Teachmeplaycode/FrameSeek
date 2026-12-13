@@ -4,6 +4,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest'
 import { useReviewStore } from '../stores/review'
 import type { QuizQuestion } from '../types'
 import QuizCard from './QuizCard.vue'
+import QuizSlide from '../slides/QuizSlide.vue'
 
 const passage = 'The train had already left by the time she arrived.'
 
@@ -25,14 +26,61 @@ function mountQuiz(question: QuizQuestion, value: string | string[] = '', enable
 
 afterEach(() => vi.unstubAllGlobals())
 
+it.each(['instant', 'submit'] as const)('does not grade or advance after only one ordered slot in %s mode', async mode => {
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const q: QuizQuestion = { ...openQuestion('reading', [{ label: 'A', text: '圆' }, { label: 'B', text: '方' }]),
+    type: 'choice', sourceType: 'choice', stem: '先 ① ，后 ② 。', answer: '①B ②A', explanation: '逐空判断' }
+  store.quizQuestions = [q, { ...q, id: 'q2' }]
+  store.uiPrefs.autoAdvance = true
+  store.uiPrefs.gradingMode = mode
+  vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+  vi.useFakeTimers()
+  try {
+    await wrapper.findAll('.choice-grid button')[1].trigger('click')
+    await vi.advanceTimersByTimeAsync(500)
+    expect(store.activeQuestionIndex).toBe(0)
+    expect(store.answeredCount).toBe(0)
+    expect(store.instantChecks.q1).toBeUndefined()
+    expect(wrapper.find('.instant-check-bar').exists()).toBe(false)
+    await wrapper.findAll('.choice-grid button')[2].trigger('click')
+    expect(store.answeredCount).toBe(1)
+    expect(wrapper.find('.instant-check-bar').exists()).toBe(mode === 'instant')
+  } finally {
+    wrapper.unmount()
+    vi.useRealTimers()
+  }
+})
+
+it('keeps one independent choice per numbered slot even when the second is answered first', async () => {
+  const options = [...'ABCD'].map(label => ({ label, text: '图形' + label }))
+  const { wrapper } = mountQuiz({ ...openQuestion('reading', options), type: 'choice', sourceType: 'choice',
+    stem: '先选 ① ，再选 ② 。', answer: '①D ②B' })
+  const grids = wrapper.findAll('.choice-grid')
+  expect(grids.map(grid => grid.attributes('aria-label'))).toEqual(['第 1 空', '第 2 空'])
+  expect(grids.map(grid => grid.findAll('button').length)).toEqual([4, 4])
+  expect(wrapper.text()).not.toContain('①D')
+  await grids[1].findAll('button')[1].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['', 'B']])
+  await wrapper.setProps({ value: ['', 'B'] })
+  await grids[0].findAll('button')[3].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['D', 'B']])
+  await wrapper.setProps({ value: ['D', 'B'] })
+  expect(grids.map(grid => grid.get('[aria-pressed="true"] span').text())).toEqual(['D', 'B'])
+  await grids[1].findAll('button')[3].trigger('click')
+  expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', ['D', 'D']])
+  wrapper.unmount()
+})
+
 describe('open-language answer assistance', () => {
   it('honors the switch and skips reading questions with answer choices', async () => {
     const { wrapper, store } = mountQuiz(openQuestion('translation'), '', false)
     expect(wrapper.find('.answer-assist').exists()).toBe(false)
     store.assist.enabled = true
     await flushPromises()
-    expect(wrapper.get('.answer-assist').text()).toContain('给个提示')
-    expect(wrapper.get('.answer-assist').text()).not.toContain('续写一句')
+    expect(wrapper.find('.answer-assist [aria-label="给个提示"]').exists()).toBe(true)
+    expect(wrapper.find('.answer-assist [aria-label="续写一句"]').exists()).toBe(false)
     await wrapper.setProps({ question: openQuestion('reading', [{ label: 'A', text: 'First' }, { label: 'B', text: 'Second' }]) })
     expect(wrapper.find('.answer-assist').exists()).toBe(false)
     wrapper.unmount()
@@ -42,7 +90,7 @@ describe('open-language answer assistance', () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ text: '先回看转折处。' }))
     vi.stubGlobal('fetch', request)
     const { wrapper, store } = mountQuiz(openQuestion('reading'))
-    await wrapper.get('.answer-assist footer button').trigger('click')
+    await wrapper.get('.answer-assist [aria-label="给个提示"]').trigger('click')
     await flushPromises()
     const [url, init] = request.mock.calls[0]
     expect(url).toBe('/api/assist/hint')
@@ -55,7 +103,7 @@ describe('open-language answer assistance', () => {
   it('accepts a writing continuation with Tab and preserves the word boundary', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ text: 'in this context' })))
     const { wrapper, store } = mountQuiz(openQuestion('writing'), 'We can cooperate')
-    await wrapper.get('.answer-assist footer button:nth-child(2)').trigger('click')
+    await wrapper.get('.answer-assist [aria-label="续写一句"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('.assist-ghost').text()).toContain('in this context')
     await wrapper.get('textarea').trigger('keydown', { key: 'Tab', shiftKey: true })
@@ -148,5 +196,63 @@ describe('image question answers', () => {
     expect(inputs).toHaveLength(6)
     expect(wrapper.find('h2').text().match(/_{2,}/g)).toHaveLength(6)
     wrapper.unmount()
+  })
+})
+
+describe('answer and scratch tabs', () => {
+  it('keeps inline passage blanks on the answer tab and read-only context on the scratch tab', async () => {
+    const q: QuizQuestion = { ...openQuestion('writing'), type: 'passage_cloze', sourceType: 'passage_cloze',
+      stem: 'A ____ day.', blankAnswers: [['sunny']] }
+    const { wrapper, store } = mountQuiz(q, ['sunny'], false)
+    store.quizQuestions = [q]
+    vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    try {
+      const [answer, scratch] = wrapper.findAll('[role=tab]')
+      const [paper, pad] = wrapper.findAll('[role=tabpanel]')
+      expect(answer.attributes('aria-controls')).toBe(paper.attributes('id'))
+      expect(scratch.attributes('aria-controls')).toBe(pad.attributes('id'))
+      await scratch.trigger('click')
+      expect(paper.isVisible()).toBe(false)
+      expect(pad.text()).toContain('A ____ day.')
+      expect(pad.find('input').exists()).toBe(false)
+      await pad.get('textarea').setValue('Maybe rainy')
+      expect(store.answerWorkspaces.q1.notes).toBe('Maybe rainy')
+      expect(wrapper.emitted('answer')).toBeUndefined()
+      await answer.trigger('click')
+      expect(paper.get<HTMLInputElement>('input').element.value).toBe('sunny')
+      expect(pad.isVisible()).toBe(false)
+      await wrapper.setProps({ locked: true })
+      expect(scratch.attributes('disabled')).toBeDefined()
+      await wrapper.setProps({ locked: false })
+      store.submitting = true
+      await flushPromises()
+      expect(scratch.attributes('disabled')).toBeDefined()
+    } finally {
+      wrapper.unmount()
+    }
+  })
+
+  it('cancels automatic advance when switching to scratch immediately after a choice', async () => {
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    const q: QuizQuestion = { ...openQuestion('reading'), type: 'true_false', sourceType: 'true_false', answer: '√' }
+    store.quizQuestions = [q, { ...q, id: 'q2' }]
+    store.uiPrefs.autoAdvance = true
+    store.uiPrefs.gradingMode = 'submit'
+    vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    vi.spyOn(store, 'prefetchQuestionReview').mockResolvedValue(undefined)
+    const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+    vi.useFakeTimers()
+    try {
+      await wrapper.get('.choice-grid button').trigger('click')
+      await wrapper.findAll('[role=tab]')[1].trigger('click')
+      await vi.advanceTimersByTimeAsync(500)
+      expect(store.activeQuestionIndex).toBe(0)
+      expect(store.answers.q1).toBe('√')
+      expect(wrapper.get('.scratchpad').isVisible()).toBe(true)
+    } finally {
+      vi.useRealTimers()
+      wrapper.unmount()
+    }
   })
 })

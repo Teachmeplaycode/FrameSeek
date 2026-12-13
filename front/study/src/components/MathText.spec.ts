@@ -1,7 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { describe, expect, it } from 'vitest'
 import MathText from './MathText.vue'
-import { reconstructFlattenedTables } from '../services/questions/richTextBlocks'
+import { normalizeRichQuestionText, reconstructFlattenedTables } from '../services/questions/richTextBlocks'
 import { studyMathParts } from '../services/questions/mathText'
 
 function render(text: string, mathOnly = false, infer = true) {
@@ -9,6 +9,18 @@ function render(text: string, mathOnly = false, infer = true) {
 }
 
 describe('study math rendering', () => {
+  it('keeps examples literal across normalization and long, tilde or unfinished fences', () => {
+    const body = '标题\n进程\n1\n2\n3\n4\n```\n$x_1$\n  2. 示例'
+    for (const fence of ['~~~', '````']) {
+      const text = '读程序\n' + fence + 'text\n' + body + '\n' + fence + fence[0] + '\n计算 $x+1$'
+      expect(normalizeRichQuestionText(text)).toBe(text)
+      const wrapper = render(text)
+      expect(wrapper.get('pre code').element.textContent).toBe(body)
+      expect(wrapper.findAll('math')).toHaveLength(1)
+    }
+    expect(render('~~~txt\n' + body).get('code').element.textContent).toBe(body)
+  })
+
   it('typesets unmarked textbook equations while preserving the Chinese question', () => {
     const text = '设区域D由y=x²（0≤x≤1）、y轴及y=1围成。'
     const wrapper = render(text)

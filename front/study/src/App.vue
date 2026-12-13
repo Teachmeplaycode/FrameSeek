@@ -39,7 +39,7 @@ const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'gr
 // The ASCII field is the home page's texture; on work screens it recedes behind the content.
 const fieldIntensity = computed(() => ({ home: 1, graph: 0.35, quiz: 0.25 } as Record<string, number>)[view.value] ?? 0.45)
 
-const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
 </script>
 
 <template>
@@ -48,7 +48,7 @@ const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, not
     <div class="paper-wash" aria-hidden="true" />
   </template>
 
-  <AppHeader :embedded="embedded" />
+  <AppHeader v-show="!quizExpanded" :embedded="embedded" />
 
   <SlideDeck :active-index="viewIndex">
     <div class="view" :data-view="view">
@@ -61,7 +61,7 @@ const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, not
       <ImportSlide v-else-if="view === 'home' || view === 'import'" :embedded="embedded" />
       <PreviewSlide v-else-if="store.slideIndex === 1" />
       <SetupSlide v-else-if="store.slideIndex === 2" />
-      <QuizSlide v-else-if="store.slideIndex === 3" />
+      <QuizSlide v-else-if="store.slideIndex === 3" v-model:expanded="quizExpanded" />
       <ResultSlide v-else-if="store.slideIndex === 4" />
     </div>
   </SlideDeck>

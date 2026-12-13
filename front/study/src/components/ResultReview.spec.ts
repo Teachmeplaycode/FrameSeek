@@ -4,6 +4,21 @@ import type { GradedQuestion } from '../types'
 import ResultReview from './ResultReview.vue'
 
 describe('ResultReview', () => {
+  it('compares ordered choices by position without highlighting the same set of letters as correct', async () => {
+    const result = makeChoiceResult()
+    result.question.stem = '先 ① ，再 ② 。'
+    result.question.answer = '①B  ②A'
+    result.userAnswer = ['A', 'B']
+    result.expectedAnswer = '①B；②A'
+    const wrapper = mount(ResultReview, { props: { result, index: 0, showAnswer: false } })
+    expect(wrapper.get('.compare-grid').text()).toContain('①A；②B')
+    expect(wrapper.text()).not.toContain('①B；②A')
+    await wrapper.setProps({ showAnswer: true })
+    expect(wrapper.get('.compare-grid').text()).toContain('①B；②A')
+    expect(wrapper.find('.result-option.expected').exists()).toBe(false)
+    expect(wrapper.find('.result-option.user').exists()).toBe(false)
+    wrapper.unmount()
+  })
   it('shows choice options when standard answers are revealed', () => {
     const wrapper = mount(ResultReview, {
       props: {

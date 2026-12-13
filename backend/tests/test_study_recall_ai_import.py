@@ -285,11 +285,13 @@ def test_recall_docx_keeps_readable_rows_when_a_later_batch_fails_validation(tmp
     job = upload_docx(tmp_path, chapters, upstream)
     assert job["status"] == "complete", job["error"]
     assert job["totalBatches"] == 3
-    assert job["completedBatches"] == 1
+    # A usable row alongside one unreadable row is still a partial batch.
+    assert job["completedBatches"] == 0
+    assert job["canResume"] and job["incompleteBatches"] == [1, 2, 3]
     assert job["questionCount"] == 2
     assert [row["sourceLabel"] for row in job["result"]["questions"]] == ["选择题 1", "选择题 3"]
     batch_warning, row_warning = job["result"]["importWarnings"]
-    assert "第 2、3 批未完整整理" in batch_warning
+    assert "第 1、2、3 批未完整整理" in batch_warning
     assert "1 个整理结果缺少可用题目字段" in row_warning
     assert requested == [0, 1, 1, 2]
 
@@ -869,3 +871,101 @@ def test_invalid_blank_repair_keeps_independent_choice_suggestion(tmp_path):
     assert first["suggestedAnswer"] == "B"
     assert "suggestedAnswer" not in second
     assert len(job["result"]["importWarnings"]) == 2
+
+
+def test_inspection_protects_examples_during_real_tool_dispatch(tmp_path):
+    example = "~~~text\n二、选择题\n9. 假题\n答案：\nB\n~~~"
+
+    def inspect(request):
+        preview = json.loads(json.loads(request.content)["messages"][1]["content"][0]["text"])
+        assert preview["章节"] == ["一、简答题"]
+        assert "extract_annotated_bank" not in preview["可用工具"]
+        assert preview["可修复位置数"] == {"join_detached_keys": 1}
+        return model_response('{"toolCalls":[{"name":"join_detached_keys"},{"name":"organize_questions"}]}')
+
+    def extract(request):
+        source = json.loads(request.content)["messages"][1]["content"][0]["text"]
+        assert example in source and "答案：A" in source
+        return model_response(serialize([{"type": "short", "stem": "说明代码。", "answer": "A",
+                                          "answerSource": "source", "explanation": "原文给出。"}]))
+
+    job = upload_docx(tmp_path, ["一、简答题", "1. 说明代码。", *example.splitlines(), "答案：", "A",
+                                 "2. 第二题。", "答案：正确"], extract, inspect=inspect, source_layout="annotated-docx")
+    assert job["status"] == "complete", job.get("error")
+    assert job["inspectionTools"] == ["join_detached_keys", "organize_questions"]
+    assert job["result"]["questions"][0]["sourceLabel"] == "简答题 1"
+
+
+def test_inspection_keeps_review_notice_even_on_the_annotated_path(tmp_path):
+    def inspect(request):
+        preview = json.loads(json.loads(request.content)["messages"][1]["content"][0]["text"])
+        assert preview["待核对公式行"] == [2]
+        return model_response('{"toolCalls":[{"name":"extract_annotated_bank"}]}')
+
+    job = upload_docx(tmp_path, ["计算题", "1. 求【公式待核对】23。", "答案：5", "2. 求和。", "答案：4"],
+                      lambda _: pytest.fail("unexpected transcription"), inspect=inspect, source_layout="annotated-docx")
+    assert job["status"] == "complete"
+    assert "1 处 Word 公式待核对" in job["result"]["importWarnings"][0]
+    assert "【公式待核对】23" in job["result"]["text"]
+
+
+def test_empty_middle_batch_is_retryable_not_a_checkpoint(tmp_path):
+    chapters = ["1. 第一批。" + "正文" * 3400, "2. 无法解析。" + "正文" * 3400, "3. 第三批。"]
+
+    def upstream(request):
+        parts = json.loads(request.content)["messages"][1]["content"]
+        index = chapters.index(parts[0]["text"])
+        return model_response(serialize([] if index == 1 else [choice(index + 1)]))
+
+    job = upload_docx(tmp_path, chapters, upstream)
+    assert job["canResume"] and job["incompleteBatches"] == [2]
+    assert job["completedBatches"] == job["questionCount"] == 2
+    service = AiImportService(tmp_path / "ai.sqlite")
+    with service.connect() as db:
+        assert db.execute("SELECT position FROM import_batches ORDER BY position").fetchall() == [(0,), (2,)]
+
+
+def test_malformed_formula_in_model_result_quarantines_only_that_question(tmp_path):
+    def upstream(request):
+        rows = [choice(1), choice(2)]
+        rows[0]["stem"] = r"选择 \(x\] 的结果"
+        rows[1]["stem"] = r"选择 \(x\) 的结果"
+        return model_response(serialize(rows))
+
+    job = upload_docx(tmp_path, ["1. 第一道", "2. 第二道"], upstream)
+    assert job["status"] == "complete"
+    bad, good = job["result"]["questions"]
+    assert bad["answerNeedsReview"] and bad["verification"]["status"] == "needs_review"
+    assert bad["answer"] == "B" and not good.get("answerNeedsReview")
+    assert any("1 道题的公式待核对" in s for s in job["result"]["importWarnings"])
+
+
+def test_local_text_pdf_mixed_scan_surfaces_affected_page_in_job(tmp_path):
+    pdf = pytest.importorskip("pymupdf")
+    with pdf.open() as document:
+        page = document.new_page()
+        page.insert_text((32, 60), "1. Which queue should we use when ordering by first arrival time?")
+        page.insert_text((32, 90), "A. first-in first-out  B. last-in first-out")
+        page.insert_text((32, 120), "Answer: A")
+        document.new_page()
+        content = document.tobytes()
+
+    def route(request):
+        body = json.loads(request.content)
+        if body["messages"][0]["content"].startswith("你负责在切题之前"):
+            return model_response('{"toolCalls":[{"name":"organize_questions"}]}')
+        return model_response(serialize([choice(1)]))
+
+    service = AiImportService(tmp_path / "job.sqlite", transport=httpx.MockTransport(route))
+    service.store.save({"provider": "openai", "generator": "api", "baseUrl": "https://model.test/v1",
+                        "model": "mock-model", "apiKey": "fixture"})
+
+    async def import_pdf():
+        job = await service.create_job("mock.pdf", content)
+        if task := service.tasks.get(job["id"]):
+            await task
+        return service.get_job(job["id"])
+
+    job = asyncio.run(import_pdf())
+    assert job["status"] == "complete", job.get("error")
+    assert any("第 2 页" in item and "扫描" in item for item in job["result"]["importWarnings"])

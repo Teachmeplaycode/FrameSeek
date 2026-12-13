@@ -49,7 +49,15 @@
   background: var(--bg-canvas);
 }
 
-.study-workspace__frame:modal iframe { background: transparent; }
+.study-workspace__frame:modal:not([data-quiz-focus]) iframe { background: transparent; }
+.study-workspace__frame[data-quiz-focus] { background: var(--bg-canvas); }
+/* Keep the native traffic lights and window controls usable in the desktop shell. */
+html[data-desktop] .study-workspace__frame[data-quiz-focus]:modal .study-workspace__dragbar {
+  display: flex;
+  min-height: 36px;
+  padding: 0;
+}
+.study-workspace__frame[data-quiz-focus] .study-workspace__back { display: none; }
 .study-workspace__frame iframe[data-opening] { visibility: hidden; }
 
 .study-workspace__dragbar {

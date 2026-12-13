@@ -151,9 +151,8 @@ def summary(rows: list[dict]) -> dict:
                 ocr_edits=ocr_edits, ocr_accuracy=ratio(correct, counts["ocr_chars"]))
 
 
-def evaluate(gold: dict, root: Path, asr_text: str = "final") -> dict:
-    if asr_text not in ("final", "original"):
-        raise ValueError("未知转写口径")
+def validate_gold(gold: dict) -> set[str]:
+    """Validate all clip IDs and references before reading or writing any clip files."""
     if not isinstance(gold, dict) or not isinstance(gold.get("clips"), list) or not gold["clips"]:
         raise ValueError("需要非空 clips 数组")
     vocabulary, seen = terms(gold.get("vocabulary", [])), set()
@@ -171,6 +170,13 @@ def evaluate(gold: dict, root: Path, asr_text: str = "final") -> dict:
         if any(not contains(transcript, t) for t in expected):
             raise ValueError(f"{key} 术语应出现在口播标注中")
         vocabulary.update(expected)
+    return vocabulary
+
+
+def evaluate(gold: dict, root: Path, asr_text: str = "final") -> dict:
+    if asr_text not in ("final", "original"):
+        raise ValueError("未知转写口径")
+    vocabulary = validate_gold(gold)
     rows = [score(c, root / c["id"], vocabulary, asr_text) for c in gold["clips"]]
     scoring = {"version": 1, "asr_text": asr_text, "characters": "NFKC, casefold, omit whitespace and punctuation",
                "cer": "sum of speech edit distances / speech reference characters",
@@ -194,7 +200,24 @@ def markdown(report: dict) -> str:
                      f"{m['ocr_accuracy']} | {m['ocr_edits']}/{m['ocr_chars']} | {m['frames']} |")
     lines.append("")
     lines.extend(f"- {c['id']} {error}" for c in report["clips"] for error in c["errors"])
+    if "benchmark" in report:
+        bench = report["benchmark"]
+        lines.extend(["## 本机识别性能", "",
+                      f"- faster-whisper CPU int8，{bench['asr_threads']} 线程，"
+                      f"共 {bench['audio_s']:.3f} 秒音频，每分钟耗时 {bench['asr_s_per_minute']:.3f} 秒。"])
+        if bench["frames"]:
+            lines.append(f"- RapidOCR，{bench['ocr_threads']} 线程，共 {bench['frames']} 帧，"
+                         f"每帧耗时 {bench['ocr_ms_per_frame']:.3f} 毫秒。")
+        peak = bench["process_peak_rss_mib"]
+        lines.append(f"- 进程峰值 RSS {peak if peak is not None else '—'} MiB。"
+                     "耗时不含模型初始化，逐段耗时、机器和模型信息见 recognition.json。")
     return "\n".join(lines) + "\n"
+
+
+def write_report(report: dict, out: Path) -> None:
+    out.mkdir(parents=True, exist_ok=True)
+    (out / "recognition.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
+    (out / "recognition.md").write_text(markdown(report), encoding="utf-8")
 
 
 def main(argv=None) -> int:
@@ -211,9 +234,7 @@ def main(argv=None) -> int:
         report["gold_sha256"] = sha256(raw).hexdigest()
     except (OSError, ValueError) as exc:
         parser.error(str(exc))
-    args.out.mkdir(parents=True, exist_ok=True)
-    (args.out / "recognition.json").write_text(json.dumps(report, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
-    (args.out / "recognition.md").write_text(markdown(report), encoding="utf-8")
+    write_report(report, args.out)
     return int(report["summary"]["incomplete"] > 0)
 
 

@@ -1,3 +1,4 @@
+import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
 import { getStoredStudySet } from './services/db/indexedDb'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
@@ -37,6 +38,7 @@ type PracticeSnapshot = {
   quizQuestions: ReviewStore['quizQuestions']
   activeQuestionIndex: number
   answers: ReviewStore['answers']
+  answerWorkspaces: ReviewStore['answerWorkspaces']
   instantChecks: ReviewStore['instantChecks']
   results: ReviewStore['results']
   latestAttempt: ReviewStore['latestAttempt']
@@ -58,6 +60,7 @@ function capturePracticeSnapshot(store: ReviewStore): PracticeSnapshot {
     quizQuestions: [...store.quizQuestions],
     activeQuestionIndex: store.activeQuestionIndex,
     answers: { ...store.answers },
+    answerWorkspaces: { ...store.answerWorkspaces },
     instantChecks: { ...store.instantChecks },
     results: [...store.results],
     latestAttempt: store.latestAttempt,
@@ -74,6 +77,7 @@ function restorePracticeSnapshot(store: ReviewStore, snapshot: PracticeSnapshot)
   store.quizQuestions = [...snapshot.quizQuestions]
   store.activeQuestionIndex = snapshot.activeQuestionIndex
   store.answers = { ...snapshot.answers }
+  store.answerWorkspaces = { ...snapshot.answerWorkspaces }
   store.instantChecks = { ...snapshot.instantChecks }
   store.results = [...snapshot.results]
   store.latestAttempt = snapshot.latestAttempt
@@ -144,11 +148,12 @@ function isQuizPayload(payload: unknown): payload is ImportedText {
 function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
   if (question.sourceSection && question.stem.trim()) return true
   if (hasSection && question.figureAssetIds?.length && /^\d{1,3}$/.test(question.raw.trim()) && /（题目见原图）$/.test(question.stem)) return true
-  const [firstLine = '', ...lines] = question.raw.trim().split('\n')
+  const prose = withoutFencedCode(question.raw)
+  const [firstLine = '', ...lines] = prose.trim().split('\n')
   const stem = firstLine.replace(NUMBERED_STEM, '').trim() || question.stem
   const numbered = NUMBERED_STEM.test(firstLine)
   const prompt = QUESTION_PROMPT.test(stem) || Boolean(specializedPromptType(stem))
-  const labels = new Set(Array.from(question.raw.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
+  const labels = new Set(Array.from(prose.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
   const options = new Set(question.options.filter((option) => option.text.trim()).map((option) => option.label.trim().toUpperCase())
     .filter((label) => labels.has(label)))
   const hasOptions = options.has('A') && options.has('B')
@@ -160,7 +165,7 @@ function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
 
 function existingQuestionBank(imported: ImportedText): ImportedText | undefined {
   if (imported.questions?.length && !imported.figureAssets?.length) return imported
-  const hasSection = imported.text.split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
+  const hasSection = withoutFencedCode(imported.text).split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
     || hasAnnotatedSections(imported.text)
   if (imported.questions?.length && imported.figureAssets?.length) {
     const questions = imported.questions.filter((question) => isStructuredQuestion(question, hasSection))
@@ -209,6 +214,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (embedded && !disposed) window.parent.postMessage({ channel: CHANNEL, ...message }, window.location.origin)
   }
 
+  const quizExpanded = shallowRef(false)
+  watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
+
   const finishQuizSettings = (preferences?: QuizPreferences) => {
     if (!quizSettings.value) return
     const result = preferences && { ...preferences, sources: [...preferences.sources], types: [...preferences.types] }
@@ -248,6 +256,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const receive = (event: MessageEvent) => {
     if (!ready || event.origin !== window.location.origin || event.source !== window.parent || event.data?.channel !== CHANNEL) return
     const message = event.data
+    if (message.type === 'exit-quiz-focus') {
+      quizExpanded.value = false
+      return
+    }
     if (message.type === 'theme') {
       if (message.theme === 'light' || message.theme === 'dark') document.documentElement.dataset.frameseekTheme = message.theme
       return
@@ -446,6 +458,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   })
 
   return {
+    quizExpanded,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),

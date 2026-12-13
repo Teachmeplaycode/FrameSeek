@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { mount } from '@vue/test-utils'
 import QuestionEditor from './QuestionEditor.vue'
-import { validateQuestionBankFormulas } from '../services/questions/formulaValidation'
+import { hasPendingWordMath, validateQuestionBankFormulas } from '../services/questions/formulaValidation'
 import type { ParsedQuestion } from '../types'
 
 function makeQuestion(overrides: Partial<ParsedQuestion> = {}): ParsedQuestion {
@@ -98,6 +98,37 @@ describe('QuestionEditor math formula preview', () => {
     await wrapper.find('.editor-toggle-btn').trigger('click')
     expect(wrapper.find('[aria-label="选项 A 公式预览"]').findAll('.katex').length).toBe(1)
     expect(wrapper.find('[aria-label="选项 B 公式预览"]').exists()).toBe(false)
+  })
+
+  it('distinguishes unresolved Word math from syntax errors and literal code', () => {
+    const question = makeQuestion({ stem: '说明程序\n~~~text\n【公式待核对】$\n~~~' })
+    expect(hasPendingWordMath(question)).toBe(false)
+    expect(validateQuestionBankFormulas([question]).issues).toEqual([])
+    expect(hasPendingWordMath({ ...question, answer: '【公式待核对】83' })).toBe(true)
+  })
+
+  it('shows a pending Word formula instead of a confidence score until corrected', async () => {
+    const wrapper = mount(QuestionEditor, {
+      props: { question: makeQuestion({ answer: '【公式待核对】83' }), index: 0, canMergeNext: false },
+    })
+    expect(wrapper.get('.verification-badge').text()).toBe('公式待核对')
+    expect(wrapper.find('.confidence').exists()).toBe(false)
+    await wrapper.setProps({ question: makeQuestion() })
+    expect(wrapper.find('.verification-badge').exists()).toBe(false)
+    expect(wrapper.get('.confidence').text()).toBe('100%')
+  })
+
+  it('previews code and tables without requiring a formula and keeps the source editable', async () => {
+    const stem = '读示例\n~~~~text\n  print("hello")\n答案：B\n~~~~'
+    const answer = '| 输入 | 输出 |\n| --- | --- |\n| 空 | hello |'
+    const wrapper = mount(QuestionEditor, {
+      props: { question: makeQuestion({ type: 'short', stem, answer, explanation: '' }), index: 0, canMergeNext: false },
+    })
+    expect(wrapper.get('pre code').element.textContent).toBe('  print("hello")\n答案：B')
+    expect(wrapper.get('table').text()).toContain('hello')
+    await wrapper.get('.editor-toggle-btn').trigger('click')
+    expect((wrapper.get('.question-stem-block textarea').element as HTMLTextAreaElement).value).toBe(stem)
+    expect(wrapper.find('.math-field-preview pre code').exists()).toBe(true)
   })
 
   it('validates bank formulas for syntax errors and unbalanced dollar delimiters', () => {

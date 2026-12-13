@@ -4,7 +4,7 @@ from __future__ import annotations
 import asyncio
 import json
 import re
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from collections.abc import Callable
 from contextlib import AsyncExitStack, aclosing
 from typing import Annotated, Literal, get_args
@@ -20,6 +20,8 @@ from modules.frames import FrameJob
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 
 from . import question_agent, question_sources, question_verifier
+from .answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
+from .code_statement import CODE_GUIDANCE, code_stem, complete_code_statement, is_listing, is_short_listing
 from .evidence import (MAX_SOURCES, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, VideoFrame, conversation_evidence,
                        material_evidence, read_frame_image, safe_url)
 from .question_types import (CHOICE_VARIANTS, QUESTION_TYPES, RecallQuestionType, RequestedQuestionType, choice_variant,
@@ -45,9 +47,9 @@ SYSTEM = """你是一个学习出题助手。用户消息中有出题要求和�
 只返回 JSON 对象，结构如下：
 {"knowledge":[{"id":"k1","title":"知识点","chapter":"章节","summary":"背诵内容","keyPoints":["要点"],"terms":["原样出现在摘要或要点中的词"],"importance":2,"prerequisites":[],"related":[]}],
 "questions":[{"type":"choice","stem":"题面","options":[{"label":"A","text":"选项甲"},{"label":"B","text":"选项乙"}],"answer":"A","explanation":"解析","knowledgeIds":["k1"],"evidenceId":"E1","questionFigureEvidenceIds":[],"explanationFigureEvidenceIds":[]}]}
-题型使用 choice, true_false, blank, short, code, calculation, proof, drawing, reading, passage_cloze, vocabulary, translation, writing。choice 和 reading 的 options 至少两个，答案为选项字母（多选连续写）；reading 和 passage_cloze 要有自足的 passage。判断题答案为 √ 或 ×。填空题用 ______ 表示空位，blankAnswers 使用形如 [["答案","同义表达"]] 的分空二维数组。编程题（code）的 answer 为完整参考代码，可附 programming（{"language":"python"|"cpp","tests":[{"input":"...","expected":"...","public":true}]}）。写作和翻译题要说明作答语言。每题知识点编号只能引用本次 knowledge，evidenceId 必须使用提供的来源编号。知识点关联使用本次知识点的编号。
+题型使用 choice, true_false, blank, short, code, calculation, proof, drawing, reading, passage_cloze, vocabulary, translation, writing。choice 和 reading 的 options 至少两个，答案为选项字母（多选连续写）；reading 和 passage_cloze 要有自足的 passage。判断题答案为 √ 或 ×。填空题用 ______ 表示空位，blankAnswers 使用形如 [["答案","同义表达"]] 的分空二维数组。写作和翻译题要说明作答语言。每题知识点编号只能引用本次 knowledge，evidenceId 必须使用提供的来源编号。知识点关联使用本次知识点的编号。
 计算题、证明题的题干、参考答案与解析中，数学式用行内 $...$ 或独立行 $$...$$ 标记，中文说明写在公式外，LaTeX 的反斜杠须按 JSON 字符串规则转义。
-如果用户消息包含「允许题型」，只能生成其中的题型，且这项设置优先于「本轮出题要求」中的题型描述。若用户消息包含「题型要求说明」，须按对应专业题型要求出题，并输出说明中指定的标准 type 值。single_choice 和 multiple_choice 均输出 type 为 choice 的题目，single_choice 的 answer 必须只有一个正确选项字母，multiple_choice 的 answer 至少有两个不同的正确选项字母。选择了多种题型时，有素材支持就适当分配。"""
+如果用户消息包含「允许题型」，只能生成其中的题型，且这项设置优先于「本轮出题要求」中的题型描述。若用户消息包含「题型要求说明」，须按对应专业题型要求出题，并输出说明中指定的标准 type 值。single_choice 和 multiple_choice 均输出 type 为 choice 的题目，single_choice 的 answer 必须只有一个正确选项字母，multiple_choice 的 answer 至少有两个不同的正确选项字母。选择了多种题型时，有素材支持就适当分配。""" + "\n" + CODE_GUIDANCE + "\n" + ANSWER_LAYOUT_GUIDANCE
 
 
 class StudyMaterial(BaseModel):
@@ -167,6 +169,8 @@ def normalize_question(row: dict, refs: dict[str, Evidence], point_ids: dict[str
     kind, requested_variant = resolve_question_type(raw_kind)
     evidence = refs.get(clean(row.get("evidenceId"), 12))
     passage = clean(row.get("passage"), 5000)
+    if kind == "code":
+        stem, passage = code_stem(stem, passage), ""
     linked = point_refs(row.get("knowledgeIds"), point_ids)
     options = normalized_options(row.get("options"))
     blanks = row.get("blankAnswers")
@@ -397,12 +401,19 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
         figures.assets = accepted_figures.assets.copy()
         figures.bytes = accepted_figures.bytes
         figures.unreadable = accepted_figures.unreadable.copy()
+    incomplete_code = False
     for row in rows[:90]:
         if not isinstance(row, dict) or not (question := normalize_question(row, refs, point_ids)):
             continue
         kind = question["type"]
         _, requested_variant = resolve_question_type(clean(row.get("type"), 40))
         if allowed and not matches_allowed_types(kind, question["answer"], allowed, requested_variant):
+            continue
+        if kind == "short" and is_short_listing(question["stem"]):
+            continue
+        if kind == "code" and (not question["answer"] or not complete_code_statement(
+                question["stem"], question.get("programming"))):
+            incomplete_code = True
             continue
         key = re.sub(r"\s+", "", question["stem"]).casefold()
         if used_stems and key in used_stems:
@@ -419,6 +430,8 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
                     seed_refs_out[question["id"]] = seed_id
         if len(questions) >= wanted:
             break
+    if incomplete_code and (not questions or (slots and len(questions) != len(slots))):
+        raise HTTPException(422, "编程题不完整，请给出题意、输入输出格式、公开样例和完整参考代码，或提供含参数和返回要求的函数题。")
     if not questions:
         if allowed:
             raise HTTPException(422, "现有素材没有生成可用的指定题型，请调整题型或补充资料")
@@ -427,6 +440,7 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
         raise HTTPException(422, "部分修订题目缺少合法题型、答案、知识点或素材引用，已保留上一版")
     for row, question in zip(accepted_rows, questions):
         figures.bind_explanation(row, question)
+        apply_answer_layout(question, row.get("answerLayout"))
     new_assets = [asset for frame, asset in figures.assets.items()
                   if not accepted_figures or frame not in accepted_figures.assets]
     if accepted_figures:
@@ -441,6 +455,8 @@ class Sources:
     title: str
     refs: dict[str, Evidence]
     warnings: list[str]
+    source_references: list[dict] = field(default_factory=list)
+    variant_seeds: list[question_sources.SourceQuestion] = field(default_factory=list)
 
     @property
     def text(self):
@@ -475,6 +491,9 @@ async def collect_sources(request, jobs, histories, include_images):
 async def draft_questions(client, request, sources, wanted, adjustment=None):
     payload = {"希望题数": wanted, "本轮出题要求": request.instruction,
                "上轮题干（修订时参考）": request.previous_questions, "可用证据": sources.text}
+    if sources.variant_seeds:
+        payload["权威母题"] = _seed_material_summary(sources.variant_seeds)
+        payload["变式要求"] = "参考完整母题改编，不可照抄。改编题必须填写对应 seedId（如 S1），独立原创题不填。"
     if request.web:
         payload["出题主题"] = request.topic
     if request.question_types:
@@ -520,6 +539,8 @@ def bank_result(sources, questions, points, assets, wanted):
     if len(questions) < wanted:
         warnings.append(f"需要 {wanted} 道题，当前素材生成了 {len(questions)} 道通过校验的题目。")
     extra = {}
+    if sources.source_references:
+        extra["sourceReferences"] = sources.source_references
     if any(isinstance(q.get("verification"), dict) for q in questions):
         summary = question_verifier.summarize_verifications(questions)
         extra["verificationSummary"] = summary
@@ -541,6 +562,9 @@ def _tag_variant_questions(
     seeds_by_id = {f"S{idx + 1}": seed for idx, seed in enumerate(supplied)}
     for q in questions:
         matched_seed = seeds_by_id.get((seed_refs or {}).get(q["id"], ""))
+        if q.get("type") == "code" and (matched_seed is None or matched_seed.type != "code"):
+            # Without a matching programming seed the model produced its own exercise.
+            continue
         if matched_seed is None and len(supplied) == 1:
             matched_seed = supplied[0]
         q["originKind"] = "source_variant"
@@ -559,7 +583,9 @@ def _seed_material_summary(seeds: list[question_sources.SourceQuestion]) -> list
             "seedId": f"S{idx + 1}",
             "sourceTag": seed.source_tag,
             "type": seed.type,
-            "stem": seed.stem[:500],
+            "stem": code_stem(seed.stem, seed.passage) if seed.type == "code" else seed.stem[:500],
+            **({"samples": [test for test in seed.programming.get("tests", []) if test.get("public", True)][:1]}
+               if seed.type == "code" and seed.programming else {}),
             "answer": seed.answer[:400],
             "tags": seed.tags[:6],
         }
@@ -571,6 +597,42 @@ def _merge_recalled_and_ai_points(recalled_native: list[dict], ai_questions: lis
     recalled_points = ensure_knowledge_points(recalled_native, [])
     normalized_ai_points = ensure_knowledge_points(ai_questions, ai_points) if ai_questions else list(ai_points)
     return [*recalled_points, *normalized_ai_points]
+
+
+async def _recall_for_generation(request, sources: Sources, pool, public_providers) -> tuple[list[dict], str]:
+    """Use the same recall, fallback and attribution rules for JSON and SSE delivery."""
+    query = " ".join([request.instruction, request.topic, sources.title, sources.text[:1500]]).strip()
+    recalled, notes = await question_sources.recall_authoritative_questions(
+        query, allowed_types=set(request.question_types), limit=request.question_count,
+        pool=pool, public_providers=public_providers, references_out=sources.source_references,
+    )
+    if request.allow_variants and recalled:
+        sources.variant_seeds = recalled[:6]
+        notes.append(f"已选用 {len(sources.variant_seeds)} 道完整母题用于改编")
+        return [], "；".join(notes)
+    if len(recalled) < request.question_count:
+        if not notes:
+            notes.append("题源池暂未匹配到完整题目")
+        notes.append("不足的题目由 AI 根据当前素材原创")
+        sources.warnings.append("；".join(notes))
+    return [question_sources.source_question_to_native(item) for item in recalled], "；".join(notes)
+
+
+def _supplement_request(request, recalled_native):
+    if not recalled_native:
+        return request
+    excluded_stems = [clean(q.get("stem"), 160) for q in recalled_native[:8]]
+    note = "以下题目已从权威题源召回，新出题目不得与它们重复或等价：" + json.dumps(excluded_stems, ensure_ascii=False)
+    return request.model_copy(update={
+        "question_count": request.question_count - len(recalled_native),
+        "instruction": f"{request.instruction}\n{note}".strip()[:3000],
+    })
+
+
+def _recalled_only(sources: Sources, questions: list[dict], wanted: int) -> dict:
+    """A failed AI supplement must not discard the complete exercises already found."""
+    sources.warnings.append("AI 补题未成功，仅保留题源中已匹配的完整题目。")
+    return bank_result(sources, questions, ensure_knowledge_points(questions, []), [], wanted)
 
 
 async def generate_question_events(
@@ -597,48 +659,17 @@ async def generate_question_events(
             f"已读取《{sources.title}》的 {len(sources.refs)} 条素材，其中 {sum(bool(row.shown_image) for row in sources.refs.values())} 条带有画面",
         )
         yield question_agent.step("recall_sources", "recall_sources", "running", "正在按考点从权威题源池召回匹配题目")
-        recall_query = " ".join([request.instruction, request.topic, sources.title, sources.text[:1500]]).strip()
-        recalled, notes = await question_sources.recall_authoritative_questions(
-            recall_query,
-            allowed_types=set(request.question_types),
-            limit=request.question_count,
-            pool=source_pool,
-            public_providers=public_source_providers,
-        )
-        if recalled and request.allow_variants:
-            variant_seeds = recalled
-            yield question_agent.step(
-                "recall_sources", "recall_sources", "done",
-                f"已召回 {len(recalled)} 道权威母题，将基于母题生成变式并校验",
-            )
-        elif recalled:
-            recalled_native = [question_sources.source_question_to_native(item) for item in recalled[:request.question_count]]
-            note_text = "；".join(notes) if notes else f"已从权威题源召回 {len(recalled_native)} 道题"
-            yield question_agent.step("recall_sources", "recall_sources", "done", note_text)
-            yield "observation", {"id": "recall-sources", "text": f"权威题源召回 · {note_text}"}
-            if len(recalled_native) >= request.question_count:
-                points = ensure_knowledge_points(recalled_native, [])
-                yield "result", bank_result(sources, recalled_native, points, [], request.question_count)
-                return
-        else:
-            yield question_agent.step("recall_sources", "recall_sources", "done", "题源池暂未命中匹配题目，改由 AI 基于当前素材出题")
+        recalled_native, note_text = await _recall_for_generation(request, sources, source_pool, public_source_providers)
+        variant_seeds = sources.variant_seeds
+        yield question_agent.step("recall_sources", "recall_sources", "done", note_text)
+        yield "observation", {"id": "recall-sources", "text": f"权威题源召回 · {note_text}"}
+        if len(recalled_native) >= request.question_count:
+            points = ensure_knowledge_points(recalled_native, [])
+            yield "result", bank_result(sources, recalled_native, points, [], request.question_count)
+            return
 
-    ai_wanted = max(1, request.question_count - len(recalled_native))
-    ai_request = request.model_copy(update={"question_count": ai_wanted}) if recalled_native else request
+    ai_request = _supplement_request(request, recalled_native)
     recalled_stems = {question_agent.question_key(q) for q in recalled_native}
-    if recalled_native:
-        excluded_stems = [clean(q.get("stem"), 160) for q in recalled_native[:8]]
-        excl_note = "以下题目已从权威题源召回，新出题目不得与它们重复或等价：" + json.dumps(excluded_stems, ensure_ascii=False)
-        ai_request = ai_request.model_copy(update={"instruction": f"{ai_request.instruction}\n{excl_note}".strip()[:3000]})
-    if variant_seeds:
-        seed_note = (
-            "请参考以下权威母题（可替换数值、函数形式或提问角度生成严谨变式题，不可照抄原题；"
-            "若基于某道母题改编，请在对应题目的 JSON 中写上 seedId，例如 \"seedId\":\"S1\"）："
-            + json.dumps(_seed_material_summary(variant_seeds), ensure_ascii=False)
-        )
-        combined_instruction = f"{ai_request.instruction}\n{seed_note}".strip()[:3000]
-        ai_request = ai_request.model_copy(update={"instruction": combined_instruction})
-
     seed_refs: dict[str, str] = {}
 
     def check(raw, refs, wanted, allowed, slots, used):
@@ -678,14 +709,19 @@ async def generate_question_events(
             return bank_result(sources, combined, all_points, assets, request.question_count)
         return bank_result(sources, questions, points, assets, request.question_count)
 
-    async with aclosing(question_agent.run(
-        ai_request, client, read_sources, draft_questions, check, finish,
-        verify=verify_batch if request.verify else None,
-    )) as run:
-        async for event, data in run:
-            if recalled_native and event == "step" and data.get("id") == "sources":
-                continue
-            yield event, data
+    try:
+        async with aclosing(question_agent.run(
+            ai_request, client, read_sources, draft_questions, check, finish,
+            verify=verify_batch if request.verify else None,
+        )) as run:
+            async for event, data in run:
+                if recalled_native and event == "step" and data.get("id") == "sources":
+                    continue
+                yield event, data
+    except (HTTPException, LLMError):
+        if not recalled_native or cached_sources is None:
+            raise
+        yield "result", _recalled_only(cached_sources, recalled_native, request.question_count)
 
 
 def create_router(*, get_job: Callable, conversation_id: Callable, children: Callable,
@@ -763,6 +799,7 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
     async def search_question_sources(request: SourceSearchRequest):
         if visitors.enabled():
             raise HTTPException(403, "学习工作区试用版仅在本机开放")
+        references: list[dict] = []
         recalled, notes = await question_sources.recall_authoritative_questions(
             request.query,
             tags=request.tags,
@@ -770,8 +807,10 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
             limit=request.limit,
             pool=pool,
             public_providers=public_providers,
+            references_out=references,
         )
         return {
+            "references": references,
             "questions": [question_sources.source_question_to_native(item) for item in recalled],
             "notes": notes,
         }
@@ -863,36 +902,15 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                 client, include_images = model(request.model_source, resources, with_video=bool(jobs))
                 sources = await collect_sources(request, jobs, histories, include_images)
                 if request.source_mode == "prefer_authoritative":
-                    recall_query = " ".join([request.instruction, request.topic, sources.title, sources.text[:1500]]).strip()
-                    recalled, _ = await question_sources.recall_authoritative_questions(
-                        recall_query,
-                        allowed_types=set(request.question_types),
-                        limit=request.question_count,
-                        pool=pool,
-                        public_providers=public_providers,
-                    )
-                    if recalled and request.allow_variants:
-                        variant_seeds = recalled
-                    elif recalled:
-                        recalled_native = [question_sources.source_question_to_native(item) for item in recalled[:request.question_count]]
-                        if len(recalled_native) >= request.question_count:
-                            points = ensure_knowledge_points(recalled_native, [])
-                            return bank_result(sources, recalled_native, points, [], request.question_count)
+                    recalled_native, _ = await _recall_for_generation(request, sources, pool, public_providers)
+                    variant_seeds = sources.variant_seeds
+                    if len(recalled_native) >= request.question_count:
+                        points = ensure_knowledge_points(recalled_native, [])
+                        return bank_result(sources, recalled_native, points, [], request.question_count)
 
-                ai_wanted = max(1, request.question_count - len(recalled_native))
-                ai_request = request
+                ai_request = _supplement_request(request, recalled_native)
+                ai_wanted = ai_request.question_count
                 recalled_stems = {question_agent.question_key(q) for q in recalled_native}
-                if recalled_native:
-                    excluded_stems = [clean(q.get("stem"), 160) for q in recalled_native[:8]]
-                    excl_note = "以下题目已从权威题源召回，新出题目不得与它们重复或等价：" + json.dumps(excluded_stems, ensure_ascii=False)
-                    ai_request = ai_request.model_copy(update={"instruction": f"{ai_request.instruction}\n{excl_note}".strip()[:3000]})
-                if variant_seeds:
-                    seed_note = (
-                        "请参考以下权威母题（可替换数值、函数形式或提问角度生成严谨变式题，不可照抄原题；"
-                        "若基于某道母题改编，请在对应题目的 JSON 中写上 seedId，例如 \"seedId\":\"S1\"）："
-                        + json.dumps(_seed_material_summary(variant_seeds), ensure_ascii=False)
-                    )
-                    ai_request = ai_request.model_copy(update={"instruction": f"{ai_request.instruction}\n{seed_note}".strip()[:3000]})
                 seed_refs: dict[str, str] = {}
                 raw = await draft_questions(client, ai_request, sources, ai_wanted)
                 figures = StudyFigures(sources.refs)
@@ -952,12 +970,22 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                     points = _merge_recalled_and_ai_points(recalled_native, questions, points)
                 else:
                     combined = questions
-        except LLMError as exc:
-            raise model_error(exc, request.model_source) from exc
+        except (HTTPException, LLMError) as exc:
+            if recalled_native:
+                return _recalled_only(sources, recalled_native, request.question_count)
+            if isinstance(exc, LLMError):
+                raise model_error(exc, request.model_source) from exc
+            raise
         return bank_result(sources, combined, points, assets, request.question_count)
 
     @router.post("/questions/stream")
     async def stream_questions(request: AgentRequest):
+        if request.previous_bank and any(
+            (row["type"] == "code" and is_listing(row["stem"]))
+            or (row["type"] == "short" and is_short_listing(row["stem"]))
+            for row in request.previous_bank.questions
+        ):
+            raise HTTPException(422, "上轮练习含缺少题面的编程题，请先补全原题或移除占位题再修订。已保留上一版。")
         if request.previous_bank and not (request.material or request.session_ids or request.session_id or request.web):
             # A saved bank can still be revised when the original conversation is no longer available.
             request = request.model_copy(update={"material": StudyMaterial(title=request.previous_bank.title,

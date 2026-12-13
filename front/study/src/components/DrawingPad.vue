@@ -218,10 +218,19 @@ onBeforeUnmount(() => {
 
 <template>
   <div class="drawing-pad">
-    <div class="drawing-pad__toolbar">
-      <button type="button" class="btn-outline btn-sm" :disabled="controlsLocked || (!strokes.length && !cleared)" @click="undo"><Undo2 :size="15" aria-hidden="true" />撤销</button>
-      <button type="button" class="btn-outline btn-sm" :disabled="controlsLocked || (!hasDrawing && !error)" @click="clear"><Trash2 :size="15" aria-hidden="true" />清空</button>
-      <button v-if="!baseImage" type="button" class="chip" :aria-pressed="grid" :disabled="controlsLocked" @click="toggleGrid"><Grid3X3 :size="15" aria-hidden="true" />坐标网格</button>
+    <div class="drawing-pad__toolbar" role="group" aria-label="画板工具">
+      <button type="button" class="quiz-tool" aria-label="撤销" title="撤销"
+        :disabled="controlsLocked || (!strokes.length && !cleared)" @click="undo">
+        <Undo2 :size="17" aria-hidden="true" />
+      </button>
+      <button type="button" class="quiz-tool" aria-label="清空" title="清空"
+        :disabled="controlsLocked || (!hasDrawing && !error)" @click="clear">
+        <Trash2 :size="17" aria-hidden="true" />
+      </button>
+      <button v-if="!baseImage" type="button" class="quiz-tool" aria-label="坐标网格" title="坐标网格"
+        :aria-pressed="grid" :disabled="controlsLocked" @click="toggleGrid">
+        <Grid3X3 :size="17" aria-hidden="true" />
+      </button>
     </div>
     <div class="drawing-pad__board">
       <canvas
@@ -253,7 +262,7 @@ onBeforeUnmount(() => {
   display: flex;
   flex-wrap: wrap;
   align-items: center;
-  gap: 8px;
+  gap: 4px;
 }
 
 .drawing-pad__board {

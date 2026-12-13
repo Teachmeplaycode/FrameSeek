@@ -1,12 +1,13 @@
 """Deterministic blank normalization and answer alignment for imported questions."""
 import re
+from itertools import islice
 
 _UNICODE_BLANK_RE = re.compile(r"[＿─━]{2,}")
 _INLINE_SPACE_BLANK_RE = re.compile(
-    r"(?<=[\u4e00-\u9fffA-Za-z0-9，。；：、,.!?;:）)])(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\t\u3000])(?=[\u4e00-\u9fffA-Za-z0-9，。；：、,.!?;:（(])"
+    r"(?<=[\u4e00-\u9fffA-Za-z0-9，；：、,;:）)])(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\t\u3000])(?=[\u4e00-\u9fffA-Za-z0-9，。；：、,.!?;:（(])"
 )
 _LINE_END_SPACE_BLANK_RE = re.compile(
-    r"(?<=[\u4e00-\u9fffA-Za-z0-9，。；：、,.!?;:）)])(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\t\u3000])(?=\n|$)"
+    r"(?<=[\u4e00-\u9fffA-Za-z0-9，；：、,;:）)])(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\t\u3000])(?=\n|$)"
 )
 _LINE_EDGE_SPACE_BLANK_RE = re.compile(
     r"(?:(?<=称为)|(?<=叫做)|(?<=叫作)|(?<=称作)|(?<=记为)|(?<=定义为)|(?<=为)|(?<=是)|(?<=的)|(?<=采用)|(?<=使用)|(?<=利用)|(?<=通过)|(?<=由)|(?<=在)|(?<=有)|(?<=分为)|(?<=包括))"
@@ -15,6 +16,10 @@ _LINE_EDGE_SPACE_BLANK_RE = re.compile(
 )
 _EMPTY_PAREN_BLANK_RE = re.compile(r"（\s*）|(?<![A-Za-z0-9_])\(\s+\)|\(\s{2,}\)|【\s*】|\[\s{2,}\]")
 _SINGLE_CJK_SPACE_BLANK_RE = re.compile(r"(?<=[\u4e00-\u9fff]) (?=[\u4e00-\u9fff，。；：、])")
+_CIRCLES = "①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳"
+_CIRCLE_RE = re.compile(r"[①-⑳]")
+_CIRCLE_SLOT_RE = re.compile(r"(?:(?<!_)_{2,}[^\S\n]*)?([①-⑳])(?:[^\S\n]*_{2,})?")
+_NUMERIC_LIST_RE = re.compile(r"\d+(?:\s*[、，,]\s*\d+)+[。.]?")
 _NUMBERED_ANSWER_SPLIT_RE = re.compile(
     r"(?:^|[\s;；,，、/]+)(?:第\s*[一二三四五六七八九十\d]+\s*空\s*[:：]?|空\s*\d+\s*[:：]?|[（(]\s*\d{1,2}\s*[)）]\s*[:：.]?|[①②③④⑤⑥⑦⑧⑨⑩]\s*[:：.]?|\d{1,2}\s*(?:\.(?!\d)|[．、)）])\s*)"
 )
@@ -36,11 +41,69 @@ def _has_unbalanced_brackets(parts: list[str]) -> bool:
     return False
 
 
+def _circled_groups(answer: str) -> list[list[str]]:
+    """A complete ①… sequence can delimit answers even without spaces between them."""
+    labels = "".join(_CIRCLE_RE.findall(answer))
+    if not labels or labels != _CIRCLES[:len(labels)]:
+        return []
+    prefix, *parts = _CIRCLE_RE.split(answer)
+    if prefix.strip():
+        return []
+    groups = []
+    for part in parts:
+        value = re.sub(r"^\s*(?:[:：、．]|\.(?!\d))?\s*", "", part).rstrip(" \t\n\r；;、,，")
+        if not value or re.search(r"[；;\n]", value) or re.fullmatch(r"[_＿.。?？\s]+", value):
+            return []
+        groups.append(_split_alias_group(value))
+    return groups if all(groups) else []
+
+
+def _align_circled(stem: str, answer: str, blanks: list[list[str]]) -> tuple[str, list] | None:
+    # Circled labels on diagrams or in source code are not evidence of answer slots.
+    if re.search(r"〔DOCX |如图|下图|图中|图示|题图|见图|图\s*[①-⑳\d]|!\[|```", stem):
+        return None
+    groups = _circled_groups(answer)
+    labels = "".join(_CIRCLE_RE.findall(stem))
+    expected = _CIRCLES[:len(groups)]
+    if not groups or not labels.startswith(expected) or not set(labels) <= set(expected):
+        return None
+    if len(groups) == 1 and len(labels) > 1:
+        return None
+    # A later sentence may refer back to ① or ②. Only the first complete run
+    # designates slots. Reject ordinary item lists such as “①甲、②乙”.
+    for match in islice(_CIRCLE_SLOT_RE.finditer(stem), len(groups)):
+        if match[0] == match[1] and not re.match(r"[\s、，。；：,.;和与及或]", stem[match.end():match.end() + 1]):
+            return None
+    collapsed = len(blanks) == 1 and (
+        blanks[0] == [answer.strip()] or groups == [[item.strip()] for item in blanks[0]]
+    )
+    if blanks and not collapsed:
+        # Existing aliases can add synonyms, but cannot contradict an explicit numbered key.
+        if len(blanks) != len(groups) or any(
+            not set(key) <= {v.strip() for v in aliases} for key, aliases in zip(groups, blanks)
+        ):
+            return None
+        groups = blanks
+    candidate = _CIRCLE_SLOT_RE.sub(r"\1______", stem, count=len(groups))
+    if count_blank_slots(candidate) != len(groups):
+        return None
+    return candidate, groups
+
+
 def split_multi_blank_answers(answer: str, slot_count: int = 0) -> list[list[str]]:
     """Split a multi-blank answer string into ordered alias groups, handling numbered markers and common delimiters."""
     trimmed = answer.strip()
     if not trimmed:
         return []
+
+    # A numerical list is not a series of question numbers. In a multi-slot stem
+    # its punctuation delimits the numbers themselves, without dropping any.
+    if _NUMERIC_LIST_RE.fullmatch(trimmed):
+        if slot_count == 1:
+            return [[trimmed]]
+        return [[value.strip()] for value in re.split(r"[、，,]", trimmed.rstrip("。."))]
+    if groups := _circled_groups(trimmed):
+        return groups
 
     # 1) Explicit numbered blank markers: (1)...(2)... / ①...②... / 1. ... 2. ... / 第一空：...第二空：...
     marker_matches = list(_NUMBERED_ANSWER_SPLIT_RE.finditer(trimmed))
@@ -111,7 +174,14 @@ def normalize_blank_stem_and_answers(stem: str, answer: str, blanks: list) -> tu
     if changed and re.search(r"_{2,}", normalized_stem):
         normalized_stem = _tidy_blank_markers(normalized_stem)
 
+    if _CIRCLE_RE.search(stem):
+        return _align_circled(normalized_stem, answer, blanks) or (stem, blanks)
     slot_count = count_blank_slots(normalized_stem)
+    if slot_count == 1 and _NUMERIC_LIST_RE.fullmatch(answer.strip()) and re.search(r"顺序|次序|排序|序列", stem):
+        numbers = [item.strip() for item in re.split(r"[、，,]", answer.strip().rstrip("。."))]
+        if not blanks or blanks == [numbers]:
+            return normalized_stem, [[answer.strip()]]
+        return normalized_stem, blanks
     inferred_blanks = split_multi_blank_answers(answer, 0) if answer.strip() else []
 
     # Fallback: if the model collapsed wide blank spaces into single spaces between Chinese chars, recover them
@@ -145,6 +215,8 @@ def count_blank_slots(stem: str) -> int:
 
 def blank_answer_warning(stem: str, answer: str, blanks: list[list[str]]) -> str:
     """An absent key stays on the existing missing-answer path. A partial key needs review."""
+    if _CIRCLE_RE.search(stem) and not _align_circled(stem, answer, blanks):
+        return "填空答案待核对：题干圈号与标答无法逐空确认，请对照原件核查编号、顺序和答案。"
     slots = count_blank_slots(stem)
     groups = len(blanks) or int(bool(answer.strip()))
     if slots and groups and slots != groups:

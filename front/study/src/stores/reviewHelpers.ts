@@ -1,3 +1,4 @@
+import { hasShortDrawing } from '../services/quiz/answerLayout'
 import type { OcrBox, OcrPage, ParsedQuestion, QuestionOption, StudySet } from '../types'
 import { hasMathAnswer, isMathQuestionType } from '../services/questions/mathResponse'
 import { isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -34,7 +35,7 @@ export function hasAnswer(value: string | string[] | undefined): boolean {
 
 export function hasQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual'>, value: string | string[] | undefined): boolean {
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, value)
-  if (isVisualOnlyQuestion(question)) return hasMathAnswer('proof', value)
+  if (isVisualOnlyQuestion(question) || hasShortDrawing(question, value)) return hasMathAnswer('proof', value)
   return hasAnswer(value)
 }
 

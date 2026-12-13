@@ -8,6 +8,11 @@ from fastapi.staticfiles import StaticFiles
 
 from app import app
 
+def _serve_file(path: Path) -> FileResponse:
+    headers = {"Cache-Control": "no-store, no-cache, must-revalidate"} if path.suffix.lower() == ".html" else None
+    return FileResponse(path, headers=headers)
+
+
 DIST = Path(os.environ.get("FRAMESEEK_FRONT_DIST") or Path(__file__).resolve().parents[1] / "front" / "dist")
 if DIST.is_dir():
     assets_dir = DIST / "assets"
@@ -23,8 +28,8 @@ if DIST.is_dir():
         if not target.is_relative_to(dist_root):
             raise HTTPException(404)
         if target.is_file():
-            return FileResponse(target)
+            return _serve_file(target)
         index_in_dir = target / "index.html"
         if target.is_dir() and index_in_dir.is_file():
-            return FileResponse(index_in_dir)
-        return FileResponse(dist_root / "index.html")
+            return _serve_file(index_in_dir)
+        return _serve_file(dist_root / "index.html")

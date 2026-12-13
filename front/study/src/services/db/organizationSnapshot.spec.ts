@@ -60,3 +60,17 @@ describe('applying a completed background snapshot', () => {
     expect(current.questions[0].explanationSource).toBe('ai')
   })
 })
+
+it('keeps a newly accepted rationale even after a stale missing-key task returns', () => {
+  const original = question('same')
+  original.explanationTask = { version: 'missing-key-version', status: 'review', attempts: 0, reason: '标答待核对' }
+  const saved = { questions: [original] } as StudySet
+  const current = structuredClone(saved)
+  const q = current.questions[0]
+  Object.assign(q, { answer: 'B', answerNeedsReview: false, explanationSource: 'ai', explanation: '确认建议时给出的说明' })
+  delete q.explanationTask
+  applyOrganizationSnapshot(current, saved)
+  applyOrganizationSnapshot(current, saved)
+  expect(q.explanationTask).toBeUndefined()
+  expect(q.explanation).toBe('确认建议时给出的说明')
+})

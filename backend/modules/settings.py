@@ -68,6 +68,7 @@ def settings() -> dict[str, str]:
 
 
 DEFAULT_AGENT_MODE = "classic"
+DEFAULT_BLENDER_BRIDGE_PORT = 9877
 
 
 def video_agent_mode(config: dict[str, str] | None = None) -> str:
@@ -274,10 +275,12 @@ SETTINGS_GROUPS: list[dict] = [
         {"name": "RECIPE_MODEL", "label": "抄作业专用模型", "type": "text",
          "hint": "留空沿用主文本模型。"},
         {"name": "RECIPE_THINKING", "label": "抄作业思考模式", "type": "select", "default": "auto",
-         "options": [{"value": "auto", "label": "自动"}, {"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}]},
-        {"name": "BLENDER_BRIDGE_PORT", "label": "Blender Bridge 端口", "type": "number", "default": "19685",
+         "options": [{"value": "auto", "label": "自动"}, {"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
+         "hint": "修改节点图时，自动沿用文本模型的思考设置，两者均为自动时默认关闭。仅对支持思考参数的模型生效。"},
+        {"name": "BLENDER_BRIDGE_PORT", "label": "Blender Bridge 端口", "type": "number",
+         "default": str(DEFAULT_BLENDER_BRIDGE_PORT),
          "min": 1024, "max": 65535, "step": 1, "integer": True,
-         "hint": "本地 Blender 帧寻 Bridge 插件监听端口，默认 19685。"},
+         "hint": f"须与本机 Blender 帧寻 Bridge 插件的监听端口一致，默认 {DEFAULT_BLENDER_BRIDGE_PORT}。"},
         {"name": "LLM_WEB", "label": "全局联网检索", "type": "select", "default": "on", "advanced": True,
          "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
          "hint": "关闭后所有问答、科普核查与学习出题均不发起外部网页搜索。"},

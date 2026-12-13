@@ -2,6 +2,7 @@ import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
 import { normalizeVisualOnlyQuestions } from '../questions/visualQuestion'
 import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
+import { inspectImportedRow } from './sourceIntegrity'
 import {
   attachOcrVisuals,
   imagePagesToQuestions,
@@ -9,6 +10,11 @@ import {
 } from './ocrVisuals'
 
 export function buildQuestionsFromImport(imported: ImportedText): ParsedQuestion[] {
+  const rows = parseImportedQuestions(imported)
+  return /\.docx$/i.test(imported.sourceFile) ? rows.map(inspectImportedRow) : rows
+}
+
+export function parseImportedQuestions(imported: ImportedText): ParsedQuestion[] {
   if (imported.questions) return imported.questions.map((question) => repairQuestionStructure(restoreQuestionType(question)))
   if (!imported.ocr) return parseQuestions(imported.text)
   if (imported.ocr.sourceKind === 'image') return imagePagesToQuestions(imported.ocr.pages)

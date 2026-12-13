@@ -41,7 +41,10 @@ export async function startAiImport(
     body.append('types', options.types.join(','))
   }
   if (mode === 'material') body.append('search', String(options?.search ?? false))
-  if (background) body.append('request_id', background.requestId)
+  if (background) {
+    body.append('request_id', background.requestId)
+    body.append('background_explanations', 'true')
+  }
   if (background?.inspectWordLayout) body.append('source_layout', 'annotated-docx')
   const job = await aiRequest<AiImportJob>('/imports', { method: 'POST', body, signal: background?.signal })
   if (!background) writeLocal(PENDING_IMPORT_KEY, job.id)
@@ -64,7 +67,7 @@ export async function waitForAiImport(id: string, onProgress: (job: AiImportJob)
     }
     if (job.status === 'failed' || job.status === 'cancelled') {
       if (readLocal(PENDING_IMPORT_KEY) === id) removeLocal(PENDING_IMPORT_KEY)
-      throw Object.assign(new Error(job.error || '已取消导入'), { terminal: true })
+      throw Object.assign(new Error(job.error || '已取消导入'), { terminal: true, canResume: Boolean(job.canResume) })
     }
     await new Promise((resolve) => setTimeout(resolve, 1400))
   }

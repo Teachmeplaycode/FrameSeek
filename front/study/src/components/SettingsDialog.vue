@@ -1,11 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, Cloud, Code2, Cpu, ExternalLink, KeyRound, ListChecks, Loader2, MonitorCog, NotebookPen, RefreshCw, X } from 'lucide-vue-next'
+import { ArrowRight, Check, Cloud, Code2, Cpu, ExternalLink, Grid3X3, KeyRound, ListChecks, ListOrdered, Loader2, MonitorCog, NotebookPen, RefreshCw, X } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import { aiRequest } from '../services/importers/aiImporter'
 import type { AiSettings, ApiTestResult, JudgeEnvironment, OllamaStatus } from '../types'
 import { buildJudgeEnvironment, fetchJudgeEnvironment } from '../services/judge/codeReview'
-import type { QuizNavStyle } from '../services/db/uiPrefs'
+import { QUIZ_NAV_LIST_LIMIT, type QuizNavStyle } from '../services/db/uiPrefs'
 import type { SettingsTab } from '../stores/reviewState'
 import { formatModelSize, isManagedOllamaUrl, LOCAL_OLLAMA_URL, ollamaModelPage, OLLAMA_LIBRARY_URL } from '../services/models/localModels'
 import type { ModelRecommendation, ModelRoleId } from '../services/models/localModels'
@@ -52,10 +52,10 @@ const tabs = computed<SettingsNavItem[]>(() => props.quizSettings ? [
 ] : standardTabs)
 const quizTab = computed(() => Boolean(props.quizSettings && store.settingsTab === 'study'))
 
-const navOptions: { id: QuizNavStyle; label: string; text: string; preview: string }[] = [
-  { id: 'auto', label: '自动', text: '40 题以内显示数字，题多时用刻度条', preview: 'auto' },
-  { id: 'numbers', label: '数字', text: '一排题号，点数字直接跳转', preview: 'numbers' },
-  { id: 'strip', label: '刻度条', text: '每题一格，几百题也不换行', preview: 'strip' },
+const navOptions: { id: QuizNavStyle; label: string; text: string }[] = [
+  { id: 'auto', label: '自动', text: `${QUIZ_NAV_LIST_LIMIT} 题以内用列表，更多用题号网格` },
+  { id: 'numbers', label: '题号网格', text: '按题号快速跳转' },
+  { id: 'list', label: '题目列表', text: '按题干查找题目' },
 ]
 
 type ModelRole = {
@@ -429,15 +429,15 @@ onBeforeUnmount(() => {
                 </div>
                 <small class="muted">开启后模型先思考再整理，知识点和题目更严谨，但导入更慢、输出 token 更多。日常建议关闭或选「低」。</small>
               </div>
-              <label class="settings-field switch-row">
-                <span>
-                  <span class="settings-label">联网查证知识点</span>
-                  <span class="muted small">在图谱的知识点详情里一键搜索网页，核对 AI 整理的内容并附上出处。使用 DeepSeek Search API，约 $0.75 / 千次搜索，搜不到不计费。</span>
-                </span>
-                <input v-model="draft.webSearch" type="checkbox" class="switch-input" />
-              </label>
             </template>
 
+            <label class="settings-field switch-row">
+              <span>
+                <span class="settings-label">联网查证知识点与答疑</span>
+                <span class="muted small">答疑默认仅使用本题资料。选择自动联网或主动查证时，仅搜索公开学科概念，检索服务可能收费。知识图谱查证需配置 DeepSeek。</span>
+              </span>
+              <input v-model="draft.webSearch" type="checkbox" class="switch-input" />
+            </label>
             <p v-if="draft.provider !== 'deepseek'" class="settings-callout">OpenAI 兼容服务没有文档解析接口：PDF 会先在本机提取文字层再发送；扫描版 PDF、PPT 和 DOC 需要 DeepSeek，或先导出为 PDF / DOCX。</p>
           </template>
 
@@ -576,13 +576,13 @@ onBeforeUnmount(() => {
               <p class="muted">这些设置只保存在当前浏览器，立即生效。</p>
             </header>
             <div class="settings-field">
-              <span class="settings-label">作答时的题号导航</span>
-              <div class="nav-options" role="radiogroup" aria-label="题号导航">
+              <span class="settings-label">选题栏默认视图</span>
+              <div class="nav-options" role="radiogroup" aria-label="选题栏默认视图">
                 <button v-for="option in navOptions" :key="option.id" type="button" role="radio" class="nav-option" :aria-checked="store.uiPrefs.quizNav === option.id" @click="store.setUiPrefs({ quizNav: option.id })">
-                  <span class="nav-preview" :class="`nav-preview--${option.preview}`" aria-hidden="true">
-                    <template v-if="option.preview === 'numbers'"><i v-for="n in 6" :key="n" :class="{ on: n === 3, done: n < 3 }">{{ n }}</i></template>
-                    <template v-else-if="option.preview === 'strip'"><i v-for="n in 18" :key="n" :class="{ on: n === 7, done: n < 7 }" /></template>
-                    <template v-else><i v-for="n in 4" :key="n" :class="{ on: n === 2, done: n < 2 }">{{ n }}</i><b>…</b><i v-for="n in 8" :key="`s${n}`" class="tick" /></template>
+                  <span class="nav-preview" aria-hidden="true">
+                    <ListOrdered v-if="option.id !== 'numbers'" :size="22" />
+                    <ArrowRight v-if="option.id === 'auto'" :size="14" class="muted" />
+                    <Grid3X3 v-if="option.id !== 'list'" :size="20" />
                   </span>
                   <strong>{{ option.label }}</strong>
                   <span class="muted small">{{ option.text }}</span>
@@ -683,6 +683,12 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
+.nav-preview {
+  justify-content: center;
+  gap: 6px;
+  padding-inline: 4px;
+}
+
 .usage-summary {
   display: flex;
   flex-wrap: wrap;

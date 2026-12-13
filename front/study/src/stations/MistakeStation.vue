@@ -1,14 +1,18 @@
 <script setup lang="ts">
+import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref, watch } from 'vue'
-import { Check, ChevronDown, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
+import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import QuestionReferenceLink from '../components/QuestionReferenceLink.vue'
 import QuestionVisualImage from '../components/QuestionVisualImage.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
+import QuestionTutor from '../components/QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
+import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import type { MathQuestionType, MistakeEntry, MistakeReason, ParsedQuestion, QuestionType } from '../types'
 
@@ -22,6 +26,9 @@ const KNOWLEDGE_PREVIEW_LIMIT = 6
 const knowledge = ref('')
 const showAllKnowledge = ref(false)
 const notes = ref<Record<string, string>>({})
+const activeTutorQuestionId = ref<string | null>(null)
+const tutorHistoryById = ref<Record<string, TutorMessage[]>>({})
+const activeTutorEntry = computed(() => entries.value.find((item) => item.questionId === activeTutorQuestionId.value))
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
 const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
@@ -104,6 +111,8 @@ function titleOf(id: string) {
 }
 
 function answerText(value: string | string[] | undefined, item: ParsedQuestion) {
+  const ordered = orderedChoice(item)
+  if (ordered) return orderedAnswerText(ordered.markers, value)
   const text = Array.isArray(value) ? value.filter(Boolean).join('；') : value ?? ''
   if (!text.trim()) return '未作答'
   if (item.type === 'true_false') return text === '√' ? '正确' : text === '×' ? '错误' : text
@@ -122,6 +131,7 @@ function correctText(item: ParsedQuestion) {
 }
 
 function optionState(entry: MistakeEntry, label: string) {
+  if (orderedChoice(question(entry))) return { correct: false, picked: false }
   const picked = Array.isArray(entry.lastAnswer) ? entry.lastAnswer.join('') : entry.lastAnswer
   const correct = question(entry).answer.includes(label)
   return { correct, picked: picked.includes(label) }
@@ -246,11 +256,11 @@ function resetFilters() {
               <span v-if="optionState(entry, option.label).picked" class="mistake-options__tag">你的选择</span>
             </li>
           </ul>
-          <div v-else class="mistake-compare">
+          <div v-if="isVisualOnlyQuestion(question(entry)) || !isChoiceQuestion(question(entry)) || !question(entry).options.length || orderedChoice(question(entry))" class="mistake-compare">
             <div class="mistake-compare__mine">
               <p class="section-label">你上次的答案</p>
               <MathAnswerView v-if="isMathQuestionType(question(entry).type)" :type="question(entry).type as MathQuestionType" :value="entry.lastAnswer" />
-              <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry))" :value="entry.lastAnswer" />
+              <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry)) || hasShortDrawing(question(entry), entry.lastAnswer)" :value="entry.lastAnswer" />
               <pre v-else-if="question(entry).type === 'code'">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
               <p v-else><MathText :text="answerText(entry.lastAnswer, question(entry))" :infer="false" /></p>
             </div>
@@ -285,6 +295,9 @@ function resetFilters() {
 
           <footer class="mistake-card__actions">
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
+            <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
+              <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}
+            </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
             <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
@@ -301,5 +314,22 @@ function resetFilters() {
         </div>
       </div>
     </div>
+
+    <QuestionTutor
+      v-if="activeTutorEntry"
+      variant="drawer"
+      :show-stem-preview="true"
+      :question="question(activeTutorEntry)"
+      :asset-urls="store.assetUrls"
+      :user-answer="activeTutorEntry.lastAnswer"
+      :expected-answer="correctText(question(activeTutorEntry))"
+      :explanation="question(activeTutorEntry).explanation"
+      status="wrong"
+      :reveal-answer="true"
+      :open="true"
+      :messages="tutorHistoryById[activeTutorEntry.questionId] ?? []"
+      @update:open="activeTutorQuestionId = $event ? activeTutorQuestionId : null"
+      @update:messages="tutorHistoryById = { ...tutorHistoryById, [activeTutorEntry.questionId]: $event }"
+    />
   </section>
 </template>

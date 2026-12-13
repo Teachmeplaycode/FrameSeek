@@ -149,10 +149,9 @@ def normalize_programming(value) -> dict | None:
                 continue
             stdin = item.get("input")
             expected = item.get("expected")
-            if isinstance(stdin, str) and isinstance(expected, str):
-                tests.append({
-                    "input": stdin[:2000],
-                    "expected": expected[:2000],
-                    "public": bool(item.get("public", True)),
-                })
+            # Never truncate a test into a different input or expected output.
+            public = item.get("public", True)
+            if (isinstance(stdin, str) and len(stdin) <= 32768 and isinstance(expected, str)
+                    and expected.strip() and len(expected) <= 32768 and isinstance(public, bool)):
+                tests.append({"input": stdin, "expected": expected, "public": public})
     return {"language": language, "tests": tests}

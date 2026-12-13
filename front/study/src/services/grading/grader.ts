@@ -1,8 +1,11 @@
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
+import { hasShortDrawing } from '../quiz/answerLayout'
+import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { isReadingWritingQuestionType } from '../questions/questionTypes'
 import { hasMathAnswer, isMathQuestionType } from '../questions/mathResponse'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
@@ -19,9 +22,16 @@ export function gradeQuiz(questions: QuizQuestion[], answers: UserAnswer[], code
 const REVIEW_STATUS: Record<CodeReview['verdict'], GradeStatus> = { correct: 'correct', partial: 'partial', wrong: 'wrong' }
 
 export function gradeQuestion(question: QuizQuestion, userAnswer: string | string[], submission?: CodeSubmission, review?: CodeReview): GradedQuestion {
+  if (isCodeReferenceOnly(question)) {
+    return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
+  }
   if (isMathQuestionType(question.type)) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
       detail: hasMathAnswer(question.type, userAnswer) ? '等待 AI 判题' : '未提交作答' }
+  }
+
+  if (hasShortDrawing(question, userAnswer)) {
+    return { ...gradeVisual(question, userAnswer), expectedAnswer: question.answer }
   }
 
   if (isVisualOnlyQuestion(question)) {
@@ -50,6 +60,10 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   }
 
   if (question.type === 'choice' || question.type === 'true_false') {
+    const ordered = orderedChoice(question)
+    if (ordered && !ordered.labels) {
+      return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: orderedChoiceWarning }
+    }
     if (hasExactKey(question)) return gradeExact(question, userAnswer)
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '缺少有效标准答案，等待 AI 判题' }
   }
@@ -120,6 +134,7 @@ export function isManualAssessment(result: GradedQuestion): boolean {
 }
 
 export function canSelfAssessResult(result: GradedQuestion): boolean {
+  if (isCodeReferenceOnly(result.question)) return false
   const { question, codeResult } = result
   if (result.languageReview) return false
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, result.userAnswer)
@@ -129,6 +144,8 @@ export function canSelfAssessResult(result: GradedQuestion): boolean {
 }
 
 function hasChoiceKey(question: QuizQuestion): boolean {
+  const ordered = orderedChoice(question)
+  if (ordered) return Boolean(ordered.labels)
   const labels = new Set(question.options.map((option) => option.label.trim().toUpperCase()))
   const answer = normalizeAnswer(question.answer)
   return /^[A-H]+$/i.test(answer) && [...answer].every((label) => labels.has(label.toUpperCase()))
@@ -161,6 +178,11 @@ function gradeVisual(question: QuizQuestion, userAnswer: string | string[]): Gra
 }
 
 function gradeExact(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {
+  const ordered = orderedChoice(question)
+  if (ordered?.labels) {
+    const result = gradeBlank(question, userAnswer, ordered.labels.map(label => [label]))
+    return { ...result, expectedAnswer: orderedAnswerText(ordered.markers, ordered.labels) }
+  }
   const normalize = (value: string) => isChoiceQuestion(question)
     ? Array.from(new Set(normalizeAnswer(value))).sort().join('')
     : normalizeJudgment(value)

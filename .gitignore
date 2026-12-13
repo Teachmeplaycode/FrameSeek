@@ -4,6 +4,8 @@
 # Secrets: model keys, Yuanbao cookie
 .env
 .env.*
+# ...but the tracked template is a documentation example, not a secret
+!.env.example
 
 # Python
 __pycache__/

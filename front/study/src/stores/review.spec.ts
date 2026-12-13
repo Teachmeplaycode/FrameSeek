@@ -96,6 +96,36 @@ describe('review store recent study sets', () => {
     }
   })
 
+  it('keeps scratch data and stdin in a draft but excludes them from attempts and reviews', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    await store.loadStudySet(set)
+    const question = { ...set.questions[0], id: 'q_1', type: 'writing' as const, sourceType: 'writing' as const, options: [] }
+    store.quizQuestions = [question]
+    store.unlockTo(3)
+    const write = vi.spyOn(drafts, 'writeQuizDraft').mockResolvedValue(true)
+    const workspace = { notes: '私人草稿', code: { input: '42', tab: 'code', mode: 'custom' } } as const
+    try {
+      store.updateWorkspace('q_1', workspace)
+      store.setAnswer('q_1', '长'.repeat(12001))
+      await store.prefetchQuestionReview('q_1')
+      await store.checkQuestionNow('q_1')
+      await store.submitQuiz()
+      expect(store.error).toContain('12000')
+      expect(store.answers.q_1).toHaveLength(12001)
+      expect(requestLanguageReview).not.toHaveBeenCalled()
+      expect(saveAttempt).not.toHaveBeenCalled()
+      expect(write).toHaveBeenLastCalledWith(expect.objectContaining({ answerWorkspaces: { q_1: workspace } }))
+      store.setAnswer('q_1', '𠮷'.repeat(12000))
+      await store.submitQuiz()
+      expect(saveAttempt).toHaveBeenCalledOnce()
+      expect(vi.mocked(saveAttempt).mock.calls[0][0].answers).toEqual([{ questionId: 'q_1', value: '𠮷'.repeat(12000) }])
+      expect(JSON.stringify(vi.mocked(saveAttempt).mock.calls[0])).not.toContain('私人草稿')
+    } finally {
+      write.mockRestore()
+    }
+  })
+
   it('opens a recent study set and navigates to preview', () => {
     const store = useReviewStore()
     const studySet = makeStudySet()
@@ -107,6 +137,25 @@ describe('review store recent study sets', () => {
     expect(store.slideIndex).toBe(1)
     expect(store.unlockedIndex).toBe(1)
     expect(store.quizConfig.count).toBe(1)
+  })
+
+  it('requires confirmation after an ordered key is edited and never collapses its repeated letters', async () => {
+    const store = useReviewStore()
+    const bank = await store.persistImportedFile({ title: '测试', sourceFile: '练习.txt',
+      text: '一、选择题\n1. 先取 ① ；再取 ② 。\nA. 红色   B. 绿色\n答，①B  ②A' }, undefined,
+    { organize: false, aiReviewDisabled: true })
+    await store.loadStudySet(bank)
+    const row = store.currentSet!.questions[0]
+    expect(store.enabledQuestions).toHaveLength(1)
+    store.updateQuestion(row.id, { answer: 'BA' })
+    store.confirmQuestionAnswer(row.id)
+    expect(row.answerNeedsReview).toBe(true)
+    expect(store.enabledQuestions).toHaveLength(0)
+    store.updateQuestion(row.id, { answer: '①B  ②B' })
+    store.confirmQuestionAnswer(row.id)
+    expect(row.answer).toBe('①B  ②B')
+    expect(row.warnings).toHaveLength(0)
+    expect(store.enabledQuestions).toHaveLength(1)
   })
 
   it('preserves partial blank answers and requires alignment and confirmation before practice', async () => {
@@ -1022,6 +1071,37 @@ describe('review store learning loop', () => {
     expect(requestCodeReview).toHaveBeenCalledTimes(1)
     expect(store.results[0].codeReview).toBeTruthy()
     expect(store.results[0].languageReview).toBeUndefined()
+  })
+
+  it('never prefetches explanations for an offline import, a paused bank, or exhausted retries', async () => {
+    const { pauseBank, explanationVersion } = await import('../services/importers/questionExplanation')
+    const store = useReviewStore()
+    const set = makeStudySet()
+    set.questions[0].options.push({ label: 'B', text: '其他' })
+    set.aiReviewDisabled = true
+    store.currentSet = set
+    const fetch = vi.spyOn(globalThis, 'fetch').mockRejectedValue(new Error('unexpected request'))
+    try {
+      await store.ensureQuestionExplanation('q_1', false)
+      store.currentSet.aiReviewDisabled = false
+      pauseBank(set.id, true)
+      await store.ensureQuestionExplanation('q_1', false)
+      pauseBank(set.id, false)
+      const q = store.currentSet.questions[0]
+      q.explanationTask = { status: 'retry', attempts: 3, version: explanationVersion(q) }
+      await store.ensureQuestionExplanation('q_1', false)
+      expect(fetch).not.toHaveBeenCalled()
+      q.explanation = '旧版'
+      q.explanationSource = 'ai'
+      store.updateQuestion('q_1', { answer: 'B' })
+      expect(q.explanation).toBeUndefined()
+      store.updateQuestion('q_1', { explanation: '人工核对' })
+      store.updateQuestion('q_1', { answer: 'A' })
+      expect(q.explanation).toBe('人工核对')
+    } finally {
+      pauseBank(set.id, false)
+      fetch.mockRestore()
+    }
   })
 
   it('deduplicates concurrent explanation requests and syncs stats/mistakes after manual review', async () => {
