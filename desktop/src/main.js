@@ -289,6 +289,7 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
 
     if (mainWindow && !mainWindow.isDestroyed()) {
+      await mainWindow.webContents.session.clearCache().catch(() => {})
       await mainWindow.loadURL(backendUrl)
     }
   } catch (err) {

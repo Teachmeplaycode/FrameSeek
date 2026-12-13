@@ -1,6 +1,6 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { CheckCircle2, Eye, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
+import { computed, ref } from 'vue'
+import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -15,6 +15,8 @@ import MathAnswerView from './MathAnswerView.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
+import QuestionTutor from './QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 
 const props = defineProps<{
   result: GradedQuestion
@@ -35,6 +37,15 @@ const needsBankExplanation = computed(() => ruleBasedScore.value && !props.resul
 const canRequestAi = computed(() => {
   if (ruleBasedScore.value) return needsBankExplanation.value
   return canRequestLanguageReview(props.result)
+})
+const tutorOpen = ref(false)
+const tutorMessages = ref<TutorMessage[]>([])
+const mergedAssetUrls = computed(() => {
+  const visualId = props.result.question.visual?.assetId
+  if (visualId && props.assetUrl) {
+    return { ...(props.figureUrls ?? {}), [visualId]: props.assetUrl }
+  }
+  return props.figureUrls
 })
 
 const canSelfAssess = computed(() => canSelfAssessResult(props.result))
@@ -255,18 +266,44 @@ function isExpectedOption(label: string): boolean {
     </section>
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
-    <footer v-if="!languageReview && !gradePending" class="result-review__foot">
-      <span>{{ props.result.detail }}</span>
-      <button
-        v-if="canRequestAi"
-        type="button"
-        class="btn-ghost btn-sm"
-        :disabled="props.assessmentPending || props.aiReviewBusy"
-        @click="emit('requestAiReview', props.result.question.id)"
-      >
-        <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
-      </button>
+    <footer class="result-review__foot">
+      <span v-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
+      <span v-else />
+      <div class="result-review__foot-actions">
+        <button
+          type="button"
+          class="btn-outline btn-sm"
+          :class="{ active: tutorOpen }"
+          @click="tutorOpen = !tutorOpen"
+        >
+          <MessageCircleQuestion :size="14" /> {{ tutorOpen ? '收起答疑' : '问 AI 答疑' }}
+        </button>
+        <button
+          v-if="!languageReview && !gradePending && canRequestAi"
+          type="button"
+          class="btn-ghost btn-sm"
+          :disabled="props.assessmentPending || props.aiReviewBusy"
+          @click="emit('requestAiReview', props.result.question.id)"
+        >
+          <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
+        </button>
+      </div>
     </footer>
+    <QuestionTutor
+      variant="drawer"
+      :show-stem-preview="true"
+      :question="props.result.question"
+      :asset-urls="mergedAssetUrls"
+      :user-answer="props.result.userAnswer"
+      :expected-answer="expectedAnswer"
+      :explanation="props.result.question.explanation"
+      :status="props.result.status"
+      :reveal-answer="props.showAnswer"
+      :open="tutorOpen"
+      :messages="tutorMessages"
+      @update:open="tutorOpen = $event"
+      @update:messages="tutorMessages = $event"
+    />
   </article>
 </template>
 
@@ -329,5 +366,16 @@ function isExpectedOption(label: string): boolean {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.result-review__foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.result-review__tutor {
+  margin-top: 10px;
 }
 </style>

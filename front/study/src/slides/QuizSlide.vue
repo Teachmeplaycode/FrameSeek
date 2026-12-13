@@ -1,12 +1,14 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, CheckCircle2, Sparkles, XCircle } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { ArrowLeft, ArrowRight, CheckCircle2, MessageCircleQuestion, Sparkles, XCircle } from 'lucide-vue-next'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QuizCard from '../components/QuizCard.vue'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
 import QuestionStrip from '../components/QuestionStrip.vue'
 import QuestionNumbers from '../components/QuestionNumbers.vue'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
+import QuestionTutor from '../components/QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
 import { isMathQuestionType } from '../services/questions/mathResponse'
@@ -23,8 +25,16 @@ const liveCurrentQuestion = computed(() => {
   if (!q) return undefined
   const live = store.currentSet?.questions.find((item) => item.id === q.id)
   if (!live) return q
-  if (!q.explanation?.trim() && live.explanation?.trim()) {
-    return { ...q, explanation: live.explanation, explanationSource: live.explanationSource, explanationFigureAssetIds: live.explanationFigureAssetIds ?? q.explanationFigureAssetIds }
+  const nextFigures = q.figureAssetIds?.length ? q.figureAssetIds : live.figureAssetIds
+  const nextExpFigures = q.explanationFigureAssetIds?.length ? q.explanationFigureAssetIds : live.explanationFigureAssetIds
+  if ((!q.explanation?.trim() && live.explanation?.trim()) || nextFigures !== q.figureAssetIds || nextExpFigures !== q.explanationFigureAssetIds) {
+    return {
+      ...q,
+      explanation: q.explanation?.trim() ? q.explanation : live.explanation,
+      explanationSource: q.explanation?.trim() ? q.explanationSource : live.explanationSource,
+      figureAssetIds: nextFigures,
+      explanationFigureAssetIds: nextExpFigures,
+    }
   }
   return q
 })
@@ -36,6 +46,19 @@ const currentSource = computed(() => {
 const confirmSubmit = ref(false)
 const runningCode = ref(false)
 const editingAnswerImage = ref(false)
+const tutorOpen = ref(false)
+const tutorHistoryByQuestion = ref<Record<string, TutorMessage[]>>({})
+const currentTutorMessages = computed(() => (currentQuestion.value ? tutorHistoryByQuestion.value[currentQuestion.value.id] ?? [] : []))
+
+function setTutorMessages(messages: TutorMessage[]) {
+  if (!currentQuestion.value) return
+  tutorHistoryByQuestion.value = { ...tutorHistoryByQuestion.value, [currentQuestion.value.id]: messages }
+}
+
+watch(() => store.quizQuestions, () => {
+  tutorOpen.value = false
+  tutorHistoryByQuestion.value = {}
+})
 const total = computed(() => store.quizQuestions.length)
 const unanswered = computed(() => total.value - store.answeredCount)
 const locked = computed(() => runningCode.value || editingAnswerImage.value || store.submitting)
@@ -197,6 +220,19 @@ onBeforeUnmount(() => {
             @click="setGradingMode('submit')"
           >交卷判</button>
         </div>
+        <button
+          v-if="currentQuestion"
+          type="button"
+          class="btn-outline btn-sm tutor-toggle-btn"
+          :class="{ active: tutorOpen }"
+          :aria-pressed="tutorOpen"
+          title="在右侧打开 AI 答疑侧边栏"
+          @click="tutorOpen = !tutorOpen"
+        >
+          <MessageCircleQuestion :size="15" />
+          {{ tutorOpen ? '收起答疑' : 'AI 答疑' }}
+          <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+        </button>
         <button class="btn-dark" type="button" :disabled="!total || locked" @click="submit">
           {{ store.answerReviewProgress ? `AI 判题 ${store.answerReviewProgress.completed}/${store.answerReviewProgress.total}` : store.submitting ? '判分中…' : confirmSubmit ? '确认交卷' : '交卷' }}
         </button>
@@ -211,124 +247,153 @@ onBeforeUnmount(() => {
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
 
-    <div class="quiz-stage">
-      <ProgrammingWorkbench
-        v-if="currentQuestion && showWorkbench"
-        :key="currentQuestion.id"
-        :question="currentQuestion"
-        :index="store.activeQuestionIndex"
-        :total="total"
-        :model-value="currentSource"
-        :language="store.codeLanguageFor(currentQuestion)"
-        :submission="store.codeSubmissions[currentQuestion.id]"
-        :locked="store.submitting"
-        @update:model-value="store.setAnswer(currentQuestion.id, $event)"
-        @language="store.setCodeLanguage(currentQuestion.id, $event)"
-        @submit="store.recordCodeSubmission"
-        @busy="runningCode = $event"
-      />
-      <template v-else-if="currentQuestion">
-        <QuizCard
+    <div class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
+      <div class="quiz-stage__main">
+        <ProgrammingWorkbench
+          v-if="currentQuestion && showWorkbench"
           :key="currentQuestion.id"
           :question="currentQuestion"
           :index="store.activeQuestionIndex"
           :total="total"
-          :value="store.answers[currentQuestion.id]"
-          :asset-url="currentQuestion.visual ? store.assetUrls[currentQuestion.visual.assetId] : undefined"
-          :figure-urls="store.assetUrls"
-          @answer="onAnswer"
-          @busy="editingAnswerImage = $event"
+          :model-value="currentSource"
+          :language="store.codeLanguageFor(currentQuestion)"
+          :submission="store.codeSubmissions[currentQuestion.id]"
+          :locked="store.submitting"
+          @update:model-value="store.setAnswer(currentQuestion.id, $event)"
+          @language="store.setCodeLanguage(currentQuestion.id, $event)"
+          @submit="store.recordCodeSubmission"
+          @busy="runningCode = $event"
         />
+        <template v-else-if="currentQuestion">
+          <QuizCard
+            :key="currentQuestion.id"
+            :question="currentQuestion"
+            :index="store.activeQuestionIndex"
+            :total="total"
+            :value="store.answers[currentQuestion.id]"
+            :asset-url="currentQuestion.visual ? store.assetUrls[currentQuestion.visual.assetId] : undefined"
+            :figure-urls="store.assetUrls"
+            @answer="onAnswer"
+            @busy="editingAnswerImage = $event"
+          />
 
-        <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
-          <button
-            type="button"
-            class="btn-dark"
-            :disabled="locked || currentChecking"
-            @click="store.checkQuestionNow(currentQuestion.id)"
+          <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
+            <button
+              type="button"
+              class="btn-dark"
+              :disabled="locked || currentChecking"
+              @click="store.checkQuestionNow(currentQuestion.id)"
+            >
+              {{ currentChecking ? 'AI 判题中…' : '判这一题' }}
+            </button>
+          </div>
+
+          <section
+            v-if="instantMode && currentInstantResult"
+            class="instant-feedback card"
+            :class="`instant-feedback--${currentInstantResult.status}`"
+            aria-live="polite"
           >
-            {{ currentChecking ? 'AI 判题中…' : '判这一题' }}
-          </button>
-        </div>
+            <header class="instant-feedback__head">
+              <span class="instant-feedback__badge">
+                <CheckCircle2 v-if="currentInstantResult.status === 'correct'" :size="16" />
+                <XCircle v-else-if="currentInstantResult.status === 'wrong'" :size="16" />
+                <Sparkles v-else :size="16" />
+                {{ instantStatusText() }}
+              </span>
+              <span v-if="!currentChecking" class="instant-feedback__score">
+                {{ Math.round(currentInstantResult.score * 100) }} 分
+              </span>
+              <div class="instant-feedback__actions">
+                <button
+                  type="button"
+                  class="btn-outline btn-sm tutor-toggle-btn"
+                  :class="{ active: tutorOpen }"
+                  @click="tutorOpen = !tutorOpen"
+                >
+                  <MessageCircleQuestion :size="14" />
+                  {{ tutorOpen ? '收起答疑' : '问 AI 答疑' }}
+                  <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+                </button>
+                <button
+                  v-if="canGenerateCurrentExplanation"
+                  type="button"
+                  class="btn-ghost btn-sm"
+                  :disabled="locked || currentChecking"
+                  @click="store.checkQuestionNow(currentQuestion.id, { includeAiFeedback: true })"
+                >
+                  <Sparkles :size="14" /> 生成解析
+                </button>
+                <button
+                  v-else-if="canRequestInstantAi"
+                  type="button"
+                  class="btn-ghost btn-sm"
+                  :disabled="locked || currentChecking"
+                  @click="store.checkQuestionNow(currentQuestion.id, { includeAiFeedback: true })"
+                >
+                  <Sparkles :size="14" /> AI 点评
+                </button>
+                <button
+                  v-if="store.activeQuestionIndex < total - 1"
+                  type="button"
+                  class="btn-outline btn-sm"
+                  :disabled="locked"
+                  @click="store.nextQuestion"
+                >
+                  下一题 <ArrowRight :size="14" />
+                </button>
+              </div>
+            </header>
 
-        <section
-          v-if="instantMode && currentInstantResult"
-          class="instant-feedback card"
-          :class="`instant-feedback--${currentInstantResult.status}`"
-          aria-live="polite"
-        >
-          <header class="instant-feedback__head">
-            <span class="instant-feedback__badge">
-              <CheckCircle2 v-if="currentInstantResult.status === 'correct'" :size="16" />
-              <XCircle v-else-if="currentInstantResult.status === 'wrong'" :size="16" />
-              <Sparkles v-else :size="16" />
-              {{ instantStatusText() }}
-            </span>
-            <span v-if="!currentChecking" class="instant-feedback__score">
-              {{ Math.round(currentInstantResult.score * 100) }} 分
-            </span>
-            <div class="instant-feedback__actions">
-              <button
-                v-if="canGenerateCurrentExplanation"
-                type="button"
-                class="btn-ghost btn-sm"
-                :disabled="locked || currentChecking"
-                @click="store.checkQuestionNow(currentQuestion.id, { includeAiFeedback: true })"
-              >
-                <Sparkles :size="14" /> 生成解析
-              </button>
-              <button
-                v-else-if="canRequestInstantAi"
-                type="button"
-                class="btn-ghost btn-sm"
-                :disabled="locked || currentChecking"
-                @click="store.checkQuestionNow(currentQuestion.id, { includeAiFeedback: true })"
-              >
-                <Sparkles :size="14" /> AI 点评
-              </button>
-              <button
-                v-if="store.activeQuestionIndex < total - 1"
-                type="button"
-                class="btn-outline btn-sm"
-                :disabled="locked"
-                @click="store.nextQuestion"
-              >
-                下一题 <ArrowRight :size="14" />
-              </button>
+            <div v-if="currentExpectedAnswer" class="instant-feedback__block">
+              <strong>标准答案</strong>
+              <p><MathText :text="currentExpectedAnswer" :infer="currentMath" :math-only="currentQuestion.type === 'calculation'" /></p>
             </div>
-          </header>
 
-          <div v-if="currentExpectedAnswer" class="instant-feedback__block">
-            <strong>标准答案</strong>
-            <p><MathText :text="currentExpectedAnswer" :infer="currentMath" :math-only="currentQuestion.type === 'calculation'" /></p>
-          </div>
+            <div v-if="currentExplanation || currentExplanationFigures?.length" class="instant-feedback__block">
+              <strong>{{ currentExplanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
+              <p v-if="currentExplanation"><MathText :text="currentExplanation" :infer="currentMath" /></p>
+              <QuestionFigures :asset-ids="currentExplanationFigures" :asset-urls="store.assetUrls" label="解析图" />
+            </div>
 
-          <div v-if="currentExplanation || currentExplanationFigures?.length" class="instant-feedback__block">
-            <strong>{{ currentExplanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-            <p v-if="currentExplanation"><MathText :text="currentExplanation" :infer="currentMath" /></p>
-            <QuestionFigures :asset-ids="currentExplanationFigures" :asset-urls="store.assetUrls" label="解析图" />
-          </div>
+            <div v-if="currentInstantResult.languageReview && !currentIsRuleScored" class="instant-feedback__block">
+              <strong>AI 点评</strong>
+              <p><MathText :text="currentInstantResult.languageReview.summary" :infer="currentMath" /></p>
+              <ol v-if="currentInstantResult.languageReview.issues.length" class="instant-feedback__issues">
+                <li v-for="(issue, idx) in currentInstantResult.languageReview.issues" :key="idx">
+                  <span v-if="issue.suggestion"><strong>建议：</strong><MathText :text="issue.suggestion" :infer="currentMath" /></span>
+                  <span v-if="issue.reason" class="muted">（{{ issue.reason }}）</span>
+                </li>
+              </ol>
+            </div>
 
-          <div v-if="currentInstantResult.languageReview && !currentIsRuleScored" class="instant-feedback__block">
-            <strong>AI 点评</strong>
-            <p><MathText :text="currentInstantResult.languageReview.summary" :infer="currentMath" /></p>
-            <ol v-if="currentInstantResult.languageReview.issues.length" class="instant-feedback__issues">
-              <li v-for="(issue, idx) in currentInstantResult.languageReview.issues" :key="idx">
-                <span v-if="issue.suggestion"><strong>建议：</strong><MathText :text="issue.suggestion" :infer="currentMath" /></span>
-                <span v-if="issue.reason" class="muted">（{{ issue.reason }}）</span>
-              </li>
-            </ol>
-          </div>
-
-          <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
-            {{ currentInstantResult.detail }}
-          </p>
-        </section>
-      </template>
-      <div v-else class="empty-panel card">
-        <p>这一轮没有可作答的题目。</p>
-        <button class="btn-dark" type="button" @click="store.goTo(2)">调整练习设置</button>
+            <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
+              {{ currentInstantResult.detail }}
+            </p>
+          </section>
+        </template>
+        <div v-else class="empty-panel card">
+          <p>这一轮没有可作答的题目。</p>
+          <button class="btn-dark" type="button" @click="store.goTo(2)">调整练习设置</button>
+        </div>
       </div>
+
+      <QuestionTutor
+        v-if="currentQuestion"
+        class="quiz-tutor-sidebar"
+        variant="sidebar"
+        :question="liveCurrentQuestion ?? currentQuestion"
+        :asset-urls="store.assetUrls"
+        :user-answer="store.answers[currentQuestion.id]"
+        :expected-answer="currentExpectedAnswer || liveCurrentQuestion?.answer"
+        :explanation="currentExplanation"
+        :status="currentInstantResult?.status"
+        :reveal-answer="Boolean(!showWorkbench && instantMode && currentInstantResult)"
+        :open="tutorOpen"
+        :messages="currentTutorMessages"
+        @update:open="tutorOpen = $event"
+        @update:messages="setTutorMessages"
+      />
     </div>
 
     <footer class="quiz-nav">
@@ -395,12 +460,69 @@ onBeforeUnmount(() => {
   box-shadow: inset 0 0 0 1px var(--study-control-edge, transparent);
 }
 
+.quiz-stage--tutor-open {
+  display: flex;
+  align-items: flex-start;
+  gap: 20px;
+}
+
+.quiz-stage__main {
+  width: 100%;
+  min-width: 0;
+}
+
+.quiz-stage--tutor-open .quiz-stage__main {
+  flex: 1 1 0;
+}
+
+.quiz-stage__main > .quiz-card {
+  width: min(820px, 100%);
+  margin-inline: auto;
+}
+
+.quiz-tutor-sidebar {
+  flex: 0 0 390px;
+  width: 390px;
+}
+
 .instant-check-bar {
   display: flex;
   justify-content: flex-end;
+  align-items: center;
+  gap: 0.5rem;
   max-width: 820px;
   width: 100%;
   margin: 0.75rem auto 0;
+}
+
+.tutor-toggle-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 0.35rem;
+  white-space: nowrap;
+}
+
+.tutor-toggle-btn.active {
+  background: var(--study-accent, var(--ink));
+  color: var(--study-accent-ink, var(--panel-solid));
+  border-color: var(--study-accent, var(--ink));
+}
+
+.tutor-count {
+  min-width: 18px;
+  height: 18px;
+  padding: 0 5px;
+  border-radius: 999px;
+  background: var(--soft);
+  color: var(--ink);
+  font-size: 11px;
+  line-height: 18px;
+  text-align: center;
+}
+
+.tutor-toggle-btn.active .tutor-count {
+  background: rgb(255 255 255 / 20%);
+  color: inherit;
 }
 
 .instant-feedback {
