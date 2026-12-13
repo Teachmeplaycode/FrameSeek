@@ -76,6 +76,24 @@ $data = Join-Path $env:APPDATA "帧寻 FrameSeek"
 
 `--desktop-dir` 指 Electron 的用户目录，包括 `config` 与 `data` 两个子目录。开发时默认使用 `backend` 和 `backend/data`。环境变量 `GONGJING_CONFIG_DIR`、`GONGJING_DATA_DIR` 可分别指定其他位置。源码命令需要读取桌面端联网设置时，可给 `skills run` 加上 `--desktop-dir`。
 
+### 从原件生成题库包
+
+在 `backend` 目录执行。只读检查沿用原来的 Python 环境。生成题库包和回归评测还需系统能找到 Node.js 22.18 或更新版本。源码环境按项目步骤安装学习模块依赖，已安装可以跳过第一行。桌面构建随包提供 `Resources/bin/bank-parser.mjs`，运行该命令仍需系统 Node.js。只读 MCP 与技能仍只提供 `bank.inspect`。
+
+```sh
+node ../front/scripts/prepare-study.mjs --install-only
+.venv/bin/python frameseek bank import ./题库/试题.docx --repair --out ./复习.frameseek.json --json
+.venv/bin/python -m modules.study.cli repair ./题库/试题.docx --out ./复习副本.frameseek.json
+.venv/bin/python frameseek bank eval evals/bank --json
+```
+
+`import` 可读取 UTF-8 TXT、Markdown、DOCX 和文字层 PDF。原件上限 25 MiB，文本上限 40 万字。它调用学习练习的切题器，保留原始题块、分空答案和可读取的 Word 插图。命令通过标准输入传递本地文本，不访问模型或浏览器数据库。生成文件含题目与标答，请只交给有权查看的人。打开主站「学习练习 → 个人知识库 → 导入题库包」即可使用。题库包上限 50 MiB，指定已存在的文件会报错。
+
+- `import --repair` 与 `repair` 都从原件生成新包。仅在原文证据明确时合并独立题号或标答、转换数字选项、拆分同行选项、回填题号唯一的答案表。最多三轮定向修复，每轮重新扫描，最终按题质检。要复查已有手改题库，请在应用里使用「按原件复查」。
+- `needsReview` 按导入顺序给出从 1 开始的题位和原因。缺图、答项冲突、分空错配、公式异常等会随题保留，单独隔离。没有唯一归属的图片单列，未匹配到的编号行、未回填答案表、剩余可修复位置分别看 `unmatchedNumberedLines`、`unlinkedAnswerTableLine`、`remainingCandidates`。应同时核对这三项和页级警告。去除未绑定的文末答案表只影响切题输入，原件不变。
+- PDF 按有证据的跨栏顺序提取文字，保留能核对单元格内容的有框表和有矢量线的空位。混合扫描页、可疑分式或复杂排版会提示页码。纯扫描件需另走版面识别。CLI 不生成缺失的图或标答，不验证学科结论。原始 DOCX 和 PDF 不放入题库包。
+- `eval` 读取指定目录的 [manifest.json](../../backend/evals/bank/manifest.json)，按文件和题位对照合成样例。每题必须标注 `type` 和 `review`，可选 `answer`、`stemIncludes`、`tables`、`blankAnswers`、`options` 和 `formulas`。有标注的题才进入相应指标的分母，表格要求表头、行列和单元格内容匹配，分空检查每组答案及次序，选项比较标号和文本，显式公式需匹配原式并通过语法检查。未标注的指标比率为 null。缺题、增题或标注不符均非零退出，仅报告位置和字段，不打印题目内容。此小样本集用于发现回归。
+
 ### 查询和恢复导入
 
 使用桌面端导入时获得的任务 ID。当前按单个 ID 调用导入服务，不扫描数据库。输出仅包含状态、计数、ID 和能否恢复。先查询，再决定是否取消正在处理的任务或恢复中断的任务。

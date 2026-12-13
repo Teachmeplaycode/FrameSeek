@@ -26,8 +26,8 @@ def parser():
     tools = commands.add_parser("tools", help="查看工具范围和参数")
     tools.add_subparsers(required=True).add_parser("list").add_argument("--workspace", type=Path)
     bank = commands.add_parser("bank", help="本地题库工具")
-    inspect = bank.add_subparsers(required=True).add_parser("inspect", help="只读检查题库原件")
-    inspect.add_argument("file", type=Path, help="TXT、Markdown、DOCX 或文字层 PDF")
+    from modules.study.cli import add_bank_actions
+    add_bank_actions(bank.add_subparsers(dest="action", required=True))
     skills = commands.add_parser("skills", help="学习技能")
     actions = skills.add_subparsers(dest="action", required=True)
     for name, help_text in (("list", "列出技能"), ("show", "查看说明"), ("run", "执行支持 CLI 的技能")):
@@ -65,6 +65,15 @@ def _run(args):
             report = desktop.doctor(port, source, args.desktop_dir)
             return report, 0 if report["ok"] else 3
         return {"ok": True, **desktop.tasks(port, args.action, args.id, getattr(args, "file", None))}, 0
+    if args.command == "bank" and args.action != "inspect":
+        # These user-invoked file commands are never registered as agent tools.
+        from modules.study.cli import run_action
+        try:
+            report = run_action(args)
+        except ValueError as error:
+            raise ClientError("invalid_file", str(error), 1) from None
+        passed = report.get("passed", True)
+        return {"ok": passed, "data": report}, 0 if passed else 1
     from . import SkillCatalog, SkillError, build_runtime, run_skill
     if args.command == "tools":
         rt = build_runtime(scene="cli", workspace=args.workspace)
