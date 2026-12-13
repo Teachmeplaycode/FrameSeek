@@ -58,6 +58,21 @@ def test_page_decorations_and_searchable_backgrounds_do_not_block_practice(boxes
     assert not extract_pdf(_book(boxes, overlay=overlay)).warnings
 
 
+@pytest.mark.parametrize("render_mode", [0, 3])
+def test_sparse_labels_over_a_full_page_scan_still_warn(render_mode):
+    labels = ["Quiz", "1. Choose A or B.", "Answer: A"]
+    with pdf.open() as doc:
+        page = doc.new_page(width=600, height=800)
+        image = pdf.Pixmap(pdf.csRGB, pdf.IRect(0, 0, 90, 120), False)
+        image.clear_with(220)
+        page.insert_image(page.rect, stream=image.tobytes())
+        for y, label in zip((40, 400, 760), labels, strict=True):
+            page.insert_text((35, y), label, render_mode=render_mode)
+        result = extract_pdf(doc.tobytes())
+    assert result.text == "\n".join(labels)
+    assert [(w["page"], w["kind"]) for w in result.warnings] == [(1, "partial_scan")]
+
+
 def test_image_metadata_error_keeps_readable_text(monkeypatch):
     content = _book()
     original = extract_pdf(content)

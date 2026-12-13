@@ -4,6 +4,7 @@ import { mergeResult } from './bankOrganization'
 import { applyOrganizationSnapshot } from '../db/organizationSnapshot'
 import { isPracticeQuestion } from '../questions/questionTypes'
 import { buildQuestionsFromImport } from './importedQuestions'
+import { explanationBlock } from './questionExplanation'
 
 const diagram: ParsedQuestion = {
   id: 'diagram', type: 'short', stem: '如图所示，物体受到的合力是多少？', raw: '1. 如图所示，物体受到的合力是多少？',
@@ -12,6 +13,18 @@ const diagram: ParsedQuestion = {
 const upload = { title: '练习', sourceFile: '练习.pdf', text: '' }
 
 describe('intake after figure assignment', () => {
+  it.each(['根据图计算物体的加速度。', '结合图回答问题。', '见题图，求合力。', '据图分析运动状态。'])(
+    'requires an actual diagram for practice and explanations of %s', stem => {
+      const row = { ...diagram, stem }
+      expect(explanationBlock(row)).toBe('缺少原题图表')
+      const [missing, attached] = buildQuestionsFromImport({ ...upload,
+        questions: [row, { ...row, id: 'attached', figureAssetIds: ['im'] }] }, () => 'stored')
+      expect(isPracticeQuestion(missing)).toBe(false)
+      expect(isPracticeQuestion(attached)).toBe(true)
+      expect(explanationBlock(attached)).toBe('')
+    },
+  )
+
   it('checks model questions and offline text for missing diagrams and nonconsecutive choice labels', () => {
     const gap = { ...diagram, id: 'gap', type: 'choice' as const, stem: '选出偶数。', answer: 'D',
       options: [{ label: 'A', text: '1' }, { label: 'B', text: '3' }, { label: 'D', text: '4' }] }

@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import re
 from collections import Counter
+from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import groupby
 from typing import Any
@@ -371,16 +372,19 @@ def _image_risk(page: Any, lines: list[_Line]) -> str | None:
     if not scan and not figure:
         return None
     # A background or searchable scan can already have text across the image.
-    # Require text in three distinct horizontal bands, not just a header/footer.
+    # Sparse labels can span three bands. Check the quality of the text over
+    # the image itself so a long heading outside it cannot hide a scan.
     bands = set()
+    overlay = []
     for line in lines:
         x0, y0, x1, y1 = line.box
         x = int((x0 + x1) * grid / (2 * width))
         y = int((y0 + y1) * grid / (2 * height))
         if 0 <= x < grid and 0 <= y < grid and rows[y] & (1 << x) and len(line.text) >= 4:
             bands.add(y // 4)
-            if len(bands) >= 3:
-                return None
+            overlay.append(line)
+    if len(bands) >= 3 and is_good_text_layer(overlay):
+        return None
     return "partial_scan" if scan else "missing_figure"
 
 
@@ -431,7 +435,7 @@ def extract_pdf_text_lines(page: Any, page_number: int) -> list[OcrLine]:
     return result
 
 
-def is_good_text_layer(lines: list[OcrLine]) -> bool:
+def is_good_text_layer(lines: Iterable[OcrLine | _Line]) -> bool:
     text = "\n".join(line.text for line in lines)
     if len(text) < MIN_TEXT_LAYER_CHARS:
         return False
