@@ -1,5 +1,21 @@
 # 华为 AI 开发者空间部署
 
+## v0.2.0 独立 WebUI 环境（2026-12-13）
+
+从「环境管理」进入「帧寻 FrameSeek 0.2.0」，选择「WebUI」。卡片由平台托管，使用回环端口 `17086` 和独立的读写目录 `/root/workspace/frameseek-release`。启动命令是 `bash /root/workspace/frameseek-release/launcher.sh`。后面的 `17080` 和 `platform-start.sh` 对应旧环境的源码部署方式。两套目录和启动脚本不能混用。
+
+这次 bwrap 沙箱实际提供 Python 3.9.9，缺少 ffmpeg。已部署的卡片使用 v0.2.0 预构建网页和后端、单独的 Linux aarch64 Python 3.12.14、FFmpeg 与 FFprobe。启动脚本在解压前核对包的 SHA-256，通过 `--no-same-owner` 解包，在专用虚拟环境里按哈希安装视频与学习依赖，完成自检后启动服务。新建源码环境时先在**目标沙箱内**检查 `uname -m`、`python3 -V`、`ffmpeg -version` 和 `ffprobe -version`，再按下方源码流程准备依赖。
+
+在已部署卡片的挂载目录中检查以下文件即可定位启动阶段。
+
+| 文件 | 核对内容 |
+| --- | --- |
+| `startup.log` | 运行时校验、依赖导入、ASR 权重校验和最终监听地址 |
+| `validation.log` | 临时回环服务上的 PDF 提取、网页、学习 API、抽帧、SSE 和会话保存 |
+| `model-download.log` | faster-whisper small 下载与校验 |
+
+从 WebUI 上传含语音的测试视频，再打开时间轴和「工作台 → 转写」核对实际产出。回环自检用的是无音轨视频，无法验证转写。卡片内的 `frameseek-020/private/` 存放独立配置、数据与模型缓存，请勿随项目分发。学习 API 和模型设置保留本机访问限制。未配置主模型时可以抽帧和本地转写，不能据此确认视觉问答、笔记或出题可用。演示完毕请在开发者空间关机以停止核时消耗。
+
 ## 已读取的云环境（2026-10-17）
 
 - openEuler 22.03 LTS，Linux aarch64，7 个可用 CPU，约 12 GiB 内存，无 swap。
