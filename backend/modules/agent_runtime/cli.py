@@ -123,7 +123,8 @@ def main(argv=None):
         data, status = {"ok": False, "error": "invalid_file", "message": "请检查输入路径、文件类型和权限"}, 2
     stream = sys.stderr if status else sys.stdout
     if as_json:
-        print(json.dumps(data, ensure_ascii=False), file=stream)
+        # Keep machine-readable output portable across redirected Windows code pages.
+        print(json.dumps(data), file=stream)
     elif data.get("message"):
         print(data["message"], file=stream)
     elif data.get("ok") and data.get("audit", {}).get("tool") == "bank.inspect":

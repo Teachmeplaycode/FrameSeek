@@ -145,10 +145,11 @@ def main(argv=None):
         report = run_action(args)
     except (OSError, RuntimeError, ValueError) as exc:
         message = str(exc) if isinstance(exc, ValueError) else "文件无法读写，请检查权限与文件格式"
-        print(json.dumps({"error": message}, ensure_ascii=False) if args.json else message, file=sys.stderr)
+        print(json.dumps({"error": message}) if args.json else message, file=sys.stderr)
         return 1
     if args.json or args.action == "eval":
-        print(json.dumps(report, ensure_ascii=False, indent=None if args.json else 2),
+        # Redirected Windows streams may use a legacy code page. JSON escapes round-trip losslessly.
+        print(json.dumps(report, ensure_ascii=args.json, indent=None if args.json else 2),
               file=sys.stdout if report.get("passed", True) else sys.stderr)
     elif args.action == "inspect":
         _summary(report)

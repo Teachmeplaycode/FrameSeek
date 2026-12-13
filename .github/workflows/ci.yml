@@ -229,7 +229,7 @@ jobs:
       - name: Install locked dependencies including Windows ASR and OCR
         run: |
           Push-Location backend
-          uv sync --frozen --python 3.12 --extra cloud
+          uv sync --frozen --python 3.12 --extra cloud --extra study
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Push-Location front

@@ -51,6 +51,21 @@ def test_inline_choice_edit_only_when_numbered_complete_keyed_and_outside_code()
     assert not SourceInspection(fixed).edits
 
 
+@pytest.mark.parametrize("desktop", [False, True])
+def test_json_pipe_with_legacy_codepage(tmp_path, monkeypatch, desktop):
+    monkeypatch.setenv("PYTHONIOENCODING", "cp1252")
+    path = tmp_path / "题库.txt"
+    path.write_text("填空题\n1. ____ 和 ____\n答案：PRIVATE", encoding="utf8")
+    inspected = cli(tmp_path, "inspect", path, desktop=desktop)
+    report = inspected["data"] if desktop else inspected
+    assert "填空答案待核对" in report["blankWarnings"][0]["message"]
+    error = cli(tmp_path, "inspect", tmp_path / "不存在.txt", desktop=desktop, code=1)
+    if desktop:
+        assert error["error"] == "not_found" and "找不到" in error["message"]
+    else:
+        assert "存在的普通文件" in error["error"]
+
+
 @requires_node
 def test_two_pass_key_table_and_inline_options_without_leak_or_clobber(tmp_path):
     source = tmp_path / "PRIVATE.md"
