@@ -20,18 +20,20 @@
 - 数据：普通启动脚本默认为 `/root/gongjing-data`；本轮创建的平台卡片覆盖为 `/root/runtime/gongjing/data`。由 `GONGJING_DATA_DIR` 指定，与本机历史数据隔离。
 - ASR：faster-whisper，CPU int8，默认 small、4 线程、单识别任务。首次使用需要下载模型；速度与中文效果需在云端实测。
 - 当前云环境访问 Hugging Face 下载失败，改用 ModelScope 的 `pengzhendong/faster-whisper-small`，约 464 MiB，落盘到 `/root/runtime/gongjing/models/whisper-small`。平台启动脚本显式使用本地路径。
-- OCR：RapidOCR ONNX，默认 2 线程；保留原有 Line、字幕时间线和合并逻辑。
+- 视频画面文字识别使用 RapidOCR ONNX。单个算子默认使用 3 个线程（`OCR_THREADS`），算子间线程数为 1。`start.sh` 另将 OpenMP 和 OpenBLAS 的默认线程数设为 2。
 - Mac 原有 mlx-whisper / Vision 默认路径保留。
 - 本机 Ollama 决策服务及 Playwright 浏览器工具在云启动脚本中默认关闭，待单独部署验证后开启。
 - 主问答使用比赛允许且支持图片输入、工具调用与流式输出的模型服务；本项目不把平台编程助手直接当作应用模型接口。
 
 ## 准备与启动
 
-源码包采用显式白名单，只含后端代码、前端代码、测试、依赖清单与部署脚本。
+源码包包含前后端代码、依赖清单与部署脚本。打包时排除 `backend/tests/`、`backend/evals/`、`backend/scripts/`、`front/e2e/`、`front/test/`、运行数据和本机设置。`front/study/src/` 内的 `.spec.ts` 文件仍随源码打包。
+
+准备 Python 3.11 或更高版本、Node.js 22.18 或更高版本、npm、ffmpeg 和 ffprobe。建议使用 Python 3.12。如果没有 uv，请确认 Python 能创建带 pip 的虚拟环境。
 
 ```bash
 # 本机打包，默认输出到系统临时目录（脚本会打印路径）；也可 --output /目标目录/源码包.tar.gz
-python3 deploy/huawei/bundle.py   # 打包 git 跟踪的 backend/ front/ deploy/huawei/，去掉测试与私密文件
+python3 deploy/huawei/bundle.py   # 从 git 跟踪的 backend/、front/、deploy/huawei/ 筛选文件
 
 # 平台资源管理器上传到 /root/workspace 后，在平台命令行运行
 cd /root/workspace
@@ -45,6 +47,8 @@ bash gongjing/deploy/huawei/start.sh
 curl --fail http://127.0.0.1:17080/api/health   # 另开一个终端检查
 ```
 
+`prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。安装学习组件不改变本机访问限制，公开演示模式仍禁用学习接口。
+
 **进程守护**：不要用 `nohup … &` 长期运行，进程异常退出后不会被拉起。平台卡片使用 `platform-start.sh`，由平台负责启动与重启；普通云主机使用 `deploy/huawei/zhenxun.service`（systemd，`Restart=on-failure`，停止时给进行中的回答 45 秒收尾），用法写在文件开头。
 
 平台卡片请使用 `platform-start.sh` 的内容作为启动脚本；它同时设置本地 ASR 权重路径与沙箱持久化数据目录。普通 `start.sh` 优先采用已下载的 `/root/runtime/gongjing/models/whisper-small` 目录；可用 `ASR_LOCAL_MODEL_DIR` 指定其他预下载目录，或用 `ASR_MODEL` 显式覆盖。没有本地目录时才使用模型名 `small`（首次转写需要访问模型源）。
@@ -55,7 +59,7 @@ curl --fail http://127.0.0.1:17080/api/health   # 另开一个终端检查
 
 ```bash
 cd /root/workspace/gongjing/backend
-uv sync --frozen --python 3.12 --extra cloud --extra qwen-local-torch --no-dev --system-certs
+UV_PROJECT_ENVIRONMENT="$PWD/.venv" uv sync --frozen --python 3.12 --extra cloud --extra study --extra qwen-local-torch --no-dev --system-certs
 export ASR_BACKEND=qwen-local
 export ASR_CPU_THREADS=4
 export QWEN_LOCAL_RUNTIME=torch
@@ -73,8 +77,10 @@ rapidocr-onnxruntime 声明依赖非 headless 的 `opencv-python`：它需要 li
 
 修复已固化，两条路径都不需要手动卸装：
 
-- **有 uv**：`uv sync --frozen --extra cloud --no-dev` 原样安装 `backend/uv.lock` 锁定的版本，不重新解析，也不改写锁文件；`backend/pyproject.toml` 的 `[tool.uv] exclude-dependencies = ["opencv-python"]` 已把 GUI 版排除在锁之外（本地 uv 0.12.9）。镜像源用 `GONGJING_PYPI_INDEX`（或 `UV_DEFAULT_INDEX`）设置。
-- **无 uv**（华为沙箱实际走这条，venv 内 pip，非全局）：安装 `deploy/huawei/requirements-cloud.txt`，它由锁文件导出（`cd backend && uv export --frozen --extra cloud --no-dev --no-hashes --no-emit-project -o ../deploy/huawei/requirements-cloud.txt`），每个包都带版本号；用 `pip install --no-deps -r` 原样安装，rapidocr 因此拉不到 opencv-python。装完自动检查 `import cv2, rapidocr_onnxruntime, faster_whisper`。
+- **有 uv 时**，`uv sync --frozen --python python3 --extra cloud --extra study --no-dev --system-certs` 安装 `backend/uv.lock` 锁定的版本。项目在 `backend/pyproject.toml` 中排除了 `opencv-python`。可用 `GONGJING_PYPI_INDEX` 或 `UV_DEFAULT_INDEX` 指定镜像源。
+- **无 uv 时**，脚本在虚拟环境内用 `pip install --no-deps -r` 安装锁文件导出的固定版本，避免 RapidOCR 引入 `opencv-python`。依赖变更后，在项目根目录执行 `cd backend && uv export --frozen --extra cloud --extra study --no-dev --no-hashes --no-emit-project -o ../deploy/huawei/requirements-cloud.txt` 更新清单。
+
+两条安装路径均使用 `start.sh` 启动服务的 `backend/.venv`。脚本只在运行 `uv sync` 时覆盖平台的 `UV_PROJECT_ENVIRONMENT`，然后检查该虚拟环境能否导入 Uvicorn、OpenCV、RapidOCR、faster-whisper、PyMuPDF（`fitz` 和 `pymupdf`）与 Pillow（`PIL.Image`）。缺少学习组件时，请重新运行 `prepare.sh`，避免只同步 `cloud` 组而移除 PDF 依赖。
 
 2026-11-30 在干净的 Linux aarch64 容器（python:3.12-slim，无 libGL）里实测两条路径：版本与锁文件一致（如 fastapi 0.143.1、rapidocr-onnxruntime 1.4.4、opencv-python-headless 5.0.0.93），没有安装 opencv-python，`uv.lock` 未被改写，RapidOCR 识别合成文字正确。
 
