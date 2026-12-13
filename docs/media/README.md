@@ -1,4 +1,17 @@
-# 演示视频素材
+# 帧寻实机演示
+
+[项目首页](../../README.md) · [完整演示 MP4（2 分 57 秒）](zhenxun-demo.mp4) · [本地播放页](index.html)
+
+以下 14 段无声 GIF 来自 2026 年 10 月的线上版本。视频中剪去了部分等待时间，界面和入口以当前版本为准。题库和错题本的操作见[本机学习指南](../WINDOWS_LOCAL.md#用视频和讲义复习)。
+
+| 想看什么 | 打开单段录屏 |
+| --- | --- |
+| 导入与提问 | [导入链接](gif/01-import.gif) · [边看边问](gif/02-ask.gif) · [点时间回原片](gif/03-evidence.gif) |
+| 回看操作细节 | [补看 Blender 按键顺序](gif/04-look-again.gif) · [拖选区间慢放](gif/10-replay.gif) |
+| 跟做与笔记 | [生成步骤卡](gif/07-steps.gif) · [查看评论和弹幕卡点](gif/08-comments.gif) · [提问并导入笔记](gif/09-stuck-to-notes.gif) · [课堂图文笔记](gif/11-notes.gif) |
+| 延伸阅读与创作 | [联网查证](gif/05-web-search.gif) · [截取 GIF](gif/06-gif.gif) · [分镜拆解](gif/12-storyboard.gif) · [图文帖](gif/13-post.gif) · [手机端](gif/14-phone.gif) |
+
+## 素材来源与处理
 
 | 文件 | 来源 | 处理 |
 | --- | --- | --- |
