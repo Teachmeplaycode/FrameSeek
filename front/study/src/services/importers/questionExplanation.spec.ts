@@ -20,6 +20,34 @@ function fill(set: StudySet, current?: string, signal = new AbortController().si
 }
 afterEach(() => vi.unstubAllGlobals())
 describe('explanation queue', () => {
+  it('uses prompt tables when explaining answers without leaking solution-only evidence into practice', async () => {
+    const table = '甲班 | 乙班\n--- | ---\n10 | 20'
+    const stem = '根据下表，求总人数。'
+    const answer = '由表可知，总人数为30人。'
+    const make = (id: string, fields: Partial<ParsedQuestion>): ParsedQuestion => ({
+      ...row(id), type: 'short', options: [], stem, answer, ...fields,
+    })
+    const set = bank()
+    set.questions = [
+      make('stem', { stem: stem + '\n' + table }),
+      make('passage', { passage: table }),
+      make('answer', { stem: '列出两班人数并求和。', answer: table + '\n\n' + answer }),
+      make('hidden', { answer: table + '\n\n' + answer }),
+      make('diagram', { passage: table, answer: '根据图甲计算，得30人。' }),
+      make('empty', { passage: '甲 | 乙\n--- | ---' }),
+    ]
+    const sent: string[] = []
+    vi.stubGlobal('fetch', async (_url: string, init: RequestInit) => {
+      const ids = JSON.parse(String(init.body)).questions.map((q: ParsedQuestion) => q.id)
+      sent.push(...ids)
+      return Response.json({ explanations: Object.fromEntries(ids.map((id: string) => [id, '10 与 20 相加得 30。'])) })
+    })
+    await fill(set)
+    expect(sent).toEqual(['stem', 'passage', 'answer'])
+    expect(explanationSummary(set)).toMatchObject({ done: 3, failed: 0 })
+    for (const q of set.questions.slice(3)) expect(explanationState(q).reason).toBe('缺少原题图表')
+  })
+
   it('prioritizes active, retries missing IDs alone, preserves original text, resumes without repaying for successes', async () => {
     const set = bank('a', 'b', 'c', 'd')
     set.questions[3].explanation = '原文'

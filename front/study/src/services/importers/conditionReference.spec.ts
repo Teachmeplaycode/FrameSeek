@@ -1,6 +1,8 @@
 // conditionReference.spec.ts
 import { describe, expect, it } from 'vitest'
-import { needsConditionImage, referencesCondition } from './conditionReference'
+import { promptNeedsImage, referencesCondition } from './conditionReference'
+
+const needsConditionImage = (stem: string, passage?: string) => promptNeedsImage({ stem, passage, options: [] })
 
 describe('referencesCondition', () => {
   it.each(['见下图', '如下表所示', '据图 2-1 计算', '图3所示', '如表一所列', '参见图（2）'])(
@@ -35,6 +37,7 @@ describe('question context', () => {
     expect(needsConditionImage('见表（b）', table)).toBe(false)
     expect(needsConditionImage('见表（b），再根据图甲计算。', table)).toBe(true)
     expect(needsConditionImage('根据下表计算。', header)).toBe(true)
+    expect(needsConditionImage('根据下表计算。', header + '\n| | |')).toBe(true)
     expect(needsConditionImage('根据下表和图3计算。', table)).toBe(true)
     expect(needsConditionImage('计算。', '根据下表')).toBe(true)
     expect(needsConditionImage('见下图。', '~~~\n' + table + '\n~~~')).toBe(true)

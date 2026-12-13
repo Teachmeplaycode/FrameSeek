@@ -1,5 +1,5 @@
 import type { ParsedQuestion } from '../../types'
-import { parseRichTextBlocks } from '../questions/richTextBlocks'
+import { parseRichTextBlocks, type RichBlock } from '../questions/richTextBlocks'
 
 // Capture 图 and 表 separately: an embedded data table cannot supply a diagram.
 const REFERENCE_PATTERNS = [
@@ -23,10 +23,10 @@ export function referencesCondition(text: string, hasTable = false): boolean {
   })
 }
 
-/** Parse each field separately so fences and tables cannot spill into the next field. */
-export function needsConditionImage(...fields: (string | undefined)[]): boolean {
-  const blocks = fields.flatMap(text => text ? parseRichTextBlocks(text) : [])
-  const hasTable = blocks.some(block => block.kind === 'table' && block.rows.length > 0)
+const hasDataTable = (blocks: RichBlock[]) =>
+  blocks.some(block => block.kind === 'table' && block.rows.some(row => row.some(cell => cell.trim())))
+
+function needsConditionImage(blocks: RichBlock[], hasTable: boolean) {
   const dependsOnImage = (text: string) => referencesCondition(text.replace(/`[^`\n]*`/g, ''), hasTable)
   return blocks.some(block => {
     if (block.kind === 'code') return false
@@ -35,7 +35,13 @@ export function needsConditionImage(...fields: (string | undefined)[]): boolean 
   })
 }
 
-/** Only a table visible before submission can supply the conditions for an answer. */
-export function promptNeedsImage(q: Pick<ParsedQuestion, 'stem' | 'passage' | 'options'>): boolean {
-  return needsConditionImage(q.stem, q.passage, ...q.options.map(option => option.text))
+/** An answer can refer to a visible prompt table, never the other way around. */
+export function promptNeedsImage(q: Pick<ParsedQuestion, 'stem' | 'passage' | 'options'>, answer?: string): boolean {
+  // Keep field boundaries so an open fence or table cannot swallow the next field.
+  const prompt = [q.stem, q.passage ?? '', ...q.options.map(option => option.text)].flatMap(parseRichTextBlocks)
+  const hasTable = hasDataTable(prompt)
+  if (needsConditionImage(prompt, hasTable)) return true
+  if (!answer) return false
+  const solution = parseRichTextBlocks(answer)
+  return needsConditionImage(solution, hasTable || hasDataTable(solution))
 }
