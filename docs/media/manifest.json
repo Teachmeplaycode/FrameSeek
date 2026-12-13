@@ -4,6 +4,52 @@
   "prepared_on": "2026-10-25",
   "assets": [
     {
+      "file": "frameseek-demo-2026-12.mp4",
+      "source": "FrameSeek-desktop-demo-blender.mp4",
+      "source_sha256": "dc883b4450c3bc1ebefe18444ae11774a8f567ce2bdcef1e05b803e69b8c1642",
+      "sha256": "dc883b4450c3bc1ebefe18444ae11774a8f567ce2bdcef1e05b803e69b8c1642",
+      "bytes": 45115639,
+      "exported_on": "2026-12-09",
+      "prepared_on": "2026-12-12",
+      "duration_seconds": 89.28,
+      "width": 1920,
+      "height": 1080,
+      "fps": 60,
+      "video": "H.264",
+      "audio": "AAC",
+      "tutorial": "BV1ct4y1b782"
+    },
+    {
+      "file": "frameseek-demo-2026-12.jpg",
+      "source": "frameseek-demo-2026-12.mp4",
+      "source_sha256": "dc883b4450c3bc1ebefe18444ae11774a8f567ce2bdcef1e05b803e69b8c1642",
+      "sha256": "2af67155428e5c18bfdc6092880eae52913d008290f06a4add2509bc6b6ee793",
+      "at_seconds": 14.2,
+      "prepared_on": "2026-12-12"
+    },
+    {
+      "file": "gif/frameseek-look-dec.gif",
+      "source": "frameseek-demo-2026-12.mp4",
+      "source_sha256": "dc883b4450c3bc1ebefe18444ae11774a8f567ce2bdcef1e05b803e69b8c1642",
+      "sha256": "75727434189f8518cf422a791e801d9351dc681434111806d477342e56c779c1",
+      "at_seconds": 12.2,
+      "prepared_on": "2026-12-12",
+      "clip_seconds": 7.35,
+      "fps": 8,
+      "width": 640
+    },
+    {
+      "file": "gif/frameseek-quiz-dec.gif",
+      "source": "frameseek-demo-2026-12.mp4",
+      "source_sha256": "dc883b4450c3bc1ebefe18444ae11774a8f567ce2bdcef1e05b803e69b8c1642",
+      "sha256": "7e2b24d82616cffc4fa4306d8d06c50f6ec8e874a4a84648d5f14966325322e6",
+      "at_seconds": 35.3,
+      "prepared_on": "2026-12-12",
+      "clip_seconds": 10.2,
+      "fps": 8,
+      "width": 640
+    },
+    {
       "file": "../screenshots/ask-29.jpg",
       "source": "public/rec/ask.mp4",
       "source_sha256": "9b5fd0e349009de9355589cf817c339d666d06ceaaeaa2475da4ed4c98720a64",
