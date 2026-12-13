@@ -196,7 +196,7 @@ onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
         <button
           type="button"
           class="btn-ghost btn-sm"
-          aria-label="收起答疑"
+          aria-label="收起答疑" title="收起答疑"
           @click="emit('update:open', false)"
         >
           <X :size="14" />
@@ -325,8 +325,10 @@ onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
   gap: 0.2rem;
 }
 .question-tutor__head-actions button {
-  width: 32px;
-  min-width: 32px;
+  width: var(--quiz-tool-size);
+  min-width: var(--quiz-tool-size);
+  height: var(--quiz-tool-size);
+  border-radius: 8px;
   padding-inline: 0;
   justify-content: center;
 }

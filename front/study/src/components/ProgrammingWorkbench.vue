@@ -305,15 +305,17 @@ async function execute(mode: 'run' | 'submit') {
 .console-panel:has(> *) { margin-top: 10px; }
 .programming-stdin { font-family: var(--mono, monospace); }
 .programming-console__output { min-width: 0; overflow: auto; }
+.programming-workbench[data-tab] {
+  height: 100%;
+  min-height: 0;
+  border-radius: var(--radius);
+}
+.programming-workbench .programming-code { overflow: auto; }
 @container (width > 48rem) {
   .programming-workbench[data-tab] {
     grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
-    height: 100%;
-    min-height: 0;
-    border-radius: var(--radius);
   }
   .programming-workbench .programming-problem { border: none; }
-  .programming-workbench .programming-code { overflow: auto; }
   .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) {
     min-height: min(10rem, 35%);
   }
@@ -322,14 +324,16 @@ async function execute(mode: 'run' | 'submit') {
   .programming-workbench[data-tab] {
     grid-template-columns: minmax(0, 1fr);
     grid-template-rows: auto minmax(0, 1fr);
-    height: auto;
   }
   .programming-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); padding: 8px 12px; }
   .programming-workbench[data-tab='problem'] .programming-code,
   .programming-workbench[data-tab='code'] .programming-problem { display: none; }
   .programming-problem { border-right: 0; }
   .programming-open-editor { display: inline-flex; margin-top: 1rem; }
-  .programming-workbench .programming-code .code-editor-host { min-height: clamp(240px, 38dvh, 480px); }
-  .programming-workbench .programming-console { max-height: min(420px, 55dvh); }
+  .programming-workbench .programming-code .code-editor-host { min-height: 10rem; }
+  .programming-workbench .programming-console { max-height: 48%; min-height: min-content; }
+  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) {
+    min-height: 10rem;
+  }
 }
 </style>

@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { ArrowLeft, ArrowRight, CheckCircle2, ListFilter, Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle } from 'lucide-vue-next'
+import {
+  CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileSearch, LayoutGrid,
+  Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
+} from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
@@ -9,8 +12,7 @@ import QuizCard from '../components/QuizCard.vue'
 import SubmissionPreview from '../components/SubmissionPreview.vue'
 import { answerTooLong } from '../services/quiz/answerLimits'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
-import QuestionStrip from '../components/QuestionStrip.vue'
-import QuestionNumbers from '../components/QuestionNumbers.vue'
+import QuizGradingSwitch from '../components/QuizGradingSwitch.vue'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
@@ -23,7 +25,7 @@ import { usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
-import type { QuizGradingMode } from '../services/db/uiPrefs'
+import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
 
 const store = useReviewStore()
 const currentQuestion = computed(() => store.quizQuestions[store.activeQuestionIndex])
@@ -82,6 +84,7 @@ watch(() => store.quizQuestions, () => {
   tutorHistoryByQuestion.value = {}
 })
 const total = computed(() => store.quizQuestions.length)
+const currentNumber = computed(() => total.value ? store.activeQuestionIndex + 1 : 0)
 const unanswered = computed(() => total.value - store.answeredCount)
 const locked = computed(() => runningCode.value || editingAnswerImage.value || store.submitting)
 const gradingMode = computed(() => store.uiPrefs.gradingMode)
@@ -114,8 +117,10 @@ const canRequestInstantAi = computed(() => Boolean(
   && canRequestLanguageReview(currentInstantResult.value),
 ))
 const prefetchedCount = computed(() => Object.keys(store.prefetchedReviews).length)
-// "auto" keeps numbers while they still fit comfortably, and switches to the strip for long rounds.
-const numberNav = computed(() => store.uiPrefs.quizNav === 'numbers' || (store.uiPrefs.quizNav === 'auto' && total.value <= 40))
+const tutorLabel = computed(() => tutorOpen.value ? '收起答疑' : 'AI 答疑')
+const navView = ref<'numbers' | 'list'>()
+const initialView = computed(() => navView.value ?? resolveQuizNav(store.uiPrefs.quizNav, total.value))
+watch([() => store.quizQuestions, () => store.uiPrefs.quizNav], () => { navView.value = undefined })
 
 function setGradingMode(mode: QuizGradingMode) {
   store.setUiPrefs({ gradingMode: mode })
@@ -148,8 +153,8 @@ function isDone(index: number): boolean {
 let advanceTimer: ReturnType<typeof setTimeout> | undefined
 let prefetchTimer: ReturnType<typeof setTimeout> | undefined
 
-watch(scratchOpen, open => {
-  if (open) clearTimeout(advanceTimer)
+watch([scratchOpen, browsing, preview, confirmSubmit, instantMode, currentQuestion], () => {
+  clearTimeout(advanceTimer)
 })
 
 /** Single-answer questions move on by themselves after a short beat (or grade immediately in instant mode). */
@@ -221,67 +226,54 @@ onBeforeUnmount(() => {
   <section class="quiz-page" :class="{ 'quiz-page--code': showWorkbench && !needsStatement, 'quiz-page--expanded': expanded }">
     <div class="quiz-controls">
       <header class="quiz-bar">
-        <button type="button" class="btn-outline btn-sm browse-btn" aria-label="题目列表"
-          title="搜索题目或筛选未答题" :disabled="!total || locked" @click="browsing = true">
-          <ListFilter :size="17" /><span>选题</span>
-        </button>
-        <div class="quiz-bar__status">
-          <strong class="num">{{ store.activeQuestionIndex + 1 }}<span> / {{ total }}</span></strong>
-          <span class="muted small">已答 {{ store.answeredCount }}</span>
-          <span
-            v-if="!instantMode && (store.prefetchingCount > 0 || prefetchedCount > 0)"
-            class="quiz-bar__prefetch muted small"
-            role="status"
-          >
+        <nav aria-label="题目导航">
+          <button type="button" class="quiz-tool" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
+            :disabled="locked || store.activeQuestionIndex <= 0" @click="store.previousQuestion">
+            <ChevronLeft aria-hidden="true" />
+          </button>
+          <button type="button" class="browse-btn" aria-label="题目列表" aria-haspopup="dialog"
+            :aria-expanded="browsing" :aria-description="`第 ${currentNumber} 题，共 ${total} 题，已答 ${store.answeredCount} 题`"
+            title="选题 · 搜索题号、题干或题型" :disabled="!total || locked" @click="browsing = true">
+            <LayoutGrid :size="16" aria-hidden="true" />
+            <span class="browse-label">选题</span>
+            <strong>{{ currentNumber }}</strong>
+            <span class="total">/ {{ total }}</span>
+            <ChevronDown :size="14" aria-hidden="true" />
+          </button>
+          <button type="button" class="quiz-tool" aria-label="下一题" title="下一题（→）" aria-keyshortcuts="ArrowRight"
+            :disabled="locked || store.activeQuestionIndex >= total - 1" @click="store.nextQuestion">
+            <ChevronRight aria-hidden="true" />
+          </button>
+        </nav>
+        <div class="quiz-bar__status muted small">
+          <span>已答 {{ store.answeredCount }}</span>
+          <span v-if="!instantMode && (store.prefetchingCount > 0 || prefetchedCount > 0)" role="status">
             {{ store.prefetchingCount > 0 ? '后台预判中…' : `已预判 ${prefetchedCount} 题` }}
           </span>
         </div>
-        <button type="button" class="icon-btn focus-toggle" :aria-label="expanded ? '退出专注' : '专注作答'"
-          :title="expanded ? '退出专注' : '专注作答'" :aria-pressed="expanded" @click="expanded = !expanded">
-          <Minimize2 v-if="expanded" :size="16" /><Maximize2 v-else :size="16" />
-        </button>
-        <QuestionNumbers v-if="numberNav" :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
-        <QuestionStrip v-else :count="total" :active="store.activeQuestionIndex" :done="isDone" :disabled="locked" @jump="jump" />
         <div class="quiz-bar__actions">
-          <div class="quiz-mode-switch" role="radiogroup" aria-label="判题方式">
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="instantMode"
-              :class="{ active: instantMode }"
-              :disabled="locked"
-              title="答完一题立刻判分并查看解析"
-              @click="setGradingMode('instant')"
-            >逐题判</button>
-            <button
-              type="button"
-              role="radio"
-              :aria-checked="!instantMode"
-              :class="{ active: !instantMode }"
-              :disabled="locked"
-              title="全部做完后统一交卷，作答时后台静默预判"
-              @click="setGradingMode('submit')"
-            >交卷判</button>
-          </div>
-          <button
-            v-if="currentQuestion && !needsStatement"
-            type="button"
-            class="btn-outline btn-sm tutor-toggle-btn"
-            :class="{ active: tutorOpen }"
-            :aria-pressed="tutorOpen"
-            title="打开或收起 AI 答疑"
-            @mousedown.prevent
-            @click="tutorOpen = !tutorOpen"
-          >
-            <MessageCircleQuestion :size="15" />
-            {{ tutorOpen ? '收起答疑' : 'AI 答疑' }}
-            <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
+          <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+          <button v-if="currentQuestion && !needsStatement" type="button" class="quiz-tool tutor-toggle-btn"
+            :aria-pressed="tutorOpen" :aria-label="tutorLabel" :title="tutorLabel" @mousedown.prevent @click="tutorOpen = !tutorOpen">
+            <MessageCircleQuestion aria-hidden="true" />
+            <span v-if="currentTutorMessages.length" class="tutor-dot" aria-hidden="true"></span>
           </button>
-          <button class="btn-dark" type="button" :disabled="!total || locked" @click="submit">
-            {{ store.answerReviewProgress ? `AI 判题 ${store.answerReviewProgress.completed}/${store.answerReviewProgress.total}` : store.submitting ? '判分中…' : confirmSubmit ? '确认交卷' : '交卷' }}
+          <button type="button" class="quiz-tool" :aria-label="expanded ? '退出专注' : '专注作答'"
+            :title="expanded ? '退出专注（Esc）' : '专注作答'" :aria-pressed="expanded" @click="expanded = !expanded">
+            <Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
+          </button>
+          <button type="button" class="quiz-tool" aria-label="交卷预览" title="交卷预览" aria-haspopup="dialog"
+            :disabled="locked || !total" @click="preview = true">
+            <FileSearch aria-hidden="true" />
+          </button>
+          <button class="btn-dark submit-btn" type="button" :disabled="!total || locked || confirmSubmit" @click="submit">
+            {{ store.submitting ? '判分中…' : '交卷' }}
           </button>
         </div>
       </header>
+      <div v-if="store.answerReviewProgress" class="banner" role="status">
+        AI 判题 {{ store.answerReviewProgress.completed }}/{{ store.answerReviewProgress.total }}
+      </div>
 
       <div v-if="confirmSubmit" class="banner" role="alert">
         还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。
@@ -353,17 +345,7 @@ onBeforeUnmount(() => {
                 <span v-if="!currentChecking" class="instant-feedback__score">
                   {{ Math.round(currentInstantResult.score * 100) }} 分
                 </span>
-                <div class="instant-feedback__actions">
-                  <button
-                    type="button"
-                    class="btn-outline btn-sm tutor-toggle-btn"
-                    :class="{ active: tutorOpen }"
-                    @click="tutorOpen = !tutorOpen"
-                  >
-                    <MessageCircleQuestion :size="14" />
-                    {{ tutorOpen ? '收起答疑' : '问 AI 答疑' }}
-                    <span v-if="currentTutorMessages.length" class="tutor-count">{{ currentTutorMessages.length }}</span>
-                  </button>
+                <div v-if="canGenerateCurrentExplanation || canRequestInstantAi" class="instant-feedback__actions">
                   <button
                     v-if="canGenerateCurrentExplanation"
                     type="button"
@@ -381,15 +363,6 @@ onBeforeUnmount(() => {
                     @click="store.checkQuestionNow(currentQuestion.id, { includeAiFeedback: true })"
                   >
                     <Sparkles :size="14" /> AI 点评
-                  </button>
-                  <button
-                    v-if="store.activeQuestionIndex < total - 1"
-                    type="button"
-                    class="btn-outline btn-sm"
-                    :disabled="locked"
-                    @click="store.nextQuestion"
-                  >
-                    下一题 <ArrowRight :size="14" />
                   </button>
                 </div>
               </header>
@@ -430,7 +403,13 @@ onBeforeUnmount(() => {
     </div>
 
     <QuestionNavigator v-if="browsing" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
-      :done="isDone" :disabled="locked" @jump="jump" @close="browsing = false" />
+      :done="isDone" :disabled="locked" :view="initialView" @update:view="navView = $event"
+      @jump="jump" @close="browsing = false">
+      <div class="drawer-mode">
+        判题方式
+        <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+      </div>
+    </QuestionNavigator>
     <QuestionTutor
       v-if="currentQuestion && !needsStatement"
       variant="sidebar"
@@ -448,104 +427,98 @@ onBeforeUnmount(() => {
     />
 
     <SubmissionPreview v-if="preview" @close="preview = false" @edit="jump" />
-    <footer class="quiz-nav">
-      <button class="btn-outline" type="button" :disabled="locked || store.activeQuestionIndex === 0" @click="store.previousQuestion">
-        <ArrowLeft :size="16" /> 上一题
-      </button>
-      <div class="quiz-nav__center">
-        <button type="button" class="btn-ghost btn-sm" :disabled="locked || !total" @click="preview = true">交卷预览</button>
-        <span class="shortcut-hint"><kbd>←</kbd><kbd>→</kbd> 切换题目</span>
-      </div>
-      <button class="btn-outline" type="button" :disabled="locked || store.activeQuestionIndex >= total - 1" @click="store.nextQuestion">
-        下一题 <ArrowRight :size="16" />
-      </button>
-    </footer>
   </section>
 </template>
 
 <style scoped>
-.quiz-bar__actions {
-  display: inline-flex;
-  max-width: 100%;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 0.55rem;
-  flex-shrink: 0;
-}
-
-.quiz-bar__prefetch {
-  padding: 2px 9px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--soft);
-  color: var(--muted);
-  white-space: nowrap;
-}
-
-.quiz-mode-switch {
-  display: inline-flex;
-  align-items: center;
-  gap: 2px;
-  padding: 3px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--soft);
-}
-
-.quiz-mode-switch button {
-  min-height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-  white-space: nowrap;
-  cursor: pointer;
-  transition: background-color 0.15s ease, color 0.15s ease, box-shadow 0.15s ease;
-}
-
-.quiz-mode-switch button:hover:not(.active):not(:disabled) {
-  color: var(--ink);
-  background: var(--study-hover, var(--blue-wash));
-}
-
-.quiz-mode-switch button.active {
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-  box-shadow: inset 0 0 0 1px var(--study-control-edge, transparent);
-}
-
 .quiz-page {
   height: calc(100dvh - var(--header-height));
   min-height: 0;
   display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
 }
-
 .quiz-controls {
   grid-column: 1 / -1;
   min-width: 0;
   max-height: 40dvh;
   overflow: auto;
 }
-
-.quiz-controls .quiz-bar, .quiz-page .quiz-nav { position: static; }
-.quiz-nav__center { display: flex; align-items: center; gap: 1rem; }
-.quiz-page .quiz-nav { container-type: inline-size; }
-@container (max-width: 35rem) {
-  .quiz-nav__center .shortcut-hint { display: none; }
-  .quiz-nav > .btn-outline { padding-inline: .65rem; }
+.quiz-bar, .quiz-bar nav, .quiz-bar__actions, .quiz-bar__status, .browse-btn {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  white-space: nowrap;
 }
-@container (max-width: 20rem) {
-  .quiz-nav > .btn-outline { padding-inline: .45rem; }
-  .quiz-nav > .btn-outline svg { display: none; }
-  .quiz-nav__center .btn-ghost { padding-inline: 2px; white-space: nowrap; }
+.quiz-bar {
+  padding: 8px var(--gutter);
+  background: var(--paper);
+  border-bottom: 1px solid var(--line);
 }
-.quiz-page .quiz-nav { grid-area: 3 / 1; padding-bottom: max(12px, env(safe-area-inset-bottom)); }
+.quiz-bar__actions { margin-left: auto; }
+.quiz-bar__actions .quiz-mode-switch { margin-right: 8px; }
+.browse-btn, .submit-btn, .instant-check-bar button, .instant-feedback__actions button, .quiz-controls .banner button {
+  height: var(--quiz-tool-size);
+  font-size: 13px;
+  border-radius: 8px;
+}
+.browse-btn {
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  background: var(--panel-solid);
+  color: var(--ink);
+  font-variant-numeric: tabular-nums;
+}
+.browse-btn:enabled:hover { border-color: var(--line-strong); background: var(--soft); }
+.browse-label { font-weight: 600; margin: 0 7px 0 2px; }
+.browse-btn .total, .browse-btn svg:last-child { color: var(--muted); }
+.browse-btn svg:last-child { margin-left: 3px; }
+.quiz-bar__status {
+  gap: 14px;
+  margin-left: 6px;
+  padding-left: 14px;
+  border-left: 1px solid var(--line-strong);
+  font-variant-numeric: tabular-nums;
+}
+.tutor-dot {
+  position: absolute;
+  top: 5px;
+  right: 5px;
+  width: 5px;
+  height: 5px;
+  background: currentColor;
+  border-radius: 50%;
+}
+.submit-btn { margin-left: 6px; padding-inline: 16px; }
+.drawer-mode { display: none; }
+@media (max-width: 840px) {
+  .quiz-bar__status [role=status] { display: none; }
+}
+@media (max-width: 700px) {
+  .quiz-bar__status, .browse-label { display: none; }
+  .quiz-bar { padding: 6px 8px; }
+  .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 2px; }
+  .submit-btn { margin-left: 2px; padding-inline: 10px; }
+}
+@media (max-width: 540px) {
+  .quiz-bar__actions .quiz-mode-switch { display: none; }
+  .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; }
+}
+@media (max-width: 370px) {
+  .quiz-bar { padding-inline: 4px; }
+  .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 0; }
+  .browse-btn { padding-inline: 5px; gap: 3px; }
+  .browse-btn svg:first-child { display: none; }
+  .submit-btn { padding-inline: 7px; }
+  .browse-btn svg:last-child { margin-left: 0; }
+}
+@media (max-width: 340px) and (pointer: coarse) {
+  .browse-btn { padding-inline: 3px; font-size: 12px; }
+  .submit-btn { padding-inline: 5px; }
+}
 .quiz-stage {
   grid-area: 2 / 1;
+  min-width: 0;
+  margin-bottom: env(safe-area-inset-bottom);
   min-height: 0;
   overflow: auto;
   overscroll-behavior: contain;
@@ -554,8 +527,6 @@ onBeforeUnmount(() => {
   height: 100dvh;
   --gutter: clamp(12px, 1.4vw, 24px);
 }
-.quiz-page--expanded .quiz-bar { padding-block: 8px; }
-.quiz-page--expanded .quiz-nav { padding-block: 8px max(8px, env(safe-area-inset-bottom)); }
 .quiz-page--expanded .quiz-stage, .quiz-page--code .quiz-stage, .quiz-stage:has(.answer-layout--side) {
   padding: clamp(8px, 1vw, 16px);
 }
@@ -567,26 +538,6 @@ onBeforeUnmount(() => {
   background: var(--panel-solid);
   border: 1px solid var(--line);
   border-radius: var(--radius);
-}
-.quiz-bar { gap: 12px; }
-.quiz-bar .question-numbers { mask-image: none; padding-inline: 4px; }
-.browse-btn, .focus-toggle { flex: none; }
-.browse-btn { white-space: nowrap; }
-.focus-toggle { order: 2; }
-@media (max-width: 900px) {
-  .quiz-bar { gap: 8px; }
-  .browse-btn span { display: none; }
-  .browse-btn { padding: 0; width: 36px; }
-  .quiz-bar__prefetch { display: none; }
-}
-@media (max-width: 760px) {
-  .focus-toggle { order: 0; margin-left: auto; }
-  .quiz-bar__status { display: flex; align-items: center; gap: 8px; }
-  .quiz-page .quiz-bar { padding-block: 6px; }
-}
-@media (max-width: 550px) {
-  .quiz-bar__actions { width: 100%; justify-content: space-between; }
-  .quiz-bar > :is(.question-numbers,.question-strip) { display: none; }
 }
 .quiz-stage__main > .quiz-card {
   width: min(820px, 100%);
@@ -604,14 +555,7 @@ onBeforeUnmount(() => {
 }
 
 @media (max-height: 520px) {
-  .quiz-controls .quiz-bar, .quiz-page .quiz-nav, .quiz-page .quiz-stage { padding-block: 6px; }
-}
-@media (max-width: 460px) {
-  .quiz-bar__actions { width: 100%; gap: 5px; justify-content: space-between; }
-  .quiz-bar__actions button { padding-inline: 8px; }
-  .quiz-bar__status { display: flex; align-items: center; gap: 8px; }
-  .quiz-mode-switch button { padding-inline: 6px; }
-  .quiz-nav .shortcut-hint { display: none; }
+  .quiz-controls .quiz-bar, .quiz-page .quiz-stage { padding-block: 6px; }
 }
 
 .instant-check-bar {
@@ -622,36 +566,6 @@ onBeforeUnmount(() => {
   max-width: 820px;
   width: 100%;
   margin: 0.75rem auto 0;
-}
-
-.tutor-toggle-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  white-space: nowrap;
-}
-
-.tutor-toggle-btn.active {
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-  border-color: var(--study-accent, var(--ink));
-}
-
-.tutor-count {
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border-radius: 999px;
-  background: var(--soft);
-  color: var(--ink);
-  font-size: 11px;
-  line-height: 18px;
-  text-align: center;
-}
-
-.tutor-toggle-btn.active .tutor-count {
-  background: rgb(255 255 255 / 20%);
-  color: inherit;
 }
 
 .instant-feedback {

@@ -80,7 +80,7 @@ watch(current, (panel, _, cleanup) => {
       :aria-label="panels[current]" tabindex="-1">
       <header>
         <strong>{{ panels[current] }}</strong>
-        <button type="button" class="tool" :aria-label="'收起' + panels[current]" @click="close"><X :size="15" /></button>
+        <button type="button" class="tool" :title="'收起' + panels[current]" :aria-label="'收起' + panels[current]" @click="close"><X :size="15" /></button>
       </header>
       <template v-if="current === 'stem'">
         <small class="question-tutor__ctx-badge">已带题干<template v-if="imageCount"> · 含 {{ imageCount }} 张图</template></small>
@@ -110,17 +110,17 @@ watch(current, (panel, _, cleanup) => {
         <button type="button" class="tool" aria-label="查看题干与题图" :aria-expanded="current === 'stem'"
           :aria-controls="current === 'stem' ? id : undefined" title="查看题干与题图" @click="toggle('stem')">
           <ImageIcon v-if="imageCount" :size="16" /><NotebookText v-else :size="16" />
-          <span class="tool-label">题干</span><span v-if="imageCount" class="image-count">{{ imageCount }}</span>
+          <span v-if="imageCount" class="image-count">{{ imageCount }}</span>
         </button>
         <button type="button" class="tool" aria-label="快捷提问" :aria-expanded="current === 'prompts'"
           :aria-controls="current === 'prompts' ? id : undefined" title="快捷提问" :disabled="busy" @click="toggle('prompts')">
-          <Sparkles :size="16" /><span class="prompt-label">快捷提问</span>
+          <Sparkles :size="16" />
         </button>
         <button type="button" class="tool" aria-label="核查原文" title="核查原文（仅在本机）"
           :disabled="busy" @click="ask('核查原文是否缺图或缺项')">
-          <FileSearch :size="16" /><span class="wide-label">核查原文</span>
+          <FileSearch :size="16" />
         </button>
-        <button type="button" class="tool" aria-label="查证方式" :aria-expanded="current === 'search'"
+        <button type="button" class="tool search-mode" aria-label="查证方式" :aria-description="modes[search]" :aria-expanded="current === 'search'"
           :aria-controls="current === 'search' ? id : undefined" :title="modes[search]" :disabled="busy" @click="toggle('search')">
           <Globe :size="16" /><span class="mode-label">{{ search === 'local' ? '当前资料' : modes[search] }}</span><ChevronDown :size="12" />
         </button>
@@ -175,14 +175,16 @@ watch(current, (panel, _, cleanup) => {
   appearance: none;
   background: transparent;
   border: 0;
-  border-radius: 9px;
+  border-radius: 8px;
   color: var(--ink);
   cursor: pointer;
   font: inherit;
 }
 .tool {
-  min-width: 32px;
-  height: 32px;
+  position: relative;
+  width: var(--quiz-tool-size);
+  height: var(--quiz-tool-size);
+  flex: none;
   justify-content: center;
   padding-inline: 6px;
   gap: 4px;
@@ -243,17 +245,17 @@ watch(current, (panel, _, cleanup) => {
 .tutor-tools { gap: 2px; width: 100%; }
 .tool.send {
   border-radius: 50%;
-  width: 32px;
   margin-left: auto;
   color: var(--panel-solid, #fff);
   background: var(--ink);
 }
 .tool.send:focus-visible { outline-color: var(--panel-solid, #fff); outline-offset: -4px; }
-.image-count { font-weight: 600; }
-@container tutor (width < 440px) { .wide-label { display: none; } }
-@container tutor (width < 350px) { .prompt-label { display: none; } }
-@container tutor (width < 300px) { .tool-label { display: none; } }
-@container tutor (width < 262px) { .mode-label { display: none; } }
+.tool.search-mode { width: auto; min-width: var(--quiz-tool-size); }
+.image-count {
+  position: absolute; bottom: 0; right: 0; padding-inline: 2px; font-size: 10px;
+  font-weight: 600; color: var(--ink); background: var(--panel-solid); border-radius: 4px;
+}
+@container tutor (width < 300px) { .mode-label, .search-mode svg:last-child { display: none; } }
 @container tutor (height < 310px) {
   .question-tutor__composer textarea { height: 30px; }
   .question-tutor__composer { gap: 2px; padding: 4px; }

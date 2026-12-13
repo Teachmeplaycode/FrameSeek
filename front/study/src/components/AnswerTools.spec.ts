@@ -97,12 +97,13 @@ it('keeps hint limits, displayed penalties and explicit acceptance of continuati
     await tool(wrapper, '接受续写').trigger('click')
     expect(wrapper.emitted('insert')).toEqual([['示例建议']])
     expect(wrapper.text()).toContain('本题计分 ×0.85')
+    expect(wrapper.text()).toContain('下次 ×0.70')
     for (const label of ['给个提示', '更具体一点', '更具体一点']) {
       await tool(wrapper, label).trigger('click')
       await flushPromises()
     }
     expect(tool(wrapper, '提示已用完').attributes('disabled')).toBeDefined()
-    expect(wrapper.get('footer small').text()).toBe('提示已用完')
+    expect(wrapper.get('.assist-tools small').text()).toContain('提示已用完')
     expect(store.hintUsage.tools).toBe(4)
     expect(wrapper.text()).toContain('本题计分 ×0.40')
   } finally {

@@ -263,10 +263,9 @@ describe('QuizSlide tutor sidebar integration', () => {
     const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
 
     // Top bar "AI 答疑" button opens right sidebar with revealAnswer: false
-    const topBtn = wrapper.findAll('.quiz-bar__actions button').find((btn) => btn.text().includes('AI 答疑'))
-    expect(topBtn).toBeDefined()
+    const topBtn = wrapper.get('.quiz-bar [aria-label="AI 答疑"]')
     expect(wrapper.find('.quiz-stage--tutor-open').exists()).toBe(false)
-    await topBtn!.trigger('click')
+    await topBtn.trigger('click')
     expect(wrapper.find('.quiz-stage--tutor-open').exists()).toBe(true)
     expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.get('.question-tutor__mode').text()).toBe('思路引导 · 不剧透')
@@ -283,7 +282,7 @@ describe('QuizSlide tutor sidebar integration', () => {
     await flushPromises()
 
     expect(wrapper.find('.instant-feedback').exists()).toBe(true)
-    expect(wrapper.get('.instant-feedback__actions').text()).toContain('收起答疑')
+    expect(wrapper.get('.quiz-bar .tutor-toggle-btn').attributes('aria-pressed')).toBe('true')
     expect(wrapper.get('.question-tutor__mode').text()).toBe('已结合解析')
 
     // Ask inside revealed state
@@ -296,13 +295,12 @@ describe('QuizSlide tutor sidebar integration', () => {
     expect(afterAnswerPayload.userAnswer).toBe('B. 8')
 
     // Switch to next question q2 -> sidebar stays open but shows q2's empty thread; back to q1 -> restores q1's 4 messages
-    await wrapper.get('.instant-feedback__actions button:last-child').trigger('click')
+    await wrapper.get('.quiz-bar [aria-label="下一题"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.findAll('.question-tutor__msg')).toHaveLength(0)
 
-    const prevBtn = wrapper.findAll('.quiz-nav button').find((btn) => btn.text().includes('上一题'))
-    await prevBtn!.trigger('click')
+    await wrapper.get('.quiz-bar [aria-label="上一题"]').trigger('click')
     await flushPromises()
     expect(wrapper.find('.question-tutor--sidebar').exists()).toBe(true)
     expect(wrapper.findAll('.question-tutor__msg')).toHaveLength(4)
@@ -330,12 +328,12 @@ describe('Question tutor responsive layout', () => {
       expect(Number(handle.attributes('aria-valuenow'))).toBe(width + 20)
       await wrapper.get('.question-tutor__composer [aria-label="快捷提问"]').trigger('click')
       await wrapper.get('.question-tutor__chips button').trigger('click')
-      await wrapper.get('.quiz-nav button:last-child').trigger('click')
+      await wrapper.get('.quiz-bar [aria-label="下一题"]').trigger('click')
       resolve(Response.json({ answer: '第一题的迟到回复' }))
       await flushPromises()
       expect(wrapper.find('.question-tutor__msg').exists()).toBe(false)
       expect(wrapper.get<HTMLTextAreaElement>('.question-tutor textarea').element.value).toBe('')
-      await wrapper.get('.quiz-nav button:first-child').trigger('click')
+      await wrapper.get('.quiz-bar [aria-label="上一题"]').trigger('click')
       expect(wrapper.get<HTMLTextAreaElement>('.question-tutor textarea').element.value).toBe('第一题的草稿')
       expect(wrapper.text()).not.toContain('第一题的迟到回复')
       for (const className of ['math-entry', 'programming-workbench']) {

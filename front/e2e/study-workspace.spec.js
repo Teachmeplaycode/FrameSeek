@@ -1999,7 +1999,7 @@ test('answer workspace keeps tutor controls reachable and excludes scratch table
   const quiz = embed.locator('.quiz-page')
   await quiz.getByRole('radio', { name: '逐题判' }).click()
   for (let index = 0; index < 2; index++) {
-    await quiz.locator('.question-numbers button').nth(index).click()
+    if (index) await quiz.getByRole('button', { name: '下一题', exact: true }).click()
     const formal = (await quiz.locator('.question-stem-block h2').innerText()).includes('填表')
     await quiz.locator('.ProseMirror').fill(formal ? '说明：先到先服务。' : '平均周转时间是 $T=4.5$')
     if (formal) {
@@ -2290,7 +2290,7 @@ test('long statements and code use a resizable focused workspace without losing 
   await page.keyboard.press('Escape')
   await expect(embed.locator('.question-tutor__chips')).toHaveCount(0)
   await expect(host).toBeVisible()
-  await embed.getByLabel('收起答疑').click()
+  await embed.locator('.question-tutor').getByLabel('收起答疑').click()
   await quiz.getByRole('button', { name: '题目列表' }).click()
   await browser.getByRole('button', { name: '未答', exact: true }).click()
   await expect(browser.locator('.rows button')).toHaveCount(3)
@@ -2314,6 +2314,11 @@ test('long statements and code use a resizable focused workspace without losing 
   await quiz.locator('.cm-content').click()
   await page.keyboard.insertText('print(sum(map(int,input().split())))')
   await capture('code')
+  const fold = quiz.getByRole('button', { name: '收起输入与运行结果' })
+  await fold.click()
+  await expect(quiz.getByRole('button', { name: '提交代码' })).toBeHidden()
+  await quiz.getByRole('button', { name: '展开输入与运行结果' }).click()
+  await expect(quiz.getByRole('button', { name: '提交代码' })).toBeVisible()
   await page.setViewportSize({ width: 390, height: 844 })
   await expect(divider).not.toBeVisible()
   await quiz.getByRole('button', { name: '题目', exact: true }).click()
@@ -2321,6 +2326,12 @@ test('long statements and code use a resizable focused workspace without losing 
   await capture('mobile-code')
   await quiz.getByRole('button', { name: '代码与结果' }).click()
   await expect(quiz.locator('.cm-content')).toContainText('print')
+  await expect(quiz.getByRole('button', { name: '整理格式' })).toBeVisible()
+  await expect.poll(() => quiz.locator('.programming-code').evaluate(el => {
+    const box = el.getBoundingClientRect()
+    return box.bottom <= innerHeight && innerHeight - box.bottom < 20 && el.scrollWidth <= el.clientWidth
+  })).toBe(true)
+  await capture('mobile-editor')
   await choose('最佳置换')
   await expect(textarea).toHaveValue(/分别记录/)
   await expect(divider).not.toBeVisible()
@@ -2328,6 +2339,13 @@ test('long statements and code use a resizable focused workspace without losing 
   expect(await quiz.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
   await quiz.locator('.quiz-bar .tutor-toggle-btn').click()
   await expect(composer.getByLabel('向 AI 提问')).toHaveValue('我应该先比较哪个条件？')
+  await expect.poll(() => composer.locator('.tutor-tools').evaluate(row =>
+    row.scrollWidth <= row.clientWidth && [...row.children].every(button => {
+      const box = button.getBoundingClientRect()
+      return button.hasAttribute('aria-label') && button.title && box.height === row.clientHeight
+        && button.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
+    }),
+  )).toBe(true)
   await capture('mobile-tutor')
   expect(errors).toEqual([])
 })
@@ -2375,4 +2393,156 @@ test('repairs the legacy Codeforces listing with a sourced statement and public 
   await capture('cf-samples')
   await embed.getByRole('button', { name: '退出专注' }).click()
   await expect(study.getByRole('button', { name: '返回练习对话' })).toBeVisible()
+})
+
+test('compact quiz toolbar keeps navigation, answer filters and submission reachable at every width', async ({ page }) => {
+  const errors = []
+  page.on('pageerror', error => errors.push(error.message))
+  await page.setViewportSize({ width: 1440, height: 900 })
+  await new MockApi(page).install()
+  await captureQuestions(page, () => {
+    const bank = draft(20)
+    bank.knowledge[0].title = '存储管理'
+    const topics = ['分页', '请求调页', '页表', '快表', '页面置换', '分段', '虚拟内存', '缺页中断', '地址映射', '局部性原理']
+    bank.questions.forEach((question, i) => {
+      question.stem = i < 10 ? '简述' + topics[i] + '的作用。' : '举例说明' + topics[i - 10] + '的应用。'
+    })
+    return bank
+  })
+  await page.route('**/api/assist/status', route => route.fulfill({ json: { available: false, models: [] } }))
+  await page.route('**/api/language/review', route => route.fulfill({ json: {
+    score: 100, verdict: 'correct', issues: [], summary: '正确', referenceAnswer: '将逻辑地址映射到物理地址',
+  } }))
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByLabel('练习要求').fill('出20道简答题')
+  await study.getByRole('button', { name: '发送', exact: true }).click()
+  await study.getByRole('button', { name: '打开题库' }).last().click()
+  await embed.getByRole('button', { name: '保存并练习' }).click()
+  await embed.getByRole('button', { name: '全部 20', exact: true }).click()
+  await embed.getByRole('button', { name: '开始作答' }).click()
+
+  const quiz = embed.locator('.quiz-page')
+  const bar = quiz.locator('.quiz-bar')
+  const nav = bar.getByRole('navigation', { name: '题目导航' })
+  const browse = nav.getByRole('button', { name: '题目列表' })
+  const number = browse.locator('strong')
+  const prev = nav.getByRole('button', { name: '上一题' })
+  const next = nav.getByRole('button', { name: '下一题' })
+  const drawer = embed.getByRole('dialog', { name: '题目列表' })
+  const rows = drawer.locator('.rows button')
+  const capture = name => page.screenshot({ path: test.info().outputPath('toolbar-' + name + '.png'), animations: 'disabled' })
+  const checkBar = async (width, height) => {
+    await page.setViewportSize({ width, height })
+    await expect(nav).toBeVisible()
+    await expect(quiz.locator('.quiz-nav, .question-numbers, .question-strip')).toHaveCount(0)
+    for (const name of ['上一题', '下一题', '题目列表', 'AI 答疑', '专注作答', '交卷预览', '交卷']) {
+      await expect(bar.getByRole('button', { name, exact: true })).toBeVisible()
+    }
+    await expect.poll(() => bar.evaluate(el => {
+      const bounds = el.getBoundingClientRect()
+      const size = matchMedia('(pointer: coarse)').matches ? 38 : 34
+      if (el.scrollWidth > el.clientWidth + 1 || bounds.left < -1 || bounds.right > innerWidth + 1) return false
+      return Array.from(el.querySelectorAll('button')).every(button => {
+        if (!button.getClientRects().length) return true
+        const box = button.getBoundingClientRect()
+        const x = box.x + box.width / 2
+        const y = box.y + box.height / 2
+        if (Math.abs(y - bounds.y - bounds.height / 2) > 2 || box.left < -1 || box.right > innerWidth + 1) return false
+        if (!button.disabled && !button.contains(document.elementFromPoint(x, y))) return false
+        if (!button.matches('.quiz-tool')) return true
+        const icon = button.querySelector('svg')?.getBoundingClientRect()
+        return !!(button.getAttribute('aria-label') && button.title && icon)
+          && box.width === size && box.height === size
+          && Math.abs(icon.x + icon.width / 2 - x) <= 1 && Math.abs(icon.y + icon.height / 2 - y) <= 1
+      })
+    }), { message: 'Single row with centered, clickable controls at ' + width }).toBe(true)
+  }
+  await expect(browse.locator('.total')).toHaveText('/ 20')
+  await expect(number).toHaveText('1')
+  await expect(prev).toBeDisabled()
+  await next.click()
+  await expect(number).toHaveText('2')
+  await checkBar(1440, 900)
+  await capture('desktop')
+  await browse.press('ArrowRight')
+  await expect(number).toHaveText('3')
+  await browse.press('ArrowLeft')
+  await expect(number).toHaveText('2')
+  await bar.getByRole('radio', { name: '交卷判' }).press('ArrowLeft')
+  await expect(bar.getByRole('radio', { name: '逐题判' })).toBeChecked()
+  await expect(number).toHaveText('2')
+  await bar.getByRole('radio', { name: '交卷判' }).click()
+  await prev.click()
+  await expect(number).toHaveText('1')
+  await quiz.locator('.essay-box textarea').fill('将逻辑地址映射到物理地址')
+  await browse.click()
+  await expect(rows).toHaveCount(20)
+  const grid = drawer.getByRole('button', { name: '题号网格' })
+  const list = drawer.getByRole('button', { name: '题目列表视图' })
+  await expect(grid).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows.first()).toHaveAttribute('aria-current', 'true')
+  await expect(rows.first()).toHaveAccessibleName(/已作答/)
+  await capture('grid')
+  await drawer.getByRole('button', { name: /^未答/ }).first().click()
+  await expect(rows).toHaveCount(19)
+  await list.click()
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveCount(19)
+  await capture('list')
+  await rows.first().click()
+  await expect(drawer).toBeHidden()
+  await expect(number).toHaveText('2')
+  await browse.click()
+  await grid.click()
+  const search = drawer.getByRole('searchbox')
+  await search.fill('分页')
+  await expect(list).toHaveAttribute('aria-pressed', 'true')
+  await expect(rows).toHaveCount(2)
+  await search.press('Enter')
+  await expect(drawer).toBeVisible()
+  await search.fill('')
+  await expect(grid).toHaveAttribute('aria-pressed', 'true')
+  await search.fill('第 １４ 题')
+  await expect(rows).toHaveCount(1)
+  await search.press('Enter')
+  await expect(drawer).toBeHidden()
+  await expect(number).toHaveText('14')
+
+  await checkBar(1024, 768)
+  await capture('tablet')
+  await page.emulateMedia({ colorScheme: 'dark' })
+  await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')
+  await browse.click()
+  await expect(grid).toHaveAttribute('aria-pressed', 'true')
+  await grid.hover()
+  await expect(grid).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(grid.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await capture('dark')
+  await drawer.getByRole('button', { name: '关闭题目列表' }).click()
+  await page.emulateMedia({ colorScheme: 'light' })
+  await checkBar(390, 844)
+  await capture('mobile')
+  await checkBar(320, 720)
+  await capture('narrow')
+  await browse.click()
+  for (const name of ['逐题判', '交卷判']) {
+    const mode = drawer.getByRole('radio', { name })
+    await mode.click()
+    await expect(mode).toHaveAttribute('aria-checked', 'true')
+  }
+  await capture('mobile-drawer')
+  await drawer.getByRole('button', { name: '关闭题目列表' }).click()
+  await bar.getByRole('button', { name: '交卷预览' }).click()
+  const preview = embed.getByRole('dialog', { name: '交卷预览' })
+  await expect(preview).toContainText('将逻辑地址映射到物理地址')
+  await preview.getByRole('button', { name: '关闭交卷预览' }).click()
+  await expect(preview).toBeHidden()
+  await expect(number).toHaveText('14')
+  await bar.getByRole('button', { name: '交卷', exact: true }).click()
+  const confirm = quiz.getByRole('alert').filter({ hasText: '还有 19 题没答' })
+  await confirm.getByRole('button', { name: '继续作答' }).click()
+  await expect(confirm).toBeHidden()
+  await expect(number).toHaveText('14')
+  expect(errors).toEqual([])
 })

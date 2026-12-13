@@ -35,7 +35,7 @@ it.each(['instant', 'submit'] as const)('does not grade or advance after only on
   store.uiPrefs.autoAdvance = true
   store.uiPrefs.gradingMode = mode
   vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
-  const wrapper = mount(QuizSlide, { global: { plugins: [pinia], stubs: { QuestionNumbers: true } } })
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
   vi.useFakeTimers()
   try {
     await wrapper.findAll('.choice-grid button')[1].trigger('click')
@@ -79,8 +79,8 @@ describe('open-language answer assistance', () => {
     expect(wrapper.find('.answer-assist').exists()).toBe(false)
     store.assist.enabled = true
     await flushPromises()
-    expect(wrapper.get('.answer-assist').text()).toContain('给个提示')
-    expect(wrapper.get('.answer-assist').text()).not.toContain('续写一句')
+    expect(wrapper.find('.answer-assist [aria-label="给个提示"]').exists()).toBe(true)
+    expect(wrapper.find('.answer-assist [aria-label="续写一句"]').exists()).toBe(false)
     await wrapper.setProps({ question: openQuestion('reading', [{ label: 'A', text: 'First' }, { label: 'B', text: 'Second' }]) })
     expect(wrapper.find('.answer-assist').exists()).toBe(false)
     wrapper.unmount()
@@ -90,7 +90,7 @@ describe('open-language answer assistance', () => {
     const request = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ text: '先回看转折处。' }))
     vi.stubGlobal('fetch', request)
     const { wrapper, store } = mountQuiz(openQuestion('reading'))
-    await wrapper.get('.answer-assist footer button').trigger('click')
+    await wrapper.get('.answer-assist [aria-label="给个提示"]').trigger('click')
     await flushPromises()
     const [url, init] = request.mock.calls[0]
     expect(url).toBe('/api/assist/hint')
@@ -103,7 +103,7 @@ describe('open-language answer assistance', () => {
   it('accepts a writing continuation with Tab and preserves the word boundary', async () => {
     vi.stubGlobal('fetch', vi.fn(async () => Response.json({ text: 'in this context' })))
     const { wrapper, store } = mountQuiz(openQuestion('writing'), 'We can cooperate')
-    await wrapper.get('.answer-assist footer button:nth-child(2)').trigger('click')
+    await wrapper.get('.answer-assist [aria-label="续写一句"]').trigger('click')
     await flushPromises()
     expect(wrapper.get('.assist-ghost').text()).toContain('in this context')
     await wrapper.get('textarea').trigger('keydown', { key: 'Tab', shiftKey: true })
@@ -241,7 +241,7 @@ describe('answer and scratch tabs', () => {
     store.uiPrefs.gradingMode = 'submit'
     vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
     vi.spyOn(store, 'prefetchQuestionReview').mockResolvedValue(undefined)
-    const wrapper = mount(QuizSlide, { global: { plugins: [pinia], stubs: { QuestionNumbers: true } } })
+    const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
     vi.useFakeTimers()
     try {
       await wrapper.get('.choice-grid button').trigger('click')
