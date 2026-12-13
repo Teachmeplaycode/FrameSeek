@@ -52,4 +52,4 @@ Claude Code 帮我写了一个盲评网页。7 种方法各自返回的前 10 �
 
 上面的命令行原型与角色检索盲评是研发经历，原始素材和标注集未随此仓库发布。在长视频物体定位研究中，我们还尝试了延迟分割。建库时只保存轻量的图块特征，收到查询后先筛出候选帧，再按需做分割。研究里的建库耗时和命中率不能当作帧寻的线上性能。
 
-在这份代码中，可以直接查看[截图如何匹配关键帧、按需裁出局部](../../backend/modules/agent/locate.py)，也可以看[帧寻如何补看一小段操作](../media/gif/04-look-again.gif)。要复核评测方法，参见 [MotionBench 对照实验](../experiments/2026-10-17-motionbench.md)和[步骤卡人工核对指南](../evals/step-eval.md)。
+在这份代码中，可以直接查看[截图如何匹配关键帧、按需裁出局部](../../backend/modules/agent/locate.py)，也可以看[新版演示里的主动补看](../media/gif/frameseek-look-dec.gif)。要复核评测方法，参见 [MotionBench 对照实验](../experiments/2026-10-17-motionbench.md)和[步骤卡人工核对指南](../evals/step-eval.md)。
