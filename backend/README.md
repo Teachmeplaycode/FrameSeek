@@ -1,21 +1,20 @@
-# GongJ!ng? backend
+# 帧寻 FrameSeek 后端
 
-链接解析与本地视频上传、抽帧、语音转写，以及基于关键帧和语音的视频问答。链接只读取播放地址里的画面和音轨，不下载完整视频；上传的文件处理完即删除。
+[项目首页](../README.md) · [本机启动](../docs/WINDOWS_LOCAL.md) · [开发与测试](../docs/development/README.md)
+
+后端将教程画面、语音转写和可选的画面文字按时间对齐。用户贴上自己的截图时，[定位模块](modules/agent/locate.py)先找相似的关键帧，再把候选时间和局部画面交给问答模型。用户可在前端点时间标签回到原片核对。
 
 ## 运行
 
-日常开发直接在项目根目录运行 `./dev.sh`，它会检查环境并同时启动后端（带 `--reload`，改代码或 `.env` 自动重载）和前端，见根目录 [README](../README.md)。下面是单独运行后端的方式。
+完整应用使用仓库根目录的本机启动器。仅调试 FastAPI 时，在根目录执行以下命令。
 
 ```bash
 cd backend
-uv sync
-# 模型密钥写在 backend/.env：DEEPSEEK_API_KEY=sk-...（已在 .gitignore 中）
-uv run uvicorn app:app --port 8000 --reload   # 前端 dev server 会把 /api 代理到这里；--reload 改代码后自动重启
-uv run pytest                        # 单元测试（不联网）
-uv run python scripts/check_links.py # 用 ../datas 里的真实链接验证解析器（联网，加 --frames 16 同时抽帧）
+uv sync --frozen --python 3.12 --extra study
+uv run --frozen --extra study uvicorn app:app --port 8000 --reload
 ```
 
-需要系统安装 `ffmpeg`（`brew install ffmpeg`）。抽到的帧保存在 `backend/data/jobs/<job_id>/`，会话（视频信息、帧状态、对话）保存在 `backend/data/sessions.sqlite3`，重启不清空，删除会话时一并删除帧。
+请先安装 FFmpeg 和 ffprobe。Linux 或 Windows 上若要使用本机 faster-whisper 和 RapidOCR，在以上两条 uv 命令中都给 `--extra study` 追加 `--extra cloud`。视频、关键帧与会话数据默认位于 `backend/data/`，上传文件的保留策略见[本地上传](#本地上传)。
 
 ## 配置来源
 
@@ -59,18 +58,22 @@ modules/video_source/        链接解析：每个平台一个解析器
   bilibili.py                B 站解析器
   wechat.py                  视频号解析器（需要腾讯元宝登录凭证）
   local.py                   上传文件：ffprobe 读时长和音轨，按同一契约交给抽帧与转写
-modules/frames/              远程抽帧
+modules/frames/              视频抽帧、慢放与局部补看
   grabber.py                 ffmpeg 按时间点 seek 读取单帧
   job.py                     抽帧任务：并发、逐帧重试、缺帧记录、覆盖率
 modules/llm/client.py        OpenAI 兼容的流式对话客户端
 modules/agent/run.py         问答：选帧 → 图文请求模型 → 按前端 §9.2 事件流式输出
+modules/agent/locate.py      截图匹配、候选时刻排序与局部裁剪
+modules/agent/evidence.py    核对时间、画面、文字和链接是否有可回看的来源
+modules/notes/               图文笔记、版本和导出
+modules/study/               课程材料、出题、题目核验与本机复习
 modules/agent/browser.py     浏览器操作：无头 Chromium（Playwright）+ 一个小的模型循环，按编号点击、输入、滚动
 modules/accounts/            扫码登录 B 站和腾讯元宝，凭证存 .env.accounts
 modules/log.py               结构化日志：data/logs/日期.jsonl
 evals/cases.json             回答质量评测集（scripts/eval.py 运行，scripts/log_stats.py 看日志统计）
 modules/store/sessions.py    会话存储（SQLite）：每个链接任务一个会话，含帧状态、语音转写与对话记录
 modules/transcript/          语音转写：audio.py 读音轨 → asr.py 选择转写服务 → task.py 任务与事件
-modules/screentext/          画面文字：每秒一帧 → ocr.py macOS 文字识别 → merge.py 合并成带时间的字幕、去水印 → task.py
+modules/screentext/          可选的画面文字识别、字幕合并与去水印
 tests/                       解析器与抽帧任务的单元测试
 ```
 
@@ -107,13 +110,15 @@ tests/                       解析器与抽帧任务的单元测试
 
 ## 工具调用
 
-问答时模型可以调用工具，`modules/agent/tools.py`：
+收到截图时，[定位模块](modules/agent/locate.py)用多种尺度匹配画面，再用局部特征核对候选区域。开启文字识别后也能利用共有的界面文字。最多返回 3 个彼此相隔至少 6 秒的候选时刻，证据不足时可能没有匹配结果。
+
+[问答工具](modules/agent/tools.py)可以按需补充以下信息。[引用检查](modules/agent/evidence.py)核对来源是否存在，操作建议仍需结合原片判断。
 
 | 工具 | 执行记录里的名字 | 作用 |
 | --- | --- | --- |
 | `search_transcript` | `transcript.search` | 在转写里搜关键词（不分大小写），返回最多 12 句及时间点 |
 | `read_transcript` | `transcript.read_range` | 读某个时间段的完整转写（最多 4000 字） |
-| `view_frames` | `frames.view` | 在某个时间段内现场抽 1–6 张画面；地址过期时重新获取一次；本地上传的源文件已删除时，改用这段已有的关键帧 |
+| `view_frames` | `frames.view` | 按时间顺序细看一段画面，默认请求 6 帧，最多 8 帧。无法重读原片时尝试使用已有关键帧 |
 | `replay` | `frames.replay` | 慢放复看：一段最长 10 秒，每秒取多帧（最多 16 帧，1 秒内最多 15 帧），看清动作的先后和瞬间变化 |
 
 - 循环：模型请求工具 → 执行并把结果交回（`view_frames` 的图片放在随后的一条 user 消息里，因为工具结果只能是文字）→ 模型继续。最多 `LLM_MAX_TOOL_ROUNDS` 轮（默认 4），最后一轮不提供工具，强制回答；`LLM_TOOLS=off` 关闭工具。
@@ -220,11 +225,11 @@ tests/                       解析器与抽帧任务的单元测试
 
 ## 本地上传
 
-`POST /api/videos` 接收上传的视频（上限 4 GB），存到 `data/jobs/<job_id>/source.<ext>`，用 ffprobe 确认有画面并读取时长和音轨，然后像链接一样建任务、存会话、抽帧、转写；抽帧和转写都结束后删除源文件，只保留帧和转写。ffmpeg 读本地文件时不带 `-headers`、`-rw_timeout` 这类网络参数（带了会直接报错）。
+`POST /api/videos` 接收不超过 4 GiB 的视频。服务用 ffprobe 读取时长和音轨，再启动抽帧、转写和可选的文字识别。[导入逻辑](modules/import_routes.py)和[启动配置](app.py)共同决定文件的保留方式。
 
-- 源文件已删除，所以本地会话不能补抓（返回 409）；后端重启时会清掉处理到一半的源文件，没转完的标为失败。
-- 不是视频的文件返回 422 `not_video`。
-- 前端「使用示例素材」仍是模拟数据的演示。
+- **默认保留**　上传副本位于 `data/jobs/<job_id>/source.<ext>`，可供原片回放、局部补看和重试。设置 `ARCHIVE_DIR` 时，[归档模块](modules/archive.py)可将副本移入归档目录，在任务目录保留链接。
+- **处理后删除**　启动前设置进程环境变量 `KEEP_UPLOADS=off`。也可在任务处理完后调用 `DELETE /api/link-jobs/{job_id}/source` 单独删除上传副本，保留已有关键帧、文字和回答。若需重新读取已删除的原片，请重新上传。
+- **输入检查**　文件不含可用视频画面时返回 422 和 `not_video`。
 
 ## 视频号解析
 
@@ -310,11 +315,11 @@ QWEN_ASR_API_KEY=填你的千问AI平台按量API密钥
 新导入的视频默认关闭全片画面文字识别。在解析高级设置中选择画面文字识别频率（API 参数 `ocr_fps`）后，识别会与抽帧、语音转写并行，把烧录字幕、花字和标题保存为带时间的文字。
 
 - 为什么要做：64 张抽样画面在 33 分钟的视频里约 31 秒一张，字幕 2–3 秒换一句，模型只能看到一小部分。评测里的做饭视频没有可用的语音，真正的对话全在字幕里。
-- 做法：ffmpeg 顺序读一遍视频（选最接近 480p 的流），每秒一帧缩到 540p；macOS 自带文字识别（Vision，本机、免费）逐帧识别；同一句字幕连续几秒合并成一段（中间漏读 2 秒内仍算同一句，读法取最可信的那次），记录在画面下方 / 中间 / 上方。帧识别完就删。
+- 处理流程按选定的频率读取画面，逐帧识别后合并连续出现的相同字幕，保留时间和画面位置。
 - 去水印：同一位置在四成以上的帧里出现、从头到尾都在、而且各次读出来的字大体相同的，判为台标或水印，整块区域丢掉（台标每次可能读成不同的字，所以按区域而不是按文字）。不足 20 秒的视频不判水印。单个汉字和低置信度的外文乱码也丢掉。
 - 交给模型：和语音转写一样放进上下文（默认最多 2 万字，`LLM_MAX_SCREEN_CHARS`）；`search_transcript` / `read_transcript` 同时搜、读两种来源，画面文字标"〔字幕〕"。语音转写夹杂大量其他文字的乱码、或者句数远少于画面字幕时，上下文里会提示"语音转写不可靠，以画面字幕为准"。
 - 默认关闭时状态为 `disabled`。开启后通过 `screentext` 事件发送识别进度（running → done / empty / unavailable / failed），失败可以补抓。`GET /api/link-jobs/{id}/screentext` 返回全部画面文字。
-- 只在 macOS 上可用（`pyobjc-framework-Vision`）；`SCREENTEXT=off` 关闭。
+- [服务端 OCR](modules/screentext/ocr.py) 在 macOS 默认使用 Vision，其他平台默认使用 RapidOCR。可用 `OCR_BACKEND` 指定 `vision` 或 `rapidocr`，用 `SCREENTEXT=off` 禁用服务端识别。
 - 实测（2026-10-16，33 分钟做饭视频，B 站 480p）：读画面 44 秒、识别 1998 帧约 140 秒，得到约 290 段字幕和花字，水印全部去掉；花字（如"失败X5"）置信度较低但能读出，偶有错字（"失败XI"）。
 
 ## 模型问答
@@ -327,9 +332,9 @@ QWEN_ASR_API_KEY=填你的千问AI平台按量API密钥
 - 超时：DeepSeek 繁忙时不会报错，而是用 keep-alive 把请求挂住最长 10 分钟。所以 90 秒内没收到第一个字就以 `busy` 结束；开始出字后整条回答最多 5 分钟。
 - 后端从会话里取最近 4 轮已完成的问答作为上下文（只发文字），图片只随当前问题发送。
 - 本地模型：在 `backend/.env` 写 `LLM_PROVIDER=ollama`、`LLM_MODEL=qwen3.5:9b` 即改用本机 Ollama（不需要密钥）。走原生 `/api/chat`，因为 Ollama 的 OpenAI 兼容接口不能设上下文长度（固定 32K，超出会被悄悄截掉）；上下文用 `OLLAMA_NUM_CTX`（默认 65536），关闭思考，首字限时默认 300 秒。实测 qwen3.5:9b（M5 Pro）：同一条 12 分钟视频，16 帧加全部转写首字约 14 秒、输入 7.3k token；64 帧首字约 39 秒、输入 1.9 万 token。qwen3-vl:8b 的图片 token 约多 3 倍，16 帧首字要 90 秒。本地模型不太遵守"不用 Markdown"的要求，回答里可能出现 `**`。
-- 文本模型可用 `LLM_API_KEY`、`DEEPSEEK_API_KEY` 或 `LLM_KEY_FILE` 提供密钥。默认服务地址为 `https://api.deepseek.com`、模型为 `deepseek-flash`。切换 OpenAI 兼容服务时配置对应的预设或服务地址、模型和密钥。视觉与文本使用同一模型时，该服务需支持 `image_url` 图片输入。
+- 文本模型可用 `LLM_API_KEY`、`DEEPSEEK_API_KEY` 或 `LLM_KEY_FILE` 提供密钥。各预设的地址和默认模型见[模型协议](modules/llm_protocol.py)。切换 OpenAI 兼容服务时配置对应的预设或服务地址、模型和密钥。视觉与文本使用同一模型时，该服务需支持 `image_url` 图片输入。
 - 实测：12 分钟视频全部 64 帧，约 13k 输入 token、11 秒完成；21 秒视频发 16 帧时约 3.6k token、7 秒。
-- 本地上传的视频帧只在浏览器里，问答仍走前端模拟数据。
+- 本地视频与链接导入共用问答入口。能否再次从原片取帧取决于源文件是否保留，以及平台链接是否仍可访问。
 
 ## 会话与历史
 
