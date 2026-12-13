@@ -12,7 +12,7 @@ import pytest
 from modules.frames import cuts, resume
 from modules.screentext import task as screen
 from modules.transcript import audio
-from modules.video_source import Stream
+from modules.video_source import Stream, local
 
 STREAM = Stream("https://cdn.example/a.m4s", {"Referer": "x"}, "s")
 HEADER = "Input #0, mov,mp4 from 'x':\n  Duration: 00:10:00.00, start: 0.000000, bitrate: 64 kb/s\n"
@@ -32,6 +32,48 @@ def write_wav(path, seconds):
         w.setsampwidth(2)
         w.setframerate(audio.RATE)
         w.writeframes(b"\x00\x00" * int(seconds * audio.RATE))
+
+
+@pytest.mark.parametrize("durations,expected", [
+    (["11.115918"], 11.115918),
+    (["15.1"], 15.1),  # allow container rounding
+    (["15.11"], None),
+    (["N/A"], None),
+    ([None], None),
+    (["0"], None),
+    (["-1"], None),
+    (["NaN"], None),
+    (["inf"], None),
+    (["11", "14"], None),  # ffmpeg may select a different track
+])
+def test_local_probe_only_trusts_one_valid_audio_duration(tmp_path, monkeypatch, durations, expected):
+    async def probe(path):
+        tracks = [{"codec_type": "audio", "duration": value} for value in durations]
+        return {"format": {"duration": "15"}, "streams": [{"codec_type": "video", "duration": "15"}, *tracks]}
+
+    monkeypatch.setattr(local, "probe_file", probe)
+    video = asyncio.run(local.resolve_file(tmp_path / "clip.mp4", "clip.mp4"))
+    assert video.duration == 15
+    assert video.audio_streams[0].audio_duration == expected
+
+
+@pytest.mark.parametrize("first_read,expected_offsets", [(11, [0]), (5, [0, 5])])
+def test_local_audio_resumes_only_until_the_audio_track_ends(tmp_path, monkeypatch, first_read, expected_offsets):
+    stream = Stream(str(tmp_path / "clip.mp4"), {}, "local-file", audio_duration=11)
+    calls = []
+
+    async def ffmpeg(stream, offset, out, timeout):
+        calls.append(offset)
+        assert offset < 11, "the remaining video has no audio"
+        write_wav(out, first_read if not offset else 11 - offset)
+        return 0, "Duration: 00:00:14.47, start: 0.000000"
+
+    monkeypatch.setattr(audio, "_ffmpeg", ffmpeg)
+    out = tmp_path / "audio.wav"
+    result = asyncio.run(audio.read_audio(stream, out, 60))
+    assert result.ok and not result.kind and not result.detail
+    assert calls == expected_offsets
+    assert audio.wav_seconds(out) == 11
 
 
 def test_audio_cut_off_is_read_on_and_joined(tmp_path, monkeypatch):

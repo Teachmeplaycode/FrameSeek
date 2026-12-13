@@ -104,7 +104,8 @@ async def read_audio(stream: Stream, out: Path, timeout: float) -> GrabResult:
             return GrabResult(False, "timeout", f"超过 {timeout:.0f}s")
         if code != 0 or not tmp.is_file() or tmp.stat().st_size <= 44:  # nothing beyond a WAV header
             return GrabResult(False, classify(text), resume.error_text(text) or f"ffmpeg 退出码 {code}")
-        duration = resume.input_duration(text)
+        # An uploaded video can continue after its audio ends. Don't retry or pad that silent tail.
+        duration = stream.audio_duration or resume.input_duration(text)
         covered = wav_seconds(tmp)
         stalls = resume.Stalls()
         for _ in range(resume.MAX_RESUMES):
