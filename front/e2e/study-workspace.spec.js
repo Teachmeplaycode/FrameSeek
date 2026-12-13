@@ -1971,9 +1971,17 @@ test('local blank keys require every slot and preserve partial credit when revie
   expect(errors).toEqual([])
 })
 
+async function mockQuizBackgroundRequests(page) {
+  await page.route('**/api/assist/status', route => route.fulfill({ json: { available: false, models: [] } }))
+  await page.route('**/api/language/review', route => route.fulfill({ json: {
+    score: 100, verdict: 'correct', issues: [], summary: '正确', referenceAnswer: '参考答案',
+  } }))
+}
+
 test('answer workspace keeps tutor controls reachable and excludes scratch tables from submissions', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
+  await page.route('**/api/assist/status', route => route.fulfill({ json: { available: false, models: [] } }))
   const data = '| 作业 | 到达 | 服务 |\n| --- | --- | --- |\n| J1 | 0 | 3 |\n| J2 | 1 | 4 |'
   await captureQuestions(page, () => {
     const quiz = draft(2)
@@ -2202,6 +2210,7 @@ test('long statements and code use a resizable focused workspace without losing 
   await page.setViewportSize({ width: 1440, height: 800 })
   const mock = new MockApi(page)
   await mock.install()
+  await mockQuizBackgroundRequests(page)
   const errors = []
   page.on('pageerror', error => errors.push(error.message))
   await captureQuestions(page, () => {
@@ -2409,10 +2418,7 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
     })
     return bank
   })
-  await page.route('**/api/assist/status', route => route.fulfill({ json: { available: false, models: [] } }))
-  await page.route('**/api/language/review', route => route.fulfill({ json: {
-    score: 100, verdict: 'correct', issues: [], summary: '正确', referenceAnswer: '将逻辑地址映射到物理地址',
-  } }))
+  await mockQuizBackgroundRequests(page)
   await page.goto('/')
   const { study, embed } = await openPractice(page)
   await study.getByLabel('练习要求').fill('出20道简答题')
