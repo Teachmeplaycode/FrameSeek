@@ -6,6 +6,7 @@ import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudy
 import * as drafts from '../services/quiz/draft'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
 import { useReviewStore } from './review'
+import { serializeStudyBankArchive } from '../services/db/bankArchive'
 import { judgeRequest, requestCodeReview } from '../services/judge/codeReview'
 import { canRequestLanguageReview, needsLanguageReview, requestLanguageReview } from '../services/judge/languageReview'
 import { clearLanguageReviewCache } from '../services/judge/languageReviewCache'
@@ -342,6 +343,27 @@ describe('review store recent study sets', () => {
     expect(store.slideIndex).toBe(0)
     expect(store.unlockedIndex).toBe(0)
   })
+
+  it.each([
+    { entry: 'library', useAi: true, archivedOff: true, expectedOff: true },
+    { entry: 'library', useAi: false, archivedOff: false, expectedOff: true },
+    { entry: 'batch', useAi: false, archivedOff: false, expectedOff: true },
+    { entry: 'batch', useAi: true, archivedOff: true, expectedOff: true },
+    { entry: 'batch', useAi: true, archivedOff: false, expectedOff: false },
+  ])('respects automatic AI opt-outs at $entry import (useAi=$useAi, archivedOff=$archivedOff)',
+    async ({ entry, useAi, archivedOff, expectedOff }) => {
+      const store = useReviewStore()
+      store.aiImportEnabled = useAi
+      const bank = makeStudySet()
+      bank.origin = 'questions'
+      bank.aiReviewDisabled = archivedOff
+      const file = new File([await serializeStudyBankArchive(bank)], 'local.frameseek.json')
+      if (entry === 'library') await store.importBankArchiveFile(file)
+      else await store.importFiles([file])
+      const saved = vi.mocked(saveImportedStudySet).mock.calls[0][0]
+      expect(saved.aiReviewDisabled === true).toBe(expectedOff)
+      expect(store.currentSet?.id).toEqual(saved.id)
+    })
 
   it('keeps successful files as separate saved banks when another file fails', async () => {
     const store = useReviewStore()

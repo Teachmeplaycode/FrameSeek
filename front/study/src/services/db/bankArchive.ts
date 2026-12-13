@@ -475,6 +475,7 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
     ...(knowledge ? { knowledge } : {}),
     ...(origin ? { origin } : {}),
     ...(unassignedFigureAssetIds ? { unassignedFigureAssetIds } : {}),
+    ...(rawSet.aiReviewDisabled === true ? { aiReviewDisabled: true } : {}),
     aiSupplemented: true,
     createdAt: now,
     updatedAt: now,

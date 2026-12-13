@@ -241,9 +241,10 @@ export const useReviewStore = defineStore('review', {
       return downloadStudyBankArchive(target, assets)
     },
 
-    async persistBankArchive(file: File): Promise<StudySet> {
+    async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
       const text = await file.text()
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
+      if (!useAi) studySet.aiReviewDisabled = true
       await saveImportedStudySet(studySet, assets)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
@@ -255,7 +256,7 @@ export const useReviewStore = defineStore('review', {
       this.importing = true
       this.error = ''
       try {
-        const studySet = await this.persistBankArchive(file)
+        const studySet = await this.persistBankArchive(file, this.aiImportEnabled)
         this.quizConfig.reviewMode = 'random'
         await this.loadStudySet(studySet)
         void this.loadSetSummaries()
@@ -323,7 +324,7 @@ export const useReviewStore = defineStore('review', {
             if (file.size > maxFileBytes) throw new Error(isArchive ? '题库文件不能超过 50MB' : '文件不能超过 25MB')
             let set: StudySet
             if (isArchive) {
-              set = await this.persistBankArchive(file)
+              set = await this.persistBankArchive(file, settings.useAi)
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
             } else if (settings.useAi) {
