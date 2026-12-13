@@ -23,7 +23,10 @@ requires_node = pytest.mark.skipif(
 
 def cli(tmp_path, *args, desktop=False, code=0):
     (tmp_path / "sitecustomize.py").write_text(
-        "import sys,os\ndef guard(event,args):\n"
+        "import sys, os, socket\ndef guard(event, args):\n"
+        # Windows asyncio uses a loopback socketpair to wake the event loop.
+        "    if event == 'socket.connect' and sys._getframe(1).f_code is socket.socketpair.__code__:\n"
+        "        return\n"
         "    if event in ('socket.connect','socket.getaddrinfo','sqlite3.connect'): os._exit(88)\n"
         "sys.addaudithook(guard)\n", encoding="utf8")
     launch = ["frameseek", "bank"] if desktop else ["-m", "modules.study.cli"]

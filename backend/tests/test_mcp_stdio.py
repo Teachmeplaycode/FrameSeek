@@ -33,8 +33,11 @@ def exchange(tmp_path, *messages):
     root.mkdir(exist_ok=True)
     guard = tmp_path / "sitecustomize.py"
     guard.write_text(
-        "import os, sys\n"
+        "import os, sys, socket\n"
         "def check(event, args):\n"
+        # Only the standard library's Windows asyncio wakeup pair can bind/connect.
+        "    if event in ('socket.connect', 'socket.bind') and sys._getframe(1).f_code is socket.socketpair.__code__:\n"
+        "        return\n"
         "    if event in ('socket.connect', 'socket.bind', 'socket.getaddrinfo', 'sqlite3.connect'):\n"
         "        os._exit(77)\n"
         "    if event == 'open' and isinstance(args[0], str):\n"
