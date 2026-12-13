@@ -3,24 +3,29 @@ import re
 
 from .docx_import import FIGURE_MARKER, extract_docx_text
 from .markdown_fences import fenced_code_lines
-from .pdf_text import extract_pdf_page_text
+from .pdf_text import MIN_TEXT_LAYER_CHARS, PdfExtraction, extract_pdf_document
 
 MAX_FILE_BYTES = 25 * 1024 * 1024
 TEXT_EXTENSIONS = {".txt", ".md", ".markdown", ".docx"}
 
 
+def extract_pdf(content: bytes) -> PdfExtraction:
+    """Read a local PDF once, retaining page boundaries and review notices."""
+    try:
+        try:
+            import pymupdf
+        except ModuleNotFoundError:  # Older PyMuPDF 1.24 releases only expose fitz.
+            import fitz as pymupdf
+    except ImportError as error:
+        raise ValueError("读取 PDF 文字需要安装 PyMuPDF，或改用 DeepSeek 解析版面") from error
+    with pymupdf.open(stream=content, filetype="pdf") as document:
+        return extract_pdf_document(document)
+
+
 def extract_text(content, extension):
     if extension == ".pdf":
-        try:
-            try:
-                import pymupdf
-            except ModuleNotFoundError:  # Older PyMuPDF 1.24 releases only expose fitz.
-                import fitz as pymupdf
-        except ImportError as error:
-            raise ValueError("读取 PDF 文字需要安装 PyMuPDF，或改用 DeepSeek 解析版面") from error
-        with pymupdf.open(stream=content, filetype="pdf") as document:
-            text = "\n\n".join(extract_pdf_page_text(page) for page in document)
-        if len(text.strip()) < 80:
+        text = extract_pdf(content).text
+        if len(text.strip()) < MIN_TEXT_LAYER_CHARS:
             raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
         return text
     if extension != ".docx":
