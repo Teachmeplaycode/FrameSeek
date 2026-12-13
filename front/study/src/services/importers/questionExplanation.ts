@@ -7,6 +7,7 @@ import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
 import { recallApiUrl } from '../recallApi'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { answerSuggestionInput, isDiagramPlaceholder } from './answerSuggestions'
+import { needsConditionImage } from './conditionReference'
 import { aiRequest } from './aiImporter'
 
 type Task = NonNullable<ParsedQuestion['explanationTask']>
@@ -32,8 +33,8 @@ export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
   if (!q.stem.trim() || (!q.answer.trim() && isDiagramPlaceholder(q)) || q.optionNeedsReview || q.verification?.status === 'needs_review') return '原题条件待核对'
   if (q.answerNeedsReview || !canConfirmQuestionAnswer(q)) return '标答缺失或待核对'
   if (needsReadingPassage(q, origin) || isVisualOnlyQuestion(q)) return '缺少可核对的材料'
-  const source = [q.stem, q.passage, ...q.options.map(o => o.text), q.answer].join('\n')
-  if (!hasFigures(q) && /如[上下左右附]?图(?!书|形|像)|[见据合][上下左右附题]?图|下图所示|(?:figure|diagram|graph)\s+(?:above|below|\d)|(?:如下表|见下表|根据下表)(?![\s\S]*\|.+\|)/i.test(source)) return '缺少原题图表'
+  if (!hasFigures(q) && (needsConditionImage(q.stem, q.passage) ||
+    q.options.some(option => needsConditionImage(option.text)) || needsConditionImage(q.answer))) return '缺少原题图表'
   return ''
 }
 

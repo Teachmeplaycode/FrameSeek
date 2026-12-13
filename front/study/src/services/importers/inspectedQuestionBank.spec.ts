@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest'
+import { parseQuestions } from '../parser/questionParser'
 import type { ImportedText, ParsedQuestion } from '../../types'
 import { applyDocumentTextEdits } from './documentTextEdits'
 import { finishDocumentInspection, reconcileInspectedWord } from './inspectedQuestionBank'
@@ -100,4 +101,67 @@ describe('document inspection', () => {
     expect(result.questions).toMatchObject([{ stem: '题目见原图', figureAssetIds: ['F2'] }])
     expect(result.figureAssets).toEqual([picture])
   })
+})
+
+describe('Word coverage after model organization', () => {
+  const word = (text: string) => ({ ...document([]), questions: undefined, text })
+  const repeated = word('选择题\n1. 选出偶数。\nA. 3 B. 4\n答案：B\n2. 选出偶数。\nA. 6 B. 7\n答案：A')
+  const prompts = word('简答题\n1. 问题甲？\n答案：甲\n2. 问题乙？\n答案：乙\n3. 问题丙？\n答案：丙')
+  it('recovers a skipped same-stem question by original number and preserves model IDs on repeated checks', () => {
+    const [first, second] = parseQuestions(repeated.text)
+    const once = reconcileInspectedWord(document([{ ...first, id: second.id }]), document([first, second]))
+    expect(once.questions?.map(q => q.answer)).toEqual(['B', 'A'])
+    expect(once.questions?.[0].id).toBe(second.id)
+    expect(new Set(once.questions?.map(q => q.id)).size).toBe(2)
+    expect(reconcileInspectedWord(once, repeated).questions).toEqual(once.questions)
+  })
+  it('never treats a substring in the first question as a merged row or skips checking its answer', () => {
+    const original = word('选择题\n1. 哪项询问进程的定义？\nA. 什么是进程？ B. 什么是线程？\n答案：A\n2. 什么是进程？\nA. 指令 B. 运行的程序\n答案：B')
+    const [first] = parseQuestions(original.text)
+    const result = reconcileInspectedWord(document([{ ...first, answer: 'B' }]), original)
+    expect(result.questions).toMatchObject([
+      { answerNeedsReview: true, answer: 'B', suggestedAnswer: 'A' }, { stem: '什么是进程？', answer: 'B' },
+    ])
+    expect(result.importWarnings?.join()).toContain('补回 1 道')
+  })
+  it('preserves a skipped empty key for review and never infers an answer', () => {
+    const original = word(repeated.text.replace('答案：A', '答案：'))
+    const [first] = parseQuestions(original.text)
+    const result = reconcileInspectedWord(document([first]), original)
+    expect(result.questions?.[1]).toMatchObject({ answer: '', answerNeedsReview: true })
+  })
+  it('reports unmatched source positions without guessing at rewritten or merged content', () => {
+    const [first, , third] = parseQuestions(prompts.text)
+    const model = document([first, { ...third, stem: '改写了丙？', raw: '3. 改写了丙？' }])
+    const result = reconcileInspectedWord(model, prompts)
+    expect(result.questions?.map(q => q.stem)).toEqual(['问题甲？', '改写了丙？'])
+    expect(result.importWarnings?.join()).toContain('第 2、3 题')
+  })
+  it('retains unclaimed images in the review pool instead of dropping them along with an unmatched row', () => {
+    const [first, second] = parseQuestions(prompts.text)
+    const figure = { id: 'F1', mimeType: 'image/png', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }
+    const original = { ...document([first, { ...second, figureAssetIds: [figure.id] }]), figureAssets: [figure] }
+    const result = reconcileInspectedWord(document([question('重写的题目')]), original)
+    expect(result.unassignedFigureAssetIds).toEqual(['F1'])
+    expect(result.figureAssets).toEqual([figure])
+  })
+})
+
+it('does not combine unrelated sections or attach their answers to another question', () => {
+  const [first, second] = source.questions!
+  const model = document([{ ...first, passage: second.stem }])
+  const result = reconcileInspectedWord(model, document([first, { ...second, answer: '内核' }]))
+  expect(result.questions?.[0].answerNeedsReview).toBe(true)
+  expect(result.importWarnings?.join()).toContain('第 1、2 题')
+})
+
+it('keeps a real model-only image through a proven merge', () => {
+  const first = source.questions![0]
+  const second = question('请绘出状态图。', { sourceSection: first.sourceSection })
+  const asset = { id: 'img', mimeType: 'image/png', width: 1, height: 1, dataUrl: 'data:image/png;base64,AA==' }
+  const result = reconcileInspectedWord({ ...document([{ ...first, passage: second.stem, figureAssetIds: ['img'] }]),
+    figureAssets: [asset] }, document([first, second]))
+  expect(result.questions).toHaveLength(1)
+  expect(result.questions?.[0].figureAssetIds).toEqual(['img'])
+  expect(result.figureAssets).toEqual([asset])
 })

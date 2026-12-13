@@ -1,6 +1,6 @@
 // conditionReference.spec.ts
 import { describe, expect, it } from 'vitest'
-import { referencesCondition } from './conditionReference'
+import { needsConditionImage, referencesCondition } from './conditionReference'
 
 describe('referencesCondition', () => {
   it.each(['见下图', '如下表所示', '据图 2-1 计算', '图3所示', '如表一所列', '参见图（2）'])(
@@ -12,4 +12,23 @@ describe('referencesCondition', () => {
     '排除非引用：%s',
     (text) => expect(referencesCondition(text)).toBe(false),
   )
+})
+
+describe('question context', () => {
+  it.each(['如下图示', '如下表格所示', '见附图', 'the diagram below'])(
+    'recognizes explicit references %s', text => expect(referencesCondition(text)).toBe(true),
+  )
+  it.each(['如下表示', '由此表和文件本身组成', '基本表项', '分析图像算法', '数据表中的主键', '下列表达式'])(
+    'keeps ordinary prose %s', text => expect(referencesCondition(text)).toBe(false),
+  )
+  it('requires a visible table with data and never substitutes it for a diagram', () => {
+    const header = 'a | b\n-- | --'
+    const table = header + '\n1 | 2'
+    expect(needsConditionImage('根据下表计算。', table)).toBe(false)
+    expect(needsConditionImage('根据下表计算。', header)).toBe(true)
+    expect(needsConditionImage('根据下表和图3计算。', table)).toBe(true)
+    expect(needsConditionImage('计算。', '根据下表')).toBe(true)
+    expect(needsConditionImage('见下图。', '~~~\n' + table + '\n~~~')).toBe(true)
+    expect(needsConditionImage('输出 `见下图` 的代码\n~~~\nprint("如表2所示")\n~~~')).toBe(false)
+  })
 })

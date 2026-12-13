@@ -121,8 +121,7 @@ def _check(row, page_warnings):
         issues.append("题干缺失，请对照原件。")
     if "【原图未读取】" in q["raw"]:
         issues.append("题目引用的原图无法读取。")
-    if not q.get("figureAssetIds") and not re.search(r"^\s*\|[\s|:-]*---[\s|:-]*\|\s*$", q["stem"], re.M) and re.search(
-            r"如下[图表]|[见按据]下[图表]|下[图表](?:所示|给出|列出)|如[图表]所示", q["stem"]):
+    if not q.get("figureAssetIds") and row.get("needsConditionImage"):
         issues.append("题干引用的图表未定位。")
     if row["incompleteOptions"] or q.get("optionNeedsReview"):
         q["optionNeedsReview"] = True

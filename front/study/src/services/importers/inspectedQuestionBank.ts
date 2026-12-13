@@ -8,7 +8,7 @@ import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, repairQuestionStru
 import { importStudyFile } from './fileImporter'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { validateIntakeQuestion } from './intakeQuestion'
-import { choiceConflict, inspectImportedRow, planSourceRepair, quarantine, sourceCandidates, sourceFigureFields, stemKey as keyOf } from './sourceIntegrity'
+import { choiceConflict, inspectImportedRow, planSourceRepair, quarantine, sourceCandidates, sourceFigureFields, sourceNumber, stemKey as keyOf } from './sourceIntegrity'
 
 const numberedLine = /^\s*(?:第\s*\d+\s*题|\d+\s*[.．、)）：:])/
 const questionNumber = /^(?:第\s*[\d零〇一二三四五六七八九十百千两]+\s*题\s*[.、:)]?|\([\d零〇一二三四五六七八九十百千两]+\)|[\d零〇一二三四五六七八九十百千两]+\s*(?:[.](?!\d)|[、):]|$))\s*/
@@ -24,10 +24,13 @@ function hasNoQuestionText(stem: string) {
     /^(?:参考答案|标准答案|答案|回答|答|answer)\s*[:;]/i.test(body)
 }
 
-function hasSourceAnswer(question: ParsedQuestion) {
+function hasNumberedKeyMarker(question: ParsedQuestion) {
   if (!question.sourceSection || !numberedLine.test(question.raw.normalize('NFKC'))) return false
-  return withoutFencedCode(question.raw).split('\n').some((line) => annotatedAnswerMarker.test(line)) &&
-    question.answerSource === 'source' && (canConfirmQuestionAnswer(question) || Boolean(inspectBlankAnswer(question)?.warning))
+  return withoutFencedCode(question.raw).split('\n').some((line) => annotatedAnswerMarker.test(line))
+}
+
+function hasSourceAnswer(question: ParsedQuestion) {
+  return hasNumberedKeyMarker(question) && question.answerSource === 'source' && (canConfirmQuestionAnswer(question) || Boolean(inspectBlankAnswer(question)?.warning))
 }
 
 /** Trust unambiguous original fields, while retaining model corrections to malformed source rows. */
@@ -100,60 +103,106 @@ export function reconcileInspectedWord(result: ImportedText, source: ImportedTex
     if (!plan) return row
     return plan.confirm ? quarantine(row, '题干或选项与原件不一致，请核对后确认。', true) : plan.next
   })
-  const modelByStem = groupRows(modelRows)
-  const omitted = [...sourceByStem].filter(([key, rows]) =>
-    rows.length === 1 && !modelByStem.has(key) && !hasNoQuestionText(rows[0].stem))
-  const covered = new Set<string>()
+  const modelStems = new Set(modelRows.map(keyOf))
+  const positions = new Map(sourceRows.map((row, i) => [row, i]))
   const matched = new Map<ParsedQuestion, ParsedQuestion>()
-  const candidates = modelRows.map(row => sourceCandidates(row, sourceByStem.get(keyOf(row)) ?? []))
-  const claimed = new Map<ParsedQuestion, number>()
-  for (const rows of candidates) {
-    if (rows.length === 1) claimed.set(rows[0], (claimed.get(rows[0]) ?? 0) + 1)
+  const covered = new Set<ParsedQuestion>()
+  const claims = new Map<ParsedQuestion, number>()
+  const candidates = modelRows.map(question => {
+    const rows = sourceByStem.get(keyOf(question)) ?? []
+    const anchors = sourceCandidates(question, rows)
+    // Accept a merge only when the model added the next, distinct prompt as
+    // a passage. An option or a substring of the raw text is never a merge.
+    if (!anchors.length && question.passage && question.type !== 'choice' && !question.verification?.manuallyConfirmed) {
+      const first = sourceCandidates({ ...question, passage: undefined }, rows)
+      if (first.length === 1 && !first[0].passage && first[0].type === question.type) {
+        const next = sourceRows[positions.get(first[0])! + 1]
+        if (next && !next.passage && next.type === first[0].type && next.sourceSection === first[0].sourceSection &&
+          !hasNoQuestionText(next.stem) &&
+          !modelStems.has(keyOf(next)) && sourceByStem.get(keyOf(next))?.length === 1 &&
+          normalizeQuestionText(question.passage) === normalizeQuestionText(next.stem)) {
+          return { anchors: first, combined: next }
+        }
+      }
+    }
+    return { anchors, combined: undefined }
+  })
+  for (const { anchors } of candidates) {
+    if (anchors.length === 1) claims.set(anchors[0], (claims.get(anchors[0]) ?? 0) + 1)
   }
   const ordered = modelRows.map((question, index) => {
-    const rows = sourceByStem.get(keyOf(question))
-    if (!rows) return question
-    const anchors = candidates[index]
-    if (anchors.length > 1 || (anchors.length && claimed.get(anchors[0]) !== 1)) {
-      return quarantine(question, '原件或导入结果中有重复题干，请核对题号与章节。')
+    const { anchors, combined } = candidates[index]
+    const original = anchors[0]
+    if (!original) {
+      if (!question.verification?.manuallyConfirmed && sourceByStem.has(keyOf(question))) {
+        return quarantine(question, '题号、章节或材料与原件未能对齐，请核对。')
+      }
+      return question
     }
-    const modelText = normalizeQuestionText([question.stem, question.raw, question.passage ?? '',
-      ...question.options.map((item) => item.text)].join(' ')).replace(/\s+/g, '')
-    const combined = omitted.flatMap(([stem, [row]]) => {
-      if (!modelText.includes(stem)) return []
-      covered.add(stem)
-      return [row]
-    })
-    // A model merge can carry the next prompt as passage text, unlike a single source row.
-    const original = anchors[0] ?? (combined.length && rows.length === 1 && modelByStem.get(keyOf(question))?.length === 1 ? rows[0] : undefined)
-    if (!original) return question
-    const recovered = combined.length ? { ...question, sourceSection: question.sourceSection ?? original.sourceSection,
-      figureAssetIds: [...new Set([question, original, ...combined].flatMap((row) => row.figureAssetIds ?? []))],
-      explanationFigureAssetIds: [...new Set([question, original, ...combined].flatMap((row) => row.explanationFigureAssetIds ?? []))],
-    } : applySourceFields(question, original)
+    if (anchors.length > 1 || claims.get(original) !== 1) {
+      return question.verification?.manuallyConfirmed ? question :
+        quarantine(question, '原件或导入结果中有重复题干，请核对题号与章节。')
+    }
+    if (combined) covered.add(combined)
+    let recovered: ParsedQuestion
+    if (combined) {
+      const parts = [original, combined]
+      // Keep a model-only attachment when neither part has a Word image.
+      // Never promote an original solution image to a visible condition.
+      const images = parts.some(row => questionFigureIds(row).length) ? parts : [question]
+      recovered = { ...question, sourceSection: question.sourceSection ?? original.sourceSection,
+        figureAssetIds: [...new Set(images.flatMap(row => row.figureAssetIds ?? []))],
+        explanationFigureAssetIds: [...new Set(images.flatMap(row => row.explanationFigureAssetIds ?? []))] }
+    } else recovered = applySourceFields(question, original)
     matched.set(original, recovered)
     return recovered
   })
-  if (!matched.size) return { ...result, questions: ordered }
-  let questions = ordered
-  if (matched.size === modelRows.length) {
-    questions = sourceRows.flatMap((original) => {
-      const kept = matched.get(original)
-      if (kept) return [kept]
-      const key = keyOf(original)
-      const imageOnly = original.figureAssetIds?.length && hasNoQuestionText(original.stem)
-      if (sourceByStem.get(key)?.length !== 1 || (!hasSourceAnswer(original) && !imageOnly) ||
-        covered.has(key)) return []
-      return [original]
-    })
+
+  const notices = new Set([...(result.importWarnings ?? []), ...(source.importWarnings ?? [])])
+  const missing: number[] = []
+  const ids = new Set(modelRows.map(row => row.id))
+  const aligned = matched.size > 0 && matched.size === modelRows.length
+  let restored = 0
+  const rebuilt: ParsedQuestion[] = []
+  const unclaimed: string[] = []
+  sourceRows.forEach((original, index) => {
+    const kept = matched.get(original)
+    if (kept) { rebuilt.push(kept); return }
+    if (covered.has(original)) return
+    const imageOnly = original.figureAssetIds?.length && hasNoQuestionText(original.stem)
+    const group = sourceByStem.get(keyOf(original))!
+    const unique = group.length === 1 || (sourceNumber(original) && group.every(other =>
+      other === original || (sourceNumber(other) && sourceNumber(other) !== sourceNumber(original))))
+    const emptyKey = original.answerNeedsReview && !original.answer.trim() && hasNumberedKeyMarker(original)
+    if (!aligned || !unique || (!hasSourceAnswer(original) && !imageOnly && !emptyKey)) {
+      if (!hasNoQuestionText(original.stem) || imageOnly) missing.push(index + 1)
+      unclaimed.push(...questionFigureIds(original))
+      return
+    }
+    let id = original.id
+    while (ids.has(id)) id += '_source'
+    ids.add(id)
+    rebuilt.push({ ...original, id })
+    restored++
+  })
+  const questions = aligned ? rebuilt : ordered
+  if (restored) notices.add('已按 Word 原件补回 ' + restored + ' 道整理时遗漏的题目，请按原题顺序查看。')
+  if (missing.length) {
+    const sample = missing.slice(0, 8).join('、')
+    notices.add('Word 原件第 ' + sample + ' 题' + (missing.length > 8 ? '等 ' + missing.length + ' 道题' : '') +
+      '未能唯一对齐，可能已改写、合并或漏导，请对照原件核对。')
   }
   const assigned = new Set(questions.flatMap(questionFigureIds))
-  const unassignedFigureAssetIds = [...new Set([...(result.unassignedFigureAssetIds ?? []), ...(source.unassignedFigureAssetIds ?? [])])].filter((id) => !assigned.has(id))
+  // Frontend and backend extractions have different IDs for the same bytes.
+  const sourceImages = new Set(source.figureAssets?.map(asset => asset.dataUrl))
+  const extra = result.figureAssets?.filter(asset => !sourceImages.has(asset.dataUrl)).map(asset => asset.id) ?? []
+  const unassignedFigureAssetIds = [...new Set([...extra, ...(result.unassignedFigureAssetIds ?? []),
+    ...(source.unassignedFigureAssetIds ?? []), ...unclaimed])].filter(id => !assigned.has(id))
   const needed = new Set([...assigned, ...unassignedFigureAssetIds])
   const figureAssets = [...new Map([...(result.figureAssets ?? []), ...(source.figureAssets ?? [])]
     .filter((asset) => needed.has(asset.id)).map((asset) => [asset.id, asset])).values()]
   return { ...result, questions, figureAssets, unassignedFigureAssetIds,
-    importWarnings: [...new Set([...(result.importWarnings ?? []), ...(source.importWarnings ?? [])])] }
+    importWarnings: [...notices] }
 }
 
 export async function finishDocumentInspection(result: ImportedText, original: File, signal: AbortSignal): Promise<ImportedText> {
@@ -175,6 +224,8 @@ export async function finishDocumentInspection(result: ImportedText, original: F
       } catch {
         signal.throwIfAborted()
         // Other Word encodings can still have a valid, repaired server result.
+        checked = { ...result, importWarnings: [...(result.importWarnings ?? []),
+          '未能读取 Word 原件进行逐题核对，已保留整理结果，请确认题数与图表。'] }
       }
     }
   }
@@ -187,7 +238,7 @@ export async function finishDocumentInspection(result: ImportedText, original: F
       row.stem = '题目见原图'
     }
     if (!row.answerNeedsReview && !row.optionNeedsReview) validateIntakeQuestion(row)
-    return [/\.docx$/i.test(original.name) ? inspectImportedRow(row) : row]
+    return [inspectImportedRow(row)]
   })
   if (!questions.length) throw Object.assign(new Error('检查后未找到有题干或题图的题目，原文件已保留。'), { terminal: true })
   return { ...checked, questions }
