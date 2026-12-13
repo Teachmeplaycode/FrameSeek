@@ -328,17 +328,60 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
     return _reading_order(lines, width, report, geometric=geometric)
 
 
-def _page_text(page: Any, report: PdfExtraction) -> str:
+def _page_text(page: Any, report: PdfExtraction) -> tuple[str, list[_Line]]:
     try:
         lines = _read_page(page, report)
     except (AttributeError, ValueError, RuntimeError, TypeError):
         report.warn("ambiguous_layout", "版面分析失败，已保留原始文字顺序，请核对。")
-        return page.get_text()
-    return "\n".join(line.text for line in lines) if lines else page.get_text()
+        lines = []
+    return ("\n".join(line.text for line in lines) if lines else page.get_text()), lines
 
 
 def extract_pdf_page_text(page: Any) -> str:
-    return _page_text(page, PdfExtraction(pages=1))
+    return _page_text(page, PdfExtraction(pages=1))[0]
+
+
+def _image_risk(page: Any, lines: list[_Line]) -> str | None:
+    """Classify visible raster placements, without decoding image payloads or guessing their content."""
+    images = page.get_image_info()
+    if not images:
+        return None
+    # Image and text boxes are unrotated, even on a page displayed in landscape.
+    visible = page.rect * page.derotation_matrix
+    width, height = visible.width, visible.height
+    # A fixed-size occupancy grid counts overlapping tiles once. A scan need not
+    # be a single image, and a long text header says nothing about its contents.
+    grid = 32
+    rows = [0] * grid
+    scan = figure = False
+    for image in images:
+        x0, y0, x1, y1 = image["bbox"]
+        x0, x1 = max(0, x0 / width), min(1, x1 / width)
+        y0, y1 = max(0, y0 / height), min(1, y1 / height)
+        if x1 <= x0 or y1 <= y0:
+            continue
+        w, h = x1 - x0, y1 - y0
+        scan |= w >= .65 and h >= .65
+        # Ignore logos and narrow running headers, but flag a standalone diagram.
+        figure |= min(w, h) >= .1 and w * h >= .04
+        mask = (1 << round(x1 * grid)) - (1 << round(x0 * grid))
+        for row in range(round(y0 * grid), round(y1 * grid)):
+            rows[row] |= mask
+    scan |= sum(row.bit_count() for row in rows) >= grid * grid // 2
+    if not scan and not figure:
+        return None
+    # A background or searchable scan can already have text across the image.
+    # Require text in three distinct horizontal bands, not just a header/footer.
+    bands = set()
+    for line in lines:
+        x0, y0, x1, y1 = line.box
+        x = int((x0 + x1) * grid / (2 * width))
+        y = int((y0 + y1) * grid / (2 * height))
+        if 0 <= x < grid and 0 <= y < grid and rows[y] & (1 << x) and len(line.text) >= 4:
+            bands.add(y // 4)
+            if len(bands) >= 3:
+                return None
+    return "partial_scan" if scan else "missing_figure"
 
 
 def extract_pdf_document(document: Any) -> PdfExtraction:
@@ -349,7 +392,7 @@ def extract_pdf_document(document: Any) -> PdfExtraction:
     for page in document:
         report.pages += 1
         report.page_starts.append(next_line)
-        text = _page_text(page, report)
+        text, lines = _page_text(page, report)
         texts.append(text)
         next_line += len((text + "\n\n").splitlines())
         if not text.strip():
@@ -357,14 +400,17 @@ def extract_pdf_document(document: Any) -> PdfExtraction:
             continue
         if re.search(r"[\ufffd\ue000-\uf8ff]", text):
             report.warn("invalid_glyphs", "文字层包含缺字或自定义字符，请对照原页核对。")
-        if len(text.strip()) < MIN_TEXT_LAYER_CHARS and any(
-            image["bbox"][2] - image["bbox"][0] >= page.rect.width * .65
-            and image["bbox"][3] - image["bbox"][1] >= page.rect.height * .65
-            for image in page.get_image_info()
-        ):
-            report.warn("partial_scan", "本页以图片为主且文字很少，扫描内容可能缺失，请对照原页。")
+        try:
+            risk = _image_risk(page, lines)
+        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError, ZeroDivisionError):
+            report.warn("ambiguous_layout", "无法核对图片位置，已保留文字层，请对照原页。")
+            risk = None
+        if risk == "partial_scan":
+            report.warn(risk, "本页含大面积图片，扫描内容可能缺失，请对照原页。")
             if len(text.strip()) < 10:
                 continue
+        elif risk == "missing_figure":
+            report.warn(risk, "本页有图片未包含在文字层中，请核对题图、选项和解析。")
         readable = True
     if not readable:
         raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
