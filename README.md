@@ -2,21 +2,23 @@
 
 **跟着教程，卡住就截图。** 帧寻帮你找到可能漏掉的那几秒，把操作整理成图文步骤和笔记。学完一节课，还可以用视频或讲义出题，回到原文核对答案。
 
-[在线体验](https://linyi.work/ZhenXun/) · [本机启动](#本机启动) · [完整演示（2 分 57 秒）](docs/media/zhenxun-demo.mp4) · [人和 AI 怎样一起开发帧寻](docs/development/ai-collaboration.md)
+[在线体验](https://linyi.work/ZhenXun/) · [本机启动](#本机启动) · [人和 AI 怎样一起开发帧寻](docs/development/ai-collaboration.md)
 
 在线版登录后可导入视频、提问。**题库、背诵和错题本请用本机版。**
 
-## Blender 里做猫耳，先按 E 还是 S？
+## 实机演示 · 从 Blender 教程到三道练习题
 
-老师几秒钟就做出了猫耳。等你按下暂停，模型已经变了形，刚才的按键提示却消失了。
+**[观看 12 月新版演示（1 分 29 秒）](docs/media/frameseek-demo-2026-12.mp4)** · [下载 1080p MP4](https://github.com/Teachmeplaycode/ZhenXun-GongJing-Video-Tutorial-Helper/raw/refs/heads/main/docs/media/frameseek-demo-2026-12.mp4) · [分段目录与 10 月旧版](docs/media/README.md)
 
-帧寻先查看教程的 02:11–02:31，再慢放其中 7 秒。**02:22.06 的画面显示 E（挤出），02:22.93 显示 S（缩放）。** 在回答下方点「显示时间标签」，再点时间就能回看原片。
+一段 25 分钟的青绿山水教程，只有背景音乐和画面字幕。跟到一半，节点树里多了两条连线，怎么找出漏掉的操作？
 
-| 追问一段动作，按需补看 | 从卡住的步骤提问，导入笔记 |
+在时间轴上选中教程的 **09:14 和 10:17** 两帧，追问「这两帧之间新加了哪些节点？」演示中，帧寻列出两个 `Random Value` 节点，分别连到缩放和旋转。点时间标签回看原片，再输入 `/出题 3`，就能用这节课的画面练习。
+
+| 00:09 · 主动补看，沿时间轴回看细节 | 00:35 · 从视频对话生成带图练习 |
 | --- | --- |
-| ![帧寻查看候选片段，再慢放几秒核对按键顺序](docs/media/gif/04-look-again.gif) | ![从步骤卡发起追问，再把步骤导入图文笔记](docs/media/gif/09-stuck-to-notes.gif) |
+| [![绿色边框标出补看的 Blender 教程画面](docs/media/gif/frameseek-look-dec.gif)](docs/media/frameseek-demo-2026-12.mp4) | [![输入出题命令，打开三道带截图的练习](docs/media/gif/frameseek-quiz-dec.gif)](docs/media/frameseek-demo-2026-12.mp4) |
 
-[查看 14 段操作录屏和素材说明](docs/media/README.md) · 录制于 2026 年 10 月，已剪去等待时间。
+演示从 00:46 开始展示讲义出题、AI 判题、背诵和题库导入。部分片段已加速，倍速见画面右上角。
 
 ## 从一张截图到一套练习
 
