@@ -179,6 +179,25 @@ def test_word_number_only_figure_same_paragraph_roles_and_missing_link(tmp_path)
 
 
 @requires_node
+@pytest.mark.parametrize("options,visible", [
+    ("A. 甲 B. 乙 C. 丙 D. 丁\n〔DOCX 题图 F001〕", ["甲", "乙", "丙", "丁"]),
+    ("A. 甲 B. 乙〔DOCX 题图 F001〕", ["甲", "乙见题图 1"]),
+    ("A. 甲 B. 〔DOCX 题图 F001〕", ["甲", "见题图 1"]),
+    ("A. 甲\n〔DOCX 题图 F001〕\nB. 乙\n〔DOCX 题图 F002〕", ["甲见题图 1", "乙见题图 2"]),
+])
+def test_standalone_question_diagram_does_not_extend_the_last_text_option(options, visible):
+    source = f"选择题\n1. 按下图选择。\n{options}\n答案：A"
+    refs = {ref: f"image-{ref}" for ref in offline.FIGURE_MARKER.findall(source)}
+    doc = offline.DocxFigures(source, [], refs, {}, 0)
+    question = offline._parse(source)[0]["question"]
+    offline._bind(question, doc)
+    assert question["figureAssetIds"] == list(refs.values())
+    assert [o["text"].replace("\n", "").replace(" ", "") for o in question["options"]] == [
+        text.replace(" ", "") for text in visible
+    ]
+
+
+@requires_node
 def test_pdf_warnings_stay_on_their_page_after_repairs(tmp_path):
     pdf = pytest.importorskip("pymupdf")
     path = tmp_path / "two.pdf"
