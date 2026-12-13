@@ -17,6 +17,9 @@ describe('referencesCondition', () => {
 })
 
 describe('question context', () => {
+  it.each(['根据图像求物体的加速度。', '结合图像判断物体的运动方向。', '由图像可知速度先增大。', '观察图像，计算斜率。'])(
+    'requires an explicitly referenced graph %s', text => expect(needsConditionImage(text)).toBe(true),
+  )
   it.each(['如下图示', '如下表格所示', '见附图', 'the diagram below', '参见题图 F2', '由图可知',
     '如图甲所示', '按图（Ｂ）标出', '结合图乙判断', '根据图画出轨迹', '如图 a-2 所示', '图乙中',
     '图 (a) 所示', '表甲所列', '见表（b）', 'the image shown', 'shown in the following chart', 'Figure A'])(
@@ -24,6 +27,7 @@ describe('question context', () => {
   )
   it.each(['如下表示', '由此表和文件本身组成', '基本表项', '分析图像算法', '数据表中的主键', '下列表达式',
     '根据图书馆的规定', '结合图论分析', '根据图像处理算法', '根据表格软件的特点', '数据表计算方法',
+    '结合图像识别技术', '根据图像分析算法', '根据图像中值滤波原理',
     '例如图灵机', '根据图的定义', '根据图标名称选择', 'paragraph below', 'Figure a way out', '表面张力'])(
     'keeps ordinary prose %s', text => expect(referencesCondition(text)).toBe(false),
   )
