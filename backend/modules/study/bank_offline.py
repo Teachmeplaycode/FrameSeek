@@ -108,7 +108,17 @@ def _bind(question, docx):
         images = question.get("figureAssetIds", [])
         return f"见题图 {images.index(asset) + 1}" if asset in images else ""
 
-    for option in question["options"]:
+    # The text parser treats a separate diagram after a list of text choices
+    # as a continuation of the last option. Its asset already belongs to the
+    # question. Preserve inline, image-only and per-option references.
+    options = question["options"]
+    if len(options) > 1 and not any(FIGURE_MARKER.search(o["text"]) for o in options[:-1]):
+        prefix, _, last_line = options[-1]["text"].rpartition("\n")
+        marker = FIGURE_MARKER.fullmatch(last_line.strip())
+        if marker and marker[1] in docx.question_refs and prefix.strip() and not FIGURE_MARKER.search(prefix):
+            options[-1]["text"] = prefix.rstrip()
+
+    for option in options:
         option["text"] = FIGURE_MARKER.sub(option_image, option["text"]).strip()
     if not question["stem"]:
         question["stem"] = "题目见原图" if question.get("figureAssetIds") else "题目文字待核对"
@@ -121,8 +131,7 @@ def _check(row, page_warnings):
         issues.append("题干缺失，请对照原件。")
     if "【原图未读取】" in q["raw"]:
         issues.append("题目引用的原图无法读取。")
-    if not q.get("figureAssetIds") and not re.search(r"^\s*\|[\s|:-]*---[\s|:-]*\|\s*$", q["stem"], re.M) and re.search(
-            r"如下[图表]|[见按据]下[图表]|下[图表](?:所示|给出|列出)|如[图表]所示", q["stem"]):
+    if not q.get("figureAssetIds") and row.get("needsConditionImage"):
         issues.append("题干引用的图表未定位。")
     if row["incompleteOptions"] or q.get("optionNeedsReview"):
         q["optionNeedsReview"] = True

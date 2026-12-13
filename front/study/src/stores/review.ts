@@ -241,9 +241,10 @@ export const useReviewStore = defineStore('review', {
       return downloadStudyBankArchive(target, assets)
     },
 
-    async persistBankArchive(file: File): Promise<StudySet> {
+    async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
       const text = await file.text()
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
+      if (!useAi) studySet.aiReviewDisabled = true
       await saveImportedStudySet(studySet, assets)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
@@ -255,7 +256,7 @@ export const useReviewStore = defineStore('review', {
       this.importing = true
       this.error = ''
       try {
-        const studySet = await this.persistBankArchive(file)
+        const studySet = await this.persistBankArchive(file, this.aiImportEnabled)
         this.quizConfig.reviewMode = 'random'
         await this.loadStudySet(studySet)
         void this.loadSetSummaries()
@@ -323,7 +324,7 @@ export const useReviewStore = defineStore('review', {
             if (file.size > maxFileBytes) throw new Error(isArchive ? '题库文件不能超过 50MB' : '文件不能超过 25MB')
             let set: StudySet
             if (isArchive) {
-              set = await this.persistBankArchive(file)
+              set = await this.persistBankArchive(file, settings.useAi)
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
             } else if (settings.useAi) {
@@ -467,11 +468,7 @@ export const useReviewStore = defineStore('review', {
       const id = jobId ? `set_${jobId}` : createId('set')
       const existing = this.recentSets.find((set) => set.id === id)
       if (existing) return existing
-      const questions = buildQuestionsFromImport(imported)
       const knowledge = imported.knowledge?.length ? imported.knowledge : undefined
-      if (!questions.length && !knowledge && !imported.ocr?.pages.length && !source?.organize) {
-        throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
-      }
       const now = Date.now()
       const sourceAssetId = source?.file ? `${id}_source` : undefined
       const isDocx = /\.docx$/i.test(imported.sourceFile)
@@ -479,10 +476,10 @@ export const useReviewStore = defineStore('review', {
       const figureIds = new Set(figureAssets.map(({ id }) => id))
       const assets = importedAssetsToStudyAssets([...(imported.ocr?.assets ?? []), ...figureAssets], id, now)
       // Each bank owns its image records so deleting an older revision cannot break the new one.
+      const copies = new Map<string, string>()
       if (previousSetId) {
-        const carry = new Set(questions.flatMap(questionFigureIds).filter((ref) => !figureIds.has(ref)))
+        const carry = new Set((imported.questions ?? []).flatMap(questionFigureIds).filter((ref) => !figureIds.has(ref)))
         if (carry.size) {
-          const copies = new Map<string, string>()
           for (const original of await listStudyAssets(previousSetId)) {
             if (!carry.has(original.id)) continue
             const copyId = createId('figure')
@@ -491,20 +488,14 @@ export const useReviewStore = defineStore('review', {
             assets.push({ ...original, id: copyId, studySetId: id, createdAt: now })
           }
           if (copies.size !== carry.size) throw new Error('上一版题图缺失，请重新打开原题库检查。')
-          for (const question of questions) {
-            for (const field of questionFigureFields) {
-              if (question[field]) question[field] = question[field].map((ref) => copies.get(ref) ?? ref)
-            }
-          }
         }
       }
-      const pendingFigures = new Set(imported.unassignedFigureAssetIds)
-      for (const question of questions) {
-        if (source && !source.aiReviewDisabled) validateIntakeQuestion(question)
-        for (const field of questionFigureFields) {
-          const ids = question[field]
-          if (ids) question[field] = [...new Set(ids.filter((id) => figureIds.has(id) && !pendingFigures.has(id)))]
-        }
+      const questions = buildQuestionsFromImport(imported, ref => figureIds.has(ref) ? ref : copies.get(ref))
+      if (!questions.length && !knowledge && !imported.ocr?.pages.length && !source?.organize) {
+        throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
+      }
+      if (source && !source.aiReviewDisabled) {
+        for (const question of questions) validateIntakeQuestion(question)
       }
       const assignedFigures = new Set(questions.flatMap(questionFigureIds))
       const unassignedFigures = [...figureIds].filter((id) => !assignedFigures.has(id))

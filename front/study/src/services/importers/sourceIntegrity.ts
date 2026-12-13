@@ -3,14 +3,15 @@ import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { canConfirmQuestionAnswer, hasChoiceLabelGap, inspectChoiceLabels } from '../questions/questionTypes'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 import { restoreDocxChoiceQuestion } from './docxChoiceRecovery'
+import { promptNeedsImage } from './conditionReference'
 import { orderedChoice } from '../questions/orderedChoice'
 
 const compact = (s = '') => s.normalize('NFKC').replace(/\s+/g, '')
 export const stemKey = (row: ParsedQuestion) => compact(row.stem).replace(/_{2,}/g, '____')
-const number = (row: ParsedQuestion) => row.raw.normalize('NFKC').match(/^\s*(?:#{1,6}\s*)?(\d{1,4})\s*(?:[.:](?!\d)|[、)])/u)?.[1]
+export const sourceNumber = (row: ParsedQuestion) => row.raw.normalize('NFKC').match(/^\s*(?:#{1,6}\s*)?(\d{1,4})\s*(?:[.:](?!\d)|[、)])/u)?.[1]
 const samePosition = (a: ParsedQuestion, b: ParsedQuestion) =>
   (!a.sourceSection || !b.sourceSection || a.sourceSection === b.sourceSection) &&
-  (!number(a) || !number(b) || number(a) === number(b)) && compact(a.passage) === compact(b.passage)
+  (!sourceNumber(a) || !sourceNumber(b) || sourceNumber(a) === sourceNumber(b)) && compact(a.passage) === compact(b.passage)
 
 /** Only strip a suffix if every line is an actual option from before the original key. */
 function absorbedOptions(row: ParsedQuestion, original: ParsedQuestion) {
@@ -36,8 +37,8 @@ export function sourceCandidates(row: ParsedQuestion, originals: ParsedQuestion[
   if (!key) return []
   const possible = originals.filter(original => samePosition(row, original) &&
     (stemKey(original) === key || absorbedOptions(row, original) ||
-      (number(original) && compact(row.raw) === compact(original.raw))))
-  const exact = possible.filter(original => number(original) && compact(row.raw) === compact(original.raw))
+      (sourceNumber(original) && compact(row.raw) === compact(original.raw))))
+  const exact = possible.filter(original => sourceNumber(original) && compact(row.raw) === compact(original.raw))
   return exact.length ? exact : possible
 }
 
@@ -48,15 +49,14 @@ export function quarantine(row: ParsedQuestion, reason: string, options = false)
 }
 
 export function missingCondition(row: ParsedQuestion) {
-  const prompt = [row.passage, row.stem].join('\n')
-  return /(?:如下[图表]|[见按据]下[图表]|下[图表](?:所示|给出|列出)|如[图表]所示)/.test(prompt) &&
-    !row.figureAssetIds?.length && !row.visual && !/^\s*\|[\s|:-]*---[\s|:-]*\|\s*$/m.test(prompt)
+  return !row.figureAssetIds?.length && (!row.visual || row.visual.source === 'synthetic_text') &&
+    promptNeedsImage(row)
 }
 
-export function inspectImportedRow(row: ParsedQuestion) {
-  if (row.verification?.manuallyConfirmed) return row
+export function inspectImportedRow(row: ParsedQuestion, lostFigure = false) {
+  if (row.verification?.manuallyConfirmed || row.ignored || row.ocrReviewState === 'ignored') return row
   const checked = inspectChoiceLabels(row)
-  return missingCondition(checked)
+  return lostFigure || missingCondition(checked)
     ? quarantine(checked, '题干引用的图表没有定位到，请核对原件。')
     : checked
 }

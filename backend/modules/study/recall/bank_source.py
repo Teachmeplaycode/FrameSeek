@@ -19,6 +19,8 @@ def extract_pdf(content: bytes) -> PdfExtraction:
     except ImportError as error:
         raise ValueError("读取 PDF 文字需要安装 PyMuPDF，或改用 DeepSeek 解析版面") from error
     with pymupdf.open(stream=content, filetype="pdf") as document:
+        if document.needs_pass:
+            raise ValueError("此 PDF 需要密码，请使用有权读取且无需密码的副本。")
         return extract_pdf_document(document)
 
 

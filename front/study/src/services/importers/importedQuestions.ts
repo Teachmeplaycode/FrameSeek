@@ -1,6 +1,7 @@
 import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
 import { normalizeVisualOnlyQuestions } from '../questions/visualQuestion'
+import { questionFigureFields } from '../questions/questionFigureFields'
 import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { inspectImportedRow } from './sourceIntegrity'
 import {
@@ -9,9 +10,30 @@ import {
   questionsFromOcrPages,
 } from './ocrVisuals'
 
-export function buildQuestionsFromImport(imported: ImportedText): ParsedQuestion[] {
-  const rows = parseImportedQuestions(imported)
-  return /\.docx$/i.test(imported.sourceFile) ? rows.map(inspectImportedRow) : rows
+/** Check new bank rows against the figures that will actually be available for practice. */
+export function buildQuestionsFromImport(
+  imported: ImportedText,
+  resolveFigureId?: (id: string) => string | undefined,
+): ParsedQuestion[] {
+  const pending = new Set(imported.unassignedFigureAssetIds)
+  const available = !resolveFigureId && imported.figureAssets ? new Set(imported.figureAssets.map(asset => asset.id)) : undefined
+  const resolve = resolveFigureId ?? ((id: string) => available && !available.has(id) ? undefined : id)
+  return parseImportedQuestions(imported).map((row) => {
+    const question = { ...row }
+    let lostFigure = false
+    for (const field of questionFigureFields) {
+      const ids = row[field]
+      if (!ids) continue
+      const mapped = new Set<string>()
+      for (const id of ids) {
+        const stored = pending.has(id) ? undefined : resolve(id)
+        if (stored) mapped.add(stored)
+        else if (field === 'figureAssetIds') lostFigure = true
+      }
+      question[field] = [...mapped]
+    }
+    return imported.knowledge?.length ? question : inspectImportedRow(question, lostFigure)
+  })
 }
 
 export function parseImportedQuestions(imported: ImportedText): ParsedQuestion[] {

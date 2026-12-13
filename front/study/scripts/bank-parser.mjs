@@ -1,8 +1,9 @@
 // Private stdin/stdout bridge. No paths, web requests or browser storage.
 import { readFileSync } from 'node:fs'
+import { promptNeedsImage } from '../src/services/importers/conditionReference.ts'
 import { parseQuestions } from '../src/services/parser/questionParser.ts'
 import { withoutFencedCode } from '../src/services/parser/markdownFences.ts'
-import { canConfirmQuestionAnswer, hasCompleteChoiceOptions } from '../src/services/questions/questionTypes.ts'
+import { canConfirmQuestionAnswer, hasChoiceLabelGap, hasCompleteChoiceOptions } from '../src/services/questions/questionTypes.ts'
 import { isChoiceQuestion } from '../src/services/questions/visualQuestion.ts'
 import { hasPendingWordMath, validateFormulaText } from '../src/services/questions/formulaValidation.ts'
 import { studyMathParts } from '../src/services/questions/mathText.ts'
@@ -19,7 +20,8 @@ const rows = parseQuestions(text).map((q, i) => {
     validateFormulaText(part.source, '', q.id, i, { infer: false }).length > 0)
   return {
     question: q, tables, formulas: formulas.map(part => part.source), invalid,
-    incompleteOptions: (isChoiceQuestion(q) && !hasCompleteChoiceOptions(q.options)) ||
+    needsConditionImage: promptNeedsImage(q),
+    incompleteOptions: (isChoiceQuestion(q) && (!hasCompleteChoiceOptions(q.options) || hasChoiceLabelGap(q.options))) ||
       (['reading', 'passage_cloze'].includes(q.type) && q.options.length === 1),
     confirmed: canConfirmQuestionAnswer(q),
   }

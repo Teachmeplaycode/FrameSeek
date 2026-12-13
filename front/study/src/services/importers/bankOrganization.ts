@@ -4,12 +4,15 @@ import type { useReviewStore } from '../../stores/review'
 import { getStoredStudySet, listStudyAssets, updateOrganizingStudySet, updateCompletedOrganization, updateBankSupplement } from '../db/indexedDb'
 import { applyOrganizationSnapshot } from '../db/organizationSnapshot'
 import { normalizeAnswer } from '../grading/normalize'
+import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
+import { withoutFencedCode } from '../parser/markdownFences'
 import { canConfirmQuestionAnswer } from '../questions/questionTypes'
 import { isChoiceQuestion } from '../questions/visualQuestion'
 import { applyQuestionExplanation, explanationQuestionKey, normalizeQuestionText } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 import { prepareQuestionFigureAssets } from './figureAssets'
 import { buildQuestionsFromImport } from './importedQuestions'
+import { sourceCandidates, sourceNumber } from './sourceIntegrity'
 import { finishDocumentInspection } from './inspectedQuestionBank'
 import { aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
 import { applyAnswerSuggestion, needsAnswerSuggestion, answerSuggestionInput, requestAnswerSuggestions } from './answerSuggestions'
@@ -24,6 +27,27 @@ function indexQuestions(questions: ParsedQuestion[]) {
     byStem.set(key, byStem.has(key) ? null : question)
   }
   return byStem
+}
+
+/** A generated sourceLabel cannot disambiguate repeated stems. Count raw positions across both batches. */
+function uniquelyNumberedRows(questions: ParsedQuestion[]) {
+  const sections = new Map<string, string | null>()
+  const positions = new Map<string, ParsedQuestion | null>()
+  for (const row of questions) {
+    const key = explanationQuestionKey(row)
+    const number = sourceNumber(row)
+    const section = row.sourceSection
+    const originalKey = row.answerSource === 'source' || (row.answerNeedsReview && !row.answer.trim())
+    if (!number || !section || !originalKey || (sections.has(key) && sections.get(key) !== section) ||
+      !withoutFencedCode(row.raw).split('\n').some(line => annotatedAnswerMarker.test(line))) {
+      sections.set(key, null)
+    } else sections.set(key, section)
+    if (section && number) {
+      const position = JSON.stringify([section, Number(number)])
+      positions.set(position, positions.has(position) ? null : row)
+    }
+  }
+  return new Set([...positions.values()].filter(row => row && sections.get(explanationQuestionKey(row))))
 }
 
 function matchingChoiceKey(answer: string, source: QuestionOption[], target: QuestionOption[]): string {
@@ -60,18 +84,10 @@ function applySuggestion(question: ParsedQuestion, candidate: ParsedQuestion) {
 }
 
 export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<string, string>, recoveredIds?: string[]) {
-  const rows = buildQuestionsFromImport(result)
-  const refs = (ids: string[] | undefined) => (ids ?? []).flatMap((id) => {
-    const stored = figureIds.get(id)
-    return stored ? [stored] : []
-  })
+  const rows = buildQuestionsFromImport(result, id => figureIds.get(id))
   let suggestedCount = 0
   if (!set.questions.length) {
-    set.questions = rows.map((question) => ({
-      ...question,
-      figureAssetIds: [...new Set(refs(question.figureAssetIds))],
-      explanationFigureAssetIds: [...new Set(refs(question.explanationFigureAssetIds))],
-    }))
+    set.questions = rows
     suggestedCount = set.questions.filter((question) => question.answerNeedsReview && question.suggestedAnswer).length
     if (result.typeReview) set.typeReview = result.typeReview
   } else {
@@ -81,14 +97,16 @@ export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<
     for (const question of set.questions) {
       const key = explanationQuestionKey(question)
       const candidate = sources.get(key) === question ? candidates.get(key) : null
-      if (!candidate || question.ignored) continue
+      if (!candidate || question.ignored || question.verification?.manuallyConfirmed) continue
+      if (recoveredIds && (!sourceCandidates(question, [candidate]).length ||
+        (question.options.length && JSON.stringify(question.options) !== JSON.stringify(candidate.options)))) continue
       if (candidate.type === question.type && candidate.answerLayout && !question.answerLayout) {
         question.answerLayout = candidate.answerLayout
       }
       applyQuestionExplanation(question, candidate)
       suggestedCount += Number(applySuggestion(question, candidate))
       for (const field of questionFigureFields) {
-        for (const id of new Set(refs(candidate[field]))) {
+        for (const id of candidate[field] ?? []) {
           if (assigned.has(id)) continue
           question[field] = [...(question[field] ?? []), id]
           assigned.add(id)
@@ -99,11 +117,13 @@ export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<
       // A resumed batch can contain both old rows and omissions. Never replace a user's edited row.
       const ids = new Set(set.questions.map(q => q.id))
       const labels = new Set(set.questions.filter(q => q.sourceLabel).map(q => JSON.stringify([q.sourceSection, q.sourceLabel])))
+      const numbered = uniquelyNumberedRows([...set.questions, ...rows])
       for (const q of rows) {
         const key = explanationQuestionKey(q)
         const label = JSON.stringify([q.sourceSection, q.sourceLabel])
-        if (ids.has(q.id) || sources.has(key) || candidates.get(key) !== q || (q.sourceLabel && labels.has(label))) continue
-        set.questions.push({ ...q, figureAssetIds: refs(q.figureAssetIds), explanationFigureAssetIds: refs(q.explanationFigureAssetIds) })
+        if (ids.has(q.id) || (q.sourceLabel && labels.has(label))) continue
+        if ((sources.has(key) || candidates.get(key) !== q) && !numbered.has(q)) continue
+        set.questions.push(q)
         recoveredIds.push(q.id)
         ids.add(q.id)
         labels.add(label)

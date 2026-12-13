@@ -2,10 +2,11 @@ import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
-import { listAttempts, listMistakes, listReviewStats, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudySet } from '../services/db/indexedDb'
+import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudySet } from '../services/db/indexedDb'
 import * as drafts from '../services/quiz/draft'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
 import { useReviewStore } from './review'
+import { serializeStudyBankArchive } from '../services/db/bankArchive'
 import { judgeRequest, requestCodeReview } from '../services/judge/codeReview'
 import { canRequestLanguageReview, needsLanguageReview, requestLanguageReview } from '../services/judge/languageReview'
 import { clearLanguageReviewCache } from '../services/judge/languageReviewCache'
@@ -343,6 +344,27 @@ describe('review store recent study sets', () => {
     expect(store.unlockedIndex).toBe(0)
   })
 
+  it.each([
+    { entry: 'library', useAi: true, archivedOff: true, expectedOff: true },
+    { entry: 'library', useAi: false, archivedOff: false, expectedOff: true },
+    { entry: 'batch', useAi: false, archivedOff: false, expectedOff: true },
+    { entry: 'batch', useAi: true, archivedOff: true, expectedOff: true },
+    { entry: 'batch', useAi: true, archivedOff: false, expectedOff: false },
+  ])('respects automatic AI opt-outs at $entry import (useAi=$useAi, archivedOff=$archivedOff)',
+    async ({ entry, useAi, archivedOff, expectedOff }) => {
+      const store = useReviewStore()
+      store.aiImportEnabled = useAi
+      const bank = makeStudySet()
+      bank.origin = 'questions'
+      bank.aiReviewDisabled = archivedOff
+      const file = new File([await serializeStudyBankArchive(bank)], 'local.frameseek.json')
+      if (entry === 'library') await store.importBankArchiveFile(file)
+      else await store.importFiles([file])
+      const saved = vi.mocked(saveImportedStudySet).mock.calls[0][0]
+      expect(saved.aiReviewDisabled === true).toBe(expectedOff)
+      expect(store.currentSet?.id).toEqual(saved.id)
+    })
+
   it('keeps successful files as separate saved banks when another file fails', async () => {
     const store = useReviewStore()
     const current = makeStudySet()
@@ -429,6 +451,41 @@ describe('review store recent study sets', () => {
     expect(store.currentSet?.aiOrganization).toEqual(set.aiOrganization)
     expect(store.recentSets[0].aiOrganization).toEqual(set.aiOrganization)
     expect(saveStudySet).not.toHaveBeenCalled()
+  })
+
+  it('checks diagram evidence after removing unassigned images on offline intake', async () => {
+    const store = useReviewStore()
+    const [question] = makeStudySet().questions
+    const figureAssets = ['prompt', 'pending'].map(id => ({
+      id, mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', width: 1, height: 1,
+    }))
+    const bank = await store.persistImportedFile({
+      title: '图题', sourceFile: '图题.docx', text: '', figureAssets, unassignedFigureAssetIds: ['pending'],
+      questions: figureAssets.map(({ id }) => ({ ...question, id, type: 'short', options: [], stem: '如图所示，求合力。', answer: '10 N', figureAssetIds: [id] })),
+    }, undefined, { organize: false, aiReviewDisabled: true })
+    expect(bank.questions[1]).toMatchObject({ figureAssetIds: [], answerNeedsReview: true, verification: { status: 'needs_review' } })
+    expect(bank.unassignedFigureAssetIds).toEqual(['pending'])
+    await store.loadStudySet(bank)
+    expect(store.enabledQuestions.map(q => q.id)).toEqual(['prompt'])
+  })
+
+  it('resolves copied images before checking a new revision without rewriting the previous references', async () => {
+    const store = useReviewStore()
+    const assets = ['prompt', 'solution'].map(id => ({ id, studySetId: 'old', mimeType: 'image/png',
+      width: 1, height: 1, blob: new Blob([id]), createdAt: 1 }))
+    vi.mocked(listStudyAssets).mockResolvedValueOnce(assets)
+    const question = { ...makeStudySet().questions[0], type: 'short' as const, options: [], stem: '如图所示，求合力。',
+      answer: '10 N', figureAssetIds: ['prompt'], explanationFigureAssetIds: ['solution'] }
+    const bank = await store.persistImportedFile({
+      title: '修订', sourceFile: '图题.docx', text: '', questions: [question],
+    }, undefined, undefined, 'old')
+    const [, copies] = vi.mocked(saveImportedStudySet).mock.calls[0]
+    expect(copies).toHaveLength(2)
+    expect(bank.questions[0]).toMatchObject({ figureAssetIds: [copies[0].id], explanationFigureAssetIds: [copies[1].id] })
+    expect(bank.questions[0].answerNeedsReview).toBeUndefined()
+    expect(question.figureAssetIds).toEqual(['prompt'])
+    expect(question.explanationFigureAssetIds).toEqual(['solution'])
+    expect(copies.every(copy => copy.studySetId === bank.id && copy.id.startsWith('figure_'))).toBe(true)
   })
 
   it('saves original figures on the correct question and explanation', async () => {

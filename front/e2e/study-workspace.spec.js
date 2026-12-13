@@ -665,6 +665,76 @@ test('Recall keeps Word figures with the right question and shows solution figur
   await expect(first.getByRole('img', { name: explanationName })).toHaveCount(1)
 })
 
+function wordParagraphs(paragraphs) {
+  const body = paragraphs.map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('')
+  return zipFiles([
+    ['[Content_Types].xml', `
+      <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
+        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
+        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
+      </Types>`],
+    ['_rels/.rels', `
+      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
+        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
+      </Relationships>`],
+    ['word/document.xml', `
+      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
+        <w:body>${body}</w:body>
+      </w:document>`],
+  ])
+}
+
+test('Word intake restores the skipped question, isolates a key conflict and a missing figure, and grades only the usable row', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  await captureQuestions(page)
+  const sourceFile = '进程与调度.docx'
+  const stem = '哪一项询问进程的定义？'
+  const skipped = '什么是进程？'
+  const wordFile = wordParagraphs([
+    '一、选择题', `1. ${stem}`, `A. ${skipped}`, 'B. 什么是线程？', '答案：A',
+    `2. ${skipped}`, 'A. 一条指令', 'B. 运行的程序', '答案：B',
+    '3. 据图 2-1 计算周转时间。', 'A. 1 秒', 'B. 2 秒', '答案：A',
+  ])
+  const job = {
+    id: 'partial-choice-result', status: 'complete', mode: 'questions', sourceFile,
+    result: { title: '进程与调度', sourceFile, text: '', questions: [{
+      id: 'first', type: 'choice', stem, raw: stem, answer: 'B', answerSource: 'source', enabled: true,
+      options: [{ label: 'A', text: skipped }, { label: 'B', text: '什么是线程？' }], confidence: 1, warnings: [],
+    }] },
+  }
+  await page.route('**/api/study/recall/api/ai/imports', route => route.fulfill({ json: job }))
+  await page.route(`**/api/study/recall/api/ai/imports/${job.id}`, route => route.fulfill({ json: job }))
+  await page.route('**/api/study/recall/api/ai/answers/explain/batch', route => {
+    const rows = route.request().postDataJSON().questions
+    expect(rows.map(row => row.stem)).toEqual([skipped])
+    return route.fulfill({ json: { explanations: { [rows[0].id]: '进程是程序的一次执行过程。' } } })
+  })
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByRole('button', { name: '导入资料出题', exact: true }).click()
+  await embed.getByRole('radio', { name: '现成题库' }).click()
+  await embed.getByRole('checkbox', { name: '用 AI 整理题干、选项和答案' }).check()
+  await embed.getByLabel('选择题库文件').setInputFiles({
+    name: sourceFile, mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document', buffer: wordFile,
+  })
+  await expect(embed.locator('.organization-status')).toContainText('补回 2 道')
+  await expect(embed.locator('.question-editor')).toHaveCount(3)
+  await expect(embed.getByRole('button', { name: '查看 2 道待核对题' })).toBeVisible()
+  await page.screenshot({ path: test.info().outputPath('bank-checked.png'), animations: 'disabled' })
+  await embed.getByRole('button', { name: '保存并练习' }).click()
+  await expect(embed.getByRole('slider', { name: '题量' })).toHaveValue('1')
+  await embed.getByRole('button', { name: '开始作答' }).click()
+  const quiz = embed.locator('.quiz-page')
+  await expect(quiz.getByRole('heading', { level: 2 })).toHaveText(skipped)
+  await quiz.getByRole('radio', { name: '交卷判' }).click()
+  await quiz.getByRole('button', { name: /运行的程序/ }).click()
+  await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+  await expect(embed.locator('.result-hero__score .metric-xxl')).toHaveText('100')
+  await expect(embed.locator('.result-review')).toContainText(skipped)
+  await page.screenshot({ path: test.info().outputPath('bank-submitted.png'), animations: 'disabled' })
+})
+
 test('Recall keeps Word source sections and automatically suggests an answer with an explanation for a blank', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
@@ -681,22 +751,7 @@ test('Recall keeps Word source sections and automatically suggests an answer wit
     '三．简答题', `1．${short}`, '答：轮流给就绪进程分配处理机时间。',
     '四．应用题', `1．${application}`, '解：(2 + 4) / 2 = 3 秒。',
   ]
-  const body = paragraphs.map((text) => `<w:p><w:r><w:t>${text}</w:t></w:r></w:p>`).join('')
-  const wordFile = zipFiles([
-    ['[Content_Types].xml', `
-      <Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">
-        <Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>
-        <Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/>
-      </Types>`],
-    ['_rels/.rels', `
-      <Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">
-        <Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/officeDocument" Target="word/document.xml"/>
-      </Relationships>`],
-    ['word/document.xml', `
-      <w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main">
-        <w:body>${body}</w:body>
-      </w:document>`],
-  ])
+  const wordFile = wordParagraphs(paragraphs)
 
   // Even when upstream calls the blank a short-answer item, the Word section is authoritative.
   const job = {

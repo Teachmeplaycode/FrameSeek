@@ -179,6 +179,25 @@ def test_word_number_only_figure_same_paragraph_roles_and_missing_link(tmp_path)
 
 
 @requires_node
+@pytest.mark.parametrize("options,visible", [
+    ("A. 甲 B. 乙 C. 丙 D. 丁\n〔DOCX 题图 F001〕", ["甲", "乙", "丙", "丁"]),
+    ("A. 甲 B. 乙〔DOCX 题图 F001〕", ["甲", "乙见题图 1"]),
+    ("A. 甲 B. 〔DOCX 题图 F001〕", ["甲", "见题图 1"]),
+    ("A. 甲\n〔DOCX 题图 F001〕\nB. 乙\n〔DOCX 题图 F002〕", ["甲见题图 1", "乙见题图 2"]),
+])
+def test_standalone_question_diagram_does_not_extend_the_last_text_option(options, visible):
+    source = f"选择题\n1. 按下图选择。\n{options}\n答案：A"
+    refs = {ref: f"image-{ref}" for ref in offline.FIGURE_MARKER.findall(source)}
+    doc = offline.DocxFigures(source, [], refs, {}, 0)
+    question = offline._parse(source)[0]["question"]
+    offline._bind(question, doc)
+    assert question["figureAssetIds"] == list(refs.values())
+    assert [o["text"].replace("\n", "").replace(" ", "") for o in question["options"]] == [
+        text.replace(" ", "") for text in visible
+    ]
+
+
+@requires_node
 def test_pdf_warnings_stay_on_their_page_after_repairs(tmp_path):
     pdf = pytest.importorskip("pymupdf")
     path = tmp_path / "two.pdf"
@@ -230,3 +249,42 @@ def test_missing_runtime_is_explicit_and_never_creates_output(tmp_path, monkeypa
     with pytest.raises(ValueError, match="Node.js"):
         offline.export_bank(source, dest, repair=True)
     assert not dest.exists()
+
+
+@requires_node
+def test_prompt_references_use_the_same_context_as_the_browser(tmp_path):
+    source = tmp_path / "conditions.md"
+    source.write_text("""简答题
+1. 据图 2-1 计算。
+答：4
+2. 代码输出什么？
+~~~
+print('见下图')
+~~~
+答：一段文字
+3. 根据下表计算。
+a | b
+--|--
+1 | 2
+答：3
+4. 由此表和文件本身组成的文件是什么？
+答：索引文件
+5. 如表一所列，计算结果。
+答：3
+| a | b |
+| --- | --- |
+| 1 | 2 |
+6. 判断速度大小。
+对象 | 速度曲线
+--- | ---
+甲 | 如图1所示
+乙 | 如图2所示
+答：甲
+选择题
+7. 请选择正确的说法。
+A. 见图1
+B. 均不符合
+答：A""", encoding="utf8")
+    _, _, report, _ = offline.compile_bank(source, repair=True)
+    assert [r['index'] for r in report["needsReview"]] == [1, 5, 6, 7]
+    assert report["ready"] == 3
