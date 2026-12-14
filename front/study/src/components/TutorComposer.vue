@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { requestStudyLogin } from '../frameSeekBridge'
 import { nextTick, ref, useId, watch } from 'vue'
 import { ArrowUp, Check, ChevronDown, FileSearch, Globe, ImageIcon, NotebookText, Sparkles, Square, X } from 'lucide-vue-next'
 import type { SearchMode } from '../services/assist/questionTutor'
@@ -101,7 +103,10 @@ watch(current, (panel, _, cleanup) => {
       </template>
     </section>
 
-    <form class="question-tutor__composer" @submit.prevent="ask()">
+    <div v-if="publicStudyMode() && !publicStudySignedIn()" class="question-tutor__composer">
+      <button class="mini-command" type="button" @click="requestStudyLogin">登录后使用 AI 答疑</button>
+    </div>
+    <form v-else class="question-tutor__composer" @submit.prevent="ask()">
       <button v-if="sourceAction" type="button" class="mini-command" :disabled="busy"
         @click="ask(sourceAction)">{{ sourceAction }}</button>
       <textarea v-model="draft" rows="2" aria-label="向 AI 提问" placeholder="哪一步没看懂？"
@@ -120,7 +125,7 @@ watch(current, (panel, _, cleanup) => {
           :disabled="busy" @click="ask('核查原文是否缺图或缺项')">
           <FileSearch :size="16" />
         </button>
-        <button type="button" class="tool search-mode" aria-label="查证方式" :aria-description="modes[search]" :aria-expanded="current === 'search'"
+        <button v-if="!publicStudyMode()" type="button" class="tool search-mode" aria-label="查证方式" :aria-description="modes[search]" :aria-expanded="current === 'search'"
           :aria-controls="current === 'search' ? id : undefined" :title="modes[search]" :disabled="busy" @click="toggle('search')">
           <Globe :size="16" /><span class="mode-label">{{ search === 'local' ? '当前资料' : modes[search] }}</span><ChevronDown :size="12" />
         </button>

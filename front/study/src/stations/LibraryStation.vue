@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicStudyMode } from '../services/studyIdentity'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDownWideNarrow, BookOpen, BrainCircuit, ChartNoAxesCombined, Download, FileJson, ListFilter, List, Network, Search, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
 import ImportNotices from '../components/ImportNotices.vue'
@@ -96,6 +97,7 @@ async function openBank(set: StudySet, target: OpenTarget) {
 
 function openImport() {
   if (props.requestPractice) props.requestPractice()
+  else if (publicStudyMode() && window.parent !== window) store.openStation('import')
   else store.goTo(0)
 }
 

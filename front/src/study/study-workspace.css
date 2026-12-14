@@ -152,6 +152,26 @@ html[data-desktop] .study-chat__header {
 .study-workspace__offline { max-width: 600px; padding: clamp(28px, 5vw, 70px); }
 .study-workspace__offline h1 { margin: 0 0 var(--sp-12); }
 .study-workspace__offline p { margin: 0; color: var(--text-secondary); }
+.study-workspace__offline .btn { margin-top: var(--sp-12); }
+
+.study-workspace__notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-12);
+  width: 100%;
+  min-height: 32px;
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.study-workspace__notice .btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 var(--sp-12);
+  font-size: var(--fs-body-sm);
+}
 
 .study-chat {
   --study-width: 790px;

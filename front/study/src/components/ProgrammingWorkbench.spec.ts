@@ -8,7 +8,9 @@ import ProgrammingWorkbench from './ProgrammingWorkbench.vue'
 const controls = vi.hoisted(() => ({
   format: vi.fn(), complete: vi.fn(), accept: vi.fn(), dismiss: vi.fn(),
   updateWorkspace: vi.fn(), reviewCode: vi.fn(), writeLocal: vi.fn(),
+  publicStudyMode: vi.fn(), publicStudySignedIn: vi.fn(),
 }))
+vi.mock('../services/studyIdentity', () => controls)
 vi.mock('../stores/review', () => ({
   useReviewStore: () => ({ ...controls, answerWorkspaces: {}, codeReviews: {}, assetUrls: {} }),
 }))
@@ -52,6 +54,34 @@ function fixture(tests = [sample, hidden]) {
 beforeEach(() => {
   vi.resetAllMocks()
   vi.mocked(runCode).mockResolvedValue(result)
+})
+
+it.each([false, true])('public code questions keep editing and samples without offering execution (signed in: %s)', async (signedIn) => {
+  controls.publicStudyMode.mockReturnValue(true)
+  controls.publicStudySignedIn.mockReturnValue(signedIn)
+  const { wrapper, tool, question } = fixture()
+  await flushPromises()
+  expect(wrapper.text()).toContain('样例 1')
+  expect(wrapper.text()).toContain('不运行代码')
+  expect(wrapper.find('[aria-label="辅助补全"]').exists()).toBe(false)
+  expect(wrapper.find('.programming-input-toolbar').exists()).toBe(false)
+  expect(wrapper.findAll('button').map(button => button.text())).not.toContain('运行代码')
+  expect(wrapper.findAll('button').map(button => button.text())).not.toContain('提交代码')
+  expect(wrapper.find('.console-toggle').exists()).toBe(false)
+  await tool('整理格式').trigger('click')
+  expect(controls.format).toHaveBeenCalledOnce()
+  const action = wrapper.find('.programming-actions button')
+  expect(action.exists()).toBe(signedIn)
+  if (signedIn) {
+    expect(action.text()).toBe('AI 静态评阅')
+    await action.trigger('click')
+    expect(controls.reviewCode).toHaveBeenCalledWith(question)
+  } else {
+    expect(wrapper.text()).toContain('登录')
+    expect(controls.reviewCode).not.toHaveBeenCalled()
+  }
+  expect(runCode).not.toHaveBeenCalled()
+  wrapper.unmount()
 })
 
 it('exposes the icon names, editor commands, assist state and completion shortcuts', async () => {

@@ -224,7 +224,93 @@ class AnswerExplanationBatchInput(BaseModel):
     questions: list[object] = Field(min_length=1, max_length=IMPORT_EXPLANATION_BATCH_SIZE)
 
 
-class AiImportService:
+class AnswerRequests:
+    """Shared answer validation and formatting, independent of storage and model transport."""
+
+    async def suggest_missing_answers(self, questions):
+        pending = {}
+        received = set()
+        for question in questions:
+            if not question.id.strip() or question.id in received:
+                raise HTTPException(422, "题目编号不能为空或重复")
+            received.add(question.id)
+            stem = question.stem.strip()
+            kind = question.type if question.type is not None else "choice"
+            if kind not in IMPORT_QUESTION_TYPE_NAMES:
+                raise HTTPException(422, "题型无效")
+            options = readable_import_options([option.model_dump() for option in question.options], normalize_width=True)
+            if not stem:
+                raise HTTPException(422, "题干不能为空")
+            if (kind == "choice" or question.options) and (
+                kind not in ("choice", "reading", "passage_cloze")
+                or len(options) != len(question.options) or not complete_choice_options(options)
+            ):
+                raise HTTPException(422, "选择题的选项必须完整，且选项字母不能重复")
+            passage = (question.passage or "").strip()
+            if question.hasQuestionFigure or references_unavailable_figure(stem, options, "", passage):
+                continue
+            pending[question.id] = {"id": question.id, "stem": stem, "options": options}
+            if question.type is not None:
+                pending[question.id]["type"] = kind
+            if passage:
+                pending[question.id]["passage"] = passage
+        if not pending:
+            return {}
+
+        return await self.request_answer_model(
+            list(pending.values()), ANSWER_SUGGESTION_PROMPT, "为这些缺答案的题目给出建议答案和相应解析。",
+            lambda raw: normalize_answer_repairs(raw, pending, allow_option_suggestions=False), "答案建议",
+        )
+
+    async def explain_answer(self, question: AnswerExplanationInput):
+        payload = answer_explanation_payload(question)
+        if payload is None:
+            return ""
+        return await self.request_answer_model(
+            payload, ANSWER_EXPLANATION_PROMPT, "解释已有标准答案的依据。",
+            normalize_answer_explanation, "解析",
+        )
+
+    async def explain_answers(self, questions):
+        pending = {}
+        received = set()
+        for raw in questions:
+            question_id = raw.get("id") if isinstance(raw, dict) else None
+            if not isinstance(question_id, str) or not question_id.strip():
+                continue
+            if question_id in received:
+                pending.pop(question_id, None)
+                continue
+            received.add(question_id)
+            try:
+                question = AnswerExplanationBatchQuestion.model_validate(raw)
+                payload = answer_explanation_payload(question)
+            except (ValidationError, HTTPException):
+                continue
+            if payload is None:
+                continue
+            kind = question.type
+            options = payload["options"]
+            if kind is not None:
+                if kind not in IMPORT_QUESTION_TYPE_NAMES or (kind == "choice" and not options):
+                    continue
+                if options and kind not in ("choice", "reading", "passage_cloze"):
+                    continue
+                # Numbered slots were validated as a sequence by answer_explanation_payload.
+                ordered = kind == "choice" and options and re.search(r"[①-⑳]", payload["answer"])
+                if not ordered and not normalize_typed_suggested_answer(payload["answer"], kind, options):
+                    continue
+                payload["type"] = kind
+            pending[question_id] = {"id": question_id, **payload}
+        if not pending:
+            return {}
+        return await self.request_answer_model(
+            list(pending.values()), IMPORT_EXPLANATION_PROMPT, "依据现有标准答案补齐这批题目的解析。",
+            lambda raw: normalize_import_explanations(raw, pending), "解析",
+        )
+
+
+class AiImportService(AnswerRequests):
     def __init__(self, db_path: Path | None = None, transport=None):
         self.db_path = db_path or RUNTIME_ROOT / "ai.sqlite"
         self.db_path.parent.mkdir(parents=True, exist_ok=True)
@@ -781,88 +867,6 @@ class AiImportService:
         except (TimeoutError, httpx.HTTPError, ValueError, TypeError, KeyError, AttributeError):
             # Keep the extracted bank and any completed batches when the optional model step is unavailable.
             return
-
-    async def suggest_missing_answers(self, questions):
-        pending = {}
-        received = set()
-        for question in questions:
-            if not question.id.strip() or question.id in received:
-                raise HTTPException(422, "题目编号不能为空或重复")
-            received.add(question.id)
-            stem = question.stem.strip()
-            kind = question.type if question.type is not None else "choice"
-            if kind not in IMPORT_QUESTION_TYPE_NAMES:
-                raise HTTPException(422, "题型无效")
-            options = readable_import_options([option.model_dump() for option in question.options], normalize_width=True)
-            if not stem:
-                raise HTTPException(422, "题干不能为空")
-            if (kind == "choice" or question.options) and (
-                kind not in ("choice", "reading", "passage_cloze")
-                or len(options) != len(question.options) or not complete_choice_options(options)
-            ):
-                raise HTTPException(422, "选择题的选项必须完整，且选项字母不能重复")
-            passage = (question.passage or "").strip()
-            if question.hasQuestionFigure or references_unavailable_figure(stem, options, "", passage):
-                continue
-            pending[question.id] = {"id": question.id, "stem": stem, "options": options}
-            if question.type is not None:
-                pending[question.id]["type"] = kind
-            if passage:
-                pending[question.id]["passage"] = passage
-        if not pending:
-            return {}
-
-        return await self.request_answer_model(
-            list(pending.values()), ANSWER_SUGGESTION_PROMPT, "为这些缺答案的题目给出建议答案和相应解析。",
-            lambda raw: normalize_answer_repairs(raw, pending, allow_option_suggestions=False), "答案建议",
-        )
-
-    async def explain_answer(self, question: AnswerExplanationInput):
-        payload = answer_explanation_payload(question)
-        if payload is None:
-            return ""
-        return await self.request_answer_model(
-            payload, ANSWER_EXPLANATION_PROMPT, "解释已有标准答案的依据。",
-            normalize_answer_explanation, "解析",
-        )
-
-    async def explain_answers(self, questions):
-        pending = {}
-        received = set()
-        for raw in questions:
-            question_id = raw.get("id") if isinstance(raw, dict) else None
-            if not isinstance(question_id, str) or not question_id.strip():
-                continue
-            if question_id in received:
-                pending.pop(question_id, None)
-                continue
-            received.add(question_id)
-            try:
-                question = AnswerExplanationBatchQuestion.model_validate(raw)
-                payload = answer_explanation_payload(question)
-            except (ValidationError, HTTPException):
-                continue
-            if payload is None:
-                continue
-            kind = question.type
-            options = payload["options"]
-            if kind is not None:
-                if kind not in IMPORT_QUESTION_TYPE_NAMES or (kind == "choice" and not options):
-                    continue
-                if options and kind not in ("choice", "reading", "passage_cloze"):
-                    continue
-                # Numbered slots were validated as a sequence by answer_explanation_payload.
-                ordered = kind == "choice" and options and re.search(r"[①-⑳]", payload["answer"])
-                if not ordered and not normalize_typed_suggested_answer(payload["answer"], kind, options):
-                    continue
-                payload["type"] = kind
-            pending[question_id] = {"id": question_id, **payload}
-        if not pending:
-            return {}
-        return await self.request_answer_model(
-            list(pending.values()), IMPORT_EXPLANATION_PROMPT, "依据现有标准答案补齐这批题目的解析。",
-            lambda raw: normalize_import_explanations(raw, pending), "解析",
-        )
 
     async def request_answer_model(self, data, system, instruction, parse, action):
         try:

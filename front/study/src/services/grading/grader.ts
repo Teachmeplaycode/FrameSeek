@@ -1,3 +1,4 @@
+import { publicStudyMode } from '../studyIdentity'
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
 import { hasShortDrawing } from '../quiz/answerLayout'
 import { isCodeReferenceOnly } from '../questions/codeStatement'
@@ -52,7 +53,7 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
         status: result.verdict === 'accepted' ? 'correct' : result.passed ? 'partial' : 'wrong', score: result.passed / result.total,
         detail: `${CODE_VERDICT_LABELS[result.verdict]} · ${result.passed}/${result.total} 个用例` }
     }
-    if (!question.programming?.tests.length && review && review.source === userAnswer) {
+    if ((publicStudyMode() || !question.programming?.tests.length) && review && review.source === userAnswer) {
       return { question, userAnswer, expectedAnswer: question.answer, codeReview: review, status: REVIEW_STATUS[review.verdict],
         score: review.score / 100, detail: `AI 评判 ${review.score} 分 · ${review.summary}` }
     }

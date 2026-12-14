@@ -1,0 +1,68 @@
+import { afterEach, expect, it, vi } from 'vitest'
+
+const upload = '/course/api/study/recall/api/ocr/import'
+const guest = { public: true, study_scope: 'visitor', user: null }
+const member = { public: true, study_scope: 'member-1', user: {} }
+
+async function openStudy(health: object) {
+  window.history.replaceState(null, '', '/course/study/')
+  const requests = vi.fn().mockResolvedValueOnce(Response.json(health))
+  vi.stubGlobal('fetch', requests)
+  const { verifyStudyIdentity } = await import('../studyIdentity')
+  expect(await verifyStudyIdentity()).toBe(true)
+  requests.mockClear()
+  return { requests, verifyStudyIdentity, ...await import('./fileImporter') }
+}
+
+afterEach(() => {
+  window.history.replaceState(null, '', '/')
+  vi.unstubAllGlobals()
+  vi.resetModules()
+})
+
+it('keeps text in the browser and blocks guest PDF, image and polling requests', async () => {
+  const { requests, importStudyFile, fetchOcrUpdate } = await openStudy(guest)
+  await expect(importStudyFile(new File(['笔记正文'], '笔记.md'))).resolves.toMatchObject({ text: '笔记正文' })
+  for (const fileName of ['quiz.pdf', 'scan.png']) {
+    await expect(importStudyFile(new File(['sample'], fileName))).rejects.toThrow('登录')
+  }
+  await expect(fetchOcrUpdate('job', 0)).rejects.toThrow('登录')
+  expect(requests).not.toHaveBeenCalled()
+})
+
+it('sends scoped multipart uploads and polling without overriding the browser boundary', async () => {
+  const { requests, importStudyFile, fetchOcrUpdate } = await openStudy(member)
+  const result = { title: 'quiz', sourceFile: 'quiz.pdf', text: '1. Test', ocr: { status: 'complete' } }
+  requests.mockResolvedValueOnce(Response.json(result)).mockResolvedValueOnce(Response.json(result))
+  const file = new File(['sample'], 'quiz.pdf')
+  const { signal } = new AbortController()
+  await expect(importStudyFile(file, undefined, signal)).resolves.toEqual(result)
+  expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST', signal }))
+  expect(requests.mock.calls[0][1].body.get('file')).toBe(file)
+  await fetchOcrUpdate('job', 1, signal)
+  expect(requests).toHaveBeenCalledWith('/course/api/study/recall/api/ocr/jobs/job?afterPage=1',
+    expect.objectContaining({ signal }))
+  for (const [, init] of requests.mock.calls) {
+    expect(init.headers.get('X-Study-Scope')).toBe(member.study_scope)
+    expect(init.headers.has('Content-Type')).toBe(false)
+  }
+})
+
+it('prevents oversized public uploads and ignores results from an expired session', async () => {
+  const { requests, importStudyFile, verifyStudyIdentity } = await openStudy(member)
+  await expect(importStudyFile(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'scan.png'))).rejects.toThrow('8 MiB')
+  expect(requests).not.toHaveBeenCalled()
+  requests.mockImplementationOnce(async () => {
+    expect(await verifyStudyIdentity()).toBe(false)
+    return Response.json({ text: 'former account' })
+  }).mockResolvedValueOnce(Response.json(guest))
+  await expect(importStudyFile(new File(['image'], 'scan.png'))).rejects.toThrow('切换')
+})
+
+it('preserves the local upload path without requiring an account or a public file cap', async () => {
+  const { requests, importStudyFile } = await openStudy({ public: false })
+  requests.mockResolvedValueOnce(Response.json({ text: '' }))
+  await importStudyFile(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'large.png'))
+  expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST' }))
+  expect(requests.mock.calls[0][1].headers?.['X-Study-Scope']).toBeUndefined()
+})

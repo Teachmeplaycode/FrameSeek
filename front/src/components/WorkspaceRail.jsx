@@ -23,8 +23,10 @@ export default function WorkspaceRail({
   onCycleTheme,
   onOpenDocs,
   onOpenSearch,
+  publicDemo = false,
 }) {
-  const destinations = hideHome ? DESTINATIONS.filter((item) => item.id !== 'home') : DESTINATIONS
+  const destinations = DESTINATIONS.filter((item) => !(hideHome && item.id === 'home'))
+    .map(item => publicDemo && item.id === 'practice' ? { ...item, label: '题库练习', shortLabel: '题库' } : item)
   const [indicator, setIndicator] = useState({ top: 0, height: 50 })
   const [ready, setReady] = useState(false)
   const navRef = useRef(null)

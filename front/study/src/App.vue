@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicStudyMode } from './services/studyIdentity'
 import { computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
@@ -32,7 +33,7 @@ const MemoryStation = studyView(() => import('./stations/MemoryStation.vue'))
 const TutorialStation = studyView(() => import('./stations/TutorialStation.vue'))
 
 const store = useReviewStore()
-useBankOrganization(store)
+if (!publicStudyMode()) useBankOrganization(store)
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
@@ -57,7 +58,7 @@ const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQui
       <MistakeStation v-else-if="view === 'mistakes'" />
       <MemoryStation v-else-if="view === 'memory'" />
       <TutorialStation v-else-if="view === 'tutorial'" />
-      <LibraryStation v-else-if="view === 'library'" :request-practice="embedded ? requestPractice : undefined" />
+      <LibraryStation v-else-if="view === 'library'" :request-practice="embedded && !publicStudyMode() ? requestPractice : undefined" />
       <ImportSlide v-else-if="view === 'home' || view === 'import'" :embedded="embedded" />
       <PreviewSlide v-else-if="store.slideIndex === 1" />
       <SetupSlide v-else-if="store.slideIndex === 2" />
@@ -66,6 +67,6 @@ const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQui
     </div>
   </SlideDeck>
 
-  <SettingsDialog v-if="store.settingsOpen || quizSettings" :quiz-settings="quizSettings"
+  <SettingsDialog v-if="!publicStudyMode() && (store.settingsOpen || quizSettings)" :quiz-settings="quizSettings"
     @apply-quiz="applyQuizSettings" @cancel-quiz="closeQuizSettings" @settings-saved="notifyQuizModelSettingsSaved" />
 </template>

@@ -21,6 +21,16 @@ function makeQuestion(overrides: Partial<ParsedQuestion> = {}): ParsedQuestion {
 }
 
 describe('QuestionEditor math formula preview', () => {
+  it('hides both regeneration actions without hiding the original warnings in public mode', async () => {
+    const question = makeQuestion({ warnings: ['请核对答案'], verification: { status: 'needs_review' } })
+    const wrapper = mount(QuestionEditor, { props: { question, index: 0, canMergeNext: false } })
+    expect(wrapper.text()).toContain('一键重出此题')
+    expect(wrapper.text()).toContain('让 AI 重出')
+    await wrapper.setProps({ hideRegenerate: true })
+    expect(wrapper.text()).toContain('请核对答案')
+    expect(wrapper.text()).not.toContain('重出')
+  })
+
   it('renders formulas directly by default and toggles to editable textareas via the edit button', async () => {
     const wrapper = mount(QuestionEditor, {
       props: { question: makeQuestion(), index: 0, canMergeNext: false },

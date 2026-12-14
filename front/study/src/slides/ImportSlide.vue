@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { requestStudyLogin } from '../frameSeekBridge'
 import { computed, onMounted, watch } from 'vue'
 import { ArrowRight, BrainCircuit, Check, Loader2, Minus, Plus, Swords, X } from 'lucide-vue-next'
 import FileDrop from '../components/FileDrop.vue'
@@ -52,6 +54,8 @@ const stages = computed(() => {
 const recent = computed(() => store.recentSets.slice(0, 5))
 
 function setMode(mode: ImportMode) {
+  if (publicStudyMode() && mode === 'material' && !publicStudySignedIn()) return requestStudyLogin()
+  if (publicStudyMode() && mode === 'questions') store.aiImportEnabled = false
   store.importMode = mode
   if (mode === 'material') store.aiImportEnabled = true
 }
@@ -110,7 +114,8 @@ onMounted(() => {
         <h1 v-if="embedded">导入资料出题</h1>
         <template v-else>
           <h1>把学习资料，<br />变成记得住的知识。</h1>
-          <p>上传讲义或笔记，Agent 会整理知识点、出题并安排背诵。每次作答和背诵都会更新你的掌握度。</p>
+          <p v-if="publicStudyMode()">题库和答卷按身份保存在此浏览器。访客请先导出题库包，再登录或清理浏览器数据。</p>
+          <p v-else>上传讲义或笔记，Agent 会整理知识点、出题并安排背诵。每次作答和背诵都会更新你的掌握度。</p>
         </template>
       </header>
 
@@ -120,7 +125,8 @@ onMounted(() => {
             <button type="button" role="radio" :aria-checked="materialMode" :class="{ active: materialMode }" :disabled="store.importing" @click="setMode('material')">学习资料</button>
             <button type="button" role="radio" :aria-checked="!materialMode" :class="{ active: !materialMode }" :disabled="store.importing" @click="setMode('questions')">现成题库</button>
           </div>
-          <AiImportSettings />
+          <AiImportSettings v-if="!publicStudyMode()" />
+          <button v-else-if="!publicStudySignedIn()" type="button" class="mini-command" @click="requestStudyLogin">登录使用 AI</button>
         </div>
 
         <section v-if="showBatch" class="import-batch" aria-label="批量导入">
@@ -167,7 +173,12 @@ onMounted(() => {
         </div>
         <FileDrop v-else-if="!store.importing || !showBatch" :busy="store.importing" :mode="store.importMode" @files="store.importFiles" />
 
-        <div v-if="materialMode && !store.importing" class="composer-options">
+        <div v-if="publicStudyMode() && !store.importing" class="composer-options">
+          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理文字、补充解析</label>
+          <small class="muted" v-if="store.aiImportEnabled">{{ materialMode ? '从讲义文字生成练习' : '保留原题和题图' }} · 将提取的文字发送给站点 AI，限 16000 字，每个文件消耗 1 次提问额度。</small>
+          <small class="muted" v-else>Word 和文本在浏览器内处理。PDF 和图片会上传解析，每个文件消耗 1 次上传额度。扫描页保留原图。</small>
+        </div>
+        <div v-else-if="materialMode && !store.importing" class="composer-options">
           <div class="stepper" role="group" aria-label="每个知识点出题数">
             <span>每个知识点出</span>
             <button type="button" aria-label="减少" :disabled="store.materialOptions.perPoint <= 1" @click="stepPerPoint(-1)"><Minus :size="14" /></button>

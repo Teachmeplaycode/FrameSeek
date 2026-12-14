@@ -16,6 +16,7 @@ import DockNav from './components/DockNav'
 import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
+import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
 import useWorkspaceNavigation, {
   DOCKED_SIDEBAR,
   DRAWER_WORKBENCH,
@@ -47,6 +48,7 @@ const DocsDialog = lazy(() => import('./components/DocsDialog'))
 const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'))
 const FramePicker = lazy(() => import('./components/FramePicker'))
 const PictureGallery = lazy(() => import('./components/PictureGallery'))
+const STUDY_LOGIN_HINT = '使用 AI 会消耗账号额度。登录后将切换学习空间，请先导出要保留的访客题库包。'
 const SourcePlayer = lazy(() => import('./components/SourcePlayer'))
 const UploadMask = lazy(() => import('./stages/UploadMask'))
 const AnalyzeHud = lazy(() => import('./stages/AnalyzeHud'))
@@ -102,7 +104,8 @@ export default function App() {
   const chatLobby = stage === 'chat-lobby'
   const desktopLayout = !mobile && (inConversation || chatLobby)
 
-  const [publicDemo, setPublicDemo] = useState(false) // the web demo: no platform logins
+  const [publicDemo, setPublicDemo] = useState(false)
+  const [healthStatus, setHealthStatus] = useState('loading')
   // The web demo's account: { user, oauth }; the sign-in dialog when open: { mode, reason }.
   const [member, setMember] = useState(null)
   const [theme, themeChoice, cycleTheme] = useTheme()
@@ -156,16 +159,30 @@ export default function App() {
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
   const [visionEnabled, setVisionEnabled] = useState(true)
+  useStudySession(member, studyView, studyMounted)
   useEffect(() => {
     getHealth().then((health) => {
+      setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
       setPublicDemo(Boolean(health?.public))
       setVisionEnabled(health?.vision !== false)
       syncDefaultSwarm(health?.agent_mode)
-      if (health?.public) setMember({ user: health.user || null, oauth: health.oauth || [] })
+      const resume = health?.public && resumeStudyView()
+      if (health?.public) {
+        setMember({ user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health) })
+        if (resume) setStudyView(resume)
+      }
       let seen = false
       try { seen = localStorage.getItem(GUIDE_SEEN) === '1' } catch { /* show it */ }
-      if (health?.public && !seen && !new URLSearchParams(window.location.search).get('login')) setGuideDialog({})
-      if (health?.public && new URLSearchParams(window.location.search).get('login') === 'failed') {
+      const login = new URLSearchParams(window.location.search).get('login')
+      if (health?.public && !seen && !login && !resume) setGuideDialog({})
+      if (health?.public && login === 'study') {
+        const url = new URL(window.location.href)
+        url.searchParams.delete('login')
+        window.history.replaceState(window.history.state, '', url)
+        setStudyView('practice')
+        if (!health.user) setMemberDialog({ mode: 'login', reason: STUDY_LOGIN_HINT })
+      }
+      if (health?.public && login === 'failed') {
         setMemberDialog({ mode: 'login', reason: '第三方登录没有成功，请再试一次或用用户名登录。' })
       }
       if (!health?.public) {
@@ -188,7 +205,7 @@ export default function App() {
             .catch(() => {})
         }
       }
-    }).catch(() => {})
+    }).catch(() => setHealthStatus('unavailable'))
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [pictureFocus, setPictureFocus] = useState(null) // { index, key }: an answer's 「第 n 张」 shows that picture
@@ -741,7 +758,7 @@ export default function App() {
     <ChatStage
       key={viewKey || video?.videoId}
       agentSessions={agentSessions}
-      onOpenStudyQuiz={publicDemo ? null : openStudyQuiz}
+      onOpenStudyQuiz={publicDemo || healthStatus !== 'ready' ? null : openStudyQuiz}
       conversationKey={conversationId || viewKey}
       onImportLinks={conversationId ? addConversationLinks : null}
       onInitialQuestionSent={() => updateActivity(conversationId, (activity) => activity && { ...activity, submitted: true })}
@@ -1075,7 +1092,7 @@ export default function App() {
               })
               setProfileOpen(false)
             }}
-            onSignOut={() => { rememberConversation(null); signOut().finally(() => window.location.reload()) }} />
+            onSignOut={() => signOut().finally(() => reloadForMemberChange(studyView))} />
         </Suspense>
       ) : null}
       {guideDialog ? (
@@ -1103,7 +1120,7 @@ export default function App() {
       {memberDialog ? (
         <Suspense fallback={null}>
           <MemberDialog mode={memberDialog.mode} reason={memberDialog.reason} entranceOrigin={memberDialog.entranceOrigin} oauth={member?.oauth || []}
-            onDone={() => window.location.reload()} onClose={() => setMemberDialog(null)} />
+            onDone={() => reloadForMemberChange(studyView)} onClose={() => setMemberDialog(null)} />
         </Suspense>
       ) : null}
       <HistoryDrawer
@@ -1120,8 +1137,15 @@ export default function App() {
     </div>
     {studyMounted ? (
       <Suspense fallback={null}>
-        <StudyWorkspace view={workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
+        <StudyWorkspace key={member ? JSON.stringify([member.studyScope, member.user?.name, Boolean(member.user)]) : healthStatus}
+          view={workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
           sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start}
+          healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
+          onSignIn={(control) => setMemberDialog({
+            mode: 'login',
+            reason: STUDY_LOGIN_HINT,
+            entranceOrigin: captureWindowOrigin(control),
+          })}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
           onOpenPractice={() => navigateWorkspace('practice')}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
@@ -1155,7 +1179,7 @@ export default function App() {
           chapters={chaptersData?.status === 'done' ? chaptersData.chapters : []}
           activeSessionId={conversationId}
           themeChoice={themeChoice}
-          publicDemo={publicDemo}
+          publicDemo={publicDemo || healthStatus !== 'ready'}
           hideHome={desktopApp}
           onSelect={handlePaletteSelect}
         />

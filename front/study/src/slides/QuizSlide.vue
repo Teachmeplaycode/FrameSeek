@@ -21,8 +21,9 @@ import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
 import { orderedChoice } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
-import { usesRuleBasedScore } from '../services/grading/grader'
-import { canRequestLanguageReview } from '../services/judge/languageReview'
+import { publicStudySignedIn } from '../services/studyIdentity'
+import { gradeQuestion, usesRuleBasedScore } from '../services/grading/grader'
+import { canRequestLanguageReview, needsLanguageReview } from '../services/judge/languageReview'
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
@@ -129,14 +130,22 @@ function setGradingMode(mode: QuizGradingMode) {
   }
 }
 
-function submit() {
+const pendingAi = computed(() => publicStudySignedIn() ? store.quizQuestions.filter(question => {
+  const answer = store.answers[question.id]
+  if (!hasQuestionAnswer(question, answer)) return false
+  const checked = store.instantChecks[question.id]
+  if (checked?.languageReview && JSON.stringify(checked.userAnswer) === JSON.stringify(answer)) return false
+  return needsLanguageReview(gradeQuestion(question, answer, undefined, store.codeReviews[question.id]))
+}).length : 0)
+
+function submit(useAi = true) {
   if (locked.value) return
-  if (unanswered.value > 0 && !confirmSubmit.value) {
+  if ((unanswered.value > 0 || pendingAi.value) && !confirmSubmit.value) {
     confirmSubmit.value = true
     return
   }
   confirmSubmit.value = false
-  void store.submitQuiz()
+  void store.submitQuiz(useAi)
 }
 
 function jump(index: number) {
@@ -266,7 +275,7 @@ onBeforeUnmount(() => {
             :disabled="locked || !total" @click="preview = true">
             <FileSearch aria-hidden="true" />
           </button>
-          <button class="btn-dark submit-btn" type="button" :disabled="!total || locked || confirmSubmit" @click="submit">
+          <button class="btn-dark submit-btn" type="button" :disabled="!total || locked || confirmSubmit" @click="submit()">
             {{ store.submitting ? '判分中…' : '交卷' }}
           </button>
         </div>
@@ -276,9 +285,11 @@ onBeforeUnmount(() => {
       </div>
 
       <div v-if="confirmSubmit" class="banner" role="alert">
-        还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。
+        <span v-if="unanswered">还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。</span>
+        <span v-if="pendingAi">AI 判题会发送题目和作答（含附图），最多消耗 {{ pendingAi }} 次提问额度。</span>
         <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
-        <button type="button" class="btn-dark btn-sm" @click="submit">仍然交卷</button>
+        <button v-if="pendingAi" type="button" class="btn-ghost" @click="submit(false)">交卷并自评</button>
+        <button type="button" class="btn-dark btn-sm" @click="submit()">{{ pendingAi ? '交卷并用 AI 判题' : '仍然交卷' }}</button>
       </div>
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
       <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>

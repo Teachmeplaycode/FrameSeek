@@ -71,7 +71,27 @@ async function inspectDocument(material, modelSource, signal) {
   return result.kind
 }
 
-export default function StudyWorkspace({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, onOpenPractice, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+export default function StudyWorkspace(props) {
+  const { view, publicDemo, studyScope, healthStatus } = props
+  // A delayed or legacy public health response must never open desktop storage.
+  if (healthStatus !== 'ready' || (publicDemo && !studyScope)) {
+    if (!LABELS[view]) return null
+    return (
+      <section className="study-workspace__offline" aria-label={LABELS[view]}>
+        <h1>{LABELS[view]}</h1>
+        {healthStatus === 'loading' ? <p role="status">正在确认学习空间…</p> : (
+          <>
+            <p role="alert">暂时无法确认学习空间。请刷新页面后重试。</p>
+            <button type="button" className="btn btn--ghost" onClick={() => window.location.reload()}>重新加载</button>
+          </>
+        )}
+      </section>
+    )
+  }
+  return <StudyFrame {...props} />
+}
+
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -113,10 +133,10 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   const jobs = useRef(new Map())
   const end = useRef(null)
   const followEnd = useRef(true)
-  latest.current = { onOpenPractice, onOpenSettings }
+  latest.current = { onOpenPractice, onOpenSettings, onSignIn, active }
 
   const settingsOpen = view === 'practice' && Boolean(settings)
-  const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
+  const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && (publicDemo || practiceFrameOpen)) || settingsOpen
   const focusOpen = quizExpanded && showFrame && !settingsOpen
   const videos = useMemo(() => {
     const recent = sessions.filter((item) => item.kind !== 'images')
@@ -149,8 +169,10 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
     && Boolean(draft.trim()) && !links.length
 
   const post = useCallback((message) => {
-    iframe.current?.contentWindow?.postMessage({ channel: CHANNEL, ...message }, window.location.origin)
-  }, [])
+    iframe.current?.contentWindow?.postMessage({
+      channel: CHANNEL, ...message, ...(publicDemo ? { study_scope: studyScope } : {}),
+    }, window.location.origin)
+  }, [publicDemo, studyScope])
 
   const callFrame = useCallback((type, data, signal, timeout = 20_000) => {
     return new Promise((resolve, reject) => {
@@ -176,7 +198,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   }, [onQuizOpenerReady])
 
   useImperativeHandle(quizOpenerRef, () => async ({ url, persistId }) => {
-    if (publicDemo) throw new Error('请在本机打开学习题库。')
+    if (publicDemo) throw new Error('网页版暂不支持打开视频生成的练习。')
     const artifact = /^\/api\/link-jobs\/[\w-]+\/study-quizzes\/([a-f0-9-]{36})$/i.exec(url)
     if (!artifact || artifact[1] !== persistId) throw new Error('这套练习的题库地址无效。')
     if (request.current || quizOpening.current) throw new Error('请等待当前学习任务结束，再打开题库。')
@@ -218,23 +240,35 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   useEffect(() => () => quizOpening.current?.abort(), [view, conversationId, sourceId])
 
   useEffect(() => {
-    if (active && !publicDemo) setMounted(true)
-  }, [active, publicDemo])
+    if (active) setMounted(true)
+  }, [active])
 
   useEffect(() => {
-    if (!mounted || publicDemo || !showFrame || ready) {
+    if (!mounted || !showFrame || ready) {
       setFrameTimedOut(false)
       return undefined
     }
     const timer = setTimeout(() => setFrameTimedOut(true), 15_000)
     return () => clearTimeout(timer)
-  }, [mounted, publicDemo, showFrame, ready, frameKey])
+  }, [mounted, showFrame, ready, frameKey])
 
   useEffect(() => {
     const receive = (event) => {
       if (event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow) return
       const message = event.data
       if (message?.channel !== CHANNEL) return
+      if (publicDemo) {
+        if (message.study_scope !== studyScope) return
+        if (message.type === 'request-login' && !signedIn && latest.current.active) {
+          // A native modal frame would make the main site's login form inert.
+          post({ type: 'exit-quiz-focus' })
+          setQuizExpanded(false)
+          latest.current.onSignIn?.()
+        }
+        // On the web, import and practice live entirely in the scoped frame.
+        // Do not forward materials, chat prompts or model configuration.
+        if (message.type !== 'ready' && message.type !== 'quiz-focus') return
+      }
       if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
       if (message.type === 'ready') {
         setQuizExpanded(false)
@@ -311,7 +345,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       window.removeEventListener('message', receive)
       request.current?.abort()
     }
-  }, [])
+  }, [publicDemo, signedIn, studyScope, post])
 
   useEffect(() => {
     const unsubPrefs = subscribeStudyPrefs((prefs) => {
@@ -369,8 +403,8 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   }, [settingsOpen, modelRefresh])
 
   useEffect(() => {
-    if (ready && settingsVersion > 0) post({ type: 'host-settings-updated' })
-  }, [ready, settingsVersion, post])
+    if (!publicDemo && ready && settingsVersion > 0) post({ type: 'host-settings-updated' })
+  }, [publicDemo, ready, settingsVersion, post])
 
   const consumedTargetNonce = useRef(null)
 
@@ -384,7 +418,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
           view,
           ...(shouldUseTarget ? { studySetId: studyTarget.studySetId, ...(studyTarget.questionId ? { questionId: studyTarget.questionId } : {}) } : {}),
         })
-      } else if (view === 'practice' && practiceFrameOpen) {
+      } else if (view === 'practice' && (publicDemo || practiceFrameOpen)) {
         post({ type: 'navigate', view: 'practice' })
       }
     }
@@ -392,7 +426,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
       post({ type: 'close-quiz-settings' })
       setSettings(null)
     }
-  }, [ready, active, view, studyTarget, practiceFrameOpen, post, settings])
+  }, [ready, active, view, studyTarget, publicDemo, practiceFrameOpen, post, settings])
 
   useLayoutEffect(() => {
     if (!turns.length) followEnd.current = true
@@ -629,13 +663,7 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
   if (!active && !mounted) return null
   return (
     <section className="study-workspace" hidden={!active} aria-label={LABELS[view] || '学习工作台'}>
-      {publicDemo && active ? (
-        <div className="study-workspace__offline">
-          <h1>{LABELS[view]}</h1>
-          <p>在本机打开帧寻，即可使用题库、背诵和错题记录。</p>
-        </div>
-      ) : null}
-      {mounted && !publicDemo ? (
+      {mounted ? (
         <dialog ref={frameHost} className="study-workspace__frame" hidden={!active || !showFrame}
           data-quiz-focus={focusOpen || undefined}
           role={settingsOpen || focusOpen ? 'dialog' : 'presentation'}
@@ -650,7 +678,16 @@ export default function StudyWorkspace({ view, studyTarget = null, sessions = []
             setSettings(null)
           }}>
           <div className="study-workspace__dragbar">
-            {view === 'practice' && practiceFrameOpen ? (
+            {publicDemo && ready ? (
+              <div className="study-workspace__notice">
+                <span>题库和练习记录仅保存在此浏览器。{signedIn ? '使用 AI 会消耗账号额度。' : '登录后可使用 AI，消耗账号额度。'}</span>
+                {!signedIn ? (
+                  <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
+                    onClick={(event) => onSignIn(event.currentTarget)}>登录</button>
+                ) : null}
+              </div>
+            ) : null}
+            {!publicDemo && view === 'practice' && practiceFrameOpen ? (
               <button className="btn btn--ghost study-workspace__back" type="button" onClick={backToPractice}>
                 <IconArrowLeft size={20} /> 返回练习对话
               </button>

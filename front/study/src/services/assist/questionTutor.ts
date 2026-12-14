@@ -1,4 +1,5 @@
-import { recallApiUrl } from '../recallApi'
+import { publicStudyMode } from '../studyIdentity'
+import { studyFetch } from '../studyFetch'
 import { isMathQuestionType, isMathImage, mathResponse } from '../questions/mathResponse'
 import { isChoiceQuestion } from '../questions/visualQuestion'
 import { parseRichTextBlocks } from '../questions/richTextBlocks'
@@ -287,7 +288,7 @@ export async function askQuestionTutor(request: TutorAskRequest): Promise<TutorA
 
   let response: Response
   try {
-    response = await fetch(recallApiUrl('/api/assist/ask'), {
+    response = await studyFetch('/api/assist/ask', {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       signal: request.signal,
@@ -311,11 +312,11 @@ export async function askQuestionTutor(request: TutorAskRequest): Promise<TutorA
     })
   } catch (cause) {
     if (request.signal?.aborted) throw cause
-    throw new Error('连接不到本地后端，请确认服务已启动')
+    throw new Error(publicStudyMode() ? '连接不到帧寻，请检查网络后重试' : '连接不到本地后端，请确认服务已启动')
   }
 
   if (response.status === 404) {
-    throw new Error('后端还是旧版本，请重启服务后重试')
+    throw new Error(publicStudyMode() ? '学习服务暂不可用，请刷新后重试' : '后端还是旧版本，请重启服务后重试')
   }
   const payload = await response.json().catch(() => null)
   if (!response.ok || typeof payload?.answer !== 'string') {

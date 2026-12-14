@@ -1,3 +1,5 @@
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { importPublicFile } from '../services/importers/publicImport'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
@@ -170,7 +172,7 @@ export const useReviewStore = defineStore('review', {
         }
       }
       const pendingId = readLocal(PENDING_IMPORT_KEY)
-      if (pendingId) void this.resumeAiImport(pendingId)
+      if (!publicStudyMode() && pendingId) void this.resumeAiImport(pendingId)
       void this.refreshAssistStatus()
       void this.loadAiSettings()
       void this.loadSetSummaries()
@@ -244,7 +246,7 @@ export const useReviewStore = defineStore('review', {
     async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
       const text = await file.text()
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
-      if (!useAi) studySet.aiReviewDisabled = true
+      if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
       await saveImportedStudySet(studySet, assets)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
@@ -325,6 +327,10 @@ export const useReviewStore = defineStore('review', {
             let set: StudySet
             if (isArchive) {
               set = await this.persistBankArchive(file, settings.useAi)
+            } else if (publicStudyMode()) {
+              const imported = await importPublicFile(file, settings.mode, settings.useAi, signal)
+              signal.throwIfAborted()
+              set = await this.persistImportedFile(imported, undefined, { file, organize: false, aiReviewDisabled: true })
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
             } else if (settings.useAi) {
@@ -389,6 +395,10 @@ export const useReviewStore = defineStore('review', {
     async intakeQuestionBank(file: File, signal?: AbortSignal, persistId?: string) {
       signal?.throwIfAborted()
       if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
+      if (publicStudyMode()) {
+        const imported = await importPublicFile(file, 'questions', false, signal)
+        return this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: true })
+      }
       return this.persistImportedFile({
         title: file.name.replace(/\.[^.]+$/, '') || file.name,
         sourceFile: file.name,
@@ -1239,7 +1249,7 @@ export const useReviewStore = defineStore('review', {
       const bankQuestion = studySet?.questions.find((item) => item.id === questionId)
       const target = bankQuestion ?? quizQuestion
       if (!target) return ''
-      if (!explicit && (studySet?.aiReviewDisabled || (studySet && bankPaused(studySet.id))
+      if (!explicit && (publicStudyMode() || studySet?.aiReviewDisabled || (studySet && bankPaused(studySet.id))
         || explanationState(target, studySet?.origin).attempts >= 3)) return ''
       invalidateGenerated(target)
       if (quizQuestion) this.syncLiveQuestion(quizQuestion)
@@ -1274,6 +1284,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async prefetchQuestionReview(questionId: string) {
+      if (publicStudyMode()) return
       if (this.submitting || this.uiPrefs.gradingMode !== 'submit') return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
@@ -1327,6 +1338,7 @@ export const useReviewStore = defineStore('review', {
         applyLanguageReview(grade, prefetched.review, usesRuleBasedScore(grade))
       }
       this.instantChecks[questionId] = this.withHintPenalty({ ...grade })
+      if (publicStudyMode() && (!publicStudySignedIn() || (!options?.includeAiFeedback && (question.type === 'choice' || question.type === 'true_false')))) return
 
       // Rule-scored objective questions directly reuse (or generate & cache) the bank's concept explanation
       // instead of asking the grader model for a redundant "chose B, full marks" sentence.
@@ -1440,7 +1452,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async submitQuiz() {
+    async submitQuiz(useAi = true) {
       if (!this.currentSet || this.submitting || !this.quizQuestions.length) return
       const incomplete = this.quizQuestions.findIndex(isCodeReferenceOnly)
       if (incomplete >= 0) {
@@ -1469,7 +1481,7 @@ export const useReviewStore = defineStore('review', {
         const results = gradeQuiz(questions, answers, this.codeSubmissions, this.codeReviews)
         for (const grade of results) {
           const { question, userAnswer } = grade
-          if (question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (publicStudyMode() || question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
           const language = this.codeLanguageFor(question)
           try {
             const result = await runCode(language, userAnswer, question.programming.tests)
@@ -1481,10 +1493,14 @@ export const useReviewStore = defineStore('review', {
             grade.detail = cause instanceof Error ? cause.message : '本地判题未完成，请对照参考解自评'
           }
         }
-        // Code without stdin/stdout tests is judged by AI against a real run, unless it already was.
+        // On the web we only review source. Local exercises with test cases use the run above.
         for (const grade of results) {
           const { question, userAnswer } = grade
-          if (question.type !== 'code' || question.programming?.tests.length || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (question.type !== 'code' || (!publicStudyMode() && question.programming?.tests.length) || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (publicStudyMode() && (!publicStudySignedIn() || !useAi) && !grade.codeReview) {
+            grade.detail = '请对照参考代码自评'
+            continue
+          }
           if (this.codeReviews[question.id]?.source === userAnswer) continue
           try {
             await this.reviewCode(question)
@@ -1506,7 +1522,7 @@ export const useReviewStore = defineStore('review', {
             applyLanguageReview(grade, cachedReview, usesRuleBasedScore(grade))
           }
         }
-        await this.reviewLanguageAnswers(results, isCurrent)
+        await this.reviewLanguageAnswers(results, isCurrent, false, useAi)
         if (!isCurrent()) return
         this.applyHintPenalty(results)
         this.results = results
@@ -1539,8 +1555,12 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false) {
-      const candidates = results.filter(needsLanguageReview)
+    async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false, useAi = true) {
+      const candidates = results.filter(item => needsLanguageReview(item) && (!publicStudyMode() || item.question.type !== 'code'))
+      if (publicStudyMode() && (!publicStudySignedIn() || !useAi)) {
+        for (const item of candidates) item.detail = '请对照参考答案自评'
+        return
+      }
       if (!candidates.length) return
       this.answerReviewProgress = { completed: 0, total: candidates.length }
       try {
@@ -1575,7 +1595,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async openReview() {
+    async openReview(retry = false) {
       if (!this.currentSet || this.submitting) return
       if (this.results.length) this.goTo(4)
       const attempt = this.latestAttempt
@@ -1593,7 +1613,7 @@ export const useReviewStore = defineStore('review', {
       this.showStandardAnswers = true
       this.unlockTo(4)
       this.error = ''
-      if (!results.some(needsLanguageReview)) return
+      if ((publicStudyMode() && !retry) || !results.some(needsLanguageReview)) return
       this.submitting = true
       const isCurrent = () => this.attemptId === attempt.id && this.currentSet?.id === attempt.studySetId
       try {
@@ -1723,6 +1743,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async loadAiSettings() {
+      if (publicStudyMode()) return
       try {
         this.aiSettings = await getAiSettings()
       } catch {
@@ -1861,6 +1882,18 @@ export const useReviewStore = defineStore('review', {
       this.importing = true
       this.error = ''
       try {
+        if (publicStudyMode()) {
+          if (questions.length > 30) throw new Error('网页版每次最多归纳 30 题，请先缩小选题范围。')
+          const id = this.currentSet.id
+          const imported = await aiRequest<ImportedText>('/knowledge', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceFile: this.currentSet.title, questions: questions.map(q => ({
+              id: q.id, stem: q.stem.slice(0, 500), answer: q.answer.slice(0, 300),
+            })) }),
+          })
+          if (this.currentSet?.id === id) await this.applyKnowledgeResult(imported, id)
+          return
+        }
         writeLocal(PENDING_KNOWLEDGE_SET_KEY, this.currentSet.id)
         this.aiJob = await startKnowledgeImport(this.currentSet.title, questions)
         const imported = await waitForAiImport(this.aiJob.id, (job) => { this.aiJob = job })

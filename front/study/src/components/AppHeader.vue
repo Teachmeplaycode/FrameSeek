@@ -1,4 +1,6 @@
 <script setup lang="ts">
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { requestStudyLogin } from '../frameSeekBridge'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
@@ -73,8 +75,9 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       </button>
     </nav>
 
-    <button type="button" class="icon-btn icon-btn--flat" aria-label="设置" title="模型与 API 设置" @click="store.openSettings()"><Settings2 :size="18" /></button>
-    <div ref="assistRoot" class="assist-pill-wrap">
+    <button v-if="!publicStudyMode()" type="button" class="icon-btn icon-btn--flat" aria-label="设置" title="模型与 API 设置" @click="store.openSettings()"><Settings2 :size="18" /></button>
+    <button v-if="publicStudyMode() && !publicStudySignedIn() && !embedded" class="mini-command" type="button" @click="requestStudyLogin">登录</button>
+    <div v-if="!publicStudyMode() || publicStudySignedIn()" ref="assistRoot"  class="assist-pill-wrap">
       <button
         type="button"
         class="assist-pill"
@@ -87,7 +90,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       </button>
       <div v-if="assistOpen" class="assist-popover" role="dialog" aria-label="AI 辅助">
         <p class="popover-title">AI 辅助</p>
-        <p class="popover-text">填空、简答、翻译、写作和阅读简答可请求分级提示。简答和写作可短续写，背诵可查找遗漏。</p>
+        <p class="popover-text">填空、简答、翻译、写作和阅读简答可请求分级提示。背诵可查找遗漏。</p>
         <AssistSwitch show-auto @settings="assistOpen = false" />
       </div>
     </div>

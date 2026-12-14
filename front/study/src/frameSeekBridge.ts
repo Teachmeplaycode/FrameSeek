@@ -1,6 +1,8 @@
 import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
 import { getStoredStudySet } from './services/db/indexedDb'
+import { getStudyScope } from './services/studyIdentity'
+import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { importStudyFile } from './services/importers/fileImporter'
 import { aiRequest } from './services/importers/aiImporter'
@@ -200,6 +202,18 @@ function existingQuestionBank(imported: ImportedText): ImportedText | undefined 
   }
 }
 
+function postStudyMessage(message: Record<string, unknown>) {
+  const scope = getStudyScope()
+  if (window.parent === window || scope === undefined) return
+  window.parent.postMessage({ channel: CHANNEL, ...message, ...(scope && { study_scope: scope }) }, window.location.origin)
+}
+
+export function requestStudyLogin() {
+  if (!getStudyScope()) return
+  if (window.parent !== window) postStudyMessage({ type: 'request-login' })
+  else window.location.assign(`${frameSeekBase()}/?login=study`)
+}
+
 export function useFrameSeekBridge(store: ReviewStore) {
   const embedded = window.parent !== window
   let ready = false
@@ -211,7 +225,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const quizSettings = shallowRef<QuizSettings | null>(null)
 
   const send = (message: Record<string, unknown>) => {
-    if (embedded && !disposed) window.parent.postMessage({ channel: CHANNEL, ...message }, window.location.origin)
+    if (!disposed) postStudyMessage(message)
   }
 
   const quizExpanded = shallowRef(false)
@@ -255,6 +269,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   const receive = (event: MessageEvent) => {
     if (!ready || event.origin !== window.location.origin || event.source !== window.parent || event.data?.channel !== CHANNEL) return
+    const scope = getStudyScope()
+    if (scope === undefined || event.data.study_scope !== (scope || undefined)) return
     const message = event.data
     if (message.type === 'exit-quiz-focus') {
       quizExpanded.value = false

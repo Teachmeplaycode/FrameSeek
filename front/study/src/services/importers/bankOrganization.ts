@@ -3,6 +3,7 @@ import type { AiImportJob, ImportedText, ParsedQuestion, QuestionOption, StudySe
 import type { useReviewStore } from '../../stores/review'
 import { getStoredStudySet, listStudyAssets, updateOrganizingStudySet, updateCompletedOrganization, updateBankSupplement } from '../db/indexedDb'
 import { applyOrganizationSnapshot } from '../db/organizationSnapshot'
+import { studyStorageKey } from '../studyIdentity'
 import { normalizeAnswer } from '../grading/normalize'
 import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { withoutFencedCode } from '../parser/markdownFences'
@@ -367,7 +368,7 @@ export function useBankOrganization(store: ReviewStore) {
     try {
       const work = () => requestId ? organize(id, requestId) : supplementSavedBank(id, reset)
       if (navigator.locks) {
-        await navigator.locks.request(`recall-organize-${id}`, { signal: abort.signal }, work)
+        await navigator.locks.request(studyStorageKey(`recall-organize-${id}`), { signal: abort.signal }, work)
       } else await work()
       // Another tab may have finished while this one waited for the lock.
       const saved = await getStoredStudySet(id)

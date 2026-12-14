@@ -13,6 +13,8 @@ import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { needsReadingPassage } from '../services/questions/questionTypes'
 import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { useReviewStore } from '../stores/review'
+import { requestStudyLogin } from '../frameSeekBridge'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import StudyFilter from '../components/StudyFilter.vue'
 import type { OcrBox, ParsedQuestion } from '../types'
 
@@ -74,6 +76,7 @@ async function exportCurrentBank() {
 }
 
 async function generateExplanation(question: ParsedQuestion) {
+  if (publicStudyMode() && !publicStudySignedIn()) return requestStudyLogin()
   if (aiExplainingId.value) return
   aiExplainingId.value = question.id
   aiActionNote.value = ''
@@ -103,6 +106,7 @@ async function generateExplanation(question: ParsedQuestion) {
 }
 
 function requestRegenerate(question: ParsedQuestion, autoSubmit = false) {
+  if (publicStudyMode()) return
   const num = questionIndex(question) + 1
   const issues = question.warnings.filter((item) => item.trim()).slice(0, 3).join('；')
   const instruction = issues
@@ -434,7 +438,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '仍有题目缺少解析' : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="cancelExplanations(store.currentSet.id)">暂停补写</button>
-        <button v-else-if="!store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
+        <button v-else-if="!publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
           type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">
           {{ progress.canRetry ? '继续补写缺失解析' : '请求答案建议' }}
         </button>
@@ -553,6 +557,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :passage-missing="missingPassageIds.has(question.id)"
             :can-merge-next="questionIndex(question) < questions.length - 1"
             :ai-explaining="aiExplainingId === question.id"
+            :hide-regenerate="publicStudyMode()"
             @patch="store.updateQuestion"
             @confirm-answer="store.confirmQuestionAnswer"
             @option="store.updateOption"

@@ -1,3 +1,4 @@
+import { publicStudyMode } from '../services/studyIdentity'
 import type {
   AnswerWorkspace,
   Attempt,
@@ -141,7 +142,7 @@ export function createReviewState(): ReviewState {
     importBatchFiles: {},
     importBatchSettings: null,
     importCancelRequested: false,
-    aiImportEnabled: true,
+    aiImportEnabled: !publicStudyMode(),
     aiJob: null,
     submitting: false,
     answerReviewProgress: null,
@@ -152,7 +153,7 @@ export function createReviewState(): ReviewState {
     loadedStudySetId: '',
     answerBackfillBankId: '',
     station: null,
-    importMode: 'material',
+    importMode: publicStudyMode() ? 'questions' : 'material',
     materialOptions: { perPoint: 2, types: ['choice', 'true_false', 'blank', 'short'], search: false },
     knowledgeStats: [],
     focusKnowledgeId: null,

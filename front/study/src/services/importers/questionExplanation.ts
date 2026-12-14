@@ -4,7 +4,7 @@ import { canConfirmQuestionAnswer, needsReadingPassage } from '../questions/ques
 import { isVisualOnlyQuestion } from '../questions/visualQuestion'
 import { collectQuestionImages } from '../assist/questionTutor'
 import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
-import { recallApiUrl } from '../recallApi'
+import { studyFetch } from '../studyFetch'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { answerSuggestionInput, isDiagramPlaceholder } from './answerSuggestions'
 import { promptNeedsImage } from './conditionReference'
@@ -132,7 +132,7 @@ async function explainFigure(q: ParsedQuestion, urls: Urls, signal: AbortSignal)
   const expected = new Set(q.figureAssetIds ?? [])
   if (q.visual && q.visual.source !== 'synthetic_text') expected.add(q.visual.assetId)
   if (!images.length || images.length !== expected.size) throw new Error('题图不完整或无法读取')
-  const response = await fetch(recallApiUrl('/api/assist/explain-figure'), {
+  const response = await studyFetch('/api/assist/explain-figure', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({ stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
       options: q.options.map(o => o.label + '. ' + o.text) }),
