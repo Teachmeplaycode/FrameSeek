@@ -72,6 +72,68 @@ def test_text_and_scanned_pages_have_visuals_and_no_polling_or_server_paths(serv
         assert missing.value.status_code == 404
 
 
+def _exercise_page(*, diagram=False, rotation=0, key="", following=False, answer_y=415):
+    with pdf.open() as book:
+        page = book.new_page(width=600, height=800)
+        page.insert_text((40, 75), "1. Which rectangle is larger?")
+        page.insert_text((40, 103), "A. Blue")
+        page.insert_text((40, 125), "B. Green")
+        if diagram == "vector":
+            page.draw_rect((90, 165, 410, 365))
+        elif diagram:
+            page.insert_image((90, 165, 410, 365), stream=_image(), keep_proportion=False)
+        if key:
+            page.insert_text((40, answer_y), key, fontname="china-s" if not key.isascii() else "helv")
+        if following:
+            page.insert_text((40, 480), "2. How many rectangles are there?")
+        page.set_rotation(rotation)
+        return json.loads(docs._render(book.tobytes(), ".pdf"))["ocr"]["pages"][0]
+
+
+@pytest.mark.parametrize("kind", ["raster", "vector"])
+def test_diagram_below_question_is_visible_without_the_key_or_next_question(kind):
+    page = _exercise_page(diagram=kind, key="答案：B", following=True)
+    first, second = page["candidates"]
+    box = first["visual"]["box"]
+    assert box["x"] <= 90 / 600 and box["x"] + box["width"] >= 410 / 600
+    assert box["y"] <= 165 / 800 and 365 / 800 <= box["y"] + box["height"] < 415 / 800
+    assert box["y"] + box["height"] < second["visual"]["box"]["y"]
+    assert first["reviewState"] == "needs_review" and first["warnings"]
+
+
+@pytest.mark.parametrize("key", ["答案：B", "参考答案：B", "解析：绿色矩形较大", "Answer: B"])
+def test_visual_stops_before_answer_or_explanation_while_preserving_source_text(key):
+    page = _exercise_page(key=key)
+    candidate, = page["candidates"]
+    visual = candidate["visual"]
+    last = page["lines"][-1]
+    assert last["id"] not in visual["lineIds"]
+    assert visual["box"]["y"] + visual["box"]["height"] <= last["box"]["y"]
+    if key == "答案：B":
+        assert candidate["answer"] == "B" and last["text"] == key
+
+
+def test_tight_line_spacing_does_not_turn_padding_into_an_answer_preview():
+    page = _exercise_page(key="答案：B", answer_y=138)
+    candidate, = page["candidates"]
+    box = candidate["visual"]["box"]
+    assert box["y"] + box["height"] <= page["lines"][-1]["box"]["y"]
+    assert candidate["reviewState"] == "needs_review"
+
+
+@pytest.mark.parametrize("rotation", [90, 180, 270])
+def test_rotated_crop_and_line_coordinates_follow_the_rendered_page(rotation):
+    page = _exercise_page(rotation=rotation, key="答案：B")
+    first = next(line for line in page["lines"] if line["text"].startswith("1."))
+    (x, y) = (45 / 600, 72 / 800)
+    for _ in range(rotation // 90):
+        x, y = 1 - y, x
+    for box in (first["box"], page["candidates"][0]["visual"]["box"]):
+        assert box["x"] <= x <= box["x"] + box["width"]
+        assert box["y"] <= y <= box["y"] + box["height"]
+    assert (page["width"] > page["height"]) == (rotation != 180)
+
+
 def test_image_is_rendered_without_source_metadata(service):
     payload = asyncio.run(service.import_file(_file("image.png", _image())))
     assert payload["text"] == "" and payload["ocr"]["sourceKind"] == "image"

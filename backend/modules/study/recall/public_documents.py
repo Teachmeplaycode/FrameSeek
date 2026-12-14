@@ -7,6 +7,7 @@ import io
 import json
 import math
 import os
+import re
 import sys
 import uuid
 from collections.abc import Callable
@@ -18,6 +19,7 @@ from fastapi import HTTPException, UploadFile
 from ... import visitors
 from ...subproc import no_window_kwargs
 from .config import IMAGE_EXTENSIONS, PDF_EXTENSIONS, PDF_RENDER_SCALE
+from .ocr_core import box_to_dict, union_boxes
 from .payloads import page_payload, text_from_pages
 from .pdf_text import extract_pdf_text_lines
 
@@ -149,7 +151,7 @@ def _image(content: bytes):
         image.info.clear()
         output = io.BytesIO()
         image.save(output, format="PNG")
-        yield image.width, image.height, output.getvalue(), []
+        yield image.width, image.height, output.getvalue(), [], 0, False
 
 
 def _pdf(content: bytes):
@@ -169,9 +171,64 @@ def _pdf(content: bytes):
             total += max(embedded, pixels)
             if embedded > MAX_PAGE_PIXELS or total > MAX_TOTAL_PIXELS:
                 raise _TooLarge
+            # Text coordinates are unrotated. Build question groups in that space
+            # before mapping the final boxes onto the original displayed page.
+            rotation = page.rotation
+            if rotation:
+                page.set_rotation(0)
             lines = extract_pdf_text_lines(page, number)
+            illustrated = bool(embedded) or any(
+                kind in {"fill-path", "stroke-path"} and x1 - x0 > 12 and y1 - y0 > 12
+                for kind, (x0, y0, x1, y1) in page.get_bboxlog()
+            )
+            if rotation:
+                page.set_rotation(rotation)
             pixmap = page.get_pixmap(matrix=matrix, alpha=False)
-            yield pixmap.width, pixmap.height, pixmap.tobytes("png"), lines
+            yield pixmap.width, pixmap.height, pixmap.tobytes("png"), lines, rotation, illustrated
+
+
+_KEY_LINE = re.compile(r"^\s*[【\[]?\s*(?:(?:参考|正确|标准)?答案|解析|解答|答\s*[:：]|answer\b|solution\b|explanation\b)", re.I)
+
+
+def _public_crops(page, lines, rotation, illustrated):
+    """Keep the complete page asset for editing, but don't show an answer line in a quiz."""
+    by_id = {line.id: line for line in lines}
+    candidates = page["candidates"]
+    for index, candidate in enumerate(candidates):
+        visual = candidate["visual"]
+        block = [by_id[key] for key in visual["lineIds"]] or lines
+        if not block:
+            continue
+        split = next((i for i, line in enumerate(block) if i and _KEY_LINE.match(line.text)), len(block))
+        prompt = block[:split]
+        visual["lineIds"] = [line.id for line in prompt]
+        box = box_to_dict(union_boxes(line.box for line in prompt))
+        end = block[split].box.y if split < len(block) else 1
+        if index + 1 < len(candidates):
+            next_id = candidates[index + 1]["visual"]["lineIds"][0]
+            end = min(end, by_id[next_id].box.y)
+        uncertain = end <= max(line.box.y + line.box.height for line in prompt)
+        if illustrated or candidate["engine"] == "manual":
+            # A drawing can sit below the last text line or above the first question.
+            top = box["y"] if index else 0
+            box = {"x": 0, "y": top, "width": 1, "height": 1 - top}
+        # Adjacent glyph boxes can overlap slightly. Still stop at the key's
+        # top edge if every prompt line begins above it, and flag for review.
+        if end < 1 and all(line.box.y < end for line in prompt):
+            box["height"] = min(box["height"], end - box["y"])
+        visual["box"] = box
+        if (illustrated or uncertain or rotation) and not candidate["ignored"]:
+            candidate["reviewState"] = page["pageReviewState"] = "needs_review"
+            candidate["warnings"].append("请对照原页核对题图和答案的框选范围。")
+
+    if not rotation:
+        return
+    for item in [*page["lines"], *(c["visual"] for c in candidates)]:
+        box = item["box"]
+        for _ in range(rotation // 90):
+            box = {"x": max(0, 1 - box["y"] - box["height"]), "y": box["x"],
+                   "width": box["height"], "height": box["width"]}
+        item["box"] = box
 
 
 def _render(content: bytes, extension: str) -> bytes:
@@ -179,7 +236,7 @@ def _render(content: bytes, extension: str) -> bytes:
     pages, assets = [], []
     size = chars = 0
     source = _pdf(content) if is_pdf else _image(content)
-    for number, (width, height, png, lines) in enumerate(source, 1):
+    for number, (width, height, png, lines, rotation, illustrated) in enumerate(source, 1):
         size += len(png)
         chars += sum(len(line.text) for line in lines)
         if size * 4 > MAX_RESPONSE_BYTES * 3 or len(lines) > 1000 or chars > 200_000:
@@ -199,6 +256,8 @@ def _render(content: bytes, extension: str) -> bytes:
                            "pageWidth": width, "pageHeight": height, "lineIds": [], "confidence": 1,
                            "box": {"x": 0, "y": 0, "width": 1, "height": 1}},
             }])
+        if is_pdf:
+            _public_crops(page, lines, rotation, illustrated)
         pages.append(page)
         assets.append({"id": asset_id, "width": width, "height": height, "mimeType": "image/png",
                        "dataUrl": "data:image/png;base64," + base64.b64encode(png).decode("ascii")})
