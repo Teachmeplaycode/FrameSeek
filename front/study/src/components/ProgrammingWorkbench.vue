@@ -11,6 +11,7 @@ import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import { useReviewStore } from '../stores/review'
 import { readLocal, writeLocal } from '../services/db/browserStorage'
 import { runCode } from '../services/judge/codeJudge'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { formatShortcut } from '../services/platform'
 import type { AssistStatus } from '../services/judge/inlineCodeCompletion'
 import type { CodeLanguage, CodeRunResult, CodeSubmission, QuizQuestion } from '../types'
@@ -22,7 +23,9 @@ const emit = defineEmits<{ language: [value: CodeLanguage]; submit: [question: Q
 const ratio = defineModel<number>('ratio', { default: 44 })
 const source = defineModel<string>({ required: true })
 const editor = ref<InstanceType<typeof CodeEditor>>()
-const assistEnabled = ref(readLocal(ASSIST_PREFERENCE) === 'on')
+const web = publicStudyMode()
+const signedIn = publicStudySignedIn()
+const assistEnabled = ref(!web && readLocal(ASSIST_PREFERENCE) === 'on')
 const assistStatus = ref<AssistStatus>({ phase: 'idle' })
 const store = useReviewStore()
 const saved = store.answerWorkspaces[props.question.id]?.code
@@ -44,12 +47,18 @@ const formatNote = ref('')
 const review = computed(() => store.codeReviews[props.question.id])
 const reviewStale = computed(() => Boolean(review.value && review.value.source !== source.value))
 const reviewing = computed(() => store.reviewingCode === props.question.id)
+const reviewLabel = computed(() => {
+  if (reviewing.value) return web ? '正在评阅…' : '运行并评判中…'
+  if (review.value && !reviewStale.value) return web ? '重新评阅' : '重新评判'
+  return web ? 'AI 静态评阅' : 'AI 评判'
+})
 const reviewError = ref('')
 const handwritten = computed(() => store.aiSettings?.autoImports ?? true)
 // What the sandbox actually added, from the latest run or review.
 const addedImports = computed(() => panel.value?.autoImports ?? props.submission?.result.autoImports ?? review.value?.run?.autoImports ?? [])
 
 async function aiReview() {
+  if (web && !publicStudySignedIn()) return
   reviewError.value = ''
   emit('busy', true)
   try {
@@ -79,7 +88,7 @@ const statement = computed(() => {
     : { title: '题目描述', body: stem }
 })
 const samples = computed(() => tests.value.filter((test) => test.public))
-const canRun = computed(() => Boolean(source.value.trim()) && !busy.value && !props.locked)
+const canSubmit = computed(() => Boolean(source.value.trim()) && !busy.value && !props.locked)
 const displayResult = computed(() => panel.value ?? props.submission?.result)
 
 watch(assistEnabled, (enabled) => writeLocal(ASSIST_PREFERENCE, enabled ? 'on' : 'off'))
@@ -99,7 +108,7 @@ async function showCode() {
 }
 
 async function execute(mode: 'run' | 'submit') {
-  if (!canRun.value) return
+  if (web || !canSubmit.value) return
   busy.value = mode
   emit('busy', true)
   error.value = ''
@@ -155,9 +164,9 @@ async function execute(mode: 'run' | 'submit') {
           <section><span>输出</span><pre>{{ sample.expected || '（空）' }}</pre></section>
         </div>
       </section>
-      <p v-if="samples.length && samples.length === tests.length" class="sample-note muted small">提交仅核对所列样例。</p>
-      <p v-if="handwritten && !tests.length" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
-      <p v-if="!tests.length" class="programming-hint">这题没有标准输入输出用例。写完后点「AI 评判」：先在沙箱里运行你的代码，再对照题目逐条检查；交卷时没评过的也会自动评判。</p>
+      <p v-if="!web && samples.length && samples.length === tests.length" class="sample-note muted small">提交仅核对所列样例。</p>
+      <p v-if="!web && handwritten && !tests.length" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
+      <p v-if="!web && !tests.length" class="programming-hint">这题没有标准输入输出用例。写完后点「AI 评判」：先在沙箱里运行你的代码，再对照题目逐条检查；交卷时没评过的也会自动评判。</p>
       <button type="button" class="btn-dark programming-open-editor" @click="showCode">开始写代码</button>
     </section>
 
@@ -172,7 +181,7 @@ async function execute(mode: 'run' | 'submit') {
             :disabled="!editor || Boolean(busy) || locked" @click="editor?.format()">
             <AlignLeft :size="17" aria-hidden="true" />
           </button>
-          <button type="button" class="quiz-tool" aria-label="辅助补全" title="辅助补全"
+          <button v-if="!web" type="button" class="quiz-tool" aria-label="辅助补全" title="辅助补全"
             aria-description="停顿后提示下一步，Tab 接受，Esc 忽略。" :aria-pressed="assistEnabled" @click="assistEnabled = !assistEnabled">
             <Sparkles :size="17" aria-hidden="true" />
           </button>
@@ -201,36 +210,37 @@ async function execute(mode: 'run' | 'submit') {
 
       <div class="programming-console">
         <div class="console-header">
-          <button type="button" class="quiz-tool console-toggle" :aria-expanded="consoleOpen"
+          <button v-if="!web" type="button" class="quiz-tool console-toggle" :aria-expanded="consoleOpen"
             :aria-controls="consoleId + '-controls ' + consoleId" :title="consoleLabel" :aria-label="consoleLabel"
             @click="consoleOpen = !consoleOpen">
             <PanelBottomClose v-if="consoleOpen" :size="17" aria-hidden="true" />
             <PanelBottomOpen v-else :size="17" aria-hidden="true" />
           </button>
           <div v-show="consoleOpen" :id="consoleId + '-controls'" class="console-controls">
-            <div class="programming-input-toolbar">
+            <p v-if="web" class="muted small">网页版不运行代码。{{ signedIn ? 'AI 仅根据题目和代码评阅。' : '登录后可使用 AI 静态评阅。' }}</p>
+            <div v-else class="programming-input-toolbar">
               <button v-if="samples.length" type="button" class="mini-command" :class="{ active: inputMode === 'samples' }" :aria-pressed="inputMode === 'samples'" @click="inputMode = 'samples'">样例输入</button>
               <button type="button" class="mini-command" :class="{ active: inputMode === 'custom' || !samples.length }" :aria-pressed="inputMode === 'custom' || !samples.length" @click="inputMode = 'custom'">自定义输入</button>
             </div>
-            <div class="programming-actions">
-              <button type="button" class="btn-outline" :disabled="!canRun" @click="execute('run')"><Play :size="17" aria-hidden="true" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
-              <button v-if="tests.length" type="button" class="btn-dark" :disabled="!canRun" @click="execute('submit')"><Send :size="17" aria-hidden="true" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
-              <button v-else type="button" class="btn-dark" :disabled="!canRun || reviewing" @click="aiReview">
+            <div v-if="!web || signedIn" class="programming-actions">
+              <button v-if="!web" type="button" class="btn-outline" :disabled="!canSubmit" @click="execute('run')"><Play :size="17" aria-hidden="true" /> {{ busy === 'run' ? '运行中…' : '运行代码' }}</button>
+              <button v-if="!web && tests.length" type="button" class="btn-dark" :disabled="!canSubmit" @click="execute('submit')"><Send :size="17" aria-hidden="true" /> {{ busy === 'submit' ? '判题中…' : '提交代码' }}</button>
+              <button v-else type="button" class="btn-dark" :disabled="!canSubmit || reviewing" @click="aiReview">
                 <Loader2 v-if="reviewing" :size="17" aria-hidden="true" class="spin" /><ClipboardCheck v-else :size="17" aria-hidden="true" />
-                {{ reviewing ? '运行并评判中…' : review && !reviewStale ? '重新评判' : 'AI 评判' }}
+                {{ reviewLabel }}
               </button>
             </div>
           </div>
         </div>
         <div v-show="consoleOpen" :id="consoleId" class="console-panel">
-          <label v-if="inputMode === 'custom' || !samples.length" class="field">
+          <label v-if="!web && (inputMode === 'custom' || !samples.length)" class="field">
             <span>标准输入 stdin · 运行前一次性读取，不支持实时交互。仅用于试运行，不交卷。</span>
             <textarea v-model="customInput" :disabled="locked || Boolean(busy)" rows="2" maxlength="32768" class="programming-stdin" placeholder="程序需要读取数据时，在这里输入" />
           </label>
           <p v-if="reviewError" class="error-line" role="alert">{{ reviewError }}</p>
-          <p v-if="addedImports.length" class="auto-imports-note">运行时自动补上：<code v-for="line in addedImports" :key="line">{{ line }}</code></p>
+          <p v-if="!web && addedImports.length" class="auto-imports-note">运行时自动补上：<code v-for="line in addedImports" :key="line">{{ line }}</code></p>
           <p v-if="error" class="error-line" role="alert">{{ error }}</p>
-          <section v-if="displayResult" class="programming-console__output" aria-live="polite">
+          <section v-if="!web && displayResult" class="programming-console__output" aria-live="polite">
             <h3>{{ panel ? panelTitle : '判题结果' }}</h3>
             <CodeRunPanel :result="displayResult" />
           </section>

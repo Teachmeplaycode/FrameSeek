@@ -248,6 +248,7 @@ DESKTOP_PROCESS_ONLY = {
 # Bundled Recall keeps private settings in its own SQLite database, independent
 # of FrameSeek's layers. These are narrowly scoped process defaults for Recall.
 RECALL_PROCESS_ONLY = {
+    "SYSTEMROOT": "Windows needs SystemRoot to load native DLLs in isolated public document workers.",
     "LOCALAPPDATA": "Operating-system location for the optional Ollama installation.",
     "OLLAMA_MODELS": "Operating-system location of the Ollama model directory.",
     "REVIEW_RUNTIME_ROOT": "Operator-selected Recall runtime storage root.",

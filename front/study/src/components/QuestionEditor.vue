@@ -28,6 +28,7 @@ const props = defineProps<{
   figureUrls?: Record<string, string>
   passageMissing?: boolean
   aiExplaining?: boolean
+  hideRegenerate?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -167,12 +168,12 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
 
     <div v-if="question.warnings.length && !visualOnly && !referenceOnly" class="verification-callout" role="note" aria-label="题目校验提示">
       <div class="verification-callout__body">
-        <strong>{{ verificationStatus === 'needs_review' ? '自动复核发现以下疑点，建议确认或重出：' : '校验提示：' }}</strong>
+        <strong>{{ verificationStatus === 'needs_review' && !hideRegenerate ? '自动复核发现以下疑点，建议确认或重出：' : '校验提示：' }}</strong>
         <ul class="verification-callout__list">
           <li v-for="(item, warnIdx) in question.warnings" :key="`${question.id}-warn-${warnIdx}`">{{ item }}</li>
         </ul>
       </div>
-      <button type="button" class="mini-command verification-callout__action" @click="emit('aiRegenerate', true)">
+      <button v-if="!hideRegenerate" type="button" class="mini-command verification-callout__action" @click="emit('aiRegenerate', true)">
         <RefreshCw :size="13" /> 一键重出此题
       </button>
     </div>
@@ -328,7 +329,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
           <Sparkles v-else :size="14" />
           {{ aiExplaining ? '生成解析中…' : 'AI 补解析' }}
         </button>
-        <button type="button" class="mini-command" @click="emit('aiRegenerate', false)">
+        <button v-if="!hideRegenerate" type="button" class="mini-command" @click="emit('aiRegenerate', false)">
           <RefreshCw :size="14" /> 让 AI 重出
         </button>
         <button type="button" class="mini-command" @click="emit('split', question.id)">

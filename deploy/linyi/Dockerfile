@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-ARG UV_EXTRAS="--extra cloud"
+ARG UV_EXTRAS="--extra cloud --extra study"
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked ${UV_EXTRAS} --no-dev
 COPY backend/ ./
 COPY --from=web /src/front/dist /app/front/dist

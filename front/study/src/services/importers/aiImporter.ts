@@ -1,4 +1,4 @@
-import { recallApiUrl } from '../recallApi'
+import { studyFetch } from '../studyFetch'
 import type { AiImportJob, AiSettings, ImportedText, ImportMode, ParsedQuestion, QuestionType } from '../../types'
 import { readLocal, removeLocal, writeLocal } from '../db/browserStorage'
 
@@ -12,7 +12,7 @@ export function isRetryableOrganizationTransport(error: unknown): boolean {
 }
 
 export async function aiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(recallApiUrl(`/api/ai${path}`), init)
+  const response = await studyFetch(`/api/ai${path}`, init)
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
     throw Object.assign(new Error(typeof payload?.detail === 'string' ? payload.detail : 'AI 服务暂时不可用，请确认后端已启动'), { status: response.status })

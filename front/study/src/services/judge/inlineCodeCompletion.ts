@@ -1,4 +1,5 @@
 import { recallApiUrl } from '../recallApi'
+import { publicStudyMode } from '../studyIdentity'
 import { Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view'
 import type { CodeLanguage } from '../../types'
@@ -50,6 +51,7 @@ export function createInlineCodeCompletion(options: {
   let timer: ReturnType<typeof setTimeout> | undefined
   let active: AbortController | undefined
   let retryAfter = 0
+  const enabled = () => !publicStudyMode() && options.enabled()
 
   function cancelPending() {
     clearTimeout(timer)
@@ -68,7 +70,7 @@ export function createInlineCodeCompletion(options: {
 
   function accept(view: EditorView) {
     const suggestion = view.state.field(suggestionField)
-    if (!suggestion || !options.enabled() || view.state.readOnly || view.composing) return false
+    if (!suggestion || !enabled() || view.state.readOnly || view.composing) return false
     dismiss(view)
     view.dispatch({
       changes: { from: suggestion.position, insert: suggestion.text },
@@ -80,7 +82,7 @@ export function createInlineCodeCompletion(options: {
   }
 
   async function request(view: EditorView) {
-    if (!options.enabled() || view.state.readOnly || view.composing || !view.state.selection.main.empty) return false
+    if (!enabled() || view.state.readOnly || view.composing || !view.state.selection.main.empty) return false
     dismiss(view)
     const { doc, selection } = view.state
     const position = selection.main.head
@@ -103,7 +105,7 @@ export function createInlineCodeCompletion(options: {
       if (!response.ok || typeof data?.suggestion !== 'string') {
         throw new Error(typeof data?.detail === 'string' ? data.detail : '补全服务暂时不可用')
       }
-      if (active !== controller || !options.enabled() || view.state.doc !== doc || !view.state.selection.eq(selection)) return false
+      if (active !== controller || !enabled() || view.state.doc !== doc || !view.state.selection.eq(selection)) return false
       if (!data.suggestion) {
         options.onStatus({ phase: 'empty' })
         return false
@@ -129,7 +131,7 @@ export function createInlineCodeCompletion(options: {
       { key: 'Tab', run: accept },
       { key: 'Escape', run: dismiss },
       { key: 'Ctrl-Space', run: (view) => {
-        if (!options.enabled() || view.state.readOnly) return false
+        if (!enabled() || view.state.readOnly) return false
         void request(view)
         return true
       } },
@@ -137,7 +139,7 @@ export function createInlineCodeCompletion(options: {
     EditorView.updateListener.of((update) => {
       if (!update.docChanged && !update.selectionSet) return
       cancelPending()
-      const mayRequest = options.enabled() && !update.state.readOnly && Date.now() >= retryAfter
+      const mayRequest = enabled() && !update.state.readOnly && Date.now() >= retryAfter
       if (mayRequest) options.onStatus({ phase: 'idle' })
       const typed = update.transactions.some((transaction) =>
         (transaction.isUserEvent('input') || transaction.isUserEvent('delete')) && !transaction.isUserEvent('input.complete'),

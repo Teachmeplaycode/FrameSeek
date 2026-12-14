@@ -1,4 +1,5 @@
-import { recallApiUrl } from '../recallApi'
+import { studyFetch } from '../studyFetch'
+import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../studyIdentity'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { bindDocxFigures, extractDocxFigures } from './docxFigures'
 import { parseImportedQuestions } from './importedQuestions'
@@ -75,22 +76,25 @@ export function isOcrAutoFile(fileName: string): boolean {
   return OCR_EXTENSIONS.has(getExtension(fileName))
 }
 
-async function importOcrFile(file: File, signal?: AbortSignal): Promise<ImportedText> {
-  const formData = new FormData()
-  formData.append('file', file)
-
-  const response = await fetch(recallApiUrl('/api/ocr/import'), {
-    method: 'POST',
-    body: formData,
-    signal,
-  })
-
+async function requestOcr(path: string, init: RequestInit, fallback: string): Promise<ImportedText> {
+  studyRequestHeaders() // Do not send a file while the host identity is still unknown.
+  if (publicStudyMode() && !publicStudySignedIn()) throw new Error('请先登录再导入 PDF 或图片。')
+  const response = await studyFetch(path, init)
   if (!response.ok) {
     const payload = await response.json().catch(() => null) as { detail?: string } | null
-    throw new Error(payload?.detail ?? 'OCR 识别失败，请确认本地后端已启动')
+    throw new Error(payload?.detail ?? fallback)
   }
-
   const payload = await response.json() as ImportedText
+  studyRequestHeaders() // The account may have changed while reading a large response body.
+  return payload
+}
+
+async function importOcrFile(file: File, signal?: AbortSignal): Promise<ImportedText> {
+  if (publicStudyMode() && file.size > 8 * 1024 * 1024) throw new Error('单个 PDF 或图片不能超过 8 MiB。')
+  const body = new FormData()
+  body.append('file', file)
+  const payload = await requestOcr('/api/ocr/import', { method: 'POST', body, signal },
+    publicStudyMode() ? '文档导入失败，请稍后重试。' : 'OCR 识别失败，请确认本地后端已启动')
   return {
     ...payload,
     title: payload.title || withoutExtension(file.name),
@@ -100,12 +104,7 @@ async function importOcrFile(file: File, signal?: AbortSignal): Promise<Imported
 }
 
 export async function fetchOcrUpdate(jobId: string, afterPage: number, signal?: AbortSignal): Promise<ImportedText> {
-  const response = await fetch(recallApiUrl(`/api/ocr/jobs/${encodeURIComponent(jobId)}?afterPage=${afterPage}`), { signal })
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { detail?: string } | null
-    throw new Error(payload?.detail || 'OCR 轮询失败')
-  }
-  return response.json() as Promise<ImportedText>
+  return requestOcr(`/api/ocr/jobs/${encodeURIComponent(jobId)}?afterPage=${afterPage}`, { signal }, 'OCR 轮询失败')
 }
 
 function readTextFile(file: File): Promise<string> {

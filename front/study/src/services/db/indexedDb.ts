@@ -1,4 +1,5 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
+import { studyStorageKey } from '../studyIdentity'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, summarizeScore } from '../grading/grader'
 import { applyResults, mistakeId } from '../mistakes/mistakeBook'
@@ -566,7 +567,8 @@ export async function clearStudySets(): Promise<void> {
 }
 
 async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
-  dbPromise ??= openDB<ReviewDb>('review-slide-tool', 5, {
+  const name = studyStorageKey('review-slide-tool')
+  dbPromise ??= openDB<ReviewDb>(name, 5, {
     upgrade(db) {
       if (!db.objectStoreNames.contains('studySets')) {
         const studySets = db.createObjectStore('studySets', { keyPath: 'id' })

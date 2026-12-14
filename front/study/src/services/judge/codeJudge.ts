@@ -1,4 +1,5 @@
 import { recallApiUrl } from '../recallApi'
+import { publicStudyMode } from '../studyIdentity'
 import type { CodeLanguage, CodeRunResult, CodeTest, CodeVerdict, ParsedQuestion } from '../../types'
 
 export const CODE_VERDICT_LABELS: Record<CodeVerdict, string> = {
@@ -16,6 +17,7 @@ export function defaultCodeLanguage(question: ParsedQuestion): CodeLanguage {
 }
 
 export async function runCode(language: CodeLanguage, source: string, cases: (Omit<CodeTest, 'expected'> & { expected?: string })[]): Promise<CodeRunResult> {
+  if (publicStudyMode()) throw new Error('网页版不运行代码。')
   const response = await fetch(recallApiUrl('/api/judge/runs'), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },

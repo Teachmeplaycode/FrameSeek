@@ -2,7 +2,8 @@ import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { h, reactive } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
-import { useFrameSeekBridge, type QuizSettings } from './frameSeekBridge'
+import { requestStudyLogin, useFrameSeekBridge, type QuizSettings } from './frameSeekBridge'
+import * as identity from './services/studyIdentity'
 import { useReviewStore } from './stores/review'
 import type { ImportedText, QuestionVisual, StudySet } from './types'
 
@@ -46,6 +47,27 @@ afterEach(() => {
   delete document.documentElement.dataset.frameseekQuizSettings
   vi.restoreAllMocks()
   vi.unstubAllGlobals()
+})
+
+it('only exchanges public study data with a host using the same account scope', async () => {
+  const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('synthetic-A')
+  const { sent, send, persist } = await setupBridge()
+  expect(sent).toHaveBeenCalledWith({ channel, type: 'ready', study_scope: 'synthetic-A' }, window.location.origin)
+  requestStudyLogin()
+  expect(sent).toHaveBeenCalledWith({ channel, type: 'request-login', study_scope: 'synthetic-A' }, window.location.origin)
+  const message = { type: 'import-quiz', requestId: 'wrong', payload: { title: '测试', sourceFile: 'test', questions: [{}] } }
+  send(message)
+  send({ ...message, study_scope: 'synthetic-B' })
+  await flushPromises()
+  expect(persist).not.toHaveBeenCalled()
+  send({ type: 'theme', theme: 'dark', study_scope: 'synthetic-A' })
+  expect(document.documentElement.dataset.frameseekTheme).toBe('dark')
+  scope.mockReturnValue(undefined)
+  sent.mockClear()
+  requestStudyLogin()
+  send({ type: 'theme', theme: 'light', study_scope: 'synthetic-A' })
+  expect(document.documentElement.dataset.frameseekTheme).toBe('dark')
+  expect(sent).not.toHaveBeenCalled()
 })
 
 it('returns numbered lecture notes as context without silently storing questions', async () => {
