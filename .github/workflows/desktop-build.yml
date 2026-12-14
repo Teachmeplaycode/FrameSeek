@@ -52,6 +52,14 @@ jobs:
             exit 1
           fi
 
+      - name: Prepare uv for the bundled Windows runtime
+        if: matrix.platform == 'win'
+        uses: astral-sh/setup-uv@d0cc045d04ccac9d8b7881df0226f9e82c39688e # v6.8.0
+        with:
+          version: '0.12.9'
+          enable-cache: true
+          cache-dependency-glob: backend/uv.lock
+
       - name: Install frontend dependencies
         run: |
           npm --prefix front ci --no-audit --no-fund
@@ -67,6 +75,11 @@ jobs:
         run: npm --prefix desktop run ${{ matrix.dist_script }}
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: false
+
+      - name: Install and boot Windows desktop with a broken legacy environment
+        if: matrix.platform == 'win'
+        timeout-minutes: 5
+        run: node desktop/scripts/smoke-windows-installer.mjs
 
       - name: Upload installer artifacts
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
