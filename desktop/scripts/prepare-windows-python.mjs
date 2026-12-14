@@ -1,5 +1,5 @@
 import { execFileSync } from 'node:child_process'
-import { existsSync, mkdirSync, mkdtempSync, renameSync, rmSync } from 'node:fs'
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, readdirSync, renameSync, rmSync } from 'node:fs'
 import { join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 
@@ -31,6 +31,12 @@ export default function prepareWindowsPython({ electronPlatformName }) {
     uv('pip', 'install', '--target', packages, '--python-version', '3.12',
       '--python-platform', 'x86_64-pc-windows-msvc', '--only-binary', ':all:',
       '--require-hashes', '--link-mode', 'copy', '-r', requirements)
+    // PyMuPDF imports MSVCP140.dll by its original name. The locked NumPy wheel
+    // ships this same VC++ runtime under a hash-suffixed name for its own imports.
+    const libs = join(packages, 'numpy.libs')
+    const runtime = readdirSync(libs).find(name => /^msvcp140-[a-f0-9]+\.dll$/i.test(name))
+    if (!runtime) throw new Error('Missing app-local MSVCP140 runtime for PyMuPDF')
+    copyFileSync(join(libs, runtime), join(python, 'msvcp140.dll'))
     // Entry-point wrappers contain absolute build-machine paths. FrameSeek uses python -m.
     for (const name of ['Scripts', 'bin']) {
       rmSync(join(packages, name), { recursive: true, force: true })
