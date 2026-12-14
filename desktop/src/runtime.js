@@ -119,6 +119,9 @@ function resolvePaths({
     dataDir,
     configDir,
     managedVenvDir,
+    bundledPython: isPackaged && isWindows(platform)
+      ? pathMod.join(resourcesPath, 'python', 'python.exe')
+      : null,
     logsDir,
     binDir,
     alcedoBin,
@@ -133,23 +136,24 @@ function resolvePythonCandidate({
   existsSync = fs.existsSync,
 }) {
   const pathMod = pathForPlatform(platform)
-  const candidates = [
-    env.FRAMESEEK_PYTHON,
-    savedConfig.pythonPath,
-    venvPythonPath(pathMod.join(paths.backendDir, '.venv'), platform),
-    venvPythonPath(paths.managedVenvDir, platform),
-  ].filter(Boolean)
+  const managed = venvPythonPath(paths.managedVenvDir, platform)
+  for (const candidate of [env.FRAMESEEK_PYTHON, savedConfig.pythonPath]) {
+    if (!candidate) continue
+    // A failed v0.2.0 sync left python.exe behind. Never treat that path as a custom override.
+    if (paths.bundledPython && pathMod.relative(managed, candidate) === '') continue
+    if (existsSync(candidate)) return { python: candidate, needsBootstrap: false }
+  }
 
-  for (const candidate of candidates) {
-    if (existsSync(candidate)) {
-      return { python: candidate, needsBootstrap: false }
+  if (paths.bundledPython) {
+    if (!existsSync(paths.bundledPython)) {
+      throw new Error('安装包中的 Python 运行环境缺失，请重新安装帧寻。')
     }
+    return { python: paths.bundledPython, needsBootstrap: false }
   }
 
-  return {
-    python: venvPythonPath(paths.managedVenvDir, platform),
-    needsBootstrap: true,
-  }
+  const local = venvPythonPath(pathMod.join(paths.backendDir, '.venv'), platform)
+  if (existsSync(local)) return { python: local, needsBootstrap: false }
+  return { python: managed, needsBootstrap: !existsSync(managed) }
 }
 
 function buildBackendEnv({

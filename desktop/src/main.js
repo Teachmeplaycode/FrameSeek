@@ -249,7 +249,11 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
 
     backendExited = false
     const stderrTail = []
-    const args = ['-m', 'uvicorn', 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
+    const bundled = python === paths.bundledPython
+    // Keep system Python settings and user packages out of the bundled runtime.
+    const flags = bundled ? ['-I', '-B', '-X', 'utf8', '-u'] : []
+    if (bundled) appendLog('[backend] bundled Python 3.12\n')
+    const args = [...flags, '-m', 'uvicorn', 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
     const proc = spawn(python, args, { cwd: paths.backendDir, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     backendProc = proc
 
@@ -265,6 +269,10 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
     proc.stdout.on('data', capture)
     proc.stderr.on('data', capture)
+    proc.once('error', (error) => {
+      backendExited = true
+      appendLog(`[backend error] ${error.message}\n`)
+    })
     proc.on('exit', (code, signal) => {
       backendExited = true
       appendLog(`[backend exit] code=${code} signal=${signal}\n`)

@@ -10,8 +10,9 @@
 - Python 环境查找优先级：
   1. 环境变量 `FRAMESEEK_PYTHON`
   2. 在启动页「选择 Python 环境」保存的解释器路径
-  3. 开发模式下的 `backend/.venv`
-  4. 应用托管的 `userData/backend-venv`（若首次运行不存在且本机安装了 `uv`，将自动执行一次 `uv sync --no-dev` 初始化）
+  3. Windows x64 安装包自带 Python 3.12 和锁定的后端、学习依赖。覆盖安装后自动跳过旧的 `backend-venv`，即使旧配置指向它也不会使用或清理它。无需另装 Python、uv 或 C++ 编译器。
+  4. 开发模式下的 `backend/.venv`
+  5. macOS 或开发模式下应用托管的 `userData/backend-venv`（若首次运行不存在且本机安装了 `uv`，将自动执行一次 `uv sync --no-dev` 初始化）
 
 ## 常用命令
 ```bash
@@ -31,7 +32,7 @@ npm --prefix desktop run icons
 # 打包 macOS 安装包（输出在 desktop/dist/）
 npm --prefix desktop run dist:mac
 
-# 打包 Windows NSIS 安装包（Windows 机器或 GitHub Actions）
+# 打包 Windows NSIS 安装包（构建机需 uv 0.12.9，依赖仅使用通过锁文件哈希校验的 wheel）
 npm --prefix desktop run dist:win
 ```
 
