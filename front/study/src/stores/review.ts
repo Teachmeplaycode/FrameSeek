@@ -36,6 +36,7 @@ import {
   saveStudySet,
   listStudySets,
   recordReviewStats,
+  recordFollowUp,
   reviseAttemptAssessment,
   reviseAttemptLanguageReviews,
   createKnowledgeStatId,
@@ -1820,6 +1821,14 @@ export const useReviewStore = defineStore('review', {
       this.error = ''
       this.unlockedIndex = Math.max(this.unlockedIndex, 2)
       this.startQuiz(pool)
+    },
+
+    async recordLearningEvent(setId: string, questionId: string, event: import('../services/learning/followUp').ReviewEvent) {
+      if (this.currentSet?.id !== setId || publicStudyMode()) return
+      const updated = await recordFollowUp(setId, questionId, event)
+      if (this.currentSet?.id !== setId) return
+      this.reviewStats = this.reviewStats.map(item => item.id === updated.id ? updated : item)
+      if (event.type === 'retry') void this.loadSetSummaries()
     },
 
     async rateRecall(knowledgeId: string, rating: RecallRating) {

@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IconClose } from './Icons'
 import { mediaUrl } from '../api/client'
+import '../styles/source-player.css'
 
 const LEAD = 1 // seconds of context before the cited moment
 const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Math.floor(t % 60)).padStart(2, '0')}`
@@ -8,7 +9,7 @@ const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Ma
 // The original video, opened at a cited moment ("回看原片"). request: { time, key } from a clicked
 // time; a new key seeks again even to the same time. onFallback(time): the original couldn't be
 // played, show the cached frames instead.
-export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback }) {
+export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback, onPlaying }) {
   const ref = useRef(null)
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true) // fetching from the platform: the first seconds after import share the line
@@ -39,7 +40,7 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
       {failed ? (
         <div className="source-player__failed">
           <p>原视频暂时播放不了（平台链接可能已失效）。</p>
-          <button type="button" className="btn btn--ghost" onClick={() => onFallback?.(request.time)}>改看 {clock(request.time)} 的缓存画面</button>
+          {onFallback && <button type="button" className="btn btn--ghost" onClick={() => onFallback(request.time)}>改看 {clock(request.time)} 的缓存画面</button>}
         </div>
       ) : (
         <div className="source-player__frame">
@@ -55,7 +56,7 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
             onWaiting={() => setLoading(true)}
             onSeeking={() => setLoading(true)}
             onCanPlay={() => setLoading(false)}
-            onPlaying={() => setLoading(false)}
+            onPlaying={() => { setLoading(false); onPlaying?.() }}
           />
           {loading ? <span className="source-player__loading" role="status">正在加载原片…</span> : null}
         </div>

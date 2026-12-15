@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
+import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, summarizeScore } from '../grading/grader'
 import { applyResults, mistakeId } from '../mistakes/mistakeBook'
@@ -454,6 +455,7 @@ export async function recordReviewStats(
     const isWrong = result.status === 'wrong'
 
     const next: QuestionReviewStat = {
+      ...(previous?.followUp && { followUp: previous.followUp }),
       id,
       studySetId,
       questionId: result.question.id,
@@ -472,6 +474,19 @@ export async function recordReviewStats(
   }
 
   await tx.done
+}
+
+// Read and merge inside a single transaction so a late player notification
+// cannot overwrite a new submission or resurrect a deleted question record.
+export async function recordFollowUp(studySetId: string, questionId: string, event: ReviewEvent) {
+  const db = await getDb()
+  const tx = db.transaction('reviewStats', 'readwrite')
+  const stat = await tx.store.get(createReviewStatId(studySetId, questionId))
+  if (!stat) throw new Error('原练习记录已移除。')
+  const next = followUp(stat, event, Date.now())
+  await tx.store.put(next)
+  await tx.done
+  return next
 }
 
 export async function listAttempts(studySetId: string): Promise<Attempt[]> {

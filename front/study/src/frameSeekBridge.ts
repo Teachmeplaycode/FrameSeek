@@ -153,7 +153,7 @@ function isQuizPayload(payload: unknown): payload is ImportedText & { questions:
 
 // The host forwards the revision snapshot to the question service. Directory and
 // document IDs, revisions and selected ranges belong only to the local library.
-function withoutNoteSource({ noteSource: _local, ...question }: ParsedQuestion) {
+function withoutNoteSource({ noteSource: _local, sourceVideoId: _video, ...question }: ParsedQuestion) {
   return question
 }
 
@@ -181,8 +181,8 @@ function restoreNoteSources(incoming: ParsedQuestion[], previous: ParsedQuestion
     if (!row.id || !current.get(row.id)) return withoutNoteSource(row)
     if (!originals.has(row.id)) return row
     const original = originals.get(row.id)
-    if (!original?.noteSource || questionSnapshot(row) !== questionSnapshot(original)) return withoutNoteSource(row)
-    return { ...row, noteSource: original.noteSource }
+    if (!original || questionSnapshot(row) !== questionSnapshot(original)) return withoutNoteSource(row)
+    return original
   })
 }
 

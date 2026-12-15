@@ -126,7 +126,7 @@ async function jumpToWrong() {
     <div ref="resultList" class="result-list-v2">
       <ResultReview
         v-for="(result, index) in displayedResults"
-        :key="result.question.id"
+        :key="store.attemptId + ':' + result.question.id"
         :result="result"
         :index="index"
         :show-answer="store.showStandardAnswers"

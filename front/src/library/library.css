@@ -66,3 +66,18 @@ html[data-desktop='win32'] .lib-main > .lib-bar { padding-right: 148px; }
   .lib-workspace[data-panel=true] .lib-tree .lib-hide { display: inline-flex; }
 }
 @media (min-width: 760px) { .lib-workspace .lib-tree .lib-bar .lib-hide { display: none; } }
+.lib-citation {
+  margin: 12px 16px; padding: 12px; max-height: 42%; overflow: auto; overflow-wrap: anywhere;
+  border: var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-canvas);
+}
+.lib-citation__head { display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.lib-citation__head strong { margin-right: auto; }
+.lib-citation p { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
+.lib-citation__head button, .lib-video-link {
+  border: 0; cursor: pointer; background: var(--bg-surface); border-radius: var(--radius-md);
+  padding: 4px 9px; font-weight: 500; min-height: 32px;
+}
+.lib-citation__head button:disabled { opacity: .45; cursor: default; }
+.lib-citation__head .lib-primary { background: var(--accent-active); color: var(--text-on-accent); }
+.lib-workspace .lib-video-link { color: var(--accent-active); text-decoration: underline; text-underline-offset: 3px; }
+.lib-citation .md-quote { margin-block: 10px; }

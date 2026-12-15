@@ -1162,8 +1162,8 @@ export default function App() {
             entranceOrigin: captureWindowOrigin(control),
           })}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
-          onOpenNote={library ? noteRef => navigateWorkspace('library', {
-            target: { view: 'library', noteRef, nonce: crypto.randomUUID() },
+          onOpenNote={library ? (noteRef, citation) => navigateWorkspace('library', {
+            target: { view: 'library', noteRef, citation, nonce: crypto.randomUUID() },
           }) : undefined}
           onOpenPractice={() => navigateWorkspace('practice')}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
