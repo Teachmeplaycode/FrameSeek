@@ -177,11 +177,23 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       const { key, bytes } = await snapshot(root, relative)
       const documentId = root.documents[key] || randomUUID()
       const result = describe(root, relative, bytes, documentId)
-      if (!root.documents[key]) {
+      if (root.paths?.[documentId] !== relative) {
         root.documents[key] = documentId
+        root.paths ??= {}
+        root.paths[documentId] = relative
         store(root)
       }
       return result
+    },
+
+    async readById(id, documentId) {
+      const root = rootFor(id)
+      const missing = 'MISSING 笔记已移动或失效，请先在文件夹中重新打开'
+      check(typeof documentId === 'string' && Object.hasOwn(root.paths || {}, documentId), missing)
+      const relative = root.paths[documentId]
+      const { key, bytes } = await snapshot(root, relative)
+      check(root.documents[key] === documentId, missing)
+      return describe(root, relative, bytes, documentId)
     },
 
     async save(id, relative, text, expected) {
@@ -223,7 +235,13 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       const root = rootFor(id)
       const source = await locate(root, from)
       const target = await locate(root, to, { create: true })
+      check(!source.stat.isFile() || !TEXT.test(from) || TEXT.test(to),
+        'FORMAT 请保留可编辑的文本扩展名')
       await fs.rename(source.file, target.file)
+      for (const [docId, original] of Object.entries(root.paths || {})) {
+        if (original === from || original.startsWith(from + '/')) root.paths[docId] = to + original.slice(from.length)
+      }
+      store(root)
       return entry(to, source.stat.isDirectory())
     },
 

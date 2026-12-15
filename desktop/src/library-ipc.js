@@ -76,7 +76,7 @@ function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, 
       try {
         const result = await operation(...args)
         // The captured page becomes unreachable on navigation, even for in-flight reads.
-        if (page && (name === 'read' || name === 'save')) {
+        if (page && (name === 'read' || name === 'readById' || name === 'save')) {
           const { rootId, path, revision } = result
           page.draft = { frame, origin, rootId, path, revision }
         }

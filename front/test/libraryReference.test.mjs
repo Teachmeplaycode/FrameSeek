@@ -38,3 +38,13 @@ test('malformed references and absolute paths never produce navigation targets',
     assert.equal(resolveSource(ref, [file]).status, 'invalid')
   }
 })
+
+test('a move keeps the anchor, while similarly titled or duplicate sections cannot replace it', () => {
+  const ref = sourceRef(file, { sectionId: 'algorithm' })
+  const moved = { ...file, path: '期末复习/算法.md' }
+  const other = { ...file, rootId: 'notes' }
+  assert.equal(resolveSource(ref, [other, moved]).path, moved.path)
+  assert.equal(resolveSource(ref, [{ ...moved, sections: [{ id: 'other' }] }]).status, 'missing')
+  assert.equal(resolveSource(ref, [{ ...moved, sections: [...file.sections, ...file.sections] }]).status, 'ambiguous')
+  assert.equal(resolveSource(ref, [{ ...moved, revision: 'v2', sections: [] }]).status, 'changed')
+})

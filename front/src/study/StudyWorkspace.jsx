@@ -92,7 +92,7 @@ export default function StudyWorkspace(props) {
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenNote, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -137,7 +137,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const jobs = useRef(new Map())
   const end = useRef(null)
   const followEnd = useRef(true)
-  latest.current = { onOpenPractice, onOpenSettings, onSignIn, active }
+  latest.current = { onOpenPractice, onOpenNote, onOpenSettings, onSignIn, active }
 
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
@@ -322,6 +322,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           ? { title: incoming.title.slice(0, 180), text: incoming.text.slice(0, 16_000) }
           : null)
       }
+      if (message.type === 'open-note' && !publicDemo && latest.current.active && latest.current.onOpenNote) {
+        post({ type: 'exit-quiz-focus' })
+        setQuizExpanded(false)
+        latest.current.onOpenNote(message.noteRef)
+        return
+      }
       if (message.type === 'open-practice') {
         setPracticeFrameOpen(false)
         latest.current.onOpenPractice?.()
@@ -425,6 +431,28 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }, [publicDemo, ready, settingsVersion, post])
 
   const consumedTargetNonce = useRef(null)
+  const noteAttachment = useRef(null)
+
+  // The local editor passes an in-memory selection. Never upload on navigation,
+  // combine it with a prior bank, or re-send a previous note after a tab switch.
+  useEffect(() => {
+    if (publicDemo || view !== 'practice' || !studyTarget?.note || busy || unsaved ||
+        studyTarget.nonce === consumedTargetNonce.current) return
+    consumedTargetNonce.current = studyTarget.nonce
+    if ((file || draft.trim()) && !window.confirm('用这份笔记替换当前待发送的资料和练习要求？')) return
+    const { name, text, source } = studyTarget.note
+    const filename = /\.(md|markdown|txt)$/i.test(name) ? name : name + '.txt'
+    const attachment = new File([text], filename, { type: 'text/plain' })
+    noteAttachment.current = { attachment, source }
+    setPracticeFrameOpen(false)
+    setContext(EMPTY_CONTEXT)
+    setSourceIds([])
+    setSourceMode('material_only')
+    setWeb(false)
+    setFile(attachment)
+    setDraft('仅根据这份笔记出题，并给出解析。')
+    setError('')
+  }, [publicDemo, view, studyTarget, busy, unsaved, draft, file])
 
   useEffect(() => {
     if (ready && active) {
@@ -599,7 +627,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       }
       setProgress(links.length || videoFile ? '正在解析视频' : file ? '正在读取资料' : '正在准备出题')
       const revising = Boolean(context.bankId && instruction)
-      const combine = Boolean(links.length || selectedVideos.length || wantsBank || revising)
+      const noteSource = file && file === noteAttachment.current?.attachment ? noteAttachment.current.source : null
+      const combine = Boolean(noteSource || links.length || selectedVideos.length || wantsBank || revising)
       const read = file && !videoFile ? await callFrame('read-material', { file, combine }, signal, 120_000) : null
       if (read?.annotatedBank || read?.inspectionText) {
         setProgress(read.annotatedBank ? '正在按原文整理题库' : 'AI 正在检查文档内容')
@@ -661,6 +690,10 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         ...(sourceMode === 'prefer_authoritative' && allowVariants ? { allow_variants: true } : {}),
         ...(previousBank ? { previous_bank: previousBank, history: inherited.history } : {}),
       }, onStep, signal, onObservation)
+      if (noteSource && !imported) {
+        quiz.questions = quiz.questions.map(question => ({ ...question, noteSource }))
+        noteAttachment.current = null
+      }
       if (!imported) setCount(String(quiz.questions.length))
       setDraft('')
       setFile(null)

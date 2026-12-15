@@ -40,6 +40,7 @@ const SculptureCanvas = lazy(() => import('./components/SculptureCanvas'))
 const loadChatStage = () => import('./stages/ChatStage')
 const ChatStage = lazy(loadChatStage)
 const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
+const LibraryWorkspace = lazy(() => import('./library/LibraryWorkspace'))
 const StudyWorkspace = lazy(() => import('./study/StudyWorkspace'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
 const MemberDialog = lazy(() => import('./components/MemberDialog'))
@@ -827,6 +828,11 @@ export default function App() {
 
   const mobileProcessing = mobile && meta && ['uploading', 'analyzing', 'ready'].includes(stage)
   const desktopTitle = chatLobby ? '对话' : video?.title
+  const library = desktopApp && !publicDemo ? window.frameSeekDesktop.library : null
+  const [libraryOpened, setLibraryOpened] = useState(false)
+  useEffect(() => {
+    if (studyView === 'library') setLibraryOpened(true)
+  }, [studyView])
   const workspaceView = resolveWorkspaceView({ studyView, desktopApp, inConversation, chatLobby })
   const studyConversation = conversationId ? { conversationId, sourceId: video?.jobId } : lastConversation.current
 
@@ -870,6 +876,7 @@ export default function App() {
       active={workspaceView}
       onNavigate={navigateWorkspace}
       hideHome={desktopApp}
+      hasLibrary={Boolean(library)}
       settingsOpen={Boolean(settingsTab)}
       onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
       themeChoice={themeChoice}
@@ -1135,6 +1142,14 @@ export default function App() {
         onClose={() => setHistoryOpen(false)}
       />
     </div>
+    {library && (libraryOpened || studyView === 'library') ? (
+      <Suspense fallback={null}>
+        <LibraryWorkspace api={library} target={studyTarget} active={studyView === 'library'}
+          onPractice={note => navigateWorkspace('practice', {
+            target: { view: 'practice', note, nonce: crypto.randomUUID() },
+          })} />
+      </Suspense>
+    ) : null}
     {studyMounted ? (
       <Suspense fallback={null}>
         <StudyWorkspace key={member ? JSON.stringify([member.studyScope, member.user?.name, Boolean(member.user)]) : healthStatus}
@@ -1147,6 +1162,9 @@ export default function App() {
             entranceOrigin: captureWindowOrigin(control),
           })}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
+          onOpenNote={library ? noteRef => navigateWorkspace('library', {
+            target: { view: 'library', noteRef, nonce: crypto.randomUUID() },
+          }) : undefined}
           onOpenPractice={() => navigateWorkspace('practice')}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
           settingsVersion={settingsVersion} />
@@ -1181,6 +1199,7 @@ export default function App() {
           themeChoice={themeChoice}
           publicDemo={publicDemo || healthStatus !== 'ready'}
           hideHome={desktopApp}
+      hasLibrary={Boolean(library)}
           onSelect={handlePaletteSelect}
         />
       </Suspense>
