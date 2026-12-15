@@ -11,6 +11,8 @@ import { loadStudyPrefs, saveStudyPrefs, subscribeStudyModelsUpdated, subscribeS
 import { requestedCount, runStudyAgent } from './studyAgent'
 import { bindNoteSources, noteMaterial } from '../library/sources.mjs'
 import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from './studyVideo'
+import { bindVideoSources, localMoment, variantMaterial, videoCitation } from './reviewVideo'
+import ReviewVideoDialog from './ReviewVideoDialog'
 import './study-workspace.css'
 
 const CHANNEL = 'frameseek-study'
@@ -120,6 +122,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [context, setContext] = useState(EMPTY_CONTEXT)
   const [progress, setProgress] = useState('')
   const [error, setError] = useState('')
+  const [review, setReview] = useState(null)
   const [quizExpanded, setQuizExpanded] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
@@ -138,10 +141,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const jobs = useRef(new Map())
   const end = useRef(null)
   const followEnd = useRef(true)
-  latest.current = { onOpenPractice, onOpenNote, onOpenSettings, onSignIn, active }
 
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
+  const frameVisible = active && showFrame && !settingsOpen
+  latest.current = { onOpenPractice, onOpenNote, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
+  useEffect(() => {
+    if (!frameVisible) setReview(null)
+  }, [frameVisible])
   const focusOpen = quizExpanded && showFrame && !settingsOpen
   const videos = useMemo(() => {
     const recent = sessions.filter((item) => item.kind !== 'images')
@@ -209,8 +216,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   useImperativeHandle(quizOpenerRef, () => async ({ url, persistId }) => {
     if (publicDemo) throw new Error('网页版暂不支持打开视频生成的练习。')
-    const artifact = /^\/api\/link-jobs\/[\w-]+\/study-quizzes\/([a-f0-9-]{36})$/i.exec(url)
-    if (!artifact || artifact[1] !== persistId) throw new Error('这套练习的题库地址无效。')
+    const artifact = /^\/api\/link-jobs\/([\w-]{1,96})\/study-quizzes\/([a-f0-9-]{36})$/i.exec(url)
+    if (!artifact || artifact[2] !== persistId) throw new Error('这套练习的题库地址无效。')
     if (request.current || quizOpening.current) throw new Error('请等待当前学习任务结束，再打开题库。')
     const controller = new AbortController()
     const { signal } = controller
@@ -237,6 +244,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         const response = await fetch(apiUrl(url), { signal })
         if (!response.ok) throw new Error('无法读取这套视频练习，请重试。')
         const payload = await response.json()
+        // A chat quiz is produced for the one job in its verified artifact URL.
+        payload.questions = bindVideoSources(payload.questions, artifact[1], artifact[1])
         await callFrame('import-quiz', { persistId, payload }, signal)
       }
       signal.throwIfAborted()
@@ -323,6 +332,19 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           ? { title: incoming.title.slice(0, 180), text: incoming.text.slice(0, 16_000) }
           : null)
       }
+      if (message.type === 'review-video' && !publicDemo && latest.current.frameVisible) {
+        if (message.action === 'open') {
+          const moment = localMoment(message.video)
+          if (moment) setReview({ moment, requestId: message.requestId, nonce: crypto.randomUUID() })
+        } else if (message.action === 'insert' && latest.current.onOpenNote) {
+          const citation = videoCitation(message.video)
+          if (!citation) return
+          post({ type: 'exit-quiz-focus' })
+          setQuizExpanded(false)
+          latest.current.onOpenNote(message.noteRef, citation)
+        }
+        return
+      }
       if (message.type === 'open-note' && !publicDemo && latest.current.active && latest.current.onOpenNote) {
         post({ type: 'exit-quiz-focus' })
         setQuizExpanded(false)
@@ -339,6 +361,30 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         const targetCount = Number.isInteger(message.questionCount) && message.questionCount >= 1 && message.questionCount <= 30
           ? String(message.questionCount)
           : ''
+        const fresh = message.freshPractice === true
+        if (fresh) {
+          const current = latest.current
+          const example = variantMaterial(message.practiceTopic)
+          if (publicDemo || targetSetId || !current.frameVisible || !example) return
+          if (request.current || quizOpening.current || current.unsaved) {
+            window.alert('请先回到练习对话，完成当前任务或保存题库。')
+            return
+          }
+          if ((current.file || current.draft.trim() || current.sourceIds.length) &&
+              !window.confirm('开始新的变式练习？将替换尚未发送的资料和练习要求。')) return
+          post({ type: 'exit-quiz-focus' })
+          setQuizExpanded(false)
+          setPendingPracticeRequest(null)
+          noteAttachment.current = null
+          setFile(null)
+          setSourceIds([])
+          // Keep old question cards available, but never feed their history
+          // or bank ID into the new request.
+          setContext({ ...EMPTY_CONTEXT, material: example })
+          setWeb(false)
+          followEnd.current = true
+          setError('')
+        }
         setPracticeFrameOpen(false)
         latest.current.onOpenPractice?.()
         if (targetSetId) {
@@ -348,7 +394,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setCount(targetCount)
         }
         setDraft(nextInstruction)
-        if (message.autoSubmit) {
+        if (!fresh && message.autoSubmit) {
           setPendingPracticeRequest({ instruction: nextInstruction, setId: targetSetId, count: targetCount })
         } else {
           requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
@@ -699,6 +745,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         const noteOnly = !useWeb && !next.sources.length && sourceMode === 'material_only'
         quiz.questions = bindNoteSources(quiz.questions, next.noteSource, previousBank, noteOnly)
       }
+      const singleVideo = !imported && !useWeb && !previousBank && !next.material &&
+        sourceMode === 'material_only' && next.sources.length === 1
+      quiz.questions = bindVideoSources(quiz.questions, quiz.sourceVideoId, singleVideo ? next.sources[0].id : null)
       noteAttachment.current = null
       if (!imported) setCount(String(quiz.questions.length))
       setDraft('')
@@ -819,6 +868,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           <iframe key={frameKey} ref={iframe} title="学习工作台" src={STUDY_FRAME} data-opening={settingsOpen && !settingsReady || undefined} />
         </dialog>
       ) : null}
+      {frameVisible && review && <ReviewVideoDialog key={review.nonce} moment={review.moment}
+        onClose={() => setReview(null)}
+        onPlaying={() => post({
+          type: 'review-video-playing', requestId: review.requestId,
+          video_id: review.moment.jobId, seconds: review.moment.time,
+        })} />}
       {active && view === 'practice' && !practiceFrameOpen ? (
         <div className="study-chat" data-empty={!turns.length || undefined}>
           <header className="study-chat__header">

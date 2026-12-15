@@ -130,6 +130,7 @@ export type AnswerWorkspace = {
 }
 
 export type ParsedQuestion = {
+  sourceVideoId?: string
   // Ranges refer to UTF-16 offsets in the LF-normalized cited revision.
   noteSource?: { rootId: string; documentId: string; revision: string; ranges: [number, number][] }
   answerLayout?: AnswerLayout
@@ -330,6 +331,12 @@ export type Attempt = {
 }
 
 export type QuestionReviewStat = {
+  followUp?: {
+    videos: { key: string; playedAt?: number; feedback?: 'helpful' | 'irrelevant' }[]
+    retries: number
+    passed: number
+    lastRetry?: { seed: number; choice: number; at: number }
+  }
   id: string
   studySetId: string
   questionId: string

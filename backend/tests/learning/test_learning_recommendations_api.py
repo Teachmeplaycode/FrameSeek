@@ -69,7 +69,7 @@ def test_public_mode_and_remote_clients_cannot_trigger_recommendations(local, mo
 
     guard = Mock()
     monkeypatch.setattr(app, "own_job", guard)
-    request = {"attempt": ATTEMPT, "allow_web": True, "session_id": "lesson-1"}
+    request = {"attempt": ATTEMPT, "allow_web": True, "include_library": True, "session_id": "lesson-1"}
     remote = TestClient(app.app, base_url="http://localhost", client=("192.0.2.1", 3000))
     assert remote.post(ROUTE, json=request).status_code == 403
     for headers in [{"host": "example.org"}, {"origin": "https://example.org"}, {"sec-fetch-site": "cross-site"}]:
@@ -83,7 +83,7 @@ def test_public_mode_and_remote_clients_cannot_trigger_recommendations(local, mo
 @pytest.mark.parametrize("bad", [
     {"session_id": "../outside"}, {"session_id": "x" * 97}, {"session_id": ""},
     {"platforms": ["unapproved"]}, {"platforms": ["youtube"] * 3},
-    {"limit": 0}, {"limit": 11}, {"limit": True}, {"allow_web": "true"},
+    {"include_library": "true"}, {"limit": 0}, {"limit": 11}, {"limit": True}, {"allow_web": "true"},
     {"attempt": {"topic": "x" * 121}}, {"attempt": {"topic": "LRU", "accesses": [2 ** 64]}},
     {"attempt": {"topic": "LRU", "orders": [[1, 2]]}}, {"local": [{"video_id": "untrusted"}]},
 ])
@@ -146,3 +146,126 @@ def test_final_answer_only_requests_more_evidence_without_search(local):
     assert result.json()["diagnosis"]["code"] == "insufficient"
     assert "ask_follow_up" in result.json()["actions"]
     web.search.assert_not_called()
+
+
+@pytest.fixture
+def saved_video(tmp_path, monkeypatch):
+    """Build a real, isolated desktop library. Only the current video stays in memory."""
+    import app
+
+    store = app.SessionStore(tmp_path / "library.sqlite3")
+    monkeypatch.setattr(app, "store", store)
+    monkeypatch.setattr(app, "DATA_DIR", tmp_path / "jobs")
+
+    def save(key, text="LRU 命中后移动到队尾", *, owner="", parent=None, images=False):
+        video = ResolvedVideo("local", key, "file:///private/" + key, key, 90, [],
+                              extra={"kind": "images"} if images else {})
+        job = FrameJob(key, video, None, app.DATA_DIR / key, count=1)
+        store.create(job, "fixture", owner=owner, parent_id=parent)
+        job.transcript = Transcript("done", "", [Segment(8, 12, text)])
+        store.save_transcript(job)
+        return job
+
+    try:
+        yield save
+    finally:
+        store.close()
+
+
+def test_recent_library_is_opt_in_and_does_not_promote_jobs_into_the_active_cache(local, saved_video, monkeypatch):
+    import app
+
+    current = saved_video("current", "LRU 页面置换")
+    app.jobs[current.id] = current
+    saved_video("compare", "LRU 与 FIFO 先进先出对比")
+    saved_video("order", "LRU 命中要更新访问顺序，移到队尾", parent="compare")
+    lookup = Mock(wraps=app.store.list_searchable_sessions)
+    monkeypatch.setattr(app.store, "list_searchable_sessions", lookup)
+    request = {"attempt": ATTEMPT, "session_id": current.id}
+    assert [v["video_id"] for v in local.post(ROUTE, json=request).json()["videos"]] == ["current"]
+    no_steps = {"attempt": {"topic": "LRU", "miss_count": 3}, "include_library": True}
+    assert local.post(ROUTE, json=no_steps).json()["videos"] == []
+    lookup.assert_not_called()
+
+    request["include_library"] = True
+    response = local.post(ROUTE, json=request)
+    assert response.status_code == 200
+    assert [(v["video_id"], v["source"]) for v in response.json()["videos"]] == [
+        ("current", "current"), ("order", "library"), ("compare", "library"),
+    ]
+    assert set(app.jobs) == {"current"}
+    assert "/private/" not in response.text
+    fifo = local.post(ROUTE, json={"attempt": {**ATTEMPT, "policy": "fifo"}, "include_library": True})
+    assert fifo.json()["videos"][0]["video_id"] == "compare"
+    web.search.assert_not_called()
+
+
+def test_recent_library_skips_foreign_roots_foreign_children_images_and_broken_snapshots(local, saved_video):
+    import app
+
+    saved_video("good")
+    saved_video("foreign", owner="different-account")
+    saved_video("attached", parent="foreign")
+    saved_video("inconsistent", owner="different-account", parent="good")
+    saved_video("still", images=True)
+    missing = saved_video("missing").root
+    missing.rmdir()
+    saved_video("broken")
+    with app.store.db:
+        app.store.db.execute("UPDATE sessions SET transcript = ? WHERE id = 'broken'", ("{",))
+    request = {"attempt": ATTEMPT, "include_library": True}
+    response = local.post(ROUTE, json=request)
+    assert response.status_code == 200
+    assert [v["video_id"] for v in response.json()["videos"]] == ["good"]
+    assert not missing.exists()
+    assert all(key not in response.text for key in ("foreign", "attached", "inconsistent", "still", "broken"))
+    for key in ("foreign", "attached", "inconsistent"):
+        assert local.post(ROUTE, json={**request, "session_id": key, "allow_web": True}).status_code == 404
+    web.search.assert_not_called()
+
+
+def test_library_is_bounded_and_searchable_without_current_session(local, saved_video, monkeypatch):
+    import app
+
+    for i in range(17):
+        saved_video(f"clip-{i}")
+    with app.store.db:
+        app.store.db.execute("UPDATE sessions SET updated = CAST(substr(id, 6) AS INTEGER)")
+    restore = Mock(wraps=app.store.restore)
+    monkeypatch.setattr(app.store, "restore", restore)
+    request = {"attempt": ATTEMPT, "include_library": True}
+    response = local.post(ROUTE, json=request)
+    assert response.status_code == 200
+    assert [v["video_id"] for v in response.json()["videos"]] == ["clip-16", "clip-15", "clip-14"]
+    assert [call.args[0] for call in restore.call_args_list] == [f"clip-{i}" for i in range(16, 4, -1)]
+
+
+def test_unavailable_library_does_not_hide_current_lecture_or_contact_web(local, saved_video, monkeypatch):
+    import app
+
+    app.jobs["current"] = saved_video("current")
+    monkeypatch.setattr(app.store, "list_searchable_sessions", Mock(side_effect=OSError("private storage path")))
+    response = local.post(ROUTE, json={"attempt": ATTEMPT, "session_id": "current", "include_library": True})
+    assert response.status_code == 200
+    assert [v["video_id"] for v in response.json()["videos"]] == ["current"]
+    assert "private storage path" not in response.text
+    web.search.assert_not_called()
+
+
+def test_ownership_is_rechecked_after_restoring_the_saved_index(local, saved_video, monkeypatch):
+    import app
+
+    saved_video("available")
+    saved_video("gone")
+    restore = app.store.restore
+
+    def restore_and_remove(job_id, *args):
+        job = restore(job_id, *args)
+        if job_id == "gone":
+            app.store.delete(job_id)
+        return job
+
+    monkeypatch.setattr(app.store, "restore", restore_and_remove)
+    response = local.post(ROUTE, json={"attempt": ATTEMPT, "include_library": True})
+    assert response.status_code == 200
+    assert [v["video_id"] for v in response.json()["videos"]] == ["available"]

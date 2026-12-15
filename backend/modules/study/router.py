@@ -1022,6 +1022,13 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                         source_pool=pool, public_source_providers=public_providers,
                     )) as run:
                         async for event, data in run:
+                            # A selected conversation may expand to several videos. Do not
+                            # label a mixed bank or an authoritative source as one clip.
+                            if (event == "result" and len(jobs) == 1 and not request.material
+                                    and not request.web and not request.previous_bank
+                                    and request.source_mode == "material_only"
+                                    and (jobs[0].video.extra or {}).get("kind") != "images"):
+                                data = {**data, "sourceVideoId": jobs[0].id}
                             yield question_agent.sse(event, data)
             except (HTTPException, LLMError) as exc:
                 error = model_error(exc, request.model_source) if isinstance(exc, LLMError) else exc

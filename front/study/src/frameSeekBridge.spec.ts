@@ -89,7 +89,7 @@ const original: ParsedQuestion = {
 }
 const previous: StudySet = {
   id: 'previous', title: '操作系统', sourceFile: '练习.txt', createdAt: 1, updatedAt: 1,
-  questions: [{ ...original, noteSource: savedNote }, { ...original, id: 'b', stem: '另一题' }],
+  questions: [{ ...original, noteSource: savedNote, sourceVideoId: 'local-video' }, { ...original, id: 'b', stem: '另一题' }],
 }
 
 it('keeps local note references out of revision requests and restores only the reused questions after reordering', async () => {
@@ -100,6 +100,7 @@ it('keeps local note references out of revision requests and restores only the r
   const reply = await result('source')
   expect(reply.bank.questions).toEqual([original, previous.questions[1]])
   expect(JSON.stringify(reply)).not.toContain('local-root')
+  expect(JSON.stringify(reply)).not.toContain('local-video')
   expect(previous.questions[0]?.noteSource).toEqual(savedNote)
   const updatedNote = { ...savedNote, revision: 'new-revision' }
   const revised = { ...original, id: 'rewritten', stem: '解释 LRU', noteSource: updatedNote }

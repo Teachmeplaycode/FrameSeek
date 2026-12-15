@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import NoteSourceLink from '../components/NoteSourceLink.vue'
+import ReviewLearning from '../components/ReviewLearning.vue'
+import { buildLearningAttempt } from '../services/learning/trace'
+import { localStudy } from '../services/learning/recommendations'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
@@ -101,6 +104,15 @@ const typeOptions = computed(() => [...typeCounts.value].map(([value, count]) =>
 function question(entry: MistakeEntry) {
   return questionById.value.get(entry.questionId)!
 }
+
+const learning = computed(() => new Map(localStudy() ? entries.value.map(entry => {
+  const item = question(entry)
+  const attempt = buildLearningAttempt({
+    question: { ...item, sourceType: item.type }, userAnswer: entry.lastAnswer,
+    status: entry.lastStatus, score: entry.lastScore, detail: '', expectedAnswer: '',
+  })
+  return [entry.questionId, attempt] as const
+}) : []))
 
 function assetUrl(entry: MistakeEntry) {
   const visual = question(entry).visual
@@ -278,6 +290,8 @@ function resetFilters() {
             <QuestionFigures :asset-ids="question(entry).explanationFigureAssetIds" :asset-urls="store.assetUrls" label="解析图" />
           </details>
           <QuestionReferenceLink v-if="question(entry).reference" :source="question(entry).reference!" />
+          <ReviewLearning v-if="learning.get(entry.questionId)" :key="entry.id + entry.lastWrongAt"
+            :question="question(entry)" :attempt="learning.get(entry.questionId)!" />
 
           <div class="mistake-card__reason">
             <span class="section-label">错因</span>

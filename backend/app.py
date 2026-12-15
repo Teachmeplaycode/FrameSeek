@@ -589,7 +589,9 @@ member_service = members.Members(lambda: DATA_ROOT / "members.sqlite3", lambda: 
                                  lambda old, new: store.reassign(old, new))
 app.include_router(member_service.router)
 app.include_router(environment.create_router(), dependencies=[Depends(local_config.local_only)])
-app.include_router(create_learning_router(lambda job_id: own_job(job_id)))
+app.include_router(create_learning_router(
+    lambda job_id: own_job(job_id), get_store=lambda: store, get_data_dir=lambda: DATA_DIR,
+))
 app.include_router(create_study_router(
     get_job=own_job, conversation_id=lambda job_id: store.conversation_id(job_id),
     children=lambda root_id: store.children(root_id), messages=lambda root_id: store.conversation_messages(root_id),
