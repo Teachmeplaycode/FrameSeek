@@ -1,4 +1,3 @@
-import importlib
 import json
 
 from fastapi.testclient import TestClient
@@ -9,14 +8,8 @@ from modules.transcript import Transcript
 from modules.video_source import ResolvedVideo, Stream
 
 
-def load_app(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONGJING_DATA_DIR", str(tmp_path))  # never touch backend/data
-    import app as app_module
-    return importlib.reload(app_module)
-
-
-def test_late_subscriber_gets_every_event_of_a_finished_job(tmp_path, monkeypatch):
-    app_module = load_app(tmp_path, monkeypatch)
+def test_late_subscriber_gets_every_event_of_a_finished_job(tmp_path, isolated_app):
+    app_module = isolated_app
     v = ResolvedVideo("local", "v", "local://v", "t", 10.0, [Stream("/x.mp4", {}, "s")])
     job = FrameJob("j1", v, None, tmp_path / "jobs" / "j1", count=2)
     job.transcript = Transcript("done", "已转写 1 句")

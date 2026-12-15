@@ -30,7 +30,9 @@ def test_tracked_python_files_are_grouped():
 
 
 def test_moved_modules_keep_backend_paths_and_local_extension_imports(monkeypatch):
-    from modules import recipe, recipe_script, steps
+    from modules import local_config, recipe, recipe_script, steps, visitors
+    from modules.accounts import visitors as account_visitors
+    from modules.config import local_config as config
     from modules.blender import recipe as blender_recipe, recipe_script as blender_script
     from modules.runtime import alcedo_installer, environment
     from modules.tutorials import steps as tutorial_steps
@@ -42,3 +44,5 @@ def test_moved_modules_keep_backend_paths_and_local_extension_imports(monkeypatc
     assert recipe is blender_recipe
     assert recipe_script is blender_script
     assert steps is tutorial_steps
+    assert visitors is account_visitors
+    assert local_config is config
