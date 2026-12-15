@@ -68,9 +68,12 @@ def transcript_candidates(video_id: str, title: str, hits: Iterable[dict], *,
 async def video_candidates(attempt: Attempt, job: FrameJob, *, current: bool = False) -> list[Clip]:
     """Search a job already authorized by the caller. Reads only existing indexes."""
     from modules.agent.tools import AgentTools
+    from modules.frames import images
 
     focus = FOCUS.get(diagnose(attempt)["code"])
-    if not focus:
+    if not focus or images.is_images(job.video):
+        return []
+    if not isinstance(job.video.title, str) or not isinstance(job.video.canonical_url, str):
         return []
     result = await AgentTools(job).search_transcript(attempt.topic, expanded_keywords=" ".join(focus))
     clips = transcript_candidates(job.id, job.video.title, result.data.get("hits", []),
