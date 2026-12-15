@@ -92,7 +92,7 @@ def test_answer_error_keeps_route_and_partial_answer_usage(tmp_path, monkeypatch
 def test_usage_and_clock_start_before_classification_in_every_path(tmp_path, monkeypatch, mode, duration):
     from types import SimpleNamespace
     from modules.agent import active_run, answer_usage
-    from tests.test_swarm_agent import make_long_job
+    from tests.agent.test_swarm_agent import make_long_job
 
     monkeypatch.setenv("AGENT_MODE", mode)
     monkeypatch.setenv("LLM_TOOLS", "on")

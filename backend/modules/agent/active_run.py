@@ -566,6 +566,7 @@ async def _detect_conflict(
     state: VideoAgentState,
     *,
     history: list[dict] | None = None,
+    meter: AnswerUsage | None = None,
 ) -> dict:
     """Compare Stage 1 impression draft vs Stage 2A holistic review and locate conflict window if they diverge."""
     choice1 = extract_choice(state.stage1_draft_answer)
@@ -613,9 +614,14 @@ async def _detect_conflict(
         {"role": "user", "content": prompt},
     ]
     usage = Usage()
-    with exact():
-        async with aclosing(client.stream(messages, usage, max_tokens=512)) as stream:
-            raw = "".join([delta async for delta in stream])
+    try:
+        with exact():
+            async with aclosing(client.stream(messages, usage, max_tokens=512)) as stream:
+                raw = "".join([delta async for delta in stream])
+    finally:
+        # Local agreements skip this request. A failed stream can still report partial usage.
+        if meter is not None:
+            meter.record(usage)
     parsed: dict = {}
     m = JSON_BLOCK_RE.search(raw)
     if m:
@@ -1408,8 +1414,7 @@ async def run_active_agent(
         "phases": "顺序取证、全片复核",
     }})
     try:
-        diff = await _detect_conflict(client, question, state, history=past)
-        meter.record(diff.get("usage"))
+        diff = await _detect_conflict(client, question, state, history=past, meter=meter)
     except LLMError:
         c1 = extract_choice(state.stage1_draft_answer)
         c2 = extract_choice(state.stage2_blind_answer)
