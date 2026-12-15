@@ -32,6 +32,17 @@ function identity(stat) {
   return [stat.dev, stat.ino, stat.birthtimeNs].join(':')
 }
 
+function sameOpenFile(stat, actual, platform = process.platform) {
+  // Electron 35 uses libuv 1.49.2. Windows path stats may expose a 64-bit
+  // serial (or zero with the old SDK fallback), while fstat uses a DWORD.
+  // Never shorten stored identities or compare two paths using this rule.
+  const compatible = platform === 'win32' && actual.dev === BigInt.asUintN(32, actual.dev)
+    && (stat.dev === 0n || BigInt.asUintN(32, stat.dev) === actual.dev)
+  return (stat.dev === actual.dev || compatible) && stat.ino === actual.ino
+    && stat.birthtimeNs === actual.birthtimeNs && stat.mtimeNs === actual.mtimeNs
+    && stat.size === actual.size && actual.nlink === 1n && actual.isFile()
+}
+
 async function locate(root, relative, { allowRoot = false, create = false } = {}) {
   check(typeof relative === 'string' && (relative || allowRoot))
   const parts = relative ? relative.split('/') : []
@@ -67,19 +78,34 @@ async function snapshot(root, relative) {
   const { file, stat } = await locate(root, relative)
   check(stat.isFile() && TEXT.test(relative), 'FORMAT 仅支持编辑文本文件')
   check(stat.size <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
-  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))
+  const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0)
+  const handle = await fs.open(file, flags)
+  const conflict = 'CONFLICT 文件已变更，请刷新'
   try {
     const actual = await handle.stat({ bigint: true })
-    check(identity(stat) === identity(actual) && actual.size === stat.size, 'CONFLICT 文件已变更，请刷新')
+    check(sameOpenFile(stat, actual), conflict)
     const bytes = Buffer.alloc(Number(stat.size))
     let offset = 0
     while (offset < bytes.length) {
       const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset)
-      check(bytesRead > 0, 'CONFLICT 文件已变更，请刷新')
+      check(bytesRead > 0, conflict)
       offset += bytesRead
     }
     const after = await handle.stat({ bigint: true })
-    check(after.size === actual.size && after.mtimeNs === actual.mtimeNs, 'CONFLICT 文件已变更，请刷新')
+    check(after.size === actual.size && after.mtimeNs === actual.mtimeNs, conflict)
+    if (stat.dev !== actual.dev) {
+      // Revalidate the entire authorized path and compare full identities
+      // within each API, including a second handle while the first is open.
+      const current = await locate(root, relative)
+      check(identity(stat) === identity(current.stat) && sameOpenFile(current.stat, after), conflict)
+      const second = await fs.open(current.file, flags)
+      try {
+        const verified = await second.stat({ bigint: true })
+        check(identity(actual) === identity(verified) && sameOpenFile(stat, verified), conflict)
+      } finally {
+        await second.close()
+      }
+    }
     check(!bytes.includes(0), 'FORMAT 文件不是可编辑文本')
     return { file, stat, bytes, key: identity(stat) }
   } finally {
@@ -279,4 +305,4 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
   }]))
 }
 
-module.exports = { createLibrary, LibraryError }
+module.exports = { createLibrary, LibraryError, sameOpenFile }

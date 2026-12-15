@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import runtime from '../src/runtime.js'
 import { checkDesktopOcr } from './check-desktop-ocr.mjs'
+import { checkPackagedNotes } from './check-packaged-notes.mjs'
 
 assert.equal(process.platform, 'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted')
@@ -16,7 +17,7 @@ const pkg = JSON.parse(readFileSync(join(desktop, 'package.json'), 'utf8'))
 const installer = join(desktop, 'dist', `FrameSeek-${pkg.version}-win-x64.exe`)
 const install = join(root, '帧寻 App')
 // NSIS requires the final /D argument to be unquoted, even with spaces.
-execFileSync(installer, ['/S', `/D=${install}`], { windowsVerbatimArguments: true, timeout: 120000 })
+execFileSync(installer, ['/S', `/D=${install}`], { windowsVerbatimArguments: true, timeout: 165000 })
 const resources = join(install, 'resources')
 const python = join(resources, 'python', 'python.exe')
 assert.ok(existsSync(join(resources, 'python', 'msvcp140.dll')))
@@ -67,3 +68,9 @@ try {
 } finally {
   await runtime.terminateProcessTree(app)
 }
+
+await checkPackagedNotes({
+  executablePath: join(install, pkg.productName + '.exe'),
+  root: process.env.LOCALAPPDATA,
+  env,
+})

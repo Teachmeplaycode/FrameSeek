@@ -4,8 +4,25 @@ import os from 'node:os'
 import path from 'node:path'
 import test from 'node:test'
 import vm from 'node:vm'
-import { createLibrary } from '../src/library.js'
+import { createLibrary, sameOpenFile } from '../src/library.js'
 import { registerLibraryIpc } from '../src/library-ipc.js'
+
+test('only a Windows file handle can report the low 32 bits of the volume ID', () => {
+  const file = { dev: 0x12345678fedcba98n, ino: 31n, birthtimeNs: 5820n, mtimeNs: 6124n,
+    size: 42n, nlink: 1n, isFile: () => true }
+  const handle = { ...file, dev: 0xfedcba98n }
+  assert.ok(sameOpenFile(file, file, 'win32'))
+  assert.ok(sameOpenFile(file, handle, 'win32'))
+  assert.ok(sameOpenFile({ ...file, dev: 0n }, handle, 'win32'))
+  assert.equal(sameOpenFile({ ...file, dev: 0n }, handle, 'linux'), false)
+  assert.equal(sameOpenFile(file, handle, 'darwin'), false)
+  assert.equal(sameOpenFile(file, handle, 'linux'), false)
+  assert.equal(sameOpenFile(handle, file, 'win32'), false)
+  for (const mismatch of [{ dev: 0x98765432fedcba98n }, { dev: 1n }, { ino: 51n },
+    { birthtimeNs: 5821n }, { mtimeNs: 6125n }, { size: 41n }, { nlink: 2n }, { isFile: () => false }]) {
+    assert.equal(sameOpenFile(file, { ...handle, ...mismatch }, 'win32'), false)
+  }
+})
 
 async function fixture(t) {
   const base = await fs.mkdtemp(path.join(os.tmpdir(), 'fs-notes-'))
