@@ -144,11 +144,46 @@ async function navigate(store: ReviewStore, view: StudyView, studySetId?: string
   }
 }
 
-function isQuizPayload(payload: unknown): payload is ImportedText {
+function isQuizPayload(payload: unknown): payload is ImportedText & { questions: ParsedQuestion[] } {
   if (!payload || typeof payload !== 'object') return false
   const candidate = payload as Partial<ImportedText>
   return typeof candidate.title === 'string' && typeof candidate.sourceFile === 'string'
     && Array.isArray(candidate.questions) && candidate.questions.length > 0
+}
+
+// The host forwards the revision snapshot to the question service. Directory and
+// document IDs, revisions and selected ranges belong only to the local library.
+function withoutNoteSource({ noteSource: _local, ...question }: ParsedQuestion) {
+  return question
+}
+
+// The wire format is JSON. Reordering object keys must not break a citation,
+// while a change to any value (including the order of options) must invalidate it.
+function questionSnapshot(question: ParsedQuestion) {
+  return JSON.stringify(withoutNoteSource(question), (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value)
+}
+
+function uniqueQuestions(rows: ParsedQuestion[]) {
+  const byId = new Map<string, ParsedQuestion | null>()
+  for (const row of rows) byId.set(row.id, byId.has(row.id) ? null : row)
+  return byId
+}
+
+function restoreNoteSources(incoming: ParsedQuestion[], previous: ParsedQuestion[]) {
+  // The service keeps IDs only for unchanged questions. New and rewritten rows
+  // use fresh IDs and can have their own material reference supplied by the host.
+  const originals = uniqueQuestions(previous)
+  const current = uniqueQuestions(incoming)
+  return incoming.map(row => {
+    if (!row.id || !current.get(row.id)) return withoutNoteSource(row)
+    if (!originals.has(row.id)) return row
+    const original = originals.get(row.id)
+    if (!original?.noteSource || questionSnapshot(row) !== questionSnapshot(original)) return withoutNoteSource(row)
+    return { ...row, noteSource: original.noteSource }
+  })
 }
 
 function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
@@ -409,7 +444,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           const set = await getStoredStudySet(message.setId)
           if (!set?.questions.length) throw new Error('上一套题库已移除，请选择资料后重新出题。')
           send({ type: 'revision-result', requestId, ok: true,
-            bank: { title: set.title, questions: set.questions, knowledge: set.knowledge ?? [] } })
+            bank: { title: set.title, questions: set.questions.map(withoutNoteSource), knowledge: set.knowledge ?? [] } })
         } catch (error) {
           send({ type: 'revision-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法读取上一套题库' })
         }
@@ -464,9 +499,12 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const source = message.source instanceof File && message.source.name === message.payload.sourceFile
           ? { file: message.source, organize: false, aiReviewDisabled: !store.aiImportEnabled }
           : undefined
-        const set = await store.persistImportedFile(
-          { ...message.payload, text: message.payload.text || '' }, `video_${persistId}`, source, message.previousSetId,
-        )
+        const previous = message.previousSetId ? await getStoredStudySet(message.previousSetId) : undefined
+        if (disposed || getStudyScope() !== scope) return
+        const { questions } = message.payload
+        const imported = { ...message.payload, text: message.payload.text || '',
+          questions: previous ? restoreNoteSources(questions, previous.questions) : questions }
+        const set = await store.persistImportedFile(imported, `video_${persistId}`, source, message.previousSetId)
         await store.loadStudySet(set)
         savedPractice = null
         inExternalView = false
