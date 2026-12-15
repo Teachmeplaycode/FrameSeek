@@ -21,7 +21,7 @@ from pathlib import Path
 
 import numpy as np
 
-from ..settings import settings
+from modules.config.settings import settings
 from . import timing
 from .audio import RATE, wav_seconds
 

@@ -4,6 +4,8 @@
 # Secrets: model keys, Yuanbao cookie
 .env
 .env.*
+# ...but the tracked template is a documentation example, not a secret
+!.env.example
 
 # Python
 __pycache__/
@@ -30,3 +32,5 @@ desktop/build/bin/
 
 # Downloaded papers: large, and not all licenses allow redistribution; essay/README_先看我.md links each one
 essay/*.pdf
+desktop/build/windows-python/
+desktop/build/runtime-*/

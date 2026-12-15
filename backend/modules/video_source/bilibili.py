@@ -25,7 +25,7 @@ from weakref import WeakKeyDictionary
 
 import httpx
 
-from modules.settings import settings
+from modules.config.settings import settings
 
 from .base import Comment, CommentPage, Danmaku, Part, ResolveError, ResolvedVideo, Resolver, Stream, expiry_from_url
 
@@ -460,7 +460,7 @@ class BilibiliResolver(Resolver):
         return self._dash_streams(payload.get("data") or {}, cap=HD_HEIGHT)
 
     async def play_streams(self, video: ResolvedVideo) -> list[Stream]:
-        """An MP4 with picture and sound for watching the original (modules/playback): the html5 player's
+        """An MP4 with picture and sound for watching the original (modules/media/playback): the html5 player's
         file at up to 1080p (asked for qn=80, tested 2026-10-19), else the low-resolution fallback.
         The DASH tracks frames are read from carry no sound, so they can't be played as they are."""
         try:

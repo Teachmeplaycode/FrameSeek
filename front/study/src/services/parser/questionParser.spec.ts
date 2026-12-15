@@ -445,3 +445,33 @@ C. 等待时间   D触发时间
     expect(pvQ.stem.endsWith('end ;\n```')).toBe(true)
   })
 })
+
+describe('Markdown fenced examples', () => {
+  it('does not create a bank from headings, options and answers inside fences', () => {
+    expect(parseQuestions('~~~md\n## 选择题\n1. 示例？\nA. 甲\nB. 乙\n答案：A\n~~~')).toEqual([])
+  })
+
+  it('keeps a literal example in the stem, preserves the outer section and keeps the real key', () => {
+    const code = ['````text', '  9. 示例？', '  答案：假', '', '```', '## 填空题', '第一章 示例', '````'].join('\n')
+    const questions = parseQuestions(['编程题', '7. 程序输出？', code, '答：真', '8. 下一题？', '答：下一项'].join('\n'))
+    expect(questions).toHaveLength(2)
+    expect(questions[0]).toMatchObject({ sourceLabel: '编程题 7', stem: '程序输出？\n' + code, answer: '真' })
+    expect(questions[0].raw).toContain(code)
+    expect(questions[1]).toMatchObject({ sourceSection: '编程题', sourceLabel: '编程题 8', answer: '下一项' })
+  })
+
+  it('preserves code inside a reference answer and ignores false headings up to EOF', () => {
+    const code = '~~~py\n  print(1)\n\n## 选择题\n1. 假题？\n答：假'
+    const questions = parseQuestions('编程题\n2. 给出示例。\n答：\n' + code)
+    expect(questions).toHaveLength(1)
+    expect(questions[0]).toMatchObject({ stem: '给出示例。', answer: code, sourceLabel: '编程题 2' })
+  })
+
+  it('keeps literal code out of fallback numbering, option and implicit answer detection', () => {
+    const code = '~~~\n1. 提问？\nA. 示例\nB. 示例\n~~~'
+    const questions = parseQuestions('1. 解释以下代码。\n' + code + '\n2. 第二题\n正确内容')
+    expect(questions).toHaveLength(2)
+    expect(questions[0]).toMatchObject({ stem: '解释以下代码。\n' + code, answer: '', options: [] })
+    expect(questions[1].answer).toBe('正确内容')
+  })
+})

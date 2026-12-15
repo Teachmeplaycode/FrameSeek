@@ -14,7 +14,7 @@ from pathlib import Path
 
 from modules.frames import FrameJob, sampling
 from modules.frames.job import Slot
-from modules.context_terms import ContextTerms
+from modules.tutorials.context_terms import ContextTerms
 from modules.screentext import DISABLED_MESSAGE, ScreenText
 from modules.transcript import Transcript
 from modules.video_source import Part, ResolvedVideo, Resolver
@@ -42,7 +42,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   transcript TEXT,                -- Transcript.as_dict(): {status, message, segments: [{start, end, text}]}
   screentext TEXT,                -- ScreenText.as_dict(): {status, message, segments: [{start, end, text, pos}]}
   context_terms TEXT,             -- ContextTerms.as_dict(): {software, terms, shortcuts, applied_events}
-  owner TEXT NOT NULL DEFAULT '', -- the visitor who made it in the public demo (modules/visitors); '' locally
+  owner TEXT NOT NULL DEFAULT '', -- the visitor who made it in the public demo (modules/accounts/visitors); '' locally
   parent_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
   source_order INTEGER NOT NULL DEFAULT 0,
   folder_id TEXT REFERENCES session_folders(id) ON DELETE SET NULL

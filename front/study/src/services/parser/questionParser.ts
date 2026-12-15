@@ -1,6 +1,6 @@
 import type { ParsedQuestion, QuestionOption, QuestionType } from '../../types'
-import { normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
-import { annotatedAnswerMarker, hasAnnotatedSections, parseAnnotatedQuestions, specializedPromptType } from './annotatedQuestions'
+import { inspectChoiceLabels, normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
+import { annotatedAnswerMarker, hasAnnotatedSections, parseAnnotatedLines, parseWithFences, specializedPromptType, type FenceCheck } from './annotatedQuestions'
 
 type Block = {
   title: string
@@ -10,7 +10,7 @@ type Block = {
 
 const ANSWER_PATTERN = annotatedAnswerMarker
 const NUMBERED_PATTERN = /^\s*(?:#{1,6}\s*)?(?:(?:\d+[.)．。、]?)|(?:[（(]\d+[）)])|[①②③④⑤⑥⑦⑧⑨⑩]|(?:[一二三四五六七八九十]+[、.)．。]))\s*(.+?)\s*$/
-const OPTION_PREFIX_PATTERN = /^\s*([A-Ha-h])\s*[.．、]\s*(.+)\s*$/
+const OPTION_PREFIX_PATTERN = /^\s*([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]\s*(.+)\s*$/
 const TRUE_FALSE_PATTERN = /^[√×xX对错正确错误TＦFtf]+$/
 const BLANK_PATTERN = /_{2,}|（\s*）|\(\s*\)|\s{4,}/
 const QUESTION_HINTS = [
@@ -31,15 +31,19 @@ const QUESTION_HINTS = [
 ]
 
 export function parseQuestions(input: string): ParsedQuestion[] {
+  return parseWithFences(input, parseSource).map(inspectChoiceLabels)
+}
+
+function parseSource(input: string, isFence: FenceCheck): ParsedQuestion[] {
   const text = normalizeSource(input)
   if (!text) return []
   if (text.split('\n').some((line) => annotatedAnswerMarker.test(line)) || hasAnnotatedSections(text)) {
-    const annotated = parseAnnotatedQuestions(text)
-    if (annotated.length) return annotated
+    const annotated = parseAnnotatedLines(text, isFence)
+    if (annotated.length) return annotated.map(repairQuestionStructure)
   }
 
   const blocks = splitNumberedBlocks(text)
-  const parsed = blocks.length > 0 ? parseBlocks(blocks) : parseUnnumbered(text)
+  const parsed = blocks.length > 0 ? blocks.map((block, i) => parseBlock(block, i, isFence)) : parseUnnumbered(text, isFence)
 
   return parsed.map((question, index) => repairQuestionStructure({
     ...question,
@@ -49,8 +53,6 @@ export function parseQuestions(input: string): ParsedQuestion[] {
 
 function normalizeSource(text: string): string {
   return text
-    .replace(/^\uFEFF/, '')
-    .replace(/\r\n?/g, '\n')
     .replace(/\u00A0/g, ' ')
     .replace(/(?<=\S)[ \t]$/gm, '')
     .trim()
@@ -83,18 +85,14 @@ function splitNumberedBlocks(text: string): Block[] {
   return blocks
 }
 
-function parseBlocks(blocks: Block[]): ParsedQuestion[] {
-  return blocks.map((block, index) => parseBlock(block, index)).filter(Boolean)
-}
-
-function parseBlock(block: Block, index: number): ParsedQuestion {
+function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQuestion {
   const nonEmptyBody = block.body.map((line) => line.trim()).filter(Boolean)
   const answerLineIndex = nonEmptyBody.findIndex((line) => ANSWER_PATTERN.test(line))
   const answerFromMarker = answerLineIndex >= 0 ? nonEmptyBody[answerLineIndex].match(ANSWER_PATTERN)?.[1] ?? '' : ''
   const contentBeforeAnswer = answerLineIndex >= 0 ? nonEmptyBody.slice(0, answerLineIndex) : nonEmptyBody
-  const contentAfterTitle = answerLineIndex >= 0 ? contentBeforeAnswer : nonEmptyBody
-  const options = parseOptions(contentAfterTitle)
-  const bodyWithoutOptions = stripOptionLines(contentAfterTitle)
+  const prose = contentBeforeAnswer.filter(line => !isFence(line))
+  const options = parseOptions(prose)
+  const bodyWithoutOptions = stripOptionLines(prose)
   const specialty = options.length < 2 && specializedPromptType(block.title)
   const inferredAnswer = specialty && answerLineIndex < 0 ? '' : answerFromMarker || bodyWithoutOptions.join('\n').trim()
   const type = inferType(block.title, options, inferredAnswer)
@@ -103,7 +101,8 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
   return {
     id: createId(index),
     type,
-    stem: specialty ? [block.title, ...contentBeforeAnswer].join('\n') : cleanQuestionStem(block.title, type),
+    stem: specialty ? [block.title, ...contentBeforeAnswer].join('\n')
+      : [cleanQuestionStem(block.title, type), ...contentBeforeAnswer.filter(isFence)].join('\n'),
     options,
     answer: specialty ? inferredAnswer : cleanAnswer(inferredAnswer),
     raw: block.raw.trim(),
@@ -113,7 +112,7 @@ function parseBlock(block: Block, index: number): ParsedQuestion {
   }
 }
 
-function parseUnnumbered(text: string): ParsedQuestion[] {
+function parseUnnumbered(text: string, isFence: FenceCheck): ParsedQuestion[] {
   const lines = text
     .split('\n')
     .map((line) => line.trim())
@@ -125,7 +124,7 @@ function parseUnnumbered(text: string): ParsedQuestion[] {
   while (index < lines.length) {
     const line = lines[index]
 
-    if (BLANK_PATTERN.test(line) && lines[index + 1]) {
+    if (BLANK_PATTERN.test(line) && lines[index + 1] && !isFence(lines[index + 1])) {
       const answer = lines[index + 1]
       questions.push(makeQuestion(questions.length, 'blank', line, [], answer, [line, answer]))
       index += 2
@@ -141,7 +140,9 @@ function parseUnnumbered(text: string): ParsedQuestion[] {
         cursor += 1
       }
 
-      questions.push(makeQuestion(questions.length, 'short', line, [], body.join('\n'), [line, ...body]))
+      const question = makeQuestion(questions.length, 'short', line, [], body.filter(item => !isFence(item)).join('\n'), [line, ...body])
+      question.stem = [question.stem, ...body.filter(isFence)].join('\n')
+      questions.push(question)
       index = Math.max(cursor, index + 1)
       continue
     }
@@ -178,13 +179,13 @@ function makeQuestion(
 function parseOptions(lines: string[]): QuestionOption[] {
   const optionText = lines.join('\n')
   const compactMatches = Array.from(
-    optionText.matchAll(/([A-Ha-h])\s*[.．、]\s*([\s\S]*?)(?=(?:[A-Ha-h]\s*[.．、])|$)/g),
+    optionText.matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-Ha-hＡ-Ｈａ-ｈ]\s*[.．、]|$)/g),
   )
 
   if (compactMatches.length >= 2) {
     return splitGluedChoiceOptions(compactMatches
       .map((match) => ({
-        label: match[1].toUpperCase(),
+        label: match[1].normalize('NFKC').toUpperCase(),
         text: cleanMarkdown(match[2]).trim(),
       }))
       .filter((option) => option.text.length > 0))
@@ -194,7 +195,7 @@ function parseOptions(lines: string[]): QuestionOption[] {
     .map((line) => line.match(OPTION_PREFIX_PATTERN))
     .filter((match): match is RegExpMatchArray => Boolean(match))
     .map((match) => ({
-      label: match[1].toUpperCase(),
+      label: match[1].normalize('NFKC').toUpperCase(),
       text: cleanMarkdown(match[2]).trim(),
     })))
 }

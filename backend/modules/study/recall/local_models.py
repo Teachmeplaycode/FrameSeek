@@ -405,7 +405,7 @@ def pull_error(message: str) -> str:
 
 
 async def run_installer(command: list[str], timeout: int) -> None:
-    from ...subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     process = await asyncio.create_subprocess_exec(*command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
                                                    stderr=subprocess.DEVNULL, **no_window_kwargs())

@@ -1,6 +1,6 @@
 # VG-GUI-Bench 子集评测
 
-量化「帧寻的模型看了教程视频之后，判断下一步该点哪里准了多少」。用的是 ECCV 2026 的 VG-GUI-Bench（[论文](https://arxiv.org/abs/2606.29445)、[代码](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)、[数据](https://huggingface.co/datasets/Aoraku/VG-GUI-Bench)），脚本是 `backend/scripts/vg_gui_bench.py`。
+量化「帧寻的模型看了教程视频之后，判断下一步该点哪里准了多少」。用的是 ECCV 2026 的 VG-GUI-Bench（[论文](https://arxiv.org/abs/2606.29445)、[代码](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)、[数据](https://huggingface.co/datasets/Aoraku/VG-GUI-Bench)），脚本是 `backend/scripts/evaluation/vg_gui_bench.py`。
 
 ## 做什么
 
@@ -23,9 +23,9 @@
 ```bash
 cd backend
 # 先不花钱跑通：固定回答 CLICK(0.5, 0.5)
-uv run python scripts/vg_gui_bench.py --limit 20 --out /tmp/vg-dry --dry-run
+uv run python -m scripts vg_gui_bench --limit 20 --out /tmp/vg-dry --dry-run
 # 真跑：用 backend/.env 里帧寻的模型，两种条件跑同一批步骤
-uv run python scripts/vg_gui_bench.py --refs none,uniform10 --limit 50 --out /tmp/vg-run
+uv run python -m scripts vg_gui_bench --refs none,uniform10 --limit 50 --out /tmp/vg-run
 ```
 
 - 数据第一次用时从 Hugging Face 下载到 `~/.cache/zhenxun/vg-gui-bench`，只下所选教程的屏幕和参考帧；慢的话设 `HF_ENDPOINT=https://hf-mirror.com`。

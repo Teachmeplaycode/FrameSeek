@@ -31,7 +31,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certi
 COPY --from=ghcr.io/astral-sh/uv:0.12.9 /uv /usr/local/bin/uv
 # Headless Chromium for the 小红书 / 元宝 QR logins and 小红书 comments (not for agent browsing: BROWSER=off).
 # Installed before the Python packages, so a change to uv.lock doesn't download it again; the version must
-# be the one uv.lock pins (backend/tests/test_deploy_config.py checks).
+# be the one uv.lock pins (backend/tests/deployment/test_deploy_config.py checks).
 ARG PLAYWRIGHT_VERSION=1.64.0
 ENV PLAYWRIGHT_BROWSERS_PATH=/ms-playwright UV_LINK_MODE=copy
 RUN --mount=type=cache,target=/root/.cache/uv \
@@ -39,7 +39,7 @@ RUN --mount=type=cache,target=/root/.cache/uv \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app/backend
 COPY backend/pyproject.toml backend/uv.lock ./
-ARG UV_EXTRAS="--extra cloud"
+ARG UV_EXTRAS="--extra cloud --extra study"
 RUN --mount=type=cache,target=/root/.cache/uv uv sync --locked ${UV_EXTRAS} --no-dev
 COPY backend/ ./
 COPY --from=web /src/front/dist /app/front/dist
@@ -51,7 +51,7 @@ ARG APP_VERSION=dev
 ENV APP_VERSION=${APP_VERSION}
 EXPOSE 8000
 # Deep: the data volume, the database, the COS archive and ffmpeg must work, not just the process answer
-# (modules/readiness.py). Unhealthy makes receive.sh put the previous image back.
+# (modules/runtime/readiness.py). Unhealthy makes receive.sh put the previous image back.
 HEALTHCHECK --interval=30s --timeout=15s --start-period=30s CMD python -c "import urllib.request; urllib.request.urlopen('http://127.0.0.1:8000/api/health?deep=1', timeout=14)"
 # 30 s for answers and imports in flight to finish when the container is replaced (compose waits 45 s).
 # Which proxies may set X-Forwarded-*: FORWARDED_ALLOW_IPS in compose.yaml (the gateway's network).

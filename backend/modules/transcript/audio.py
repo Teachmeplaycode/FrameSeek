@@ -12,7 +12,7 @@ import uuid
 import wave
 from pathlib import Path
 
-from ..concurrency import ffmpeg_threads, scan_slot
+from modules.runtime.concurrency import ffmpeg_threads, scan_slot
 from ..frames import resume
 from ..frames.grabber import GrabResult, classify
 from ..video_source import Stream
@@ -76,7 +76,7 @@ async def _ffmpeg(stream: Stream, offset: float, out: Path, timeout: float) -> t
     """(exit code, stderr) of one read from `offset`; exit code None on timeout."""
     args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-y", "-threads", str(ffmpeg_threads()),
             *resume.seek_args(stream, offset), "-vn", "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", str(out)]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     proc = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, **no_window_kwargs(),
@@ -104,7 +104,8 @@ async def read_audio(stream: Stream, out: Path, timeout: float) -> GrabResult:
             return GrabResult(False, "timeout", f"超过 {timeout:.0f}s")
         if code != 0 or not tmp.is_file() or tmp.stat().st_size <= 44:  # nothing beyond a WAV header
             return GrabResult(False, classify(text), resume.error_text(text) or f"ffmpeg 退出码 {code}")
-        duration = resume.input_duration(text)
+        # An uploaded video can continue after its audio ends. Don't retry or pad that silent tail.
+        duration = stream.audio_duration or resume.input_duration(text)
         covered = wav_seconds(tmp)
         stalls = resume.Stalls()
         for _ in range(resume.MAX_RESUMES):

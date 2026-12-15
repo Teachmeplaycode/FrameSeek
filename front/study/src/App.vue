@@ -1,5 +1,8 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { publicStudyMode } from './services/studyIdentity'
+import { writeLocal } from './services/db/browserStorage'
+import { usePublicRepair } from './services/importers/publicRepair'
+import { watch, computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
@@ -8,26 +11,41 @@ import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
-import PreviewSlide from './slides/PreviewSlide.vue'
-import SetupSlide from './slides/SetupSlide.vue'
-import QuizSlide from './slides/QuizSlide.vue'
-import ResultSlide from './slides/ResultSlide.vue'
-import KnowledgeStation from './stations/KnowledgeStation.vue'
-import ReciteStation from './stations/ReciteStation.vue'
-import MistakeStation from './stations/MistakeStation.vue'
 import LibraryStation from './stations/LibraryStation.vue'
-import MemoryStation from './stations/MemoryStation.vue'
-import TutorialStation from './stations/TutorialStation.vue'
+
+// Keep both landing pages and the settings dialog synchronous. The host expects
+// the settings dialog to be available as soon as the bridge acknowledges it.
+function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
+  return defineAsyncComponent({
+    loader,
+    timeout: 15_000,
+    loadingComponent: () => h('p', { class: 'banner', role: 'status' }, '正在加载学习页面…'),
+    errorComponent: () => h('p', { class: 'banner banner--error', role: 'alert' }, '学习页面加载失败，请检查网络后刷新页面。'),
+  })
+}
+
+const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
+const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
+const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
+const ResultSlide = studyView(() => import('./slides/ResultSlide.vue'))
+const KnowledgeStation = studyView(() => import('./stations/KnowledgeStation.vue'))
+const ReciteStation = studyView(() => import('./stations/ReciteStation.vue'))
+const MistakeStation = studyView(() => import('./stations/MistakeStation.vue'))
+const MemoryStation = studyView(() => import('./stations/MemoryStation.vue'))
+const TutorialStation = studyView(() => import('./stations/TutorialStation.vue'))
 
 const store = useReviewStore()
-useBankOrganization(store)
+if (publicStudyMode()) {
+  watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
+  usePublicRepair(store)
+} else useBankOrganization(store)
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
 // The ASCII field is the home page's texture; on work screens it recedes behind the content.
 const fieldIntensity = computed(() => ({ home: 1, graph: 0.35, quiz: 0.25 } as Record<string, number>)[view.value] ?? 0.45)
 
-const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
 </script>
 
 <template>
@@ -36,7 +54,7 @@ const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, not
     <div class="paper-wash" aria-hidden="true" />
   </template>
 
-  <AppHeader :embedded="embedded" />
+  <AppHeader v-show="!quizExpanded" :embedded="embedded" />
 
   <SlideDeck :active-index="viewIndex">
     <div class="view" :data-view="view">
@@ -45,15 +63,15 @@ const { requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, not
       <MistakeStation v-else-if="view === 'mistakes'" />
       <MemoryStation v-else-if="view === 'memory'" />
       <TutorialStation v-else-if="view === 'tutorial'" />
-      <LibraryStation v-else-if="view === 'library'" :request-practice="embedded ? requestPractice : undefined" />
+      <LibraryStation v-else-if="view === 'library'" :request-practice="embedded && !publicStudyMode() ? requestPractice : undefined" />
       <ImportSlide v-else-if="view === 'home' || view === 'import'" :embedded="embedded" />
       <PreviewSlide v-else-if="store.slideIndex === 1" />
       <SetupSlide v-else-if="store.slideIndex === 2" />
-      <QuizSlide v-else-if="store.slideIndex === 3" />
+      <QuizSlide v-else-if="store.slideIndex === 3" v-model:expanded="quizExpanded" />
       <ResultSlide v-else-if="store.slideIndex === 4" />
     </div>
   </SlideDeck>
 
-  <SettingsDialog v-if="store.settingsOpen || quizSettings" :quiz-settings="quizSettings"
+  <SettingsDialog v-if="!publicStudyMode() && (store.settingsOpen || quizSettings)" :quiz-settings="quizSettings"
     @apply-quiz="applyQuizSettings" @cancel-quiz="closeQuizSettings" @settings-saved="notifyQuizModelSettingsSaved" />
 </template>

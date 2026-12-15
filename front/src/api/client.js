@@ -279,26 +279,26 @@ export const getSteps = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/
 /** Build them (one model call, counted as a question); resolves to the same shape. */
 export const buildSteps = (jobId) => linkRequest(`/api/link-jobs/${jobId}/steps`, { method: 'POST' })
 /** Comments and danmaku matched to the steps: { status: none | running | done | empty | unavailable, groups: [{ step, stuck, fixes, items }], read, message }. */
-/** Before comparing tutorials (backend modules/compare_check.py): { items: [{ url, ok, title, about, error }], same: true | false | null, topic, message }. Imports nothing. */
+/** Before comparing tutorials (backend modules/tutorials/compare_check.py): { items: [{ url, ok, title, about, error }], same: true | false | null, topic, message }. Imports nothing. */
 export const checkCompare = (urls, { signal } = {}) => linkRequest('/api/compare/check', {
   method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ urls }), signal,
 })
 export const getStepComments = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/step-comments`, { signal })
 /** Read the comment section against the steps (one model call, counted as a question). */
 export const buildStepComments = (jobId) => linkRequest(`/api/link-jobs/${jobId}/step-comments`, { method: 'POST' })
-/** The step cards' self-check (backend modules/steps_review.py): { status: none | running | done | empty | stale, issues: [{ kind: missing | order | param, time, step, note }], message }. */
+/** The step cards' self-check (backend modules/tutorials/steps_review.py): { status: none | running | done | empty | stale, issues: [{ kind: missing | order | param, time, step, note }], message }. */
 export const getStepsReview = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/steps/review`, { signal })
 /** Check the cards (one model call, counted as a question); resolves to the same shape. */
 export const buildStepsReview = (jobId) => linkRequest(`/api/link-jobs/${jobId}/steps/review`, { method: 'POST' })
-/** The automatic step cards (backend modules/steps_pipeline.py): { run: { stage: idle | queued | steps | review | done | failed, label, waiting, rebuilt, message }, steps, review }. */
+/** The automatic step cards (backend modules/tutorials/steps_pipeline.py): { run: { stage: idle | queued | steps | review | done | failed, label, waiting, rebuilt, message }, steps, review }. */
 export const getStepsAuto = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/steps/auto`, { signal })
 /** Start it (nothing new while it runs; counts as a question only when cards have to be made); same shape. */
 export const startStepsAuto = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/steps/auto`, { method: 'POST', signal })
 /** Videos the platform recommends beside this one (Bilibili): { status, items: [{ url, title, author, duration, views, cover, imported }] }. */
 export const getRelated = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/related`, { signal })
-/** The 抄作业 node graph (backend modules/recipe.py): { status, trees, version_notes, unsure, tips, layout, editable }. */
+/** The 抄作业 node graph (backend modules/blender/recipe.py): { status, trees, version_notes, unsure, tips, layout, editable }. */
 export const getRecipe = (jobId) => linkRequest(`/api/link-jobs/${jobId}/recipe`)
-/** The 抄作业 graph as a Blender Python script that builds it (backend modules/recipe_script.py). */
+/** The 抄作业 graph as a Blender Python script that builds it (backend modules/blender/recipe_script.py). */
 export const recipeScriptUrl = (jobId) => `${LINK_BASE}/api/link-jobs/${jobId}/recipe/script`
 export async function fetchRecipeScript(jobId) {
   const response = await fetch(recipeScriptUrl(jobId))
@@ -474,9 +474,9 @@ export function exportSessionUrl(id, { format = 'md', ids = null } = {}) {
 
 /** { ok, platforms, model, public }: `public` is the web demo, where each browser sees only its own
  * sessions and platform logins are closed. */
-export const getHealth = () => linkRequest('/api/health')
+export const getHealth = () => linkRequest('/api/health', { cache: 'no-store' })
 
-// ---- Web demo: accounts and daily allowances (backend modules/members.py) ---------------
+// ---- Web demo: accounts and daily allowances (backend modules/accounts/members.py) ---------------
 const postJson = (path, body) => linkRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const signUp = (name, password) => postJson('/api/auth/register', { name, password })
 export const signIn = (name, password) => postJson('/api/auth/login', { name, password })

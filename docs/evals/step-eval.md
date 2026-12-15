@@ -1,6 +1,6 @@
 # 步骤卡批量跑分与人工核对
 
-`backend/scripts/step_eval.py` 把一批真实教程交给一个正在运行的帧寻后端：导入、生成步骤卡、（后端有的话）步骤卡自检，然后汇总成表格，再生成一页可离线打开的核对页，逐张看图上的框对不对。
+`backend/scripts/evaluation/step_eval.py` 把一批真实教程交给一个正在运行的帧寻后端：导入、生成步骤卡、（后端有的话）步骤卡自检，然后汇总成表格，再生成一页可离线打开的核对页，逐张看图上的框对不对。
 
 ## 起一个不影响日常使用的测试后端
 
@@ -23,7 +23,7 @@ https://www.bilibili.com/video/BV1x7DHYBE3s/?p=10 #C403
 
 ```bash
 cd backend
-uv run python scripts/step_eval.py --urls urls.txt --out ../runs/step-eval-2026-11-30 --api http://127.0.0.1:8011
+uv run python -m scripts step_eval --urls urls.txt --out ../runs/step-eval-2026-11-30 --api http://127.0.0.1:8011
 ```
 
 可选 `--sampling auto|quick|standard|fine`。一条失败只记下原因，接着跑下一条；有失败时退出码为 1。

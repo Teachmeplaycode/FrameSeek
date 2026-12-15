@@ -26,9 +26,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ..llm_protocol import PRESETS, endpoint_parts, preset_name
+from modules.config.llm_protocol import PRESETS, endpoint_parts, preset_name
 
-from modules.settings import settings
+from modules.config.settings import settings
 
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
               "(KHTML, like Gecko) Chrome/130.0 Safari/537.36")

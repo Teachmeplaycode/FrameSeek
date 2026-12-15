@@ -1,5 +1,9 @@
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { importPublicFile } from '../services/importers/publicImport'
 import { defineStore } from 'pinia'
+import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
+  AnswerWorkspace,
   Attempt,
   CodeLanguage,
   CodeSubmission,
@@ -50,19 +54,23 @@ import { PRACTICE_QUESTION_TYPES } from '../types'
 import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
 import { rescanPageWithBrowserOcr } from '../services/importers/browserOcr'
 import { fetchOcrUpdate, importStudyFile } from '../services/importers/fileImporter'
-import { buildQuestionsFromImport, buildQuestionsFromOcrPages } from '../services/importers/importedQuestions'
+import { buildQuestionsFromImport, buildQuestionsFromOcrPages, isAnnotatedWordBank } from '../services/importers/importedQuestions'
 import { importedAssetsToStudyAssets } from '../services/importers/ocrVisuals'
 import { questionFigureFields, questionFigureIds } from '../services/questions/questionFigureFields'
 import { restoreStoredDocxFigures } from '../services/importers/restoreStoredDocxFigures'
+import { restoreStoredWordKeys } from '../services/importers/exportedWordRecovery'
 import { restoreStoredDocxQuestions } from '../services/importers/restoreStoredDocxQuestions'
 import { applyDocxChoiceSnapshot, applyDocxFigureSnapshot, applyDocxSectionSnapshot } from '../services/db/organizationSnapshot'
 import { createManualVisualQuestion } from '../services/questions/manualVisualQuestion'
+import { withBlankReview } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer, isPracticeQuestion, needsReadingPassage, repairQuestionStructure } from '../services/questions/questionTypes'
 import { isChoiceQuestion } from '../services/questions/visualQuestion'
+import { isCodeReferenceOnly } from '../services/questions/codeStatement'
+import { inspectOrderedChoice, orderedChoiceWarning } from '../services/questions/orderedChoice'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
-import { canGenerateQuestionExplanation, requestQuestionExplanations } from '../services/importers/questionExplanation'
+import { bankPaused, retainAlignedExplanation, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
 import { fetchAssistStatus, hintPenalty, writeAssistSettings, type AssistSettings } from '../services/assist/answerAssist'
 import { scheduleRecall } from '../services/knowledge/recall'
 import { ratingsFromRound } from '../services/knowledge/roundMemory'
@@ -145,11 +153,12 @@ export const useReviewStore = defineStore('review', {
       const draft = await readQuizDraft()
       const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
       if (draft && studySet) {
-        await this.loadStudySet(studySet, true)
+        await this.loadStudySet(studySet, 'restore-draft')
         this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
           .filter((question) => !needsReadingPassage(question, studySet.origin))
         if (this.quizQuestions.length) {
           this.answers = draft.answers
+          this.answerWorkspaces = draft.answerWorkspaces ?? {}
           this.codeSubmissions = draft.codeSubmissions ?? {}
           this.codeReviews = draft.codeReviews ?? {}
           this.codeLanguages = draft.codeLanguages ?? {}
@@ -164,7 +173,7 @@ export const useReviewStore = defineStore('review', {
         }
       }
       const pendingId = readLocal(PENDING_IMPORT_KEY)
-      if (pendingId) void this.resumeAiImport(pendingId)
+      if (!publicStudyMode() && pendingId) void this.resumeAiImport(pendingId)
       void this.refreshAssistStatus()
       void this.loadAiSettings()
       void this.loadSetSummaries()
@@ -194,7 +203,7 @@ export const useReviewStore = defineStore('review', {
       }
       const { origin, questions } = this.currentSet
       if (!this.enabledQuestions.length && questions.some((question) =>
-        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || needsReadingPassage(question, origin)))) {
+        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || isCodeReferenceOnly(question) || needsReadingPassage(question, origin)))) {
         this.goTo(1)
         return
       }
@@ -235,9 +244,10 @@ export const useReviewStore = defineStore('review', {
       return downloadStudyBankArchive(target, assets)
     },
 
-    async persistBankArchive(file: File): Promise<StudySet> {
+    async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
       const text = await file.text()
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
+      if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
       await saveImportedStudySet(studySet, assets)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
@@ -249,7 +259,7 @@ export const useReviewStore = defineStore('review', {
       this.importing = true
       this.error = ''
       try {
-        const studySet = await this.persistBankArchive(file)
+        const studySet = await this.persistBankArchive(file, this.aiImportEnabled)
         this.quizConfig.reviewMode = 'random'
         await this.loadStudySet(studySet)
         void this.loadSetSummaries()
@@ -259,14 +269,15 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async importFiles(files: File[]) {
+    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction'>) {
       if (!files.length || this.importing || this.submitting) return
       const batchId = createId('import')
       this.importBatch = files.map((file, index) => ({ id: `${batchId}_${index}`, name: file.name, status: 'queued' }))
       this.importBatchFiles = Object.fromEntries(files.map((file, index) => [this.importBatch[index].id, file]))
       this.importBatchSettings = {
-        mode: this.importMode,
-        useAi: this.aiImportEnabled,
+        mode: options?.mode ?? this.importMode,
+        useAi: options?.useAi ?? this.aiImportEnabled,
+        instruction: options?.instruction,
         textOcr: this.textOcrEnabled,
         material: { ...this.materialOptions, types: [...this.materialOptions.types] },
       }
@@ -317,7 +328,13 @@ export const useReviewStore = defineStore('review', {
             if (file.size > maxFileBytes) throw new Error(isArchive ? '题库文件不能超过 50MB' : '文件不能超过 25MB')
             let set: StudySet
             if (isArchive) {
-              set = await this.persistBankArchive(file)
+              set = await this.persistBankArchive(file, settings.useAi)
+            } else if (publicStudyMode()) {
+              const imported = await importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
+              signal.throwIfAborted()
+              const repair = settings.useAi && settings.mode === 'questions' && publicStudySignedIn()
+              set = await this.persistImportedFile(imported, undefined, { file, organize: false, aiReviewDisabled: !repair })
+              if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
             } else if (settings.useAi) {
@@ -382,6 +399,27 @@ export const useReviewStore = defineStore('review', {
     async intakeQuestionBank(file: File, signal?: AbortSignal, persistId?: string) {
       signal?.throwIfAborted()
       if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
+      if (publicStudyMode()) {
+        const repair = publicStudySignedIn() && this.aiImportEnabled
+        const imported = await importPublicFile(file, 'questions', repair, signal)
+        signal?.throwIfAborted()
+        const set = await this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: !repair })
+        if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
+        return set
+      }
+      // Annotated Word banks can be used immediately, including on machines without a model.
+      // Keep the existing full inspection pipeline for unstructured or ambiguous documents.
+      if (/\.docx?$/i.test(file.name)) {
+        const imported = await importStudyFile(file, { textOcrEnabled: false }, signal).catch(error => {
+          // DOCX has an independent server reader. A legacy DOC requires the local decoder.
+          if (/\.doc$/i.test(file.name)) throw error
+          return undefined
+        })
+        signal?.throwIfAborted()
+        if (imported && isAnnotatedWordBank(imported)) {
+          return this.persistImportedFile(imported, persistId, { file, organize: false })
+        }
+      }
       return this.persistImportedFile({
         title: file.name.replace(/\.[^.]+$/, '') || file.name,
         sourceFile: file.name,
@@ -392,7 +430,7 @@ export const useReviewStore = defineStore('review', {
 
     async retryAiOrganization(setId: string) {
       const saved = this.recentSets.find((set) => set.id === setId)
-      if (!saved?.sourceAssetId || saved.aiOrganization?.status !== 'failed' || retryingOrganizations.has(setId)) return
+      if (!saved?.sourceAssetId || (saved.aiOrganization?.status !== 'failed' && !saved.aiOrganization?.resumeFromFile) || retryingOrganizations.has(setId)) return
       retryingOrganizations.add(setId)
       try {
         const updated = await retryOrganizingStudySet(setId, saved.aiOrganization.requestId, crypto.randomUUID())
@@ -461,11 +499,7 @@ export const useReviewStore = defineStore('review', {
       const id = jobId ? `set_${jobId}` : createId('set')
       const existing = this.recentSets.find((set) => set.id === id)
       if (existing) return existing
-      const questions = buildQuestionsFromImport(imported)
       const knowledge = imported.knowledge?.length ? imported.knowledge : undefined
-      if (!questions.length && !knowledge && !imported.ocr?.pages.length && !source?.organize) {
-        throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
-      }
       const now = Date.now()
       const sourceAssetId = source?.file ? `${id}_source` : undefined
       const isDocx = /\.docx$/i.test(imported.sourceFile)
@@ -473,10 +507,10 @@ export const useReviewStore = defineStore('review', {
       const figureIds = new Set(figureAssets.map(({ id }) => id))
       const assets = importedAssetsToStudyAssets([...(imported.ocr?.assets ?? []), ...figureAssets], id, now)
       // Each bank owns its image records so deleting an older revision cannot break the new one.
+      const copies = new Map<string, string>()
       if (previousSetId) {
-        const carry = new Set(questions.flatMap(questionFigureIds).filter((ref) => !figureIds.has(ref)))
+        const carry = new Set((imported.questions ?? []).flatMap(questionFigureIds).filter((ref) => !figureIds.has(ref)))
         if (carry.size) {
-          const copies = new Map<string, string>()
           for (const original of await listStudyAssets(previousSetId)) {
             if (!carry.has(original.id)) continue
             const copyId = createId('figure')
@@ -485,20 +519,14 @@ export const useReviewStore = defineStore('review', {
             assets.push({ ...original, id: copyId, studySetId: id, createdAt: now })
           }
           if (copies.size !== carry.size) throw new Error('上一版题图缺失，请重新打开原题库检查。')
-          for (const question of questions) {
-            for (const field of questionFigureFields) {
-              if (question[field]) question[field] = question[field].map((ref) => copies.get(ref) ?? ref)
-            }
-          }
         }
       }
-      const pendingFigures = new Set(imported.unassignedFigureAssetIds)
-      for (const question of questions) {
-        if (source && !source.aiReviewDisabled) validateIntakeQuestion(question)
-        for (const field of questionFigureFields) {
-          const ids = question[field]
-          if (ids) question[field] = [...new Set(ids.filter((id) => figureIds.has(id) && !pendingFigures.has(id)))]
-        }
+      const questions = buildQuestionsFromImport(imported, ref => figureIds.has(ref) ? ref : copies.get(ref))
+      if (!questions.length && !knowledge && !imported.ocr?.pages.length && !source?.organize) {
+        throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
+      }
+      if (source && !source.aiReviewDisabled) {
+        for (const question of questions) validateIntakeQuestion(question)
       }
       const assignedFigures = new Set(questions.flatMap(questionFigureIds))
       const unassignedFigures = [...figureIds].filter((id) => !assignedFigures.has(id))
@@ -547,16 +575,17 @@ export const useReviewStore = defineStore('review', {
       return studySet
     },
 
-    async loadStudySet(studySet: StudySet, restoringDraft = false) {
+    async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' = 'open') {
       this.stopOcrPolling()
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
-      if (!restoringDraft) void clearQuizDraft()
+      if (mode === 'open') void clearQuizDraft()
       this.quizQuestions = []
       this.results = []
       this.latestAttempt = null
       this.attemptId = ''
       this.answers = {}
+      this.answerWorkspaces = {}
       this.codeSubmissions = {}
       this.codeReviews = {}
       this.codeLanguages = {}
@@ -566,14 +595,17 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) delete this.quizConfig.sourceSections
       this.currentSet = cloneStudySet(studySet)
       const activeSet = this.currentSet
-      const questions = activeSet.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
+      const questions = activeSet.questions.map((question) =>
+        retainAlignedExplanation(question, repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile))))
       const repaired = questions.some((question, index) => question !== activeSet.questions[index])
       if (repaired) {
         activeSet.questions = questions
         this.recentSets = this.recentSets.map((set) => set.id === studySet.id ? { ...set, questions } : set)
       }
       this.quizConfig.count = Math.min(20, Math.max(1, studySet.questions.length))
-      this.unlockTo(1)
+      // During startup init() picks the destination after validating the draft.
+      // Visiting preview or graph here would load their assets even for a resumed quiz.
+      if (mode !== 'restore-draft') this.unlockTo(1)
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -599,6 +631,15 @@ export const useReviewStore = defineStore('review', {
         }
       }
       if (this.currentSet !== activeSet) return
+      const recovered = await restoreStoredWordKeys(activeSet, () => this.currentSet === activeSet).catch(() => undefined)
+      if (this.currentSet !== activeSet) return
+      if (recovered) {
+        this.recentSets = this.recentSets.map(set => set.id === recovered.id ? recovered : set)
+        activeSet.questions = recovered.questions
+        activeSet.aiSupplemented = recovered.aiSupplemented
+        activeSet.updatedAt = recovered.updatedAt
+        void this.loadSetSummaries()
+      }
       this.loadedStudySetId = activeSet.id
       this.reviewStats = await listReviewStats(studySet.id)
       this.knowledgeStats = await listKnowledgeStats(studySet.id)
@@ -607,7 +648,7 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (studySet.knowledge?.length) this.openStation('graph')
+      if (mode !== 'restore-draft' && studySet.knowledge?.length) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {
@@ -669,6 +710,7 @@ export const useReviewStore = defineStore('review', {
       this.hintUsage = {}
       this.quizQuestions = []
       this.answers = {}
+      this.answerWorkspaces = {}
       this.codeSubmissions = {}
       this.codeReviews = {}
       this.codeLanguages = {}
@@ -684,6 +726,7 @@ export const useReviewStore = defineStore('review', {
     updateQuestion(id: string, patch: Partial<ParsedQuestion>) {
       const question = this.currentSet?.questions.find((item) => item.id === id)
       if (!question) return
+      const previousVersion = explanationVersion(question)
       const substantiveEdit = (
         patch.stem !== undefined
         || patch.answer !== undefined
@@ -694,7 +737,26 @@ export const useReviewStore = defineStore('review', {
       )
       if (patch.answer !== undefined && !patch.blankAnswers) question.blankAnswers = undefined
       if (patch.type !== undefined) question.suggestedType = undefined
+      const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (substantiveEdit && question.type === 'choice') Object.assign(question, inspectOrderedChoice(question))
+      if (patch.explanation !== undefined) {
+        question.explanationEdited = patch.explanationSource !== 'ai'
+        delete question.explanationTask
+      }
+      if (explanationVersion(question) !== previousVersion) {
+        if (patch.explanation === undefined) invalidateGenerated(question, true)
+        // Trying a manual choice key and clearing it should bring back the same suggestion.
+        if (substantiveEdit && (wasBlank || patch.stem !== undefined || patch.options !== undefined ||
+          patch.passage !== undefined || patch.type !== undefined || patch.blankAnswers !== undefined)) {
+          delete question.suggestedAnswer
+          delete question.suggestedOptions
+          delete question.answerRepairNote
+        }
+      }
+      if (substantiveEdit && (wasBlank || question.type === 'blank')) {
+        Object.assign(question, withBlankReview(question))
+      }
       if (substantiveEdit && patch.verification === undefined && question.verification) {
         delete question.verification
       }
@@ -713,6 +775,7 @@ export const useReviewStore = defineStore('review', {
         if (!question.suggestedAnswer || !canConfirmSuggestedAnswer(question)) return
         if (question.suggestedOptions) question.options = question.suggestedOptions.map((option) => ({ ...option }))
         question.answer = question.suggestedAnswer
+        if (question.type === 'blank') delete question.blankAnswers
         question.answerSource = 'ai'
         const reason = question.answerRepairNote?.trim()
         if (reason && !question.explanation?.trim()) {
@@ -723,6 +786,9 @@ export const useReviewStore = defineStore('review', {
         if (!canConfirmQuestionAnswer(question)) return
         if (question.answerSource === 'missing') delete question.answerSource
       }
+      // A task created while the key was missing does not describe the accepted rationale.
+      delete question.explanationTask
+      if (question.type === 'blank') Object.assign(question, repairQuestionStructure(question))
       const verificationIssues = new Set(question.verification?.issues ?? [])
       if (question.verification?.status === 'needs_review') {
         question.verification = {
@@ -741,7 +807,7 @@ export const useReviewStore = defineStore('review', {
       question.warnings = question.warnings.filter((warning) =>
         !verificationIssues.has(warning)
         && !['答案与选项不匹配', '选择项不完整或重复', '选项格式无效'].some((prefix) => warning.startsWith(prefix))
-        && warning !== '未确定标准答案，提交后需自评' && warning !== '未识别到标准答案'
+        && warning !== orderedChoiceWarning && warning !== '未确定标准答案，提交后需自评' && warning !== '未识别到标准答案'
         && warning !== '独立盲解或素材溯源复核未完成，请人工核对答案与条件',
       )
       if (isChoiceQuestion(question)) question.answer = canonicalChoiceKey(question.answer)
@@ -823,23 +889,19 @@ export const useReviewStore = defineStore('review', {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       const option = question?.options[optionIndex]
       if (!option) return
-      Object.assign(option, patch)
-      if (question.verification) delete question.verification
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: question.options.map((o, i) => i === optionIndex ? { ...o, ...patch } : o) })
     },
 
     addOption(questionId: string) {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       if (!question) return
-      question.options.push({ label: nextOptionLabel(question.options), text: '' })
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: [...question.options, { label: nextOptionLabel(question.options), text: '' }] })
     },
 
     removeOption(questionId: string, optionIndex: number) {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       if (!question) return
-      question.options.splice(optionIndex, 1)
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: question.options.filter((_, i) => i !== optionIndex) })
     },
 
     splitQuestion(id: string) {
@@ -1132,6 +1194,7 @@ export const useReviewStore = defineStore('review', {
       if (!quizQuestions.length) return
       this.quizQuestions = quizQuestions
       this.answers = {}
+      this.answerWorkspaces = {}
       this.instantChecks = {}
       this.checkingQuestions = {}
       this.prefetchedReviews = {}
@@ -1146,6 +1209,12 @@ export const useReviewStore = defineStore('review', {
       this.activeQuestionIndex = 0
       this.unlockedIndex = 3
       this.unlockTo(3)
+      this.persistQuizDraft()
+    },
+
+    updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
+      if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
+      this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
       this.persistQuizDraft()
     },
 
@@ -1171,7 +1240,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     recordCodeSubmission(question: QuizQuestion, submission: CodeSubmission) {
-      if (!this.quizQuestions.includes(question) || this.answers[question.id] !== submission.source || this.codeLanguageFor(question) !== submission.language) return
+      if (isCodeReferenceOnly(question) || !this.quizQuestions.includes(question) || this.answers[question.id] !== submission.source || this.codeLanguageFor(question) !== submission.language) return
       this.codeSubmissions[question.id] = submission
       this.persistQuizDraft()
     },
@@ -1196,7 +1265,7 @@ export const useReviewStore = defineStore('review', {
 
     syncLiveQuestion(question: QuizQuestion): QuizQuestion {
       const live = this.currentSet?.questions.find((item) => item.id === question.id)
-      if (!live) return question
+      if (!live || explanationVersion(live) !== explanationVersion(question)) return question
       if (!question.explanation?.trim() && live.explanation?.trim()) {
         question.explanation = live.explanation
         question.explanationSource = live.explanationSource
@@ -1207,55 +1276,39 @@ export const useReviewStore = defineStore('review', {
       return question
     },
 
-    async ensureQuestionExplanation(questionId: string): Promise<string> {
+    async ensureQuestionExplanation(questionId: string, explicit = true): Promise<string> {
       const studySet = this.currentSet
       const quizQuestion = this.quizQuestions.find((item) => item.id === questionId)
       const bankQuestion = studySet?.questions.find((item) => item.id === questionId)
       const target = bankQuestion ?? quizQuestion
       if (!target) return ''
+      if (!explicit && (publicStudyMode() || studySet?.aiReviewDisabled || (studySet && bankPaused(studySet.id))
+        || explanationState(target, studySet?.origin).attempts >= 3)) return ''
+      invalidateGenerated(target)
       if (quizQuestion) this.syncLiveQuestion(quizQuestion)
-      const existing = target.explanation?.trim() || quizQuestion?.explanation?.trim() || ''
+      const existing = target.explanation?.trim() || ''
       if (existing) return existing
       if (!canGenerateQuestionExplanation(target, studySet?.origin)) return ''
-      const key = `${studySet?.id ?? ''}::${questionId}`
+      const version = explanationVersion(target)
+      const key = JSON.stringify([studySet?.id, questionId, version])
       const inFlight = pendingExplanations.get(key)
       if (inFlight) return inFlight
       const task = (async () => {
-        const response = await requestQuestionExplanations([target])
-        const explanation = response.explanations[target.id]?.trim() ?? ''
-        if (!explanation) return ''
-        if (bankQuestion && !bankQuestion.explanation?.trim()) {
-          bankQuestion.explanation = explanation
-          bankQuestion.explanationSource = 'ai'
-        }
-        if (quizQuestion && !quizQuestion.explanation?.trim()) {
-          quizQuestion.explanation = explanation
-          quizQuestion.explanationSource = 'ai'
-        }
-        if (this.instantChecks[questionId] && !this.instantChecks[questionId].question.explanation?.trim()) {
-          this.instantChecks[questionId] = {
-            ...this.instantChecks[questionId],
-            question: { ...this.instantChecks[questionId].question, explanation, explanationSource: 'ai' },
-          }
-        }
-        const resIdx = this.results.findIndex((item) => item.question.id === questionId)
-        if (resIdx >= 0 && !this.results[resIdx].question.explanation?.trim()) {
-          this.results[resIdx] = {
-            ...this.results[resIdx],
-            question: { ...this.results[resIdx].question, explanation, explanationSource: 'ai' },
-          }
-          this.results = [...this.results]
-        }
+        const [result] = await explainBatch(studySet?.id ?? '', [target], this.assetUrls)
+        if (studySet !== this.currentSet || explanationVersion(target) !== version || target.explanation?.trim()) return ''
+        if (studySet && !studySet.questions.includes(target)) return ''
+        applyExplanation(target, result, studySet?.origin)
         if (studySet) {
-          await updateBankSupplement(studySet.id, (bank) => {
-            const item = bank.questions.find((q) => q.id === questionId)
-            if (item && !item.explanation?.trim()) {
-              item.explanation = explanation
-              item.explanationSource = 'ai'
-            }
-          }).catch(() => undefined)
+          await updateBankSupplement(studySet.id, bank => {
+            const item = bank.questions.find(q => q.id === questionId)
+            if (item) applyExplanation(item, result, bank.origin)
+          }, explicit).catch(() => undefined)
         }
-        return explanation
+        if (studySet !== this.currentSet || !result.text) return ''
+        const copies = [quizQuestion, this.instantChecks[questionId]?.question,
+          this.results.find(r => r.question.id === questionId)?.question]
+        for (const q of copies) if (q && explanationVersion(q) === version) applyExplanation(q, result, studySet?.origin)
+        return result.text
       })().finally(() => {
         if (pendingExplanations.get(key) === task) pendingExplanations.delete(key)
       })
@@ -1264,19 +1317,20 @@ export const useReviewStore = defineStore('review', {
     },
 
     async prefetchQuestionReview(questionId: string) {
+      if (publicStudyMode()) return
       if (this.submitting || this.uiPrefs.gradingMode !== 'submit') return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
       if (!question || question.type === 'code') return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
-      if (userAnswer === undefined) return
+      if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       if (usesRuleBasedScore(grade)) {
         if (!question.explanation?.trim() && canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
           this.prefetchingCount += 1
           try {
-            await this.ensureQuestionExplanation(questionId)
+            await this.ensureQuestionExplanation(questionId, false)
           } catch {
             // Silent background explanation fill ignores transient errors.
           } finally {
@@ -1306,10 +1360,10 @@ export const useReviewStore = defineStore('review', {
       if (this.submitting) return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
-      if (!question) return
+      if (!question || isCodeReferenceOnly(question)) return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
-      if (userAnswer === undefined) return
+      if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const sig = answerSignature(userAnswer)
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       const prefetched = this.prefetchedReviews[questionId]
@@ -1317,6 +1371,7 @@ export const useReviewStore = defineStore('review', {
         applyLanguageReview(grade, prefetched.review, usesRuleBasedScore(grade))
       }
       this.instantChecks[questionId] = this.withHintPenalty({ ...grade })
+      if (publicStudyMode() && (!publicStudySignedIn() || (!options?.includeAiFeedback && (question.type === 'choice' || question.type === 'true_false')))) return
 
       // Rule-scored objective questions directly reuse (or generate & cache) the bank's concept explanation
       // instead of asking the grader model for a redundant "chose B, full marks" sentence.
@@ -1328,7 +1383,7 @@ export const useReviewStore = defineStore('review', {
         this.checkingQuestions[questionId] = true
         try {
           if (canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
-            await this.ensureQuestionExplanation(questionId)
+            await this.ensureQuestionExplanation(questionId, Boolean(options?.includeAiFeedback))
             return
           }
           if (options?.includeAiFeedback && canRequestLanguageReview(grade)) {
@@ -1430,8 +1485,20 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async submitQuiz() {
+    async submitQuiz(useAi = true) {
       if (!this.currentSet || this.submitting || !this.quizQuestions.length) return
+      const incomplete = this.quizQuestions.findIndex(isCodeReferenceOnly)
+      if (incomplete >= 0) {
+        this.jumpToQuestion(incomplete)
+        this.error = '第 ' + (incomplete + 1) + ' 题的编程题面未补齐。已保留本轮作答，请补齐后再交卷。'
+        return
+      }
+      const oversized = this.quizQuestions.findIndex((q) => answerTooLong(q, this.answers[q.id]))
+      if (oversized >= 0) {
+        this.jumpToQuestion(oversized)
+        this.error = `第 ${oversized + 1} 题的作答超过 ${REVIEW_LIMIT} 字符送评上限。已保留全文，请精简后再交卷。`
+        return
+      }
       this.submitting = true
       this.error = ''
       const questions = this.quizQuestions
@@ -1447,7 +1514,7 @@ export const useReviewStore = defineStore('review', {
         const results = gradeQuiz(questions, answers, this.codeSubmissions, this.codeReviews)
         for (const grade of results) {
           const { question, userAnswer } = grade
-          if (question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (publicStudyMode() || question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
           const language = this.codeLanguageFor(question)
           try {
             const result = await runCode(language, userAnswer, question.programming.tests)
@@ -1459,10 +1526,14 @@ export const useReviewStore = defineStore('review', {
             grade.detail = cause instanceof Error ? cause.message : '本地判题未完成，请对照参考解自评'
           }
         }
-        // Code without stdin/stdout tests is judged by AI against a real run, unless it already was.
+        // On the web we only review source. Local exercises with test cases use the run above.
         for (const grade of results) {
           const { question, userAnswer } = grade
-          if (question.type !== 'code' || question.programming?.tests.length || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (question.type !== 'code' || (!publicStudyMode() && question.programming?.tests.length) || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
+          if (publicStudyMode() && (!publicStudySignedIn() || !useAi) && !grade.codeReview) {
+            grade.detail = '请对照参考代码自评'
+            continue
+          }
           if (this.codeReviews[question.id]?.source === userAnswer) continue
           try {
             await this.reviewCode(question)
@@ -1484,7 +1555,7 @@ export const useReviewStore = defineStore('review', {
             applyLanguageReview(grade, cachedReview, usesRuleBasedScore(grade))
           }
         }
-        await this.reviewLanguageAnswers(results, isCurrent)
+        await this.reviewLanguageAnswers(results, isCurrent, false, useAi)
         if (!isCurrent()) return
         this.applyHintPenalty(results)
         this.results = results
@@ -1517,8 +1588,12 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false) {
-      const candidates = results.filter(needsLanguageReview)
+    async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false, useAi = true) {
+      const candidates = results.filter(item => needsLanguageReview(item) && (!publicStudyMode() || item.question.type !== 'code'))
+      if (publicStudyMode() && (!publicStudySignedIn() || !useAi)) {
+        for (const item of candidates) item.detail = '请对照参考答案自评'
+        return
+      }
       if (!candidates.length) return
       this.answerReviewProgress = { completed: 0, total: candidates.length }
       try {
@@ -1553,7 +1628,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async openReview() {
+    async openReview(retry = false) {
       if (!this.currentSet || this.submitting) return
       if (this.results.length) this.goTo(4)
       const attempt = this.latestAttempt
@@ -1571,7 +1646,7 @@ export const useReviewStore = defineStore('review', {
       this.showStandardAnswers = true
       this.unlockTo(4)
       this.error = ''
-      if (!results.some(needsLanguageReview)) return
+      if ((publicStudyMode() && !retry) || !results.some(needsLanguageReview)) return
       this.submitting = true
       const isCurrent = () => this.attemptId === attempt.id && this.currentSet?.id === attempt.studySetId
       try {
@@ -1609,6 +1684,7 @@ export const useReviewStore = defineStore('review', {
       const questions = this.quizQuestions
       const saved = await writeQuizDraft({
         studySetId: this.currentSet.id, questions: this.quizQuestions, answers: this.answers,
+        answerWorkspaces: this.answerWorkspaces,
         codeSubmissions: this.codeSubmissions, codeReviews: this.codeReviews, codeLanguages: this.codeLanguages, hintUsage: this.hintUsage,
         activeQuestionIndex: this.activeQuestionIndex, config: this.quizConfig,
       })
@@ -1646,6 +1722,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async reviewCode(question: QuizQuestion) {
+      if (isCodeReferenceOnly(question)) throw new Error('编程题面未补齐，暂不判分')
       const source = this.answers[question.id]
       if (typeof source !== 'string' || !source.trim()) throw new Error('请先写代码')
       this.reviewingCode = question.id
@@ -1699,6 +1776,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async loadAiSettings() {
+      if (publicStudyMode()) return
       try {
         this.aiSettings = await getAiSettings()
       } catch {
@@ -1837,6 +1915,18 @@ export const useReviewStore = defineStore('review', {
       this.importing = true
       this.error = ''
       try {
+        if (publicStudyMode()) {
+          if (questions.length > 30) throw new Error('网页版每次最多归纳 30 题，请先缩小选题范围。')
+          const id = this.currentSet.id
+          const imported = await aiRequest<ImportedText>('/knowledge', {
+            method: 'POST', headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({ sourceFile: this.currentSet.title, questions: questions.map(q => ({
+              id: q.id, stem: q.stem.slice(0, 500), answer: q.answer.slice(0, 300),
+            })) }),
+          })
+          if (this.currentSet?.id === id) await this.applyKnowledgeResult(imported, id)
+          return
+        }
         writeLocal(PENDING_KNOWLEDGE_SET_KEY, this.currentSet.id)
         this.aiJob = await startKnowledgeImport(this.currentSet.title, questions)
         const imported = await waitForAiImport(this.aiJob.id, (job) => { this.aiJob = job })

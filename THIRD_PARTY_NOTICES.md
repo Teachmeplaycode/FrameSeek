@@ -14,13 +14,14 @@
 | 随附的 KaTeX 数学渲染组件 | [KaTeX](https://github.com/KaTeX/KaTeX)，MIT | [许可原文](backend/modules/math_render/vendor/LICENSE) |
 | FrameSeek Rounded SC 中文界面字体 | [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990)，SIL OFL-1.1 | Regular 与 Medium 字重的重命名 WOFF2 子集，覆盖 GB2312 一级汉字和界面现有用字。[上游许可原文](front/public/fonts/FrameSeek-Rounded-SC-OFL.txt) |
 | 首页 GitHub 与 Bilibili 图标 | [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/28241d80f8422eaed317ef968ad1e40b6d0d9163)，CC0-1.0 | 原始 SVG 用于指向相应平台。品牌商标归各权利方所有。[本地图标与许可](front/src/assets/social) |
-| VG-GUI-Bench 的动作解析、评分规则与提示词（改写） | [VG-GUI-TASKER](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)（Fan 等，ECCV 2026），仓库 README 声明 MIT，仓库内未附 LICENSE 文件 | [backend/scripts/vg_gui_bench.py](backend/scripts/vg_gui_bench.py) 文件头注明来源；未复制上游其余代码 |
+| VG-GUI-Bench 的动作解析、评分规则与提示词（改写） | [VG-GUI-TASKER](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)（Fan 等，ECCV 2026），仓库 README 声明 MIT，仓库内未附 LICENSE 文件 | [backend/scripts/evaluation/vg_gui_bench.py](backend/scripts/evaluation/vg_gui_bench.py) 文件头注明来源；未复制上游其余代码 |
 
 React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按原条款用于应用、网站或产品，同时限制组件本身的销售、再许可或再分发。具体范围以保留的许可原文为准，不能把这些文件重新标记为本项目的 MIT 代码。
 
 ## 安装时取得或单独运行的依赖
 
 - **alcedo**：可选媒体链接解析组件，安装脚本默认固定为 0.2.0，由 CLI 或 HTTP 接入。本项目编写适配层，不将上游解析器作为自有实现。程序包中的 MIT LICENSE 与上游版权声明继续有效，安装包分发时保留。[上游仓库](https://github.com/hiyufan/alcedo)，[安装脚本](scripts/install-alcedo.sh)，[适配层](backend/modules/video_source/alcedo.py)。
+- **SheetJS CFB** 用于在浏览器中读取旧版 Word 的复合文档容器。依赖 cfb 1.2.2、adler-32 和 crc-32 均采用 Apache-2.0 许可。[上游仓库](https://github.com/SheetJS/js-cfb) · [随应用分发的许可原文](front/study/public/LICENSE-SheetJS-CFB.txt)。
 - **GSAP**：按安装版本附带的 GSAP 许可使用，不能因本项目采用 MIT 而将其标为 MIT。[许可页面](https://gsap.com/standard-license/)。
 - **Inter、JetBrains Mono、Unbounded 字体**：由对应 `@fontsource` 包提供，包内标注 OFL-1.1。分发字体时保留实际包内的许可与版权声明。
 - **其他 Python、JavaScript 依赖及 ffmpeg**：适用各自安装版本或二进制构建的许可。项目依赖声明不替代依赖包中的 LICENSE、NOTICE 或版权声明。

@@ -38,6 +38,8 @@ import sys
 
 import cv2
 import faster_whisper
+import PIL.Image
+import pymupdf
 import httpx
 
 print("Native cloud dependencies imported")
@@ -51,7 +53,9 @@ with httpx.Client(base_url="http://127.0.0.1:8000") as client:
         # Caddy's handle_path strips the public mount point before proxying.
         response = client.get(asset.removeprefix("/ZhenXun")).raise_for_status()
         assert "text/html" not in response.headers["content-type"], asset
-    print("Deep readiness, commit and frontend assets passed")
+    study = client.get("/study/").raise_for_status().text
+    assert "assets/" in study, "missing learning page"
+    print("Deep readiness, commit, study dependencies and frontend assets passed")
 PY
 
 docker exec "$container" ffmpeg -nostdin -v error -y -f lavfi \

@@ -14,7 +14,7 @@ const KINDS = [
 ]
 
 // Owners only: what the whole site has spent on model calls and transcription today, against the
-// daily cap that pauses new imports and questions for everyone else (backend modules/spend.py).
+// daily cap that pauses new imports and questions for everyone else (backend modules/accounts/spend.py).
 function Spend({ spend }) {
   const capped = spend.limit > 0
   const kinds = [['llm', '模型'], ['asr', '语音识别']].filter(([k]) => spend.kinds?.[k])

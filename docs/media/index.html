@@ -1,18 +1,102 @@
 <!doctype html>
 <html lang="zh-CN">
 <head>
-<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
-<title>帧寻 · 实机演示</title>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>帧寻 FrameSeek · 实机演示</title>
 <style>
-body{margin:0;background:#141412;color:#efefe8;font-family:system-ui,sans-serif;line-height:1.7}main{max-width:1080px;margin:auto;padding:48px 24px}h1{font-size:36px;margin-bottom:8px}p{color:#babaaf}a{color:#d2f56b}section{margin:40px 0}video{width:100%;background:#000;border-radius:12px}h2{font-size:22px}footer{border-top:1px solid #393933;padding-top:20px}
+  :root { color-scheme: dark; --lime: #d1fa52; --line: #353931; --muted: #b8bdb3 }
+  * { box-sizing: border-box }
+  body { margin: 0; background: #121411; color: #f6f7ef; font: 16px/1.55 system-ui,sans-serif }
+  main { max-width: 1400px; margin: auto; padding: 0 clamp(16px,4vw,60px) 48px }
+  header,footer,.meta { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 8px 20px }
+  header { padding: 22px 0; border-bottom: 1px solid var(--line) }
+  a { color: var(--lime); text-underline-offset: 4px }
+  header a:first-child { font-size: 20px; font-weight: 800; color: inherit; text-decoration: none }
+  header span { color: var(--lime) }
+  h1 { margin: 32px 0 4px; font-size: clamp(24px,3vw,40px); line-height: 1.3 }
+  p,footer,.meta { color: var(--muted); font-size: 14px }
+  .meta { margin-bottom: 24px }
+  .player { display: grid; grid-template-columns: minmax(0,1fr) 263px; gap: 24px }
+  video { width: 100%; aspect-ratio: 16/9; background: #060706; border-radius: 8px; display: block }
+  nav { display: grid; gap: 2px; align-content: start }
+  button { font: inherit; font-size: 15px; display: flex; gap: 14px; border: none; border-radius: 6px;
+           padding: 10px 12px; color: #e8ebe3; background: transparent; cursor: pointer; text-align: left }
+  button span { font-variant-numeric: tabular-nums; color: var(--muted) }
+  button:hover { background: #272b21 }
+  button[aria-current] { background: var(--lime); color: #192008; font-weight: 600 }
+  button[aria-current] span { color: inherit }
+  :focus-visible { outline: 2px solid white; outline-offset: 2px }
+  details,footer { padding: 18px 0; border-top: 1px solid var(--line); margin-top: 24px }
+  summary { cursor: pointer; font-weight: 600 }
+  details video { max-width: 900px; margin: 14px 0 }
+  @media (max-width: 880px) {
+    .player { grid-template-columns: 1fr; gap: 4px }
+    nav { grid-template-columns: repeat(2,minmax(0,1fr)) }
+  }
+  @media (max-width: 570px) { nav { grid-template-columns: 1fr } }
 </style>
 </head>
-<body><main>
-<a href="../../README.md">← 项目 README</a>
-<h1>帧寻 GongJ!ng? · 实机演示</h1>
-<p>从贴链接、提问、回看原片，到补看、联网查证、GIF、步骤卡、慢放、笔记、分镜、图文帖子和手机端。录屏拍摄于 2026-10-27 线上版本，操作按原速播放，长时间等待已剪去。</p>
-<section><h2>完整演示 · 2 分 57 秒</h2>
-<video controls preload="none" playsinline poster="zhenxun-demo-poster.jpg"><source src="zhenxun-demo.mp4" type="video/mp4"></video>
-<a href="zhenxun-demo.mp4" download>下载 MP4 · 1080p</a></section>
-<footer><a href="README.md">素材来源与处理记录</a></footer>
-</main></body></html>
+<body>
+<main>
+  <header><a href="../../README.md"><span>帧寻</span> FrameSeek</a><a href="README.md">演示素材与来源</a></header>
+  <h1>从 Blender 教程到三道练习题</h1>
+  <div class="meta">
+    <span>2026 年 12 月 · 01:29 · 1080p / 60 fps</span>
+    <a download href="frameseek-demo-2026-12.mp4">下载新版 MP4（45.1 MB）</a>
+  </div>
+  <section class="player" aria-label="新版演示">
+    <div>
+      <video id="demo" controls playsinline preload="metadata" aria-label="帧寻十二月实机演示" poster="frameseek-demo-2026-12.jpg" src="frameseek-demo-2026-12.mp4">
+        <a href="frameseek-demo-2026-12.mp4">打开视频文件</a>
+      </video>
+      <p>点选章节即可跳转。右上角的倍速标记表示剪辑加速。题库、背诵和错题本在本机版中使用。</p>
+    </div>
+    <nav aria-label="演示章节">
+      <button data-at="0" aria-current="true"><span>00:00</span>粘贴链接，开始提问</button>
+      <button data-at="8.950"><span>00:09</span>主动补看关键画面</button>
+      <button data-at="21.883"><span>00:22</span>对比两帧的节点树</button>
+      <button data-at="29.050"><span>00:29</span>步骤卡与图文笔记</button>
+      <button data-at="35.300"><span>00:35</span>从视频生成三道题</button>
+      <button data-at="45.533"><span>00:46</span>导入讲义出题</button>
+      <button data-at="53.017"><span>00:53</span>AI 提示、判题与解析</button>
+      <button data-at="63.717"><span>01:04</span>背诵与填空自测</button>
+      <button data-at="75.533"><span>01:16</span>导入现成题库</button>
+      <button data-at="85.033"><span>01:25</span>知识图谱与掌握度</button>
+    </nav>
+  </section>
+  <details>
+    <summary>2026 年 10 月 · 旧版功能演示（02:57）</summary>
+    <video controls preload="none" playsinline poster="zhenxun-demo-poster.jpg" aria-label="帧寻十月实机演示" src="zhenxun-demo.mp4"></video>
+    <a href="zhenxun-demo.mp4" download>下载旧版 MP4</a>
+  </details>
+  <footer><a href="../../README.md">项目首页</a><a href="../WINDOWS_LOCAL.md">本机启动指南</a></footer>
+</main>
+<script>
+  const demo = document.getElementById('demo')
+  const chapters = Array.from(document.querySelectorAll('button[data-at]'))
+  function highlight() {
+    const current = chapters.filter(item => Number(item.dataset.at) <= demo.currentTime).pop()
+    for (const item of chapters) {
+      if (item === current) item.setAttribute('aria-current', 'true')
+      else item.removeAttribute('aria-current')
+    }
+  }
+  for (const item of chapters) {
+    item.addEventListener('click', () => {
+      demo.currentTime = Number(item.dataset.at)
+      highlight()
+      demo.play().catch(() => { demo.focus() })
+    })
+  }
+  demo.addEventListener('timeupdate', highlight)
+  demo.addEventListener('seeked', highlight)
+  const previous = document.querySelector('details video')
+  previous.addEventListener('play', () => demo.pause())
+  demo.addEventListener('play', () => previous.pause())
+  previous.closest('details').addEventListener('toggle', event => {
+    if (!event.target.open) previous.pause()
+  })
+</script>
+</body>
+</html>

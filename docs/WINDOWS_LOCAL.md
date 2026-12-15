@@ -1,56 +1,58 @@
-# Windows 和本机浏览器版
+# 帧寻本机版 · Windows、macOS 和 Linux
 
-保留网页服务部署方式，新增本机启动入口，默认仅监听 127.0.0.1
+[回到项目首页](../README.md) · [桌面端安装包构建](../desktop/README.md) · [开发与测试](development/README.md)
+
+本页介绍从源码启动本机浏览器版。服务默认只监听 `127.0.0.1`。公网演示可体验视频问答，本机版还提供资料导入、题库、背诵和错题本。
 
 ## 准备环境
 
-- Python 3.12 或更高，Windows 安装时勾选 Add Python to PATH（后端虚拟环境固定使用 3.12）
-- Node.js 20 或更高的 LTS 版（含 npm）
-- uv：`pip install uv`
-- ffmpeg / ffprobe：安装后将 bin 目录加入 PATH
+- Python 3.12 或更高版本。Windows 安装时勾选 **Add Python to PATH**。启动器通过 uv 为后端准备 Python 3.12 环境。
+- Node.js 20 或更高版本，含 npm。建议使用 Node.js 22。
+- [uv](https://docs.astral.sh/uv/getting-started/installation/)，也可用 `pip install uv` 安装。
+- FFmpeg 和 ffprobe。Windows 需将两者所在的 `bin` 目录加入 PATH。
 
-Windows 双击仓库根目录的 `start.cmd`，首次安装依赖需要联网，完成后自动打开本机浏览器
-macOS / Linux 使用 `python3 start.py`，均复用同一套首页和设置
-如果 Windows 安全软件询问网络访问，只需要本机回环访问
+在项目根目录启动，首次运行需要联网安装依赖。Windows 和 Linux 安装 faster-whisper 和 RapidOCR，macOS 使用对应的平台后端。第一次转写可能需要下载模型权重。
 
-## 设置模型和平台账号
+| 系统 | 检查工具与端口 | 启动 |
+| --- | --- | --- |
+| Windows | `start.cmd --check` | 双击 `start.cmd` |
+| macOS / Linux | `python3 start.py --check` | `python3 start.py` |
 
-首页右上角「设置」分为模型与 API、平台账号、本地运行
+完成后自动打开 <http://127.0.0.1:5173/>。可以先进入首页再配置模型。停止服务时，在启动窗口按 Ctrl+C。
 
-- 云端模型：选择 DeepSeek / OpenAI 兼容，填写服务地址、模型名、API Key
-- 本机模型：选择 Ollama，安装支持图片输入的模型，再填写其模型名和地址
-- 服务地址、模型名留空时使用当前模型服务的默认值，服务商需支持项目使用的图片输入和工具调用能力
-- B 站、视频号、小红书等原有扫码和 Cookie 功能集中在「平台账号」中
-- 密钥不回传到页面，不放入 localStorage，关闭设置会丢弃未保存密钥/Cookie 并取消扫码
-- 清除本地密钥只删除设置面板的覆盖项，环境变量或 .env 中的旧密钥仍可能生效
+## 配置模型和资料来源
 
-配置优先级为系统环境变量 > backend/.env.local > backend/.env.accounts > backend/.env
-面板会说明来源及环境变量覆盖情况，公开演示站点不会暴露或允许改动服务器模型配置
-`.env.local` 和 `.env.accounts` 只保存在本机后端目录，不要提交或分享这两个文件
+1. **选择模型。** 在「设置 → 云端 API」选择服务并填写密钥，测试连接后保存。截图问答需要支持图片输入的主模型，或另配「独立视觉模型」。使用本机推理时，在「本地 Ollama 与环境」检查服务和模型。
+2. **分配用途。** 在「用途分配」确认问答、笔记、出题和判题使用的模型。选择云端服务时，相关文字、图片或音频会发往所选服务。本机运行网页不代表所有推理都在本机完成。
+3. **按需设置识别。** 语音转写可用本机模型，也可在「云端 API」选择云端转写。若要在 Windows 上用本机 Qwen3-ASR，运行 `start.cmd --qwen-asr torch` 并按[模型指南](../backend/README.md#本机-qwen3-asr)准备权重。全片画面文字识别默认关闭，字幕密集时可在导入前的高级设置选择识别频率。
+4. **选择视频来源。** 可以先上传本地视频。B 站、视频号使用内置解析器，视频号需要在「设置 → 平台账号」登录腾讯元宝。其他平台可通过 `ALCEDO_BIN` 或 `ALCEDO_URL` 接入，macOS 和 Linux 提供 [alcedo 安装脚本](../scripts/install-alcedo.sh)。可用性取决于网络和平台权限。
 
-Windows / Linux 安装包含 faster-whisper 和 RapidOCR，Mac 使用对应平台后端
-首次语音转写可能下载 Whisper 权重，模型大小和内存取决于所选模型
-语音转写也可在设置中选择「千问 ASR（云端）」并填写按量 API Key。若要在本机运行 Qwen3-ASR，可用 `start.cmd --qwen-asr torch` 安装 CPU 依赖，再准备识别模型和 ForcedAligner。 [安装与模型下载](../backend/README.md#本机-qwen3-asr)
-扫码需要 Playwright 浏览器组件，启动器会尝试安装，失败时可再次启动补装
-未配置模型密钥时仍能进入首页配置，但无法进行模型问答
+## 第一次跟做
 
-## 启动和停止
+打开视频，在提问框粘贴、拖入或选择自己的截图。等上传完成，直接按 Enter 就会发送下面这个问题。
 
-```text
-python start.py --check         只检查工具和端口
-python start.py --no-browser    启动但不自动开浏览器
-python start.py --skip-install  已安装依赖时跳过联网安装
-```
+> 我跟着做卡在这一步了，帮我看看我现在在视频的哪一步、哪里不一样、下一步该怎么做？
 
-Windows 同样可以在终端执行 `start.cmd --check`
-正常停止使用启动窗口中的 Ctrl+C，启动器只停止自己创建的前后端进程
-端口已被占用时会报错退出，不会关闭已有程序，可通过 API_PORT 和 WEB_PORT 环境变量换端口
-运行数据默认在 backend/data，可用 GONGJING_DATA_DIR 指向独立目录
+在回答下方点「显示时间标签」，再点正文中的时间回到原片核对操作。若界面变化太快，拖选时间轴上的几秒再慢放。需要留存时，在步骤卡里选「导入笔记」。
 
-当前为源码一键启动版，需要预装上述工具，还不是内含 Python/Node 的免安装 exe
+## 用视频和讲义复习
 
-## 维护验收
+- **刚看完视频**，打开「学习练习 → 从历史对话出题」，选择对应视频。也可以把视频链接和「根据这个视频出三道题」一起发送。
+- **手上有讲义**，选「导入资料出题 → 学习资料」，上传 PDF、DOCX 或 PPTX。把题目与来源对照，检查公式、图片和选项。
+- **已经有试卷**，选「现成题库」，核对导入的题干和答案再练习。提交后可进入「错题本」复习。
 
-CI 的 Windows job 使用带中文和空格的真实工作目录，检查 start.cmd、锁定依赖、ASR/OCR 导入、设置接口、本地启动、视频抽帧及退出清理
-`scripts/local_launcher_smoke.py` 使用无音轨视频，验证默认关闭 OCR、上传、抽帧和退出，配置文件原值在 finally 中恢复
-真实语音识别效果和各平台扫码需要独立业务验收
+## 常见问题
+
+| 情况 | 处理方式 |
+| --- | --- |
+| 看不到截图入口 | 检查问答是否处于仅文字模式，测试并保存视觉模型配置 |
+| 扫码或网页查证不可用 | 启动器会尝试安装 Playwright 浏览器组件。下载失败时恢复联网并重新启动 |
+| 端口被占用 | 默认后端 8000、前端 5173。设置环境变量 `API_PORT` 和 `WEB_PORT` 换用空闲端口，启动器不会关闭已有程序 |
+| 不想自动打开浏览器 | 为启动命令加 `--no-browser`。依赖已安装时可加 `--skip-install` 跳过启动器的安装步骤 |
+| 想更换数据目录 | 启动前设置 `GONGJING_DATA_DIR`。默认数据在 `backend/data/`，包括会话、关键帧和保留的上传视频。详见[本地上传](../backend/README.md#本地上传) |
+
+## 配置与维护
+
+配置优先级从高到低为进程环境变量、`backend/.env.local`、`backend/.env.accounts`、`backend/.env`。面板只清除本机设置的覆盖项，其他配置来源仍可能生效。请勿提交或分享这些配置文件和运行数据。[后端配置说明](../backend/README.md#配置来源)
+
+[Windows CI](../.github/workflows/ci.yml) 在含中文和空格的工作目录里检查启动器和依赖。[本机启动测试](../scripts/local_launcher_smoke.py)使用无音轨视频验证上传、抽帧与退出清理。实际语音识别和扫码登录需另行验证。

@@ -10,6 +10,16 @@ export function isStudyQuizRequest(instruction) {
     !/(?:不用|不必|不要|不需要|无需|别)(?:再|给我|帮我)?\s*(?:出|生成|编写|制作|考考)/.test(clause) && QUIZ_REQUEST.test(clause))
 }
 
+// For a file attachment, preserve existing exercises unless the user requests
+// new ones. "整理题库" and "找出题目中的错误" are common repair requests.
+export function requestsDocumentQuiz(instruction) {
+  const intent = instruction
+    .replace(/整理|找出|指出|列出|导出|提取出|识别出|导入|(?:题库|题目|试题)(?:的)?(?:解析|答案|讲解)/g, '，')
+    .replace(/重新/g, '')
+    .replace(/新(?=题)/g, '')
+  return isStudyQuizRequest(intent)
+}
+
 export function isVideoFile(file) {
   return Boolean(file && (file.type?.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)))
 }

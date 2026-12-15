@@ -112,7 +112,7 @@ export default function ChatStage({
   }, [citedKey, jobId])
   useEffect(() => { onBusy?.(running) }, [running, onBusy])
 
-  // Questions written for this very video (backend modules/suggest.py), once its speech and on-screen
+  // Questions written for this very video (backend modules/composer/suggest.py), once its speech and on-screen
   // text are read; until then, and if they can't be made, the general ones.
   const [tailored, setTailored] = useState([])
   const conversationSelection = useConversationSelection(jobId ? conversationKey : null, primaryMessages)

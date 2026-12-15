@@ -26,7 +26,7 @@ import threading
 import cv2
 import numpy as np
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 
 CJK = re.compile(r"[一-鿿]+")
 LATIN = re.compile(r"[A-Za-z][A-Za-z0-9]+|\d{2,}")

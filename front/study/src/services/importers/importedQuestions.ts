@@ -1,14 +1,55 @@
 import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
 import { normalizeVisualOnlyQuestions } from '../questions/visualQuestion'
-import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
+import { questionFigureFields } from '../questions/questionFigureFields'
+import { canConfirmQuestionAnswer, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
+import { inspectImportedRow } from './sourceIntegrity'
 import {
   attachOcrVisuals,
   imagePagesToQuestions,
   questionsFromOcrPages,
 } from './ocrVisuals'
 
-export function buildQuestionsFromImport(imported: ImportedText): ParsedQuestion[] {
+/** Check new bank rows against the figures that will actually be available for practice. */
+export function buildQuestionsFromImport(
+  imported: ImportedText,
+  resolveFigureId?: (id: string) => string | undefined,
+): ParsedQuestion[] {
+  const pending = new Set(imported.unassignedFigureAssetIds)
+  const available = !resolveFigureId && imported.figureAssets ? new Set(imported.figureAssets.map(asset => asset.id)) : undefined
+  const resolve = resolveFigureId ?? ((id: string) => available && !available.has(id) ? undefined : id)
+  return parseImportedQuestions(imported).map((row) => {
+    const question = { ...row }
+    let lostFigure = false
+    for (const field of questionFigureFields) {
+      const ids = row[field]
+      if (!ids) continue
+      const mapped = new Set<string>()
+      for (const id of ids) {
+        const stored = pending.has(id) ? undefined : resolve(id)
+        if (stored) mapped.add(stored)
+        else if (field === 'figureAssetIds') lostFigure = true
+      }
+      question[field] = [...mapped]
+    }
+    return imported.knowledge?.length ? question : inspectImportedRow(question, lostFigure)
+  })
+}
+
+/** Recognize explicit Word exports without treating every numbered handout as a question bank. */
+export function isAnnotatedWordBank(imported: ImportedText): boolean {
+  if (!/\.docx?$/i.test(imported.sourceFile)) return false
+  const marker = /^[^\S\r\n]*(?:正确答案|标准答案|参考答案|答案)[^\S\r\n]*[:：]/gm
+  const count = imported.text.match(marker)?.length
+  if (!count || imported.importWarnings?.length || imported.unassignedFigureAssetIds?.length) return false
+  const rows = buildQuestionsFromImport(imported)
+  return rows.length === count && rows.every(row =>
+    !row.optionNeedsReview && row.verification?.status !== 'needs_review' &&
+    ((row.type === 'choice' && !row.answerNeedsReview && canConfirmQuestionAnswer(row)) || row.type === 'blank') && row.answerSource === 'source' &&
+    row.answer.trim() && row.raw.match(marker)?.length === 1)
+}
+
+export function parseImportedQuestions(imported: ImportedText): ParsedQuestion[] {
   if (imported.questions) return imported.questions.map((question) => repairQuestionStructure(restoreQuestionType(question)))
   if (!imported.ocr) return parseQuestions(imported.text)
   if (imported.ocr.sourceKind === 'image') return imagePagesToQuestions(imported.ocr.pages)

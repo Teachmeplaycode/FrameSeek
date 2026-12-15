@@ -1,6 +1,18 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from '../src/study/studyVideo.js'
+import { isStudyQuizRequest, isVideoFile, requestsDocumentQuiz, transcriptPreview, videoEvidenceProgress } from '../src/study/studyVideo.js'
+
+test('an attached exercise bank is preserved unless new questions are requested', () => {
+  for (const instruction of [
+    '', '整理题库，不要重新出题', '找出题目中的错误', '导出题目', '只要整理原题',
+    '提取出题目和答案', '生成题库解析', '不要生成新题', '给我整理题库',
+  ]) {
+    assert.equal(requestsDocumentQuiz(instruction), false, instruction)
+  }
+  for (const instruction of ['按材料出 3 道选择题', '重新出两道简答题', '整理资料，再出题', '/出题 3', '生成 2 道新题']) {
+    assert.equal(requestsDocumentQuiz(instruction), true, instruction)
+  }
+})
 
 test('a link defaults to watching, explicit quiz requests stay in practice', () => {
   for (const instruction of ['', '请总结视频', '不用出题，总结这段', '不要出题，先说视频讲了什么', '不需要出题', '讲解视频里这道题', '老师讲的那道选择题怎么解？']) {

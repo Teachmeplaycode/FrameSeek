@@ -1,9 +1,11 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { CheckCircle2, Eye, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
+import { hasShortDrawing } from '../services/quiz/answerLayout'
+import { computed, ref } from 'vue'
+import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { canSelfAssessResult, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
@@ -12,9 +14,12 @@ import QuestionFigures from './QuestionFigures.vue'
 import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
+import NoteSourceLink from './NoteSourceLink.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
+import QuestionTutor from './QuestionTutor.vue'
+import type { TutorMessage } from '../services/assist/questionTutor'
 
 const props = defineProps<{
   result: GradedQuestion
@@ -36,6 +41,15 @@ const canRequestAi = computed(() => {
   if (ruleBasedScore.value) return needsBankExplanation.value
   return canRequestLanguageReview(props.result)
 })
+const tutorOpen = ref(false)
+const tutorMessages = ref<TutorMessage[]>([])
+const mergedAssetUrls = computed(() => {
+  const visualId = props.result.question.visual?.assetId
+  if (visualId && props.assetUrl) {
+    return { ...(props.figureUrls ?? {}), [visualId]: props.assetUrl }
+  }
+  return props.figureUrls
+})
 
 const canSelfAssess = computed(() => canSelfAssessResult(props.result))
 const type = computed(() => props.result.question.type)
@@ -54,6 +68,7 @@ const gradePending = computed(() => props.assessmentPending && props.result.stat
 const ruleBasedScore = computed(() => usesRuleBasedScore(props.result))
 const modelReference = computed(() => languageReview.value?.referenceAnswer.trim() ?? '')
 const expectedAnswer = computed(() => props.result.expectedAnswer.trim() ? props.result.expectedAnswer : modelReference.value)
+const ordered = computed(() => orderedChoice(props.result.question))
 const usesModelReference = computed(() => Boolean(modelReference.value && modelReference.value === expectedAnswer.value.trim()
   && !props.result.question.answer.trim() && !props.result.question.blankAnswers?.length))
 const alternateReference = computed(() =>
@@ -131,10 +146,12 @@ function answerLabels(value: string | string[]): string[] {
 }
 
 function isUserOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.userAnswer).includes(label.toUpperCase())
 }
 
 function isExpectedOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.expectedAnswer).includes(label.toUpperCase())
 }
 </script>
@@ -208,8 +225,9 @@ function isExpectedOption(label: string): boolean {
     <div class="compare-grid">
       <section>
         <span><XCircle :size="14" /> 你的答案</span>
-        <MathAnswerView v-if="mathType || visualOnly" :type="mathType ?? undefined" :value="props.result.userAnswer" />
+        <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
         <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>
@@ -253,20 +271,47 @@ function isExpectedOption(label: string): boolean {
         </li>
       </ol>
     </section>
+    <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
-    <footer v-if="!languageReview && !gradePending" class="result-review__foot">
-      <span>{{ props.result.detail }}</span>
-      <button
-        v-if="canRequestAi"
-        type="button"
-        class="btn-ghost btn-sm"
-        :disabled="props.assessmentPending || props.aiReviewBusy"
-        @click="emit('requestAiReview', props.result.question.id)"
-      >
-        <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
-      </button>
+    <footer class="result-review__foot">
+      <span v-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
+      <span v-else />
+      <div class="result-review__foot-actions">
+        <button
+          type="button"
+          class="btn-outline btn-sm"
+          :class="{ active: tutorOpen }"
+          @click="tutorOpen = !tutorOpen"
+        >
+          <MessageCircleQuestion :size="14" /> {{ tutorOpen ? '收起答疑' : '问 AI 答疑' }}
+        </button>
+        <button
+          v-if="!languageReview && !gradePending && canRequestAi"
+          type="button"
+          class="btn-ghost btn-sm"
+          :disabled="props.assessmentPending || props.aiReviewBusy"
+          @click="emit('requestAiReview', props.result.question.id)"
+        >
+          <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
+        </button>
+      </div>
     </footer>
+    <QuestionTutor
+      variant="drawer"
+      :show-stem-preview="true"
+      :question="props.result.question"
+      :asset-urls="mergedAssetUrls"
+      :user-answer="props.result.userAnswer"
+      :expected-answer="expectedAnswer"
+      :explanation="props.result.question.explanation"
+      :status="props.result.status"
+      :reveal-answer="props.showAnswer"
+      :open="tutorOpen"
+      :messages="tutorMessages"
+      @update:open="tutorOpen = $event"
+      @update:messages="tutorMessages = $event"
+    />
   </article>
 </template>
 
@@ -329,5 +374,16 @@ function isExpectedOption(label: string): boolean {
   justify-content: space-between;
   gap: 12px;
   flex-wrap: wrap;
+}
+
+.result-review__foot-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  flex-wrap: wrap;
+}
+
+.result-review__tutor {
+  margin-top: 10px;
 }
 </style>

@@ -49,11 +49,20 @@
   background: var(--bg-canvas);
 }
 
-.study-workspace__frame:modal iframe { background: transparent; }
+.study-workspace__frame:modal:not([data-quiz-focus]) iframe { background: transparent; }
+.study-workspace__frame[data-quiz-focus] { background: var(--bg-canvas); }
+/* Keep the native traffic lights and window controls usable in the desktop shell. */
+html[data-desktop] .study-workspace__frame[data-quiz-focus]:modal .study-workspace__dragbar {
+  display: flex;
+  min-height: 36px;
+  padding: 0;
+}
+.study-workspace__frame[data-quiz-focus] .study-workspace__back { display: none; }
 .study-workspace__frame iframe[data-opening] { visibility: hidden; }
 
 .study-workspace__dragbar {
   display: flex;
+  gap: var(--sp-8);
   align-items: center;
   flex-shrink: 0;
   width: 100%;
@@ -144,6 +153,26 @@ html[data-desktop] .study-chat__header {
 .study-workspace__offline { max-width: 600px; padding: clamp(28px, 5vw, 70px); }
 .study-workspace__offline h1 { margin: 0 0 var(--sp-12); }
 .study-workspace__offline p { margin: 0; color: var(--text-secondary); }
+.study-workspace__offline .btn { margin-top: var(--sp-12); }
+
+.study-workspace__notice {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-12);
+  width: 100%;
+  min-height: 32px;
+  font-size: var(--fs-caption);
+  line-height: 1.55;
+  color: var(--text-secondary);
+}
+
+.study-workspace__notice .btn {
+  flex: none;
+  min-height: 32px;
+  padding: 0 var(--sp-12);
+  font-size: var(--fs-body-sm);
+}
 
 .study-chat {
   --study-width: 790px;
@@ -381,6 +410,14 @@ html[data-desktop] .study-chat__header {
 }
 
 .study-chat__tools { display: flex; align-items: center; gap: var(--sp-2); }
+.study-chat__privacy {
+  display: block;
+  margin: var(--sp-6) var(--sp-8) var(--sp-4);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.study-chat__tools label input { margin: 0; accent-color: var(--text-primary); }
 .study-chat__tool {
   display: inline-flex;
   align-items: center;
@@ -434,6 +471,8 @@ html[data-desktop] .study-chat__header {
 }
 
 @media (max-width: 600px) {
+  .study-workspace__dragbar:has(.study-workspace__notice) { flex-wrap: wrap; }
+  .study-chat__tools { flex-wrap: wrap; }
   .study-chat__header { height: 48px; }
   .study-chat__empty { padding-inline: var(--sp-4); }
   .study-chat__empty p { line-height: 1.6; }

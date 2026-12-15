@@ -8,7 +8,7 @@ Plain OpenCV/NumPy on the Mac; no model, no training.
 """
 from __future__ import annotations
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 
 import asyncio
 import math
@@ -33,7 +33,7 @@ LABEL_NAMES = {"static": "静止", "shake": "晃动", "left": "向左", "right":
 
 
 def reading_labels(camera: str) -> set[str]:
-    """A camera reading as labels, the key of the learned calibration table (scripts/calibrate.py)."""
+    """A camera reading as labels, the key of the learned calibration table (scripts/motionbench/calibrate.py)."""
     out = set()
     if camera.startswith("基本静止"):
         out.add("static")
@@ -47,7 +47,7 @@ def reading_labels(camera: str) -> set[str]:
 
 def uncalibrated() -> bool:
     """CALIBRATION_FILE=none: readings without any note on how far to trust them (the zero-practice baseline)."""
-    from modules.settings import settings
+    from modules.config.settings import settings
 
     return settings().get("CALIBRATION_FILE", "").strip().lower() == "none"
 
@@ -55,7 +55,7 @@ def uncalibrated() -> bool:
 def learned() -> dict | None:
     """The calibration table learned from practice questions (CALIBRATION_FILE), or None."""
     import json
-    from modules.settings import settings
+    from modules.config.settings import settings
 
     path = settings().get("CALIBRATION_FILE", "").strip()
     if not path or path.lower() == "none":
@@ -71,7 +71,7 @@ MIN_COUNT_SAMPLES = 30
 
 
 def min_samples(kind: str) -> int:
-    from modules.settings import settings
+    from modules.config.settings import settings
 
     key = "CALIBRATION_MIN_CAMERA_N" if kind == "camera" else "CALIBRATION_MIN_COUNT_N"
     default = MIN_CAMERA_SAMPLES if kind == "camera" else MIN_COUNT_SAMPLES
@@ -172,7 +172,7 @@ async def decode(stream: Stream, start: float, end: float, fps: float, folder: P
     """Low-resolution frames at `fps` for [start, end), one seek."""
     folder.mkdir(parents=True, exist_ok=True)
     *before, i, url = input_args(stream)
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     proc = await asyncio.create_subprocess_exec(
         "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", i, url,

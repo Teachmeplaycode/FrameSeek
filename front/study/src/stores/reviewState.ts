@@ -1,4 +1,7 @@
+import { readLocal } from '../services/db/browserStorage'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import type {
+  AnswerWorkspace,
   Attempt,
   GradedQuestion,
   AiImportJob,
@@ -29,6 +32,7 @@ export type Station = 'graph' | 'recite' | 'mistakes' | 'library' | 'memory' | '
 export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'interface'
 
 export type FileBatchSettings = {
+  instruction?: string
   mode: ImportMode
   useAi: boolean
   textOcr: boolean
@@ -46,6 +50,7 @@ export type ReviewState = {
   quizQuestions: QuizQuestion[]
   activeQuestionIndex: number
   answers: Record<string, string | string[]>
+  answerWorkspaces: Record<string, AnswerWorkspace>
   instantChecks: Record<string, GradedQuestion>
   checkingQuestions: Record<string, boolean>
   prefetchedReviews: Record<string, { signature: string; review: LanguageReview }>
@@ -77,6 +82,8 @@ export type ReviewState = {
   attemptId: string
   error: string
   loadedStudySetId: string
+  publicRepairQueue: { id: string; explicit: boolean }[]
+  publicRepairNotes: Record<string, string>
   answerBackfillBankId: string
   station: Station | null
   importMode: ImportMode
@@ -116,6 +123,7 @@ export function createReviewState(): ReviewState {
     quizQuestions: [],
     activeQuestionIndex: 0,
     answers: {},
+    answerWorkspaces: {},
     instantChecks: {},
     checkingQuestions: {},
     prefetchedReviews: {},
@@ -138,7 +146,7 @@ export function createReviewState(): ReviewState {
     importBatchFiles: {},
     importBatchSettings: null,
     importCancelRequested: false,
-    aiImportEnabled: true,
+    aiImportEnabled: !publicStudyMode() || (publicStudySignedIn() && readLocal('study.aiImportEnabled') !== 'false'),
     aiJob: null,
     submitting: false,
     answerReviewProgress: null,
@@ -147,9 +155,11 @@ export function createReviewState(): ReviewState {
     attemptId: '',
     error: '',
     loadedStudySetId: '',
+    publicRepairQueue: [],
+    publicRepairNotes: {},
     answerBackfillBankId: '',
     station: null,
-    importMode: 'material',
+    importMode: publicStudyMode() ? 'questions' : 'material',
     materialOptions: { perPoint: 2, types: ['choice', 'true_false', 'blank', 'short'], search: false },
     knowledgeStats: [],
     focusKnowledgeId: null,

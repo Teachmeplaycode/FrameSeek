@@ -1,7 +1,9 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { Attempt, GradedQuestion, GradeStatus, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
+import { studyStorageKey } from '../studyIdentity'
+import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, summarizeScore } from '../grading/grader'
 import { applyResults, mistakeId } from '../mistakes/mistakeBook'
+import { questionFigureIds } from '../questions/questionFigureFields'
 import { restoreQuestionType } from '../questions/questionTypes'
 import { restoreLegacyWriting } from '../questions/legacyWriting'
 import { applyDocxChoiceSnapshot, applyDocxFigureSnapshot, applyDocxSectionSnapshot, applyOrganizationExplanations, applyOrganizationSnapshot } from './organizationSnapshot'
@@ -235,9 +237,10 @@ export async function updateOrganizingStudySet(
 export async function updateBankSupplement(
   id: string,
   update: (set: StudySet) => void,
+  explicit = false,
 ): Promise<StudySet | undefined> {
   return updateStudySetWithAssets(id, (set) => {
-    if (set.aiReviewDisabled || set.aiSupplemented || set.aiOrganization?.status === 'queued' ||
+    if ((!explicit && set.aiReviewDisabled) || set.aiOrganization?.status === 'queued' ||
       set.aiOrganization?.status === 'processing') return false
     update(set)
     return true
@@ -286,17 +289,68 @@ export async function updateDocxQuestionLayout(
   }, [], true)
 }
 
+/** Re-read the bank and its immutable DOCX in one transaction. Only stage images for accepted rows. */
+export async function updateSourceBank(
+  source: StudyAsset,
+  signal: AbortSignal,
+  update: (set: StudySet) => StudyAsset[] | undefined,
+) {
+  const staged: StudyAsset[] = []
+  return updateStudySetWithAssets(source.studySetId, set => {
+    if (signal.aborted || set.sourceAssetId !== source.id) return false
+    const assets = update(set)
+    if (!assets || assets.some(a => a.studySetId !== set.id || a.id === source.id)) return false
+    staged.push(...assets)
+    set.updatedAt = Date.now()
+    return true
+  }, staged, false, { source, signal })
+}
+
+/** Compare the exact question and its immutable source before writing a single local repair. */
+export async function updateSourceQuestion(
+  source: StudyAsset,
+  before: ParsedQuestion,
+  after: ParsedQuestion,
+  assets: StudyAsset[],
+  signal: AbortSignal,
+  isCurrent: () => boolean,
+) {
+  return updateStudySetWithAssets(source.studySetId, set => {
+    const index = set.questions.findIndex(row => row.id === before.id)
+    if (!isCurrent() || signal.aborted || set.sourceAssetId !== source.id || index === -1 ||
+      before.id !== after.id || JSON.stringify(set.questions[index]) !== JSON.stringify(before) ||
+      assets.some(a => a.studySetId !== set.id || a.id === source.id)) return false
+    set.questions[index] = after
+    const available = new Set([...(set.unassignedFigureAssetIds ?? []), ...questionFigureIds(before)])
+    for (const q of set.questions) for (const id of questionFigureIds(q)) available.delete(id)
+    set.unassignedFigureAssetIds = available.size ? [...available] : undefined
+    set.updatedAt = Date.now()
+    return true
+  }, assets, false, { source, signal })
+}
+
 async function updateStudySetWithAssets(
   id: string,
   update: (set: StudySet) => boolean,
   assets: StudyAsset[],
   returnExisting = false,
+  guard?: { source: StudyAsset; signal: AbortSignal },
 ): Promise<StudySet | undefined> {
   const db = await getDb()
   const tx = db.transaction(['studySets', 'assets'], 'readwrite')
   const sets = tx.objectStore('studySets')
-  const set = await sets.get(id)
+  const abort = () => { try { tx.abort() } catch { /* Commit already completed. */ } }
+  guard?.signal.addEventListener('abort', abort, { once: true })
   try {
+    const set = await sets.get(id)
+    if (guard) {
+      const file = await tx.objectStore('assets').get(guard.source.id)
+      if (!file || file.studySetId !== id || file.createdAt !== guard.source.createdAt ||
+        file.blob.size !== guard.source.blob.size || guard.signal.aborted) {
+        await tx.done
+        return
+      }
+    }
     if (!set || !update(set)) {
       await tx.done
       return returnExisting ? set : undefined
@@ -304,13 +358,15 @@ async function updateStudySetWithAssets(
     await Promise.all([
       tx.done,
       sets.put(cloneForDb(set)),
-      ...assets.map((asset) => tx.objectStore('assets').put(asset)),
+      ...assets.map((asset) => guard ? tx.objectStore('assets').add(asset) : tx.objectStore('assets').put(asset)),
     ])
     return set
   } catch (error) {
     try { tx.abort() } catch { /* Already aborted or closed. */ }
     await tx.done.catch(() => {})
     throw error
+  } finally {
+    guard?.signal.removeEventListener('abort', abort)
   }
 }
 
@@ -321,14 +377,14 @@ export async function retryOrganizingStudySet(
   const tx = db.transaction('studySets', 'readwrite')
   const set = await tx.store.get(id)
   const failed = set?.aiOrganization
-  if (!set?.sourceAssetId || failed?.status !== 'failed' || failed.requestId !== failedRequestId) {
+  if (!set?.sourceAssetId || (failed?.status !== 'failed' && !failed?.resumeFromFile) || failed.requestId !== failedRequestId) {
     await tx.done
     return
   }
 
-  set.aiOrganization = failed.retrySameRequest
+  set.aiOrganization = failed.retrySameRequest || failed.resumeFromFile
     ? {
-      status: 'queued', requestId: failed.requestId, jobId: failed.jobId,
+      status: 'queued', requestId: failed.requestId, jobId: failed.jobId, resumeFromFile: failed.resumeFromFile,
       completedBatches: failed.completedBatches, totalBatches: failed.totalBatches,
     }
     : { status: 'queued', requestId: newRequestId }
@@ -511,7 +567,8 @@ export async function clearStudySets(): Promise<void> {
 }
 
 async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
-  dbPromise ??= openDB<ReviewDb>('review-slide-tool', 5, {
+  const name = studyStorageKey('review-slide-tool')
+  dbPromise ??= openDB<ReviewDb>(name, 5, {
     upgrade(db) {
       if (!db.objectStoreNames.contains('studySets')) {
         const studySets = db.createObjectStore('studySets', { keyPath: 'id' })

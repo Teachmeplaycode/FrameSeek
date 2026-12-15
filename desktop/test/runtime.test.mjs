@@ -240,3 +240,26 @@ test('win32 runtime paths, PATH deduplication, UTF-8 env, and process-tree termi
   assert.deepEqual(calls[0].args, ['/PID', '4321', '/T', '/F'])
   assert.equal(calls[0].opts.windowsHide, true)
 })
+
+test('Windows installs bypass a partial backend-venv, including a saved path to it', () => {
+  const paths = resolvePaths({
+    isPackaged: true, platform: 'win32', env: {},
+    resourcesPath: 'D:/帧寻 App/resources', userDataDir: 'C:/用户/帧寻 FrameSeek',
+  })
+  const bundled = path.win32.join('D:/帧寻 App/resources', 'python', 'python.exe')
+  const managed = runtime.venvPythonPath(paths.managedVenvDir, 'win32')
+  const custom = 'D:/Python/app.exe'
+  const choose = (files, pythonPath, env = {}) => resolvePythonCandidate({
+    paths, platform: 'win32', env, savedConfig: { pythonPath },
+    existsSync: (file) => files.includes(file),
+  })
+  const expected = { python: bundled, needsBootstrap: false }
+  assert.deepEqual(choose([bundled]), expected)
+  assert.deepEqual(choose([managed, bundled]), expected)
+  assert.deepEqual(choose([managed, bundled], managed), expected)
+  assert.deepEqual(choose([bundled, managed.toUpperCase()], managed.toUpperCase()), expected)
+  assert.deepEqual(choose([bundled], custom), expected)
+  assert.equal(choose([bundled, custom], custom).python, custom)
+  assert.equal(choose([bundled, custom], bundled, { FRAMESEEK_PYTHON: custom }).python, custom)
+  assert.throws(() => choose([managed]), /重新安装/)
+})

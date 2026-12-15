@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { QuizDraft } from '../../types'
 import { readLocal, removeLocal, writeLocal } from '../db/browserStorage'
+import { studyStorageKey } from '../studyIdentity'
 import { restorePracticeTypes, restoreQuestionType } from '../questions/questionTypes'
 import { isMathQuestionType, mathResponse } from '../questions/mathResponse'
 
@@ -12,7 +13,8 @@ let database: Promise<IDBPDatabase<DraftDb>> | undefined
 let operations: Promise<unknown> = Promise.resolve()
 
 function draftDb() {
-  database ??= openDB<DraftDb>('review-practice-drafts', 1, {
+  const name = studyStorageKey('review-practice-drafts')
+  database ??= openDB<DraftDb>(name, 1, {
     upgrade(db) { db.createObjectStore('drafts') },
   }).catch((error) => {
     database = undefined

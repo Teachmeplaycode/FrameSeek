@@ -30,7 +30,7 @@ from modules.frames.grabber import PAUSE_WIDTH
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage, assistant_message, create_client, tool_message
 from modules.llm.routing import effective_target
 from modules.llm.vision import VisionRouter
-from modules.settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 
 from .active_run import (
     ALL_TRACE_NAMES,

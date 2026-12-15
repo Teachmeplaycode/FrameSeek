@@ -12,7 +12,7 @@ import os
 from pathlib import Path
 import threading
 
-from ..llm_protocol import configured_vision_mode
+from modules.config.llm_protocol import configured_vision_mode
 from .client import LLMError, Usage
 
 IMAGE_BATCH_SIZE = 6

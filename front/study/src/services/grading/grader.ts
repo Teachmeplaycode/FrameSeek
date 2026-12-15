@@ -1,8 +1,12 @@
+import { publicStudyMode } from '../studyIdentity'
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
+import { hasShortDrawing } from '../quiz/answerLayout'
+import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { isReadingWritingQuestionType } from '../questions/questionTypes'
 import { hasMathAnswer, isMathQuestionType } from '../questions/mathResponse'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuestion'
-import { resolveBlankAnswers } from '../questions/questionTypes'
+import { inspectBlankAnswer } from '../questions/blankAnswers'
+import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
@@ -19,9 +23,16 @@ export function gradeQuiz(questions: QuizQuestion[], answers: UserAnswer[], code
 const REVIEW_STATUS: Record<CodeReview['verdict'], GradeStatus> = { correct: 'correct', partial: 'partial', wrong: 'wrong' }
 
 export function gradeQuestion(question: QuizQuestion, userAnswer: string | string[], submission?: CodeSubmission, review?: CodeReview): GradedQuestion {
+  if (isCodeReferenceOnly(question)) {
+    return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
+  }
   if (isMathQuestionType(question.type)) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
       detail: hasMathAnswer(question.type, userAnswer) ? '等待 AI 判题' : '未提交作答' }
+  }
+
+  if (hasShortDrawing(question, userAnswer)) {
+    return { ...gradeVisual(question, userAnswer), expectedAnswer: question.answer }
   }
 
   if (isVisualOnlyQuestion(question)) {
@@ -42,7 +53,7 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
         status: result.verdict === 'accepted' ? 'correct' : result.passed ? 'partial' : 'wrong', score: result.passed / result.total,
         detail: `${CODE_VERDICT_LABELS[result.verdict]} · ${result.passed}/${result.total} 个用例` }
     }
-    if (!question.programming?.tests.length && review && review.source === userAnswer) {
+    if ((publicStudyMode() || !question.programming?.tests.length) && review && review.source === userAnswer) {
       return { question, userAnswer, expectedAnswer: question.answer, codeReview: review, status: REVIEW_STATUS[review.verdict],
         score: review.score / 100, detail: `AI 评判 ${review.score} 分 · ${review.summary}` }
     }
@@ -50,13 +61,20 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   }
 
   if (question.type === 'choice' || question.type === 'true_false') {
+    const ordered = orderedChoice(question)
+    if (ordered && !ordered.labels) {
+      return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: orderedChoiceWarning }
+    }
     if (hasExactKey(question)) return gradeExact(question, userAnswer)
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '缺少有效标准答案，等待 AI 判题' }
   }
 
-  if ((question.type === 'blank' || question.type === 'cloze') && hasBlankKey(question)) {
-    return gradeBlank(question, userAnswer)
+  const blank = inspectBlankAnswer(question)
+  if (blank?.warning) {
+    return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: blank.warning }
   }
+  if (blank?.gradable) return gradeBlank(question, userAnswer, blank.groups)
+  if (question.type === 'cloze' && hasBlankKey(question)) return gradeCloze(question, userAnswer)
 
   if (!question.answer.trim()) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
@@ -102,8 +120,7 @@ export function ruleBasedScore(result: GradedQuestion): number | undefined {
   if (isVisualOnlyQuestion(question)) return
   if (codeResult?.total) return codeResult.passed / codeResult.total
   if (hasExactKey(question)) return gradeExact(question, userAnswer).score
-  if ((question.type === 'blank' || question.type === 'cloze') && hasBlankKey(question)
-    && gradeBlank(question, userAnswer).score === 1) return 1
+  if ((question.type === 'blank' || question.type === 'cloze') && gradeQuestion(question, userAnswer).score === 1) return 1
   if (!isChoiceQuestion(question) && isLanguageObjective(question) && gradeLanguageQuestion(question, userAnswer).score === 1) return 1
 }
 
@@ -118,14 +135,18 @@ export function isManualAssessment(result: GradedQuestion): boolean {
 }
 
 export function canSelfAssessResult(result: GradedQuestion): boolean {
+  if (isCodeReferenceOnly(result.question)) return false
   const { question, codeResult } = result
   if (result.languageReview) return false
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, result.userAnswer)
+  if (question.type === 'blank') return !isScoreIncluded(result)
   if (isReadingWritingQuestionType(question.type)) return !isScoreIncluded(result)
   return !codeResult && (isVisualOnlyQuestion(question) || question.type === 'code' || question.type === 'short' || !question.answer.trim())
 }
 
 function hasChoiceKey(question: QuizQuestion): boolean {
+  const ordered = orderedChoice(question)
+  if (ordered) return Boolean(ordered.labels)
   const labels = new Set(question.options.map((option) => option.label.trim().toUpperCase()))
   const answer = normalizeAnswer(question.answer)
   return /^[A-H]+$/i.test(answer) && [...answer].every((label) => labels.has(label.toUpperCase()))
@@ -141,6 +162,7 @@ function hasExactKey(question: QuizQuestion): boolean {
 }
 
 function hasBlankKey(question: QuizQuestion): boolean {
+  if (question.type === 'blank') return Boolean(inspectBlankAnswer(question)?.gradable)
   if (question.type === 'cloze' && question.cloze) return question.cloze.blanks.length > 0
   return Boolean(question.blankAnswers?.some((group) => group.some((answer) => answer.trim())) || question.answer.trim())
 }
@@ -157,6 +179,11 @@ function gradeVisual(question: QuizQuestion, userAnswer: string | string[]): Gra
 }
 
 function gradeExact(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {
+  const ordered = orderedChoice(question)
+  if (ordered?.labels) {
+    const result = gradeBlank(question, userAnswer, ordered.labels.map(label => [label]))
+    return { ...result, expectedAnswer: orderedAnswerText(ordered.markers, ordered.labels) }
+  }
   const normalize = (value: string) => isChoiceQuestion(question)
     ? Array.from(new Set(normalizeAnswer(value))).sort().join('')
     : normalizeJudgment(value)
@@ -174,15 +201,16 @@ function gradeExact(question: QuizQuestion, userAnswer: string | string[]): Grad
   }
 }
 
-function gradeBlank(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {
-  const resolvedGroups = question.type === 'blank' ? resolveBlankAnswers(question) : []
-  if (question.type === 'blank' && resolvedGroups.length) {
-    const groups = resolvedGroups
-    const actual = Array.isArray(userAnswer) ? userAnswer : [userAnswer]
-    const matches = groups.filter((aliases, index) => aliases.some((alias) => Boolean(actual[index]?.trim()) && normalizeAnswer(alias) === normalizeAnswer(actual[index]))).length
-    const score = matches / groups.length
-    return { question, userAnswer, expectedAnswer: groups.map((aliases) => aliases.join(' / ')).join('；'), score, status: statusFromScore(score), detail: `命中 ${matches}/${groups.length} 个空` }
-  }
+function gradeBlank(question: QuizQuestion, userAnswer: string | string[], groups: string[][]): GradedQuestion {
+  const actual = Array.isArray(userAnswer) ? userAnswer : [userAnswer]
+  const matches = groups.filter((aliases, index) => aliases.some((alias) =>
+    Boolean(actual[index]?.trim()) && normalizeAnswer(alias) === normalizeAnswer(actual[index]))).length
+  const score = matches / groups.length
+  return { question, userAnswer, expectedAnswer: groups.map((aliases) => aliases.join(' / ')).join('；'),
+    score, status: statusFromScore(score), detail: `命中 ${matches}/${groups.length} 个空` }
+}
+
+function gradeCloze(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {
   const expectedItems = question.type === 'cloze' && question.cloze
     ? question.cloze.blanks.map((blank) => blank.answer)
     : splitExpectedAnswer(question.answer)

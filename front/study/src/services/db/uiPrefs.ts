@@ -2,8 +2,14 @@ import { readLocal, writeLocal } from './browserStorage'
 
 const KEY = 'review.ui-prefs'
 
-/** auto: numbered buttons for short rounds, a tick strip once numbers would not fit. */
-export type QuizNavStyle = 'auto' | 'numbers' | 'strip'
+export type QuizNavStyle = 'auto' | 'numbers' | 'list'
+export const QUIZ_NAV_LIST_LIMIT = 12
+
+export function resolveQuizNav(style: QuizNavStyle, total: number): 'numbers' | 'list' {
+  if (style !== 'auto') return style
+  return total <= QUIZ_NAV_LIST_LIMIT ? 'list' : 'numbers'
+}
+
 /** instant: grade each question right away; submit: grade at submit with silent background pre-grading. */
 export type QuizGradingMode = 'instant' | 'submit'
 export type UiPrefs = {
@@ -17,10 +23,12 @@ export type UiPrefs = {
 export function readUiPrefs(): UiPrefs {
   try {
     const saved = JSON.parse(readLocal(KEY) ?? 'null') as Partial<UiPrefs> | null
-    const quizNav = saved?.quizNav
+    const storedView: unknown = saved?.quizNav
+    const quizNav = storedView === 'strip' ? 'list' : storedView
+    if (storedView === 'strip') writeLocal(KEY, JSON.stringify({ ...saved, quizNav }))
     const gradingMode = saved?.gradingMode === 'instant' || saved?.gradingMode === 'submit' ? saved.gradingMode : 'submit'
     return {
-      quizNav: quizNav === 'numbers' || quizNav === 'strip' ? quizNav : 'auto',
+      quizNav: quizNav === 'numbers' || quizNav === 'list' ? quizNav : 'auto',
       autoAdvance: saved?.autoAdvance ?? true,
       gradingMode,
     }

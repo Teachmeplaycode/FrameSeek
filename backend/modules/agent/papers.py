@@ -15,7 +15,7 @@ from dataclasses import dataclass
 
 import httpx
 
-from modules.settings import settings
+from modules.config.settings import settings
 
 from .web import HEADERS, Pacer, WebError
 

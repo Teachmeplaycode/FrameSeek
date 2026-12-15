@@ -1,3 +1,5 @@
+import { fencedBlocks } from '../parser/markdownFences'
+
 export type RichBlock =
   | { kind: 'text'; text: string }
   | { kind: 'code'; language: string; code: string }
@@ -75,7 +77,7 @@ function parsePlainAndTables(segment: string): RichBlock[] {
 /** Check quickly whether text contains a Markdown table or fenced code block that needs block rendering. */
 export function hasRichMarkdownBlocks(text: string): boolean {
   if (!text) return false
-  if (/```[^\n]*\n[\s\S]*?```/.test(text)) return true
+  if (/^[ \t]*(?:```|~~~)/m.test(text) && fencedBlocks(text).length) return true
   if (text.includes('|') && /\n\s*\|?\s*:?-{2,}:?\s*\|/.test(text)) return true
   return false
 }
@@ -83,20 +85,12 @@ export function hasRichMarkdownBlocks(text: string): boolean {
 /** Parse fenced code blocks and GFM Markdown tables while preserving prose segments for KaTeX rendering. */
 export function parseRichTextBlocks(text: string): RichBlock[] {
   if (!text) return []
-  const fenceRe = /```([A-Za-z0-9_+#.-]*)[ \t]*\n([\s\S]*?)```/g
   const blocks: RichBlock[] = []
   let cursor = 0
-  for (const match of text.matchAll(fenceRe)) {
-    const start = match.index ?? 0
-    if (start > cursor) {
-      blocks.push(...parsePlainAndTables(text.slice(cursor, start)))
-    }
-    blocks.push({
-      kind: 'code',
-      language: (match[1] || '').trim(),
-      code: match[2].replace(/\n$/, ''),
-    })
-    cursor = start + match[0].length
+  for (const { start, end, code, language } of fencedBlocks(text)) {
+    if (start > cursor) blocks.push(...parsePlainAndTables(text.slice(cursor, start)))
+    blocks.push({ kind: 'code', language, code })
+    cursor = end
   }
   if (cursor < text.length) {
     blocks.push(...parsePlainAndTables(text.slice(cursor)))
@@ -123,7 +117,7 @@ function isCodeLikeLine(line: string): { strong: boolean; ok: boolean } {
 
 /** Auto-wrap contiguous multi-line pseudocode / program blocks (>= 4 lines) in ``` fences without altering prose. */
 export function wrapCodeBlocksInText(text: string): string {
-  if (!text || text.includes('```') || !text.includes('\n')) return text
+  if (!text || fencedBlocks(text).length || !text.includes('\n')) return text
   const lines = text.split('\n')
   const out: string[] = []
   let idx = 0
@@ -191,7 +185,7 @@ function isFlatTableDataLine(line: string): boolean {
 
 /** Reconstruct legacy flattened single-cell-per-line numeric tables (from older Word imports) back into GFM Markdown tables. */
 export function reconstructFlattenedTables(text: string): string {
-  if (!text || text.includes('| --- |') || !text.includes('\n')) return text
+  if (!text || text.includes('| --- |') || fencedBlocks(text).length || !text.includes('\n')) return text
   const rawLines = text.split('\n')
   const out: string[] = []
   let idx = 0

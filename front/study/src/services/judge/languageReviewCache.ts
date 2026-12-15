@@ -96,11 +96,12 @@ export function getInFlightLanguageReview(key: string): Promise<LanguageReview> 
 }
 
 export function trackInFlightLanguageReview(key: string, promise: Promise<LanguageReview>): Promise<LanguageReview> {
-  inFlight.set(key, promise)
-  promise.finally(() => {
-    if (inFlight.get(key) === promise) inFlight.delete(key)
+  // Share the cleanup chain so a rejection reaches the caller only once.
+  const tracked = promise.finally(() => {
+    if (inFlight.get(key) === tracked) inFlight.delete(key)
   })
-  return promise
+  inFlight.set(key, tracked)
+  return tracked
 }
 
 export function clearLanguageReviewCache(): void {

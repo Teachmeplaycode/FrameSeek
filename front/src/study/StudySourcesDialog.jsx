@@ -6,6 +6,7 @@ import {
   saveStudySourcePack,
   searchStudySources,
 } from '../api/client'
+import { codeStatementLink, isCodeReferenceOnly, safeStatementLink, statementSamples } from '../../study/src/services/questions/codeStatement'
 import { IconBook, IconClose, IconSearch, IconUpload } from '../components/Icons'
 
 const MAX_APKG_BYTES = 25 * 1024 * 1024
@@ -33,6 +34,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
   const [tagsText, setTagsText] = useState('')
   const [limit, setLimit] = useState('10')
   const [results, setResults] = useState(null)
+  const [references, setReferences] = useState([])
   const [searchNotes, setSearchNotes] = useState([])
 
   const refresh = useCallback(async (signal) => {
@@ -149,10 +151,20 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
     setBusy(true)
     setError('')
     setNotice('')
+    setResults(null)
+    setReferences([])
+    setSearchNotes([])
     try {
       const data = await searchStudySources({ query: query.trim(), tags, limit: parsedLimit })
-      setResults(Array.isArray(data?.questions) ? data.questions : [])
-      setSearchNotes(Array.isArray(data?.notes) ? data.notes : [])
+      const rows = Array.isArray(data?.questions) ? data.questions.filter(q => q && typeof q.stem === 'string') : []
+      const references = Array.isArray(data?.references) ? data.references.map(safeStatementLink) : []
+      const incomplete = rows.filter(isCodeReferenceOnly)
+      const links = [...references, ...incomplete.map(codeStatementLink)].filter(Boolean)
+      setReferences([...new Map(links.map(link => [link.url, link])).values()])
+      setResults(rows.filter(q => !isCodeReferenceOnly(q)))
+      const notes = Array.isArray(data?.notes) ? [...data.notes] : []
+      if (incomplete.length) notes.push('已排除 ' + incomplete.length + ' 条不完整题面')
+      setSearchNotes(notes)
     } catch (err) {
       setError(err.message || '题源检索失败')
     } finally {
@@ -351,6 +363,19 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
               </form>
 
               {searchNotes.length ? <p className="caption muted">{searchNotes.join('；')}</p> : null}
+              {references.length ? (
+                <>
+                  <h3>原题链接 · 仅供查阅</h3>
+                  <p className="caption muted">缺少完整题面，这些链接不计入练习或变式母题。</p>
+                  <ul className="study-sources-list">
+                    {references.map(link => (
+                      <li key={link.url} className="study-sources-item">
+                        <a href={link.url} target="_blank" rel="noopener noreferrer" style={{ overflowWrap: 'anywhere' }}>{link.title}</a>
+                      </li>
+                    ))}
+                  </ul>
+                </>
+              ) : null}
               {results !== null ? (
                 results.length ? (
                   <>
@@ -361,7 +386,13 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
                           type="button"
                           className="btn btn--ghost btn--sm"
                           onClick={() => {
-                            onUseQuestions(results, query.trim() || '权威题源检索')
+                            const seeds = results.map(q => {
+                              if (q.type !== 'code' || statementSamples(q.stem).length) return q
+                              const samples = q.programming?.tests?.filter(test => test.public !== false)
+                                .map(test => '样例输入\n' + test.input + '\n样例输出\n' + test.expected)
+                              return samples?.length ? { ...q, stem: [q.stem, ...samples].join('\n') } : q
+                            })
+                            onUseQuestions(seeds, query.trim() || '权威题源检索')
                             onClose()
                           }}
                         >
@@ -380,7 +411,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
                       ))}
                     </ul>
                   </>
-                ) : <p className="caption muted">暂未检索到匹配题目，请换个关键词或导入本地题源包。</p>
+                ) : references.length ? null : <p className="caption muted">暂未检索到匹配题目，请换个关键词或导入本地题源包。</p>
               ) : null}
             </div>
           ) : null}

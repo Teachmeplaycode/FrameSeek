@@ -6,6 +6,14 @@ import { fileURLToPath } from 'node:url'
 
 const KB = 1024
 
+// The embedded workbench is a separate Vite build. Count its entire static graph.
+const STUDY_BUDGETS = {
+  entryJsRaw: 450 * KB,
+  entryJsGzip: 155 * KB,
+  entryCssRaw: 156 * KB,
+  entryCssGzip: 32 * KB,
+}
+
 export const DEFAULT_BUDGETS = {
   entryJsRaw: 250 * KB,
   entryJsGzip: 85 * KB,
@@ -25,7 +33,6 @@ function sumFiles(paths) {
   let raw = 0
   let gzip = 0
   for (const filePath of paths) {
-    if (!fs.existsSync(filePath)) continue
     const buf = fs.readFileSync(filePath)
     raw += buf.length
     gzip += zlib.gzipSync(buf).length
@@ -78,8 +85,35 @@ export function measureDistBundle(distDir) {
   }
 }
 
+export function evaluateStudyBudget(studyDir) {
+  const manifest = JSON.parse(fs.readFileSync(path.join(studyDir, '.vite/manifest.json'), 'utf8'))
+  const visited = new Set()
+  const scripts = new Set()
+  const styles = new Set()
+  function visit(key) {
+    if (visited.has(key)) return
+    const chunk = manifest[key]
+    if (!chunk?.file) throw new Error(`Missing study manifest entry: ${key}`)
+    visited.add(key)
+    scripts.add(path.join(studyDir, chunk.file))
+    for (const file of chunk.css || []) styles.add(path.join(studyDir, file))
+    // dynamicImports belong to the first use of a feature, not the initial render.
+    for (const dependency of chunk.imports || []) visit(dependency)
+  }
+  visit('index.html')
+  if (!styles.size) throw new Error('Missing study entry CSS')
+  const js = sumFiles(scripts)
+  const css = sumFiles(styles)
+  return evaluate({
+    entryJsRaw: js.raw, entryJsGzip: js.gzip, entryCssRaw: css.raw, entryCssGzip: css.gzip,
+  }, STUDY_BUDGETS)
+}
+
 export function evaluateBundleBudget(distDir, budgets = DEFAULT_BUDGETS) {
-  const metrics = measureDistBundle(distDir)
+  return evaluate(measureDistBundle(distDir), budgets)
+}
+
+function evaluate(metrics, budgets) {
   const checks = [
     { key: 'entryJsRaw', label: 'Entry JS (raw)', actual: metrics.entryJsRaw, limit: budgets.entryJsRaw },
     { key: 'entryJsGzip', label: 'Entry JS (gzip)', actual: metrics.entryJsGzip, limit: budgets.entryJsGzip },
@@ -91,18 +125,22 @@ export function evaluateBundleBudget(distDir, budgets = DEFAULT_BUDGETS) {
       actual: metrics.maxFontWoff2,
       limit: budgets.maxFontWoff2,
     },
-  ].map((row) => ({ ...row, ok: row.actual <= row.limit }))
+  ].filter((row) => row.limit !== undefined).map((row) => ({ ...row, ok: row.actual <= row.limit }))
 
   return { ok: checks.every((c) => c.ok), metrics, checks }
 }
 
-const fmtKb = (bytes) => `${(bytes / KB).toFixed(2)} kB`
+const fmtKb = (bytes) => `${(bytes / KB).toFixed(2)} KiB`
 
 function main() {
   const rootDir = path.resolve(path.dirname(fileURLToPath(import.meta.url)), '..')
   const distDir = process.argv[2] ? path.resolve(process.argv[2]) : path.join(rootDir, 'dist')
-  const result = evaluateBundleBudget(distDir)
+  printReport(distDir, evaluateBundleBudget(distDir))
+  const studyDir = path.join(distDir, 'study')
+  printReport(studyDir, evaluateStudyBudget(studyDir))
+}
 
+function printReport(distDir, result) {
   console.log(`Bundle budget report (${distDir}):`)
   for (const row of result.checks) {
     const status = row.ok ? 'PASS' : 'FAIL'

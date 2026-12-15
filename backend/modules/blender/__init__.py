@@ -2,15 +2,16 @@
 
 Only on this computer: the add-on listens on 127.0.0.1:9877 and the app talks to it here, one JSON line
 each way. The web demo never offers it (another person's Blender isn't on our server). Used to build a
-抄作业 graph in Blender directly (run the script from modules/recipe_script.py) and to read the person's
+抄作业 graph in Blender directly (run the script from modules/blender/recipe_script.py) and to read the person's
 tree back and compare it with the graph (check.py: 对答案).
 """
 from __future__ import annotations
 
 import asyncio
 import json
-import os
 from pathlib import Path
+
+from modules.config.settings import DEFAULT_BLENDER_BRIDGE_PORT, settings
 
 ADDON = Path(__file__).with_name("zhenxun_bridge.py")
 HOST = "127.0.0.1"
@@ -20,9 +21,10 @@ LINE_LIMIT = 16 * 1024 * 1024  # a preview picture comes back in one line
 
 def port() -> int:
     try:
-        return int(os.environ.get("BLENDER_BRIDGE_PORT", "9877"))
+        value = int(settings().get("BLENDER_BRIDGE_PORT", ""))
     except ValueError:
-        return 9877
+        return DEFAULT_BLENDER_BRIDGE_PORT
+    return value if 1 <= value <= 65535 else DEFAULT_BLENDER_BRIDGE_PORT
 
 
 class BridgeError(RuntimeError):

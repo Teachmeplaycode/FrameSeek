@@ -86,7 +86,7 @@ def main():
                 assert job['screentext']['status'] == 'disabled'
                 job_id = job.get('job_id') or job.get('id')
                 assert job_id, 'upload did not return an ID'
-                from modules.cv_compat import imread
+                from modules.media.cv_compat import imread
 
                 frames = tmp / '中文 数据目录' / 'jobs' / job_id
                 deadline = time.monotonic() + 45

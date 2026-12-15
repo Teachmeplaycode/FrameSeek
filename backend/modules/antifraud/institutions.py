@@ -13,7 +13,7 @@ from pathlib import Path
 from urllib.parse import urlsplit
 
 from modules.agent import web
-from modules.settings import settings
+from modules.config.settings import settings
 
 SUFFIX = r'(?:股份有限公司|有限责任公司|有限公司|证券公司|保险公司|基金管理公司|投资公司|银行|基金会|医院|研究院|研究所|大学|集团)'
 NAME = re.compile(rf'[\u4e00-\u9fffA-Za-z·]{{2,36}}{SUFFIX}')
