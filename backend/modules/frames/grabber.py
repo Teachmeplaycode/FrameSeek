@@ -9,7 +9,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
-from ..concurrency import ffmpeg_threads
+from modules.runtime.concurrency import ffmpeg_threads
 from ..video_source import Stream
 
 FRAME_WIDTH = 640
@@ -57,7 +57,7 @@ async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float 
         "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2",
         "-threads", threads, "-q:v", "2" if width > PAUSE_WIDTH else "4", str(tmp),
     ]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     try:
         proc = await asyncio.create_subprocess_exec(
@@ -104,7 +104,7 @@ async def grab_batch(stream: Stream, items: list[tuple[float, Path]], *,
         for idx, tmp in enumerate(tmps):
             args += ["-map", f"{idx}:v:0", "-frames:v", "1", "-an", "-vf", vf,
                      "-threads:v", "1", "-q:v", qv, str(tmp)]
-        from ..subproc import no_window_kwargs
+        from modules.runtime.subproc import no_window_kwargs
 
         try:
             proc = await asyncio.create_subprocess_exec(

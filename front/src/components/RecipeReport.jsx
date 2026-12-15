@@ -3,7 +3,7 @@ import { fmtClock } from '../lib/format'
 import { asText } from '../recipe/graph'
 import { fetchRecipeScript } from '../api/client'
 
-// 抄作业 in the answer (backend modules/recipe.py): what was found, tree by tree, and the way to the
+// 抄作业 in the answer (backend modules/blender/recipe.py): what was found, tree by tree, and the way to the
 // full node canvas (#/recipe/<jobId>, recipe/RecipeCanvas.jsx), where every node is drawn the way
 // Blender draws it and can be moved; versions and moments to check stay here, next to the answer.
 export default function RecipeReport({ report, onSeek = null }) {

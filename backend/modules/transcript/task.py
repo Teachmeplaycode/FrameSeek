@@ -144,7 +144,7 @@ async def run_transcript(job: FrameJob, *, read: ReadAudio = read_audio, transcr
                 else:
                     state.segments = await transcribe(wav)
             if ctx is not None and state.segments:
-                from ..context_terms import correct_segments
+                from modules.tutorials.context_terms import correct_segments
 
                 ctx.apply_event("transcript_done", state.segments)
                 correct_segments(state.segments, ctx)

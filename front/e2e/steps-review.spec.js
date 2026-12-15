@@ -1,4 +1,4 @@
-// The step cards' self-check (backend modules/steps_review.py): asked from the steps tab, it lists what
+// The step cards' self-check (backend modules/tutorials/steps_review.py): asked from the steps tab, it lists what
 // the cards leave out, each with the second to look at.
 import { test, expect } from '@playwright/test'
 import { MockApi, openBench } from './mock-api.js'
@@ -16,7 +16,7 @@ test('steps review: done by itself after the cards, each issue jumping to its se
   const tab = page.locator('.steps-tab')
   await expect(tab.locator('.step-card')).toHaveCount(2)
 
-  // checked by itself right after the cards (backend modules/steps_pipeline.py)
+  // checked by itself right after the cards (backend modules/tutorials/steps_pipeline.py)
   const review = tab.locator('.steps-review')
   await expect(review.locator('.steps-review__bar')).toContainText('可能漏了 1 步 · 1 处缺参数')
   await expect(review.locator('li')).toHaveCount(2)

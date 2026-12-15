@@ -7,7 +7,7 @@ from importlib.util import find_spec
 from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
-from .. import visitors
+from modules.accounts import visitors
 from ..llm import LLMError, Usage, exact
 from ..llm.vision import VisionRouter
 

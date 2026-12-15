@@ -6,14 +6,14 @@ import Working from '../Working'
 import StepsReview from './StepsReview'
 import MoreMenu from '../MoreMenu'
 
-// Step cards (backend modules/steps.py): for a tutorial what it has you do, for any other video how its
+// Step cards (backend modules/tutorials/steps.py): for a tutorial what it has you do, for any other video how its
 // content moves on (kind 'content'), in order, each at its second with the frame from that moment. A
 // card's time jumps the timeline there; 「卡在这步」 (「问这一步」) starts a question about that step;
 // 导入笔记 hands the cards to the notes tab as material for a note. 读评论区 matches the comments and danmaku to
-// the steps (backend modules/stuck.py): a card then says how many viewers got stuck there and what fixed it.
+// the steps (backend modules/tutorials/stuck.py): a card then says how many viewers got stuck there and what fixed it.
 const KIND = { stuck: '卡住', fix: '办法', version: '版本' }
 
-// A step's picture, with its control boxed when the backend found it (modules/step_marks.py: step.mark,
+// A step's picture, with its control boxed when the backend found it (modules/tutorials/step_marks.py: step.mark,
 // normalized to the picture it was found on — the step's own shot or, on: 'frame', its keyframe). A marked
 // picture is shown whole (contain, not the cards' cover crop, which would cut off a ribbon or menu bar at
 // the top of a 4:3 recording); the box is placed in the rectangle the picture fills, measured on load.
@@ -66,7 +66,7 @@ function Viewers({ group, onSeek }) {
     </ul>
   )
 }
-// The automatic run (backend modules/steps_pipeline.py): waiting for the video to be read, cards, check.
+// The automatic run (backend modules/tutorials/steps_pipeline.py): waiting for the video to be read, cards, check.
 const RUNNING = new Set(['queued', 'steps', 'review'])
 const PHASES = [['queued', '等视频解析完'], ['steps', '整理步骤、框控件'], ['review', '检查漏步和缺参数']]
 const READING = { frames: '抽帧', transcript: '语音转写', screentext: '画面文字' }

@@ -246,7 +246,7 @@ jobs:
           Push-Location backend
           .venv/Scripts/python.exe -c "import faster_whisper, rapidocr_onnxruntime, cv2; print('Windows ASR/OCR/native imports OK')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .venv/Scripts/python.exe -m pytest -q -ra tests/test_settings_api.py tests/test_settings_acceptance.py tests/test_accounts.py tests/test_launcher.py tests/test_transcript.py tests/test_zoom_attachment_order.py tests/test_prelook_attachment_edges.py tests/test_bank_offline.py tests/test_mcp_stdio.py::test_real_stdio_negotiation_and_only_read_only_tool
+          .venv/Scripts/python.exe -m pytest -q -ra tests/server/test_settings_api.py tests/server/test_settings_acceptance.py tests/accounts/test_accounts.py tests/deployment/test_launcher.py tests/recognition/test_transcript.py tests/agent/test_zoom_attachment_order.py tests/agent/test_prelook_attachment_edges.py tests/study/test_bank_offline.py tests/runtime/test_mcp_stdio.py::test_real_stdio_negotiation_and_only_read_only_tool
           exit $LASTEXITCODE
       - name: Start real local services and upload a Unicode-path video
         run: |

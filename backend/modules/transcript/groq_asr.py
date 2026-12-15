@@ -7,7 +7,7 @@ from pathlib import Path
 
 import httpx
 
-from .. import spend
+from modules.accounts import spend
 from .cloud import Chunk, CloudASRError, recognize_wav
 
 BASE_URL = "https://api.groq.com"

@@ -26,8 +26,8 @@ from collections.abc import AsyncIterator, Awaitable, Callable
 from dataclasses import dataclass, field
 
 from modules.llm import LLMError, Usage, assistant_message, tool_message
-from modules.llm_protocol import configured_vision_mode
-from modules.settings import settings
+from modules.config.llm_protocol import configured_vision_mode
+from modules.config.settings import settings
 
 from . import web
 
@@ -59,7 +59,7 @@ def installed() -> bool:
 
 def mainland() -> dict:
     """Context options sending a page out through CN_PROXY (QR logins to mainland platforms)."""
-    from modules.settings import cn_proxy
+    from modules.config.settings import cn_proxy
 
     proxy = cn_proxy()
     return {"proxy": {"server": proxy}} if proxy else {}

@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
 
-// Looking back at a cited moment (backend modules/playback): the original when it can be played,
+// Looking back at a cited moment (backend modules/media/playback): the original when it can be played,
 // the cached frames when it can't, and no link at all when there is nothing to show.
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
 

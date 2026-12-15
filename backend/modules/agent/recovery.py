@@ -11,7 +11,7 @@ from uuid import UUID
 
 from fastapi import HTTPException
 
-from modules import log
+from modules.runtime import log
 
 
 REPLAY_TTL = 15 * 60
