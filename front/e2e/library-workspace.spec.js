@@ -4,10 +4,11 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createRequire } from 'node:module'
 import { MockApi } from './mock-api.js'
+import { verifyReviewPlayback } from './review-playback.js'
 
 const { createLibrary } = createRequire(import.meta.url)('../../desktop/src/library.js')
 
-test('a question sourced from the second selected chapter returns there after grading', async ({ page }, info) => {
+async function gradedNote(page, stem, verify) {
   const errors = []
   page.on('pageerror', err => errors.push(err.message))
   page.on('console', msg => {
@@ -39,9 +40,9 @@ test('a question sourced from the second selected chapter returns there after gr
     await page.route('**/api/study/questions/stream', route => {
       sent = route.request().postDataJSON()
       const quiz = { title: '存储管理练习', sourceFile: '内存管理.md', text: sent.material.text,
-        questions: [{ id: 'q-2', type: 'choice', stem: '段表记录了哪些信息？', answer: 'B',
-          explanation: '每段对应一个基址和一段长度。', materialSection: 1,
-          options: [{ label: 'A', text: '访问顺序' }, { label: 'B', text: '基址和长度' }],
+        questions: [{ id: 'q-2', type: 'choice', stem, answer: 'B',
+          explanation: '请结合原文复习。', materialSection: stem.includes('LRU') ? 0 : 1,
+          options: [{ label: 'A', text: '调入顺序' }, { label: 'B', text: stem.includes('LRU') ? '最近访问顺序' : '基址和长度' }],
           knowledgeIds: [], raw: '', confidence: 1, warnings: [], enabled: true }],
         knowledge: [], importWarnings: [] }
       return route.fulfill({ contentType: 'text/event-stream', body: 'event: result\ndata: ' + JSON.stringify(quiz) + '\n\n' })
@@ -67,8 +68,19 @@ test('a question sourced from the second selected chapter returns there after gr
     await embed.getByRole('button', { name: '开始作答' }).click()
     const quiz = embed.locator('.quiz-page')
     await quiz.getByRole('radio', { name: '交卷判' }).click()
-    await quiz.getByRole('button', { name: /访问顺序/ }).click()
+    await quiz.getByRole('button', { name: /调入顺序/ }).click()
     await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+    await verify({ embed, button, dir, second })
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    expect(errors).toEqual([])
+    console.log('verified', page.url(), await page.title(), page.viewportSize(), stem)
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+}
+
+test('a question sourced from the second selected chapter returns there after grading', async ({ page }, info) => {
+  await gradedNote(page, '段表记录了哪些信息？', async ({ embed, second }) => {
     const back = embed.locator('.result-review').getByRole('button', { name: '回到笔记' })
     await expect(back).toBeVisible()
     await back.scrollIntoViewIfNeeded()
@@ -76,13 +88,8 @@ test('a question sourced from the second selected chapter returns there after gr
     await back.click()
     const source = page.getByRole('textbox', { name: '笔记源码' })
     await expect.poll(() => source.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(second)
-    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
-    expect(errors).toEqual([])
-    console.log('verified', page.url(), await page.title(), page.viewportSize(), 'selected', second)
     await page.screenshot({ path: info.outputPath('second-chapter.png'), animations: 'disabled' })
-  } finally {
-    await rm(base, { recursive: true, force: true })
-  }
+  })
 })
 
 test('two real folders → edit with outline → send one section → protect an external change', async ({ page }, info) => {
@@ -190,4 +197,128 @@ test('two real folders → edit with outline → send one section → protect an
   } finally {
     await rm(base, { recursive: true, force: true })
   }
+})
+
+test('wrong answer → check LRU steps → play, retry and cite without overwriting the note', async ({ page }, info) => {
+  const stem = 'LRU 页面置换，3 个物理块，访问序列为 1,2,3,1,4。淘汰页面时应依据什么顺序？'
+  await gradedNote(page, stem, async ({ embed, dir, button }) => {
+    const requests = []
+    const local = { title: 'LRU 页面置换', source: 'library', video_id: 'job1', seconds: 50,
+      url: '', platform: 'local', evidence_type: 'speech', evidence: '页面命中后移到队尾。', reason: '本地转写命中访问顺序' }
+    const web = { title: 'LRU 与 FIFO 对比', source: 'web', platform: 'bilibili', evidence_type: 'metadata',
+      url: 'https://www.bilibili.com/video/BV1234567890', reason: '依据平台标题，未核实片段', evidence: 'FIFO 调入顺序' }
+    await page.route('**/api/study/recommendations', route => {
+      const req = route.request().postDataJSON()
+      requests.push(req)
+      const fifo = req.attempt.policy === 'fifo'
+      const steps = req.attempt.orders
+      const diagnosis = steps
+        ? { code: fifo ? 'fifo_confusion' : 'missed_refresh', reason: fifo ? '第 4 次访问时 FIFO 与 LRU 不同。' : '第 4 次访问命中后未更新顺序。' }
+        : { code: 'insufficient', reason: '现有记录不足以区分访问顺序和置换策略。' }
+      return route.fulfill({ json: { diagnosis, videos: !steps ? [] : req.allow_web ? [local, web] : [local],
+        web_status: !steps ? 'skipped' : req.allow_web ? 'ok' : 'off' } })
+    })
+    const panel = embed.locator('.result-review .learn')
+    const action = name => panel.getByRole('button', { name, exact: typeof name === 'string' })
+    const snapshot = async file => {
+      await panel.evaluate(el => el.scrollIntoView({ block: 'center' }))
+      await page.screenshot({ path: info.outputPath(file), animations: 'disabled' })
+    }
+    await action(/错因与视频讲解/).click()
+    await expect(panel).toContainText('现有记录不足')
+    expect(requests).toEqual([{ attempt: { topic: 'LRU', capacity: 3, accesses: [1, 2, 3, 1, 4] },
+      allow_web: false, include_library: true }])
+    await expect(panel.getByRole('link')).toHaveCount(0)
+    await panel.getByLabel(/每次访问后的顺序/).fill('1; 1 2; 1 2 3; 1 2 3; 2 3 4')
+    await action('核对过程').click()
+    await expect(panel).toContainText('第 4 次访问命中后未更新顺序')
+    expect(requests[1].attempt.policy).toBeUndefined()
+    await action('核对步骤').click()
+    await panel.getByLabel('我实际使用的策略').selectOption('fifo')
+    await action('核对过程').click()
+    await expect(panel).toContainText('FIFO 与 LRU 不同')
+    expect(requests.every(r => !r.allow_web)).toBe(true)
+    await action('联网找讲解').click()
+    await expect(panel.getByRole('link')).toHaveAttribute('href', web.url)
+    expect(requests.at(-1).allow_web).toBe(true)
+    expect(requests.at(-1).attempt.policy).toBe('fifo')
+    await snapshot('recommendations.png')
+    await verifyReviewPlayback(page, action(/00:50 · LRU/))
+    await expect(panel.getByText('已播放')).toBeVisible()
+    await panel.locator('.clip').first().getByRole('button', { name: '有帮助' }).click()
+    await expect(action('有帮助').first()).toHaveAttribute('aria-pressed', 'true')
+    const stat = () => panel.evaluate(async () => {
+      const read = r => new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error) })
+      const db = await read(indexedDB.open('review-slide-tool'))
+      try { return (await read(db.transaction('reviewStats').objectStore('reviewStats').getAll()))[0] }
+      finally { db.close() }
+    })
+    expect(await stat()).toMatchObject({ attempts: 1, lastScore: 0, followUp: { retries: 0, videos: [{ feedback: 'helpful', playedAt: expect.any(Number) }] } })
+    await action('再练一道变式').click()
+    await action('第 2 页').click()
+    await expect(panel).toContainText('变式答对 1 / 1 道')
+    expect(await stat()).toMatchObject({ attempts: 1, lastScore: 0, followUp: { retries: 1, passed: 1 } })
+    await snapshot('retry.png')
+    const file = path.join(dir, '内存管理.md')
+    const before = await readFile(file, 'utf8')
+    await action('加入笔记').first().click()
+    await expect(page.getByRole('region', { name: '视频引用预览' })).toBeVisible()
+    await button('追加到草稿').click()
+    expect(await readFile(file, 'utf8')).toBe(before)
+    const editor = page.getByRole('textbox', { name: '笔记源码' })
+    await expect.poll(() => editor.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)))
+      .toContain('frameseek://video/job1?ms=50000')
+    await button('保存文件').click()
+    await expect.poll(() => readFile(file, 'utf8')).toContain('frameseek://video/job1?ms=50000')
+    await button('阅读').click()
+    await expect(button('回看 00:50')).toBeVisible()
+    await page.screenshot({ path: info.outputPath('citation.png'), animations: 'disabled' })
+  })
+})
+
+test('variant composer keeps search off, starts from a teaching example and waits for confirmation', async ({ page }, info) => {
+  await gradedNote(page, '银行家算法如何判断系统安全？', async ({ embed, button }) => {
+    const sent = []
+    await page.route('**/api/study/questions/stream', route => {
+      sent.push(route.request().postDataJSON())
+      const quiz = { title: '银行家算法变式', sourceFile: '通用例题', text: sent[0].material.text,
+        questions: [{ id: 'q-3', type: 'short', stem: '进程结束后 Available 如何变化？', answer: '归还 Allocation',
+          explanation: '可用资源数加上已分配量。', options: [], knowledgeIds: [], raw: '', confidence: 1, warnings: [], enabled: true }],
+        knowledge: [], importWarnings: [] }
+      return route.fulfill({ contentType: 'text/event-stream', body: 'event: result\ndata: ' + JSON.stringify(quiz) + '\n\n' })
+    })
+    await page.route('**/api/study/recommendations', route => {
+      const { attempt } = route.request().postDataJSON()
+      return route.fulfill({ json: {
+        diagnosis: attempt.mistake ? { code: attempt.mistake, reason: attempt.evidence } :
+          { code: 'insufficient', reason: '尚缺能定位错误的作答步骤。' },
+        videos: [], web_status: attempt.mistake ? 'off' : 'skipped',
+      } })
+    })
+    const panel = embed.locator('.result-review .learn')
+    const first = page.viewportSize()
+    await page.setViewportSize({ width: 390, height: 844 })
+    await panel.getByRole('button', { name: /错因与视频讲解/ }).click()
+    await panel.getByRole('button', { name: '解题步骤' }).click()
+    await panel.getByRole('button', { name: '联网找讲解' }).click()
+    await expect(panel).toContainText('未启用联网检索')
+    expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+    await panel.evaluate(el => el.scrollIntoView({ block: 'center' }))
+    await page.screenshot({ path: info.outputPath('mobile.png'), animations: 'disabled' })
+    await page.setViewportSize(first)
+    await panel.getByRole('button', { name: '准备变式练习' }).click()
+    await expect(page.getByLabel('练习要求')).toHaveValue(/银行家算法的解题步骤/)
+    await expect(button('联网')).toHaveAttribute('aria-pressed', 'false')
+    expect(sent).toEqual([])
+    await button('发送').click()
+    await expect.poll(() => sent.length).toBe(1)
+    expect(sent[0].question_count).toBe(1)
+    expect(sent[0].material.text).toContain('Allocation')
+    for (const field of ['web', 'topic', 'previous_bank', 'session_id', 'session_ids', 'history']) {
+      expect(sent[0]).not.toHaveProperty(field)
+    }
+    expect(JSON.stringify(sent)).not.toContain('内存管理')
+    await expect(page.getByText('银行家算法变式').first()).toBeVisible()
+    await expect(button('打开题库')).toHaveCount(2)
+  })
 })

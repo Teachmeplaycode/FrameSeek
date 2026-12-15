@@ -15,6 +15,9 @@ import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
 import NoteSourceLink from './NoteSourceLink.vue'
+import ReviewLearning from './ReviewLearning.vue'
+import { buildLearningAttempt } from '../services/learning/trace'
+import { localStudy } from '../services/learning/recommendations'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
@@ -42,6 +45,8 @@ const canRequestAi = computed(() => {
   return canRequestLanguageReview(props.result)
 })
 const tutorOpen = ref(false)
+const learning = computed(() => props.showAnswer && localStudy() && !props.assessmentPending
+  ? buildLearningAttempt(props.result) : null)
 const tutorMessages = ref<TutorMessage[]>([])
 const mergedAssetUrls = computed(() => {
   const visualId = props.result.question.visual?.assetId
@@ -272,6 +277,7 @@ function isExpectedOption(label: string): boolean {
       </ol>
     </section>
     <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" />
+    <ReviewLearning v-if="learning" :key="JSON.stringify(learning)" :question="result.question" :attempt="learning" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">

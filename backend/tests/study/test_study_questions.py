@@ -948,3 +948,18 @@ def test_question_agent_composition_allows_keeping_matching_variant_base_type():
     req_bad = SimpleNamespace(previous_bank=bank, question_count=2, instruction="", question_types=["en_to_zh"])
     with pytest.raises(ValueError, match="不在允许范围"):
         composition(["keep:2", "revise:1"], req_bad)
+
+
+@pytest.mark.parametrize('fixture,extra,expected', [
+    ('setup', {}, 'session-1'),
+    ('setup', {'material': {'text': '另一份资料'}}, None),
+    ('conversation_setup', {}, None),  # selected conversation includes children
+])
+def test_stream_only_marks_a_single_unmixed_video_as_current(request, fixture, extra, expected, monkeypatch):
+    client, model, *_ = request.getfixturevalue(fixture)
+    sequence(monkeypatch, model, [{"tool": "write_questions"}, generated(1)])
+    kind, bank = stream_events(client.post("/api/study/questions/stream", json={
+        "session_id": "session-1", "question_count": 1, **extra,
+    }))[-1]
+    assert kind == 'result'
+    assert bank.get('sourceVideoId') == expected

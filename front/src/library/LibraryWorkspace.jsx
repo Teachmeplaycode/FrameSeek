@@ -1,8 +1,9 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, BookPlus, CodeXml, GitBranch, PanelLeft, RefreshCw, Save } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
 import { resolveSource, sourceRef } from './sources.mjs'
 import LibraryTree from './LibraryTree'
+import ReviewVideoDialog from '../study/ReviewVideoDialog'
 import OutlineView from './outline/OutlineView'
 import '../styles/markdown.css'
 import './library.css'
@@ -14,6 +15,8 @@ const message = error => String(error.message || '无法操作文件').replace(/
 export default function LibraryWorkspace({ active, api, target, onPractice }) {
   const [file, setFile] = useState(null)
   const [draft, setDraft] = useState('')
+  const [citation, setCitation] = useState('')
+  const [moment, setMoment] = useState(null)
   const [mode, setMode] = useState('read')
   const [panel, setPanel] = useState(true)
   const [error, setError] = useState('')
@@ -21,6 +24,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const input = useRef()
+  const [selection, setSelection] = useState(null)
   const pending = useRef(false)
   const markdown = /\.(?:md|markdown|mdx)$/i.test(file?.path)
   const dirty = file && draft !== lf(file.text)
@@ -57,29 +61,58 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     if (!dirty || changed) return
     load(await api.save(file.rootId, file.path, draft, file.revision))
   })
-  const locate = (offset, selectionEnd, text = draft) => {
+  const locate = (offset, selectionEnd) => {
     setMode('edit')
-    requestAnimationFrame(() => {
-      const el = input.current
-      if (!el) return
-      el.focus()
-      const end = selectionEnd ?? text.indexOf('\n', offset)
-      el.setSelectionRange(offset, end === -1 ? draft.length : end)
-      const line = text.slice(0, offset).split('\n').length - 1
-      el.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(el).lineHeight))
-    })
+    setSelection({ offset, selectionEnd })
   }
+
+  // A frame callback can run before React mounts the textarea after an IPC read.
+  // Apply each new request once, against the committed value, never on keystrokes.
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!el || !selection) return
+    const { offset, selectionEnd } = selection
+    const end = selectionEnd ?? el.value.indexOf('\n', offset)
+    el.focus()
+    el.setSelectionRange(offset, end === -1 ? el.value.length : end)
+    const line = el.value.slice(0, offset).split('\n').length - 1
+    el.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(el).lineHeight))
+  }, [selection])
+
+  const appendCitation = () => run(async () => {
+    if (!citation || !file || !markdown || changed) return
+    const latest = await api.readById(file.rootId, file.documentId)
+    if (latest.revision !== file.revision) return setChanged(true)
+    const prefix = draft && !draft.endsWith('\n\n') ? draft + (draft.endsWith('\n') ? '\n' : '\n\n') : draft
+    const text = prefix + citation + '\n'
+    setDraft(text)
+    setCitation('')
+    locate(prefix.length, text.length)
+  })
 
   const handled = useRef(null)
   useEffect(() => {
-    if (!active || !target?.noteRef || busy || handled.current === target.nonce) return
+    if (!active) { setMoment(null); return }
+    if ((!target?.noteRef && !target?.citation) || busy || handled.current === target.nonce) return
     handled.current = target.nonce
+    setCitation(target.citation || '')
+    if (target.citation) {
+      // Never load another file over a live draft, even if the suggested note differs.
+      setPanel(!file || window.innerWidth >= 760)
+      if (!target.noteRef || dirty || changed) return
+    }
     run(async () => {
       const ref = target.noteRef
       const doc = await api.readById(ref.rootId, ref.documentId)
       const result = resolveSource(ref, [doc])
       if (result.status === 'changed') throw new Error('笔记已有新版本，旧题所用段落可能已变化。请从文件树打开新版核对。')
       if (result.status !== 'exact') throw new Error('找不到对应版本，已保留当前笔记。')
+      if (target.citation) {
+        load(doc)
+        setMode('read')
+        if (window.innerWidth < 760) setPanel(false)
+        return
+      }
       const text = lf(doc.text)
       const [start, end] = ref.ranges?.[0] || []
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > text.length) {
@@ -87,7 +120,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       }
       if (!safeToLeave()) return
       load(doc)
-      locate(start, end, text)
+      locate(start, end)
       if (window.innerWidth < 760) setPanel(false)
     })
   }, [target, active, busy])
@@ -163,11 +196,21 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       </div>
       {changed && <div className="lib-notice" role="alert">磁盘上的版本已变化。请先复制要保留的草稿，再重新读入。</div>}
       {error && <div className="lib-notice" role="alert">{error}<button onClick={() => setError('')}>关闭</button></div>}
+      {citation && <section className="lib-citation" aria-label="视频引用预览">
+        <div className="lib-citation__head">
+          <strong>视频引用预览</strong>
+          <button type="button" onClick={() => setCitation('')}>取消</button>
+          <button type="button" className="lib-primary" disabled={!markdown || busy || changed} onClick={appendCitation}>追加到草稿</button>
+        </div>
+        <div>{renderMarkdown(citation, { onVideo: setMoment })}</div>
+        <p>{markdown ? '将追加到「' + file.path + '」末尾，保存后写入原文件。' : '请从文件夹中选择一篇 Markdown 笔记。'}</p>
+      </section>}
+      {moment && active && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)} />}
       {!file ? <div className="lib-empty"><BookOpen size={34} strokeWidth={1.4}/>
         <h2>打开一篇笔记</h2><p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>
       </div> : mode === 'map' && markdown ?
         <OutlineView key={file.documentId} text={draft} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
-        : mode === 'read' && markdown ? <div className="lib-reader"><article>{renderMarkdown(draft)}</article></div>
+        : mode === 'read' && markdown ? <div className="lib-reader"><article>{renderMarkdown(draft, { onVideo: setMoment })}</article></div>
         : <textarea className="lib-source" aria-label="笔记源码" ref={input} spellCheck={false}
           value={draft} readOnly={busy} onChange={e => setDraft(e.target.value)} />}
     </div>
