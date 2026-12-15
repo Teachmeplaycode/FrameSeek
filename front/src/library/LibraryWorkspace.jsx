@@ -1,4 +1,4 @@
-import React, { useEffect, useRef, useState } from 'react'
+import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { BookOpen, BookPlus, CodeXml, GitBranch, PanelLeft, RefreshCw, Save } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
 import { resolveSource, sourceRef } from './sources.mjs'
@@ -24,6 +24,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const input = useRef()
+  const [selection, setSelection] = useState(null)
   const pending = useRef(false)
   const markdown = /\.(?:md|markdown|mdx)$/i.test(file?.path)
   const dirty = file && draft !== lf(file.text)
@@ -60,18 +61,23 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     if (!dirty || changed) return
     load(await api.save(file.rootId, file.path, draft, file.revision))
   })
-  const locate = (offset, selectionEnd, text = draft) => {
+  const locate = (offset, selectionEnd) => {
     setMode('edit')
-    requestAnimationFrame(() => {
-      const el = input.current
-      if (!el) return
-      el.focus()
-      const end = selectionEnd ?? text.indexOf('\n', offset)
-      el.setSelectionRange(offset, end === -1 ? draft.length : end)
-      const line = text.slice(0, offset).split('\n').length - 1
-      el.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(el).lineHeight))
-    })
+    setSelection({ offset, selectionEnd })
   }
+
+  // A frame callback can run before React mounts the textarea after an IPC read.
+  // Apply each new request once, against the committed value, never on keystrokes.
+  useLayoutEffect(() => {
+    const el = input.current
+    if (!el || !selection) return
+    const { offset, selectionEnd } = selection
+    const end = selectionEnd ?? el.value.indexOf('\n', offset)
+    el.focus()
+    el.setSelectionRange(offset, end === -1 ? el.value.length : end)
+    const line = el.value.slice(0, offset).split('\n').length - 1
+    el.scrollTop = Math.max(0, (line - 2) * parseFloat(getComputedStyle(el).lineHeight))
+  }, [selection])
 
   const appendCitation = () => run(async () => {
     if (!citation || !file || !markdown || changed) return
@@ -81,7 +87,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     const text = prefix + citation + '\n'
     setDraft(text)
     setCitation('')
-    locate(prefix.length, text.length, text)
+    locate(prefix.length, text.length)
   })
 
   const handled = useRef(null)
@@ -114,7 +120,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       }
       if (!safeToLeave()) return
       load(doc)
-      locate(start, end, text)
+      locate(start, end)
       if (window.innerWidth < 760) setPanel(false)
     })
   }, [target, active, busy])
