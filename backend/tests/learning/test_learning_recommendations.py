@@ -171,3 +171,43 @@ def test_frame_job_search_uses_real_local_index_and_limits_to_playable_content(t
     assert result["videos"][0]["url"] == BILI
     assert result["videos"][0]["source"] == "current"
     assert not asyncio.run(video_candidates(trace([]), job))
+
+
+def test_suggestions_keeps_real_evidence_over_stale_lru_hit():
+    local = transcript_candidates(
+        "v",
+        "LRU 页面置换",
+        [
+            hit("先更新软件，刷新一下网页", 1),
+            hit("LRU 页面置换算法，命中时移动到队尾", 50),
+        ],
+        current=True,
+    )
+    videos = suggestions(trace(), local=local)["videos"]
+    assert len(videos) == 1
+    assert videos[0]["seconds"] == 50
+    assert "LRU 页面置换算法" in videos[0]["evidence"]
+
+
+def test_suggestions_empty_when_only_noise():
+    local = transcript_candidates(
+        "v",
+        "LRU 页面置换",
+        [hit("先更新软件，刷新一下网页", 1)],
+        current=True,
+    )
+    assert suggestions(trace(), local=local)["videos"] == []
+
+
+@pytest.mark.parametrize("attempt,title,noise,lesson", [
+    (trace(policy="fifo"), "LRU", "对比两个窗口", "FIFO 是先进先出"),
+    (Attempt(topic="银行家算法", mistake="resource_release", evidence="未释放"),
+     "银行家算法", "network 连接与归还书籍", "归还资源并更新 Work"),
+    (Attempt(topic="死锁", mistake="procedure", evidence="步骤错误"),
+     "死锁", "下面看例题步骤", "死锁的必要条件"),
+])
+def test_generic_focus_word_needs_passage_evidence(attempt, title, noise, lesson):
+    clips = transcript_candidates("v", title, [hit(noise, 1), hit(lesson, 7)])
+    assert not suggestions(attempt, local=clips[:1])["videos"]
+    [video] = suggestions(attempt, local=clips)["videos"]
+    assert video["seconds"] == 7
