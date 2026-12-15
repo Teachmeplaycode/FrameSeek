@@ -50,7 +50,8 @@ B
     expect(rows.every(q => !q.stem.includes('正确答案') && !q.stem.includes('解析'))).toBe(true)
   })
 
-  it.each(['第2空:乙 第1空:甲', '第 2 空：乙\n第1空:甲', '第2空:乙；第1空:甲'])('orders named answers by slot for %s', key => {
+  it.each(['第2空:乙 第1空:甲', '第 2 空：乙\n第1空:甲', '第2空:乙；第1空:甲',
+    '第二空：乙 第一空：甲', '第２空：乙；第１空：甲', '第二空乙\n第１空甲'])('orders named answers by slot for %s', key => {
     const [q] = parseQuestions(`填空题\n1、先______再______。\n正确答案：${key}`)
     expect(q.answer).toBe('甲；乙')
     expect(q.blankAnswers).toEqual([['甲'], ['乙']])
@@ -59,7 +60,8 @@ B
   })
 
   it.each(['第1空:甲 第3空:丙', '第2空:乙 第2空:甲', '第0空:甲 第1空:乙', '第1空: 第2空:乙',
-    '第1空:甲 第2空:乙 第3空:丙', '第1空:甲、乙', '第2空:乙'])('blocks malformed or missing slots for %s', key => {
+    '第1空:甲 第2空:乙 第3空:丙', '第1空:甲、乙', '第2空:乙',
+    '第一空：甲 第三空：丙', '第１空：甲；第1空：乙', '第一空：甲 第十一空：乙'])('blocks malformed or missing slots for %s', key => {
     const [q] = parseQuestions(`填空题\n1、先______再______。\n正确答案：${key}`)
     expect(q.raw).toContain(key)
     expect(q.answerNeedsReview).toBe(true)

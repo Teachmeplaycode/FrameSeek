@@ -19,14 +19,23 @@ function splitAliasGroup(part: string): string[] {
   return aliases.length ? aliases : [cleaned]
 }
 
-export const namedBlankKey = /^\s*第\s*\d+\s*空\s*[:：]/
+const slotMarker = /第\s*([\d０-９零〇一二三四五六七八九十百]+)\s*空\s*[:：]?/
+export const namedBlankKey = new RegExp('^\\s*' + slotMarker.source)
+
+function slotIndex(label: string) {
+  if (/^[\d０-９]+$/.test(label)) return Number(label.normalize('NFKC'))
+  const digits = '零一二三四五六七八九'
+  if (label.length === 1 && label !== '十') return digits.indexOf(label)
+  const tens = label.match(/^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/)
+  return tens ? 10 * digits.indexOf(tens[1] || '一') + digits.indexOf(tens[2] || '零') : NaN
+}
 
 /** Word exports can list slots out of order. Never allocate by an untrusted slot number. */
 export function readNamedBlankKeys(answer: string) {
   if (!namedBlankKey.test(answer)) return
-  const marks = [...answer.matchAll(/第\s*(\d+)\s*空\s*[:：]/g)]
+  const marks = [...answer.matchAll(new RegExp(slotMarker.source, 'g'))]
   const entries = marks.map((match, i) => ({
-    slot: Number(match[1]),
+    slot: slotIndex(match[1]),
     value: answer.slice(match.index! + match[0].length, marks[i + 1]?.index).trim().replace(/[；;、,，]+$/, '').trim(),
   })).sort((a, b) => a.slot - b.slot)
   const valid = entries.every(({ slot, value }, i) => slot === i + 1 && value)
