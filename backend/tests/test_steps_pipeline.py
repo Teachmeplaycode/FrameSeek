@@ -4,7 +4,7 @@ import time
 
 from fastapi.testclient import TestClient
 
-from modules import steps, steps_pipeline, steps_review
+from modules.tutorials import steps, steps_pipeline, steps_review
 from modules.screentext.merge import Caption
 from modules.store.sessions import SessionStore
 from tests.test_steps import ANSWER, tutorial

@@ -53,7 +53,7 @@ RISK = {"high": "高", "medium": "中", "low": "低"}
 
 
 def definitions(web: bool = True) -> list[dict]:
-    from modules import recipe
+    from modules.blender import recipe
     return [{"type": "function", "function": {
         "name": s.name, "description": s.description,
         "parameters": {"type": "object", "properties": {}, "required": []}}}
@@ -125,7 +125,7 @@ async def run(name: str, job: FrameJob, llm, *, web: bool = True, papers: bool =
         brief = f"{summary.get('total', 0)} 条说法 · 错误 {summary.get('wrong', 0)} · 部分正确 {summary.get('partial', 0)}"
         yield ("result", science_digest(report), brief, summary.get("total", 0), {"skill": "factcheck", "report": report}, False)
     elif name == "copy_result":
-        from modules import recipe
+        from modules.blender import recipe
 
         async def keyframes_only(t, path, width):
             return False

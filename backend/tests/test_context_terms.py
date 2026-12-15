@@ -10,7 +10,7 @@ from types import SimpleNamespace
 import httpx
 import numpy as np
 
-from modules import steps
+from modules.tutorials import steps
 from modules.context_terms import ContextTerms, correct_segments, extract_deterministic, imported_payload
 from modules.frames import FrameJob
 from modules.store.sessions import SessionStore

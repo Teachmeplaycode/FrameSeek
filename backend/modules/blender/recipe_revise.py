@@ -15,8 +15,9 @@ import json
 import time
 from pathlib import Path
 
-from . import knowledge, recipe, recipe_script
-from . import steps as step_cards
+from modules import knowledge
+from . import recipe, recipe_script
+from modules.tutorials import steps as step_cards
 
 MAX_ROUNDS = 14
 VIEW_MAX = 3

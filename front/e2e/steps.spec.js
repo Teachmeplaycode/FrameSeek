@@ -1,4 +1,4 @@
-// Step cards (backend modules/steps.py): built on request in the workbench, each with its frame and
+// Step cards (backend modules/tutorials/steps.py): built on request in the workbench, each with its frame and
 // time; 「卡在这步」 starts a question about that step.
 import { test, expect } from '@playwright/test'
 import { MockApi, openBench, openMore } from './mock-api.js'
@@ -13,11 +13,11 @@ test('steps: built when the tab opens, a card per step, 卡在这步 fills the q
   await expect(page.locator('.import-activity__source[data-status="done"]')).toBeVisible()
   await openBench(page, '步骤')
   const tab = page.locator('.steps-tab')
-  // opening the tab is enough: no button (backend modules/steps_pipeline.py)
+  // opening the tab is enough: no button (backend modules/tutorials/steps_pipeline.py)
   await expect(tab.locator('.step-card')).toHaveCount(2)
   await expect(tab.locator('.step-card').first()).toContainText('数据验证')
   await expect(tab.locator('.step-card__time').nth(1)).toHaveText('00:40')
-  // the step's control, boxed on its keyframe (step.mark from backend modules/step_marks.py)
+  // the step's control, boxed on its keyframe (step.mark from backend modules/tutorials/step_marks.py)
   const first = tab.locator('.step-card').first()
   await expect(first.locator('.step-card__mark-label')).toHaveText('图上框出：数据验证')
   await expect(first.locator('.step-card__shot img')).toHaveAttribute('src', /\/frames\/1\.jpg$/)

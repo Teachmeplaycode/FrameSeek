@@ -5,7 +5,7 @@ goes wrong easily; the finished graph is what people want. Nothing on screen is 
 read it off one frame (a zoomed-out graph at 480p), so it is pieced together from everything:
 what the author says while adding each node ("加一个噪波纹理，缩放改成 5"), the screen text read
 every second, the step cards, sharper frames read again at the end of the video and at each step,
-and what viewers wrote about other versions (modules/stuck.py). The model returns the graph as
+and what viewers wrote about other versions (modules/tutorials/stuck.py). The model returns the graph as
 JSON; links must join nodes that exist, and whatever it could not see clearly is listed with the
 second to look at, never filled in.
 """
@@ -19,9 +19,9 @@ from difflib import SequenceMatcher
 from collections.abc import AsyncIterator
 from pathlib import Path
 
-from . import knowledge
-from . import steps as step_cards
-from . import stuck
+from modules import knowledge
+from modules.tutorials import steps as step_cards
+from modules.tutorials import stuck
 
 FILE = "recipe.json"
 SHARP_WIDTH = 1600   # frames read again for this, wider than the 640 px keyframes
@@ -830,7 +830,7 @@ async def run(job, llm, grab, viewers=None) -> AsyncIterator[dict | tuple]:
 def enabled() -> bool:
     """抄作业 (the graph, its script, Blender, AI 修改) is off unless RECIPE_ENABLED=1: copying a whole graph
     off a video isn't reliable enough yet (2026-10-25); step cards are the main feature. The code stays."""
-    from .settings import settings
+    from modules.settings import settings
     return settings().get("RECIPE_ENABLED") == "1"
 
 

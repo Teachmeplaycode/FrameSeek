@@ -1,7 +1,7 @@
 """Tutorials side by side: rows of the same operation, each cell a real step of that video."""
 from fastapi.testclient import TestClient
 
-from modules import compare, steps
+from modules.tutorials import compare, steps
 from tests.test_replay import job_for
 
 A = [{"n": 1, "time": 0.0, "action": "输入=VLOOKUP(", "frame": 0}, {"n": 2, "time": 122.0, "action": "按F4", "frame": 1}]

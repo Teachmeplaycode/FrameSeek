@@ -1,7 +1,7 @@
 """抄作业: a node tutorial's finished graph, kept to what holds together."""
 import json
 
-from modules import recipe
+from modules.blender import recipe
 
 
 GRAPH = {"software": "Blender", "version": "4.1", "goal": "噪波场",

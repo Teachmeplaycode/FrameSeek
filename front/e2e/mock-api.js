@@ -577,15 +577,15 @@ export class MockApi {
     m = path.match(/^\/api\/link-jobs\/(\w+)\/attachments\/\w+\.jpg$/)
     if (m) return route.fulfill({ status: 200, contentType: 'image/jpeg', body: FRAME })
     m = path.match(/^\/api\/link-jobs\/(\w+)\/complete$/)
-    if (m) return json({ completion: this.completion ?? '' }) // the grey Tab completion (backend modules/complete.py)
+    if (m) return json({ completion: this.completion ?? '' }) // the grey Tab completion (backend modules/composer/complete.py)
     m = path.match(/^\/api\/link-jobs\/(\w+)\/suggestions$/)
-    if (m) return json(this.suggestions) // backend modules/suggest.py; tests set questions to see them
+    if (m) return json(this.suggestions) // backend modules/composer/suggest.py; tests set questions to see them
     m = path.match(/^\/api\/link-jobs\/(\w+)\/cuts$/)
     if (m) return json({ status: 'done', cuts: this.cuts, message: '' })
     const buildSteps = () => {
       this.steps = [
         { n: 1, time: 12, action: '点「数据」选项卡里的「数据验证」', detail: '', frame: 1,
-          mark: { label: '数据验证', on: 'frame', x: 0.5, y: 0.1, w: 0.25, h: 0.1 } }, // backend modules/step_marks.py
+          mark: { label: '数据验证', on: 'frame', x: 0.5, y: 0.1, w: 0.25, h: 0.1 } }, // backend modules/tutorials/step_marks.py
         { n: 2, time: 40.5, action: '把「允许」改成「序列」', detail: '来源选 A1:D1', frame: 3 },
       ]
     }
@@ -597,7 +597,7 @@ export class MockApi {
     }
     const stepsRecord = () => (this.steps ? { status: 'done', kind: 'operation', steps: this.steps, message: `${this.steps.length} 步` } : { status: 'none', steps: [], message: '' })
     m = path.match(/^\/api\/link-jobs\/(\w+)\/steps\/auto$/)
-    if (m) { // backend modules/steps_pipeline.py: tests set autoQueue (answers that still wait for the video)
+    if (m) { // backend modules/tutorials/steps_pipeline.py: tests set autoQueue (answers that still wait for the video)
       if (req.method() === 'POST') this.autoAsked = (this.autoAsked || 0) + 1
       let run
       if (!this.autoAsked) {
@@ -615,7 +615,7 @@ export class MockApi {
       return json({ run, steps: stepsRecord(), review: this.review || { status: 'none', issues: [], message: '' } })
     }
     m = path.match(/^\/api\/link-jobs\/(\w+)\/steps\/review$/)
-    if (m) { // backend modules/steps_review.py
+    if (m) { // backend modules/tutorials/steps_review.py
       if (req.method() === 'POST') {
         this.reviewAsked = (this.reviewAsked || 0) + 1
         buildReview()
@@ -654,7 +654,7 @@ export class MockApi {
       const job = this.sourceJobs.get(m[1])?.snapshot || this.sessions.find((s) => s.summary.id === m[1])?.detail
       if (job) return json({ ...job, screentext: { status: 'done', message: '', count: 3 } })
     }
-    if (path === '/api/compare/check' && req.method() === 'POST') { // backend modules/compare_check.py
+    if (path === '/api/compare/check' && req.method() === 'POST') { // backend modules/tutorials/compare_check.py
       const urls = JSON.parse(req.postData() || '{}').urls || []
       this.checked = [...(this.checked || []), urls]
       const render = urls.some((u) => /render|BV1TEST00009/.test(u)) // a rendering tutorial among modelling ones

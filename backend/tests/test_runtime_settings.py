@@ -7,7 +7,8 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import blender, recipe_revise, settings, spend
+from modules import blender, settings, spend
+from modules.blender import recipe_revise
 from modules.agent import run
 from modules.factcheck import extract
 from modules.transcript import asr, paraformer

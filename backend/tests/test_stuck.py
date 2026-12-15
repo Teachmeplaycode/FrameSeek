@@ -3,7 +3,7 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from modules import steps, stuck
+from modules.tutorials import steps, stuck
 from modules.video_source.base import Comment, CommentPage, Danmaku
 from tests.test_replay import job_for
 

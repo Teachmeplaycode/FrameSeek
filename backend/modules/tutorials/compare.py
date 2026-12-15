@@ -1,7 +1,7 @@
 """Several tutorials of the same task side by side (2–5: the 对照 tab, or several links pasted on the homepage): one row per operation, each video's step for it.
 
 Three VLOOKUP tutorials: which step is where in each, who explains absolute references and who skips
-them, which one fits WPS. Built from each video's step cards (modules/steps.py) with one model call
+them, which one fits WPS. Built from each video's step cards (modules/tutorials/steps.py) with one model call
 that aligns them; the step numbers it gives are checked against the cards, so every cell in the table
 is a real step with its time and frame. Cached per set of videos in DATA_ROOT/compare/.
 """

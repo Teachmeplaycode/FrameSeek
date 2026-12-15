@@ -1,6 +1,6 @@
 """抄作业 as a Blender script: paste it into Blender's Scripting tab and run, and the node tree is built.
 
-From a graph normalized against the catalog (modules/recipe.py, modules/knowledge): every node with a
+From a graph normalized against the catalog (modules/blender/recipe.py, modules/knowledge): every node with a
 catalog id is created by its type, set to its operation (循环 → WRAP), its changed settings written by
 the socket's English name (vectors as X / Y / Z, ° turned to radians, m dropped), linked socket to socket,
 zones paired. What the script can't do it says in a comment instead of guessing: a node Blender 5.0
@@ -14,7 +14,7 @@ import json
 import math
 import re
 
-from . import knowledge
+from modules import knowledge
 
 GAP_X, GAP_Y = 300, 220
 # Math's second and third Value carry the operation's own labels in the editor (Wrap: 最大值 / 最小值).

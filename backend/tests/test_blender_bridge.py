@@ -6,7 +6,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from modules import recipe
+from modules.blender import recipe
 from modules.blender import check
 from tests.test_replay import job_for
 

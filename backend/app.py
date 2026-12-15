@@ -24,7 +24,9 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from modules import accounts, archive, backup, blender, concurrency, environment, readiness, clip, compare, compare_check, log, members, playback, recipe, recipe_revise, recipe_script, spend, steps, steps_pipeline, steps_review, stuck, visitors
+from modules import accounts, archive, backup, blender, concurrency, environment, readiness, clip, log, members, playback, spend, visitors
+from modules.blender import recipe, recipe_revise, recipe_script
+from modules.tutorials import compare, compare_check, steps, steps_pipeline, steps_review, stuck
 from modules.blender import check as blender_check
 from modules.chapters.router import ChapterService
 from modules.study.chat_quiz import quiz_path, run_chat_quiz
@@ -32,8 +34,8 @@ from modules.study.model_settings import model_options, resolve_model
 from modules.study.recall_mount import recall_app
 from modules.study.public import PublicStudy
 from modules.study.router import create_router as create_study_router
-from modules.suggest import SuggestService
-from modules.complete import CompleteService
+from modules.composer.suggest import SuggestService
+from modules.composer.complete import CompleteService
 from modules.notes.router import NotesService
 from modules.agent import browser, locate, run_agent, web as agent_web
 from modules.agent.commands import CommandKey, compose_question
@@ -57,10 +59,10 @@ from modules.llm import probe as llm_probe
 from modules.screentext import DISABLED_MESSAGE, ScreenText, run_screentext
 from modules.screentext.hybrid import ClientOCRService
 from modules.factcheck.api import create_router as create_factcheck_router
-from modules.account_routes import CookieBody, create_router as create_account_router
-from modules.import_routes import ATTACH_ID, ATTACH_MAX, LinkRequest, create_router as create_import_router
-from modules.settings_routes import create_router as create_settings_router
-from modules.session_routes import create_router as create_session_router
+from modules.routes.account_routes import CookieBody, create_router as create_account_router
+from modules.routes.import_routes import ATTACH_ID, ATTACH_MAX, LinkRequest, create_router as create_import_router
+from modules.routes.settings_routes import create_router as create_settings_router
+from modules.routes.session_routes import create_router as create_session_router
 from modules.transcript import Transcript, run_transcript
 from modules.antifraud.router import create_router as antifraud_router
 from modules.video_source import ResolveError, ResolvedVideo, Stream, default_registry
@@ -608,7 +610,7 @@ def last_question(job_id: str) -> str:
 
 
 def suggested(job) -> list[str]:
-    from modules.suggest import load as load_suggestions
+    from modules.composer.suggest import load as load_suggestions
 
     return [q["question"] for q in (load_suggestions(job.root) or {}).get("questions") or []]
 
@@ -666,7 +668,7 @@ steps_building: set[str] = set()
 
 @app.get("/api/link-jobs/{job_id}/steps")
 async def job_steps(job_id: str):
-    """The tutorial's step cards, once built (modules/steps.py); {status: 'none'} before."""
+    """The tutorial's step cards, once built (modules/tutorials/steps.py); {status: 'none'} before."""
     job = get_job(job_id)
     if job.id in steps_building:
         return {"status": "running", "steps": [], "message": ""}
@@ -675,7 +677,7 @@ async def job_steps(job_id: str):
 
 @app.get("/api/link-jobs/{job_id}/steps/{n}.jpg")
 async def step_shot(job_id: str, n: int):
-    """A step's own picture, read wider than the keyframes when the cards were made (modules/steps.py)."""
+    """A step's own picture, read wider than the keyframes when the cards were made (modules/tutorials/steps.py)."""
     path = steps.shot_path(get_job(job_id).root, n)
     if not path.is_file():
         raise HTTPException(404, "这一步没有单独的截图")
@@ -715,7 +717,7 @@ reviewing: set[str] = set()
 
 @app.get("/api/link-jobs/{job_id}/steps/review")
 async def job_steps_review(job_id: str):
-    """The step cards' self-check (modules/steps_review.py); 'stale' once the cards were made again."""
+    """The step cards' self-check (modules/tutorials/steps_review.py); 'stale' once the cards were made again."""
     job = get_job(job_id)
     if job.id in reviewing:
         return {"status": "running", "issues": [], "message": ""}
@@ -770,7 +772,7 @@ def auto_state(job: FrameJob) -> dict:
 
 @app.get("/api/link-jobs/{job_id}/steps/auto")
 async def job_steps_auto(job_id: str):
-    """Where the automatic step cards are (modules/steps_pipeline.py), with the cards and check so far."""
+    """Where the automatic step cards are (modules/tutorials/steps_pipeline.py), with the cards and check so far."""
     return auto_state(get_job(job_id))
 
 
@@ -829,7 +831,7 @@ stuck_building: set[str] = set()
 
 @app.get("/api/link-jobs/{job_id}/step-comments")
 async def job_step_comments(job_id: str):
-    """Comments and danmaku matched to the step cards (modules/stuck.py); {status: 'none'} before."""
+    """Comments and danmaku matched to the step cards (modules/tutorials/stuck.py); {status: 'none'} before."""
     job = get_job(job_id)
     if job.id in stuck_building:
         return {"status": "running", "groups": [], "message": ""}
@@ -897,7 +899,7 @@ class CompareCheckRequest(BaseModel):
 @app.post("/api/compare/check")
 async def check_compare(body: CompareCheckRequest):
     """Before importing tutorials to compare: each link's title, and whether they teach the same task
-    (modules/compare_check.py). Imports nothing and counts nothing; a link that won't resolve says why."""
+    (modules/tutorials/compare_check.py). Imports nothing and counts nothing; a link that won't resolve says why."""
     urls = list(dict.fromkeys(u.strip() for u in body.urls if u.strip()))[:compare.MAX_VIDEOS]
     if visitors.enabled():
         member_service.require("imports")
@@ -941,7 +943,7 @@ def compare_ids(ids: list[str]) -> list[str]:
 
 @app.get("/api/compare")
 async def get_compare(ids: str):
-    """A comparison built before for these videos (modules/compare.py); {status: 'none'} before."""
+    """A comparison built before for these videos (modules/tutorials/compare.py); {status: 'none'} before."""
     wanted = compare_ids(ids.split(","))
     for i in wanted:
         get_job(i)
@@ -1021,7 +1023,7 @@ class RecipeLayout(BaseModel):
 
 @app.get("/api/link-jobs/{job_id}/recipe")
 async def job_recipe(job_id: str):
-    """The 抄作业 node graph once the skill has run (modules/recipe.py), with the layout saved on the canvas."""
+    """The 抄作业 node graph once the skill has run (modules/blender/recipe.py), with the layout saved on the canvas."""
     job = get_job(job_id)
     found = recipe.load(job.root)
     if found is None:
@@ -1031,7 +1033,7 @@ async def job_recipe(job_id: str):
 
 @app.get("/api/link-jobs/{job_id}/recipe/script")
 async def recipe_blender_script(job_id: str):
-    """The 抄作业 graph as a Blender Python script that builds it (modules/recipe_script.py)."""
+    """The 抄作业 graph as a Blender Python script that builds it (modules/blender/recipe_script.py)."""
     job = get_job(job_id)
     found = recipe.load(job.root)
     if found is None:
@@ -1135,7 +1137,7 @@ async def blender_try(tree: dict) -> tuple[str, str]:
 
 @app.post("/api/link-jobs/{job_id}/recipe/revise")
 async def recipe_revise_route(job_id: str, body: RecipeRevision):
-    """AI 修改: the model fixes the 抄作业 graph round after round (modules/recipe_revise.py); with the person's
+    """AI 修改: the model fixes the 抄作业 graph round after round (modules/blender/recipe_revise.py); with the person's
     Blender connected (local app) it builds each try there. Counts as a question."""
     job = own_job(job_id)
     found = recipe.load(job.root)
