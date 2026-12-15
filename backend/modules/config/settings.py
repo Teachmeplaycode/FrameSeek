@@ -7,12 +7,13 @@ import threading
 from contextvars import ContextVar
 from pathlib import Path
 
-from .llm_protocol import PRESETS, preset_model
+from modules import BACKEND_DIR
+from modules.config.llm_protocol import PRESETS, preset_model
 
 _CONFIG_DIR = (
     Path(os.environ["GONGJING_CONFIG_DIR"])
     if os.environ.get("GONGJING_CONFIG_DIR")
-    else Path(__file__).resolve().parents[1]
+    else BACKEND_DIR
 )
 ENV_FILE = _CONFIG_DIR / ".env"
 # Logins saved from the UI (modules/accounts). A separate file, because dev.sh restarts the backend
@@ -44,8 +45,8 @@ def read_env_file(path: Path) -> dict[str, str]:
 
 # The web demo sets these per request (app.py): `overlay` holds the signed-in person's own platform
 # logins and blanks out everyone else's; `vault` is where a new login of theirs is saved instead of
-# .env.accounts (modules/members.py). Unset locally.
-# Preserve ContextVar identities across importlib.reload(modules.settings) so modules holding
+# .env.accounts (modules/accounts/members.py). Unset locally.
+# Preserve ContextVar identities across importlib.reload(modules.config.settings) so modules holding
 # direct references (e.g. modules.accounts, app) never diverge from the active request context.
 overlay: ContextVar[dict | None] = globals().get("overlay") or ContextVar("settings_overlay", default=None)
 vault: ContextVar[object | None] = globals().get("vault") or ContextVar("settings_vault", default=None)
@@ -308,7 +309,7 @@ SETTINGS_GROUPS: list[dict] = [
          "options": [{"value": "on", "label": "开启"}, {"value": "off", "label": "关闭"}],
          "hint": "允许模型调用运动测量、局部计数与颜色/画面校准仪器。"},
         {"name": "EXPERIENCE_FILE", "label": "经验库 JSON 路径", "type": "text", "advanced": True,
-         "hint": "指向由 scripts/experience.py 蒸馏的经验文件；留空不注入经验。"},
+         "hint": "指向由 python -m scripts experience 蒸馏的经验文件；留空不注入经验。"},
         {"name": "EXPERIENCE_SELECT", "label": "经验筛选策略", "type": "select", "default": "top2", "advanced": True,
          "options": [{"value": "top2", "label": "仅注入最相关的 2 类（默认）"}, {"value": "all", "label": "注入全部经验"}]},
         {"name": "CALIBRATION_FILE", "label": "校准参数文件路径", "type": "text", "advanced": True,

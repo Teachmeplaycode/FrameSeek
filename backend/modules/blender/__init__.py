@@ -11,7 +11,7 @@ import asyncio
 import json
 from pathlib import Path
 
-from ..settings import DEFAULT_BLENDER_BRIDGE_PORT, settings
+from modules.config.settings import DEFAULT_BLENDER_BRIDGE_PORT, settings
 
 ADDON = Path(__file__).with_name("zhenxun_bridge.py")
 HOST = "127.0.0.1"

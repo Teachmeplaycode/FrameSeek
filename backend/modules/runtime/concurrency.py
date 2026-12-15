@@ -5,7 +5,7 @@ import asyncio
 from contextlib import asynccontextmanager
 from weakref import WeakKeyDictionary
 
-from .settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 
 
 def ffmpeg_threads() -> int:

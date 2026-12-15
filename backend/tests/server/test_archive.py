@@ -1,5 +1,5 @@
 """Kept uploads move to the bucket (ARCHIVE_DIR) and stay readable through a symlink."""
-from modules import archive
+from modules.store import archive
 
 
 def test_an_upload_moves_to_the_archive_and_reads_the_same(tmp_path, monkeypatch):

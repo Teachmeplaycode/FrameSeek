@@ -12,7 +12,7 @@ Every record has `ts` (unix seconds), `event` and the event's fields. Events:
 - account.login  platform, state
 - error          where, type, message, trace (unhandled exceptions)
 
-`scripts/log_stats.py` summarizes them. Files older than KEEP_DAYS are deleted on startup.
+`scripts/operations/log_stats.py` summarizes them. Files older than KEEP_DAYS are deleted on startup.
 """
 from __future__ import annotations
 

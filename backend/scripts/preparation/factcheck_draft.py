@@ -60,7 +60,7 @@ def seconds(duration: str) -> int:
 
 async def search_bilibili(topic: str) -> dict | None:
     """The most-played video of 1–10 minutes for the topic: {url, title, author, plays, seconds}."""
-    from modules.settings import settings
+    from modules.config.settings import settings
     from modules.video_source.bilibili import BilibiliResolver
     r = BilibiliResolver()
     try:

@@ -7,7 +7,9 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import blender, settings, spend
+from modules import blender
+from modules.config import settings
+from modules.accounts import spend
 from modules.blender import recipe_revise
 from modules.agent import run
 from modules.factcheck import extract
@@ -218,7 +220,7 @@ def test_paraformer_keeps_service_settings_together_for_each_job(layers, tmp_pat
 
 # The deployment owns these settings, including those read lazily by a cached engine.
 PROCESS_ONLY = {
-    "ALCEDO_VERSION": "Optional override for the pinned alcedo release downloaded by modules.alcedo_installer.",
+    "ALCEDO_VERSION": "Optional override for the pinned alcedo release downloaded by modules.runtime.alcedo_installer.",
     "APP_VERSION": "Version stamped by the image build.",
     "ARCHIVE_DIR": "Operator-selected archive mount and readiness path.",
     "BIND_PLATFORMS": "Member binding policy.",
@@ -267,8 +269,8 @@ RECALL_PROCESS_ONLY = {
 }
 DYNAMIC_READS = {
     ("modules/accounts/__init__.py", "key"): "Identifies the source of a platform login.",
-    ("modules/members.py", "f'{prefix}_CLIENT_ID'"): "OAuth client identifier supplied by the operator.",
-    ("modules/members.py", "f'{prefix}_CLIENT_SECRET'"): "OAuth client credential supplied by the operator.",
+    ("modules/accounts/members.py", "f'{prefix}_CLIENT_ID'"): "OAuth client identifier supplied by the operator.",
+    ("modules/accounts/members.py", "f'{prefix}_CLIENT_SECRET'"): "OAuth client credential supplied by the operator.",
 }
 
 

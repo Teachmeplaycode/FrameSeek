@@ -8,7 +8,7 @@ slower. A crop (a rectangle of the picture, in fractions of it) applies to eithe
 the caller's: frame rate, width, speed, dithering, and an optional size cap
 (WeChat won't autoplay a GIF over 1 MB): over the cap, frame rate and width come down step by step.
 Every finished file is kept under its settings, so asking again is instant: in the COS bucket when
-the server has one (ARCHIVE_DIR, modules/archive.py; the job folder keeps a symlink), else in the
+the server has one (ARCHIVE_DIR, modules/store/archive.py; the job folder keeps a symlink), else in the
 job folder — at most KEEP_FILES / KEEP_BYTES per video, the least recently made dropped first.
 """
 from __future__ import annotations
@@ -18,9 +18,10 @@ import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .frames import FrameJob
-from .frames.grabber import input_args
-from . import archive, playback
+from modules.frames import FrameJob
+from modules.frames.grabber import input_args
+from modules.store import archive
+from modules.media import playback
 
 MAX = {"gif": 30.0, "mp4": 60.0}  # seconds a cut may be
 MP4_WIDTH = 1280
@@ -133,7 +134,7 @@ def _gif_args(src: Path, fps: int, width: int, dither: str, out: Path, crop=None
     return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-i", str(src), "-an", "-vf", graph, "-loop", "0", str(out)]
 
 
-from .subproc import no_window_kwargs
+from modules.runtime.subproc import no_window_kwargs
 
 
 async def _run(args: list[str], timeout: float) -> tuple[int, str]:

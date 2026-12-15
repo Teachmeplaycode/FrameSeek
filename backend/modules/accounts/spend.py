@@ -25,7 +25,7 @@ from typing import Callable
 
 from fastapi import HTTPException
 
-from .settings import settings
+from modules.config.settings import settings
 
 BEIJING = timezone(timedelta(hours=8))
 _path: Callable[[], Path] | None = None
@@ -33,7 +33,7 @@ _lock = threading.Lock()
 
 
 def _on() -> bool:
-    from . import visitors  # the public site only
+    from modules.accounts import visitors  # the public site only
     return _path is not None and visitors.enabled()
 
 

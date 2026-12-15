@@ -5,7 +5,7 @@
 """
 from __future__ import annotations
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 
 from dataclasses import dataclass
 from pathlib import Path

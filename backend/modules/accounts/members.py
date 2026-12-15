@@ -42,7 +42,7 @@ from fastapi import APIRouter, HTTPException, Request
 from fastapi.responses import JSONResponse, RedirectResponse
 from pydantic import BaseModel
 
-from modules import spend, visitors
+from modules.accounts import spend, visitors
 from modules.accounts import PLATFORMS as PLATFORM_LOGINS
 
 NAME = re.compile(r"^[\w一-鿿-]{2,20}$")

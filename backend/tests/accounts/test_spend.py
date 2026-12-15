@@ -6,7 +6,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import spend
+from modules.accounts import spend
 from modules.llm.client import ChatClient, LLMConfig, Usage
 from tests.accounts.test_visitors import api  # noqa: F401 (the public-demo fixture)
 

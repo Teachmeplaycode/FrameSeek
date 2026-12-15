@@ -109,7 +109,7 @@ node ../front/scripts/prepare-study.mjs --install-only
 `--json` 可放在命令前或末尾。成功写标准输出，失败写标准错误。退出码 0 表示成功，1 表示工具执行失败、原件不符或任务不支持恢复，2 表示输入或技能声明错误，3 表示服务、依赖、网络权限或模型配置不可用。`doctor` 对可选组件缺失和未配置模型提供建议，核心依赖及服务正常时仍返回 0。
 
 ```sh
-.venv/bin/python -m pytest -q tests/test_frameseek_cli.py tests/test_import_progress.py tests/test_study_cli.py
+.venv/bin/python -m pytest -q tests/runtime/test_frameseek_cli.py tests/study/test_import_progress.py tests/study/test_study_cli.py
 ```
 
 测试在临时数据库中重建一次中断，启动本机 HTTP 服务并用命令行子进程恢复。导入路由、原件校验和任务状态使用真实代码，健康响应和模型回答使用测试数据。
@@ -134,7 +134,7 @@ node ../front/scripts/prepare-study.mjs --install-only
 协议使用 UTF‑8，每行一条 JSON‑RPC 2.0 消息，单条输入上限 64 KiB，串行处理。依次发送 `initialize`、`notifications/initialized`、`tools/list` 和 `tools/call`，也支持 `ping`。关闭输入流退出。支持协商 2025-11-25、2025-06-18、2025-03-26、2024-11-05。每个请求独立获得一次只读工具调用，工具超时 25 秒。客户端可读取 `content[0].text` 的 JSON，2025-06-18 及更新版本还提供 `structuredContent`。找不到文件、无效参数和越界路径会分别返回 `not_found`、`invalid_arguments`、`permission_denied` 并标记 `isError`。未注册工具和无效协议参数通过 JSON‑RPC 错误码 -32602 拒绝。
 
 ```sh
-.venv/bin/python -m pytest -q tests/test_mcp_stdio.py
+.venv/bin/python -m pytest -q tests/runtime/test_mcp_stdio.py
 ```
 
 已用本机子进程和标准输入输出管道验证握手、工具权限、正常和异常调用，并通过审计钩子检查网络连接、数据库访问及配置文件读取。尚未用真实 IDE 客户端、MCP SDK 或桌面安装包联调。

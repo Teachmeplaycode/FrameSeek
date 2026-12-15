@@ -240,7 +240,7 @@ export class MockApi {
     this.routing = null // optional /api/health routing summary for observability tests
     this.frames = 8
     this.cuts = [30, 75] // shot changes the mock reports
-    // How cited moments can be looked at again (backend modules/playback); tests set 'original' to get a player.
+    // How cited moments can be looked at again (backend modules/media/playback); tests set 'original' to get a player.
     this.source = { state: 'cache', label: '缓存证据', message: '平台没有提供可播放的原视频，时间点只能查看抽取的画面和文字' }
     this.replayDelay = 0 // ms before /replay answers
     this.studios = [] // clip studio cards saved with their session (POST /studio)

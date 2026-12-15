@@ -1,7 +1,7 @@
 # 教程术语注入评测（#168）
 
 评测「教程上下文注入」在真实专业软件教程上的效果：从导入信息、画面文字、步骤卡和转写里认出软件
-术语，注入转写提示词与回答提示词，并在转写后做保守校正（`backend/modules/context_terms.py`）。
+术语，注入转写提示词与回答提示词，并在转写后做保守校正（`backend/modules/tutorials/context_terms.py`）。
 本页与 #165 的识别层基线、#121 的专业软件教程集共用同一批视频与标注口径。
 
 > **状态：脚本与口径已就绪，真实数字待补跑。** 下面的基线表在跑出真实数据前保持空白，不填写
@@ -60,7 +60,7 @@ uv run python -m scripts context_terms_eval --urls urls.txt --golden golden.json
 - **术语召回**：真值术语中被校正出的比例；**精确**：校正出的术语中属于真值的比例。漏检与误报
   逐条列在 `context.json`。
 - **注入是否被复述**：转写里若出现整段「术语：A、B、C」式的复述，会被 `asr.clean` 过滤
-  （`backend/tests/test_context_terms.py::test_clean_filters_echoed_injected_terms`）；本页只
+  （`backend/tests/tutorials/test_context_terms.py::test_clean_filters_echoed_injected_terms`）；本页只
   做一次人工抽查，确认过滤后没有残留的注入痕迹。
 - **预算对比**（可选）：术语注入提示词的预算由 `CONTEXT_TERMS_MAX_CHARS`（设置面板「教程术语注入
   预算」，默认 400）控制。用 80 与 400 各跑一轮，看 ASR 术语注入量对识别的影响；校正句数不应

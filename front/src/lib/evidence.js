@@ -1,6 +1,6 @@
 import { createContext, useContext } from 'react'
 
-// How a cited moment can be looked at again (backend modules/playback.py), so every time link says
+// How a cited moment can be looked at again (backend modules/media/playback.py), so every time link says
 // what clicking it does instead of looking the same in all three cases:
 //   original  plays the original video at that moment
 //   cache     shows the sampled frames around it (the original is gone or not playable)

@@ -7,8 +7,8 @@ from pathlib import Path
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from modules import local_config
-from modules.environment import EnvironmentInstaller, create_router
+from modules.config import local_config
+from modules.runtime.environment import EnvironmentInstaller, create_router
 
 
 def test_environment_status_returns_items_and_no_store(monkeypatch):

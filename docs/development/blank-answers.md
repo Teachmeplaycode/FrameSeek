@@ -72,7 +72,7 @@ flowchart TD
 在各子项目已安装依赖的环境，从仓库根目录分别运行。
 
 ```sh
-(cd backend && python -m pytest -q tests/test_study_cli.py tests/test_study_recall_ai_import.py tests/test_study_recall_answer_suggestions.py)
+(cd backend && python -m pytest -q tests/study/test_study_cli.py tests/study/test_study_recall_ai_import.py tests/study/test_study_recall_answer_suggestions.py)
 (cd front/study && npm test -- src/services/questions/questionTypes.spec.ts src/services/parser/questionParser.spec.ts src/services/grading/grader.spec.ts src/stores/review.spec.ts src/services/importers/inspectedQuestionBank.spec.ts)
 (cd front && npm run test:e2e -- e2e/study-workspace.spec.js --workers=2)
 ```

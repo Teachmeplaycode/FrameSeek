@@ -1142,7 +1142,7 @@ def test_scout_timeline_zero_image_future_anchor_and_dedup(tmp_path: Path):
 
 
 def test_revise_summary_sufficiency_probe_and_metrics():
-    from scripts import bench
+    from scripts.motionbench import bench
 
     st = VideoAgentState(video_id="v_suff", video_duration=18.0, cursor_sec=18.0, watched_until_sec=18.0, early_stopped=True)
     st.update_impression("全程先打开面板，随后连续点击三次细分")

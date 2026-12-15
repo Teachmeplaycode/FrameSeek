@@ -25,7 +25,7 @@ def no_stray_env(monkeypatch, tmp_path):
     monkeypatch.delenv("INTENT_LLM_FALLBACK_TIMEOUT", raising=False)
     monkeypatch.setenv("LLM_API_KEY", "test-key")
     monkeypatch.setenv("INTENT_LLM_FALLBACK", "on")
-    from modules import settings
+    from modules.config import settings
     monkeypatch.setattr(settings, "ENV_FILE", tmp_path / "no.env")
     monkeypatch.setattr(settings, "ACCOUNTS_FILE", tmp_path / "no.accounts")
 

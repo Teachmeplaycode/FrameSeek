@@ -15,8 +15,10 @@ from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
 from pydantic import BaseModel, Field
 
-from modules import archive, concurrency, cv_compat as cv_io, log
-from modules.context_terms import imported_payload
+from modules.store import archive
+from modules.runtime import concurrency, log
+from modules.media import cv_compat as cv_io
+from modules.tutorials.context_terms import imported_payload
 from modules.frames import images, sampling
 from modules.screentext import ScreenText
 from modules.transcript import Transcript
@@ -355,7 +357,7 @@ def create_router(
             binding_key = ""
             if job.video.platform == "bilibili":
                 from hashlib import sha256
-                from modules.settings import settings
+                from modules.config.settings import settings
 
                 binding_key = "-" + sha256(settings().get("BILIBILI_COOKIE", "").strip().encode()).hexdigest()[:16]
             target = folder / f"{index}-{round(job.slots[index].time * 1000)}{binding_key}.jpg"

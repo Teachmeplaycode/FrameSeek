@@ -1,10 +1,10 @@
-"""The VG-GUI-Bench subset run (scripts/vg_gui_bench.py): parsing, scoring as upstream, the report."""
+"""The VG-GUI-Bench subset run (scripts/evaluation/vg_gui_bench.py): parsing, scoring as upstream, the report."""
 import json
 
 import httpx
 import pytest
 
-from scripts import vg_gui_bench as vg
+from scripts.evaluation import vg_gui_bench as vg
 
 CLICK = {"action_type_id": 4, "action_type_text": "click", "touch": [0.137, 0.893], "lift": [0.137, 0.893],
          "annot_position": [0.862, 0.079, 0.062, 0.116], "type_text": ""}  # a real one: box is [y, x, h, w]

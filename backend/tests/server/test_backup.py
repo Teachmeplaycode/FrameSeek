@@ -3,7 +3,7 @@ import json
 import os
 import sqlite3
 
-from modules import backup
+from modules.store import backup
 
 
 def test_databases_and_secret_are_copied_consistently(tmp_path):

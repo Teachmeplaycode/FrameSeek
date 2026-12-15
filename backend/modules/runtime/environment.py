@@ -18,10 +18,10 @@ from fastapi import APIRouter, HTTPException
 from fastapi.responses import JSONResponse
 from pydantic import BaseModel
 
-from . import visitors
-from .settings import settings
+from modules import BACKEND_DIR
+from modules.accounts import visitors
+from modules.config.settings import settings
 
-BACKEND_DIR = Path(__file__).resolve().parents[1]
 PROJECT_ROOT = BACKEND_DIR.parent
 
 InstallTarget = Literal["ffmpeg", "study", "playwright", "alcedo", "asr_local", "qwen_asr"]
@@ -64,7 +64,7 @@ def _has_alcedo() -> bool:
     conf = settings()
     if conf.get("ALCEDO_URL", "").strip():
         return True
-    from .video_source.alcedo import find_binary
+    from modules.video_source.alcedo import find_binary
     return find_binary() is not None
 
 
@@ -105,7 +105,7 @@ def _spec_for_target(target: InstallTarget) -> tuple[list[str], Path, str]:
     if target == "playwright":
         return [sys.executable, "-m", "playwright", "install", "--only-shell", "chromium"], BACKEND_DIR, "安装无头 Chromium（扫码与查证）"
     if target == "alcedo":
-        return [sys.executable, "-m", "modules.alcedo_installer"], BACKEND_DIR, "安装多平台视频解析器 Alcedo（核心兜底组件）"
+        return [sys.executable, "-m", "modules.runtime.alcedo_installer"], BACKEND_DIR, "安装多平台视频解析器 Alcedo（核心兜底组件）"
     if target == "asr_local":
         cmd = [uv_bin, "sync", "--frozen"] if is_mac_arm else [uv_bin, "sync", "--frozen", "--extra", "cloud"]
         return cmd, BACKEND_DIR, "安装本地语音转写与文字识别组件"
@@ -123,7 +123,7 @@ def _default_runner(cmd: list[str], cwd: Path, on_line: Callable[[str], None]) -
     env = dict(os.environ)
     if sys.prefix != sys.base_prefix and not env.get("UV_PROJECT_ENVIRONMENT"):
         env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
-    from .subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     proc = subprocess.Popen(
         cmd,
@@ -180,7 +180,7 @@ class EnvironmentInstaller:
                 "installed": _has_alcedo(),
                 "installable": True,
                 "optional": True,
-                "manualHint": "python -m modules.alcedo_installer",
+                "manualHint": "python -m modules.runtime.alcedo_installer",
             },
             {
                 "id": "study",

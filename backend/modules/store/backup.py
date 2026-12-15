@@ -17,7 +17,8 @@ import tempfile
 from datetime import datetime, timedelta, timezone
 from pathlib import Path
 
-from . import archive, log
+from modules.store import archive
+from modules.runtime import log
 
 BEIJING = timezone(timedelta(hours=8))
 KEEP_DAYS = 14

@@ -5,7 +5,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import settings as settings_module
+from modules.config import settings as settings_module
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 from modules.llm.routing import FallbackClient, client_for_task, effective_target, routing_summary
 from modules.llm.vision import VisionRouter

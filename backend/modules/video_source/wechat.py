@@ -21,7 +21,7 @@ import urllib.parse
 
 import httpx
 
-from ..settings import cn_proxy, settings
+from modules.config.settings import cn_proxy, settings
 from .base import ResolveError, ResolvedVideo, Resolver, Stream
 
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
@@ -48,7 +48,7 @@ async def probe_duration(url: str, headers: dict[str, str], timeout: float = 30)
     """Read the duration from the MP4 header (a few range requests, no download)."""
     args = ["ffprobe", "-v", "error", "-headers", "".join(f"{k}: {v}\r\n" for k, v in headers.items()),
             "-show_entries", "format=duration", "-of", "json", url]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     try:
         proc = await asyncio.create_subprocess_exec(

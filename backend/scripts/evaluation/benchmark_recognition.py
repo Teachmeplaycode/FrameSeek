@@ -104,7 +104,7 @@ def infer(args, gold: dict, inputs: list[dict], predictions: Path) -> dict:
     asr_load_s = perf_counter() - started
     ocr_load_s = None
     if frames:
-        from modules.cv_compat import imread
+        from modules.media.cv_compat import imread
         from rapidocr_onnxruntime import RapidOCR
 
         packages += ["rapidocr-onnxruntime", "onnxruntime", "opencv-python-headless"]

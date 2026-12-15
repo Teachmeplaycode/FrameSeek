@@ -52,6 +52,9 @@ uv run --frozen --extra study uvicorn app:app --port 8000 --reload
 
 ```
 app.py                       HTTP 接口（FastAPI）
+modules/config/              分层设置、模型预设、本地配置校验
+modules/runtime/             环境检查、安装、并发、日志、子进程和健康检查
+modules/media/               图像读写、视频片段和原片回放
 modules/routes/              账号、会话、导入和设置的 HTTP 路由
 modules/tutorials/           步骤卡生成、标注、检查、教程对比和卡点分析
 modules/blender/             节点图生成、脚本、修订、校验和 Blender 桥接
@@ -72,14 +75,21 @@ modules/agent/evidence.py    核对时间、画面、文字和链接是否有可
 modules/notes/               图文笔记、版本和导出
 modules/study/               课程材料、出题、题目核验与本机复习
 modules/agent/browser.py     浏览器操作：无头 Chromium（Playwright）+ 一个小的模型循环，按编号点击、输入、滚动
-modules/accounts/            扫码登录 B 站和腾讯元宝，凭证存 .env.accounts
-modules/log.py               结构化日志：data/logs/日期.jsonl
+modules/accounts/            平台登录、访客身份、会员和额度
+scripts/                     统一工具入口，含评测、实验、数据准备和运维
 evals/cases.json             回答质量评测集（python -m scripts eval 运行，python -m scripts log_stats 看日志统计）
-modules/store/sessions.py    会话存储（SQLite）：每个链接任务一个会话，含帧状态、语音转写与对话记录
+modules/store/               会话存储（SQLite）、搜索、归档和备份
 modules/transcript/          语音转写：audio.py 读音轨 → asr.py 选择转写服务 → task.py 任务与事件
 modules/screentext/          可选的画面文字识别、字幕合并与去水印
-tests/                       解析器与抽帧任务的单元测试
+tests/                       按功能分组的单元和集成测试
 ```
+
+### 新增 Python 代码
+
+- 服务功能放入 `modules/<功能包>/`，从具体包导入。HTTP 入口保留在 `app.py` 和 `cloud_app.py`。读取后端目录用 `from modules import BACKEND_DIR`。
+- 评测、数据准备和运维工具按[命令表](scripts/README.md)分组。仓库根目录执行 `python backend/scripts --help`。外部任务依赖旧文件路径时，可用 `python backend/scripts --install-legacy` 在本地生成兼容入口。
+- 用例放入 `tests/<功能>/`，共享夹具留在 `tests/conftest.py` 与 `tests/fixtures/`。在 `backend/` 下运行 `python -m pytest -q tests/study` 验证题库，或用 `python -m pytest -q tests/tools tests/deployment` 验证工具和部署。
+- 仓库根目录的 `start.py`、`scripts/` 负责本地启动和跨平台检查。云端部署使用 `deploy/`，字体资源由 `front/scripts/` 生成。历史验证代码随原记录保留。
 
 ## 接口
 
@@ -231,7 +241,7 @@ tests/                       解析器与抽帧任务的单元测试
 
 `POST /api/videos` 接收不超过 4 GiB 的视频。服务用 ffprobe 读取时长和音轨，再启动抽帧、转写和可选的文字识别。[导入逻辑](modules/routes/import_routes.py)和[启动配置](app.py)共同决定文件的保留方式。
 
-- **默认保留**　上传副本位于 `data/jobs/<job_id>/source.<ext>`，可供原片回放、局部补看和重试。设置 `ARCHIVE_DIR` 时，[归档模块](modules/archive.py)可将副本移入归档目录，在任务目录保留链接。
+- **默认保留**　上传副本位于 `data/jobs/<job_id>/source.<ext>`，可供原片回放、局部补看和重试。设置 `ARCHIVE_DIR` 时，[归档模块](modules/store/archive.py)可将副本移入归档目录，在任务目录保留链接。
 - **处理后删除**　启动前设置进程环境变量 `KEEP_UPLOADS=off`。也可在任务处理完后调用 `DELETE /api/link-jobs/{job_id}/source` 单独删除上传副本，保留已有关键帧、文字和回答。若需重新读取已删除的原片，请重新上传。
 - **输入检查**　文件不含可用视频画面时返回 422 和 `not_video`。
 
@@ -336,7 +346,7 @@ QWEN_ASR_API_KEY=填你的千问AI平台按量API密钥
 - 超时：DeepSeek 繁忙时不会报错，而是用 keep-alive 把请求挂住最长 10 分钟。所以 90 秒内没收到第一个字就以 `busy` 结束；开始出字后整条回答最多 5 分钟。
 - 后端从会话里取最近 4 轮已完成的问答作为上下文（只发文字），图片只随当前问题发送。
 - 本地模型：在 `backend/.env` 写 `LLM_PROVIDER=ollama`、`LLM_MODEL=qwen3.5:9b` 即改用本机 Ollama（不需要密钥）。走原生 `/api/chat`，因为 Ollama 的 OpenAI 兼容接口不能设上下文长度（固定 32K，超出会被悄悄截掉）；上下文用 `OLLAMA_NUM_CTX`（默认 65536），关闭思考，首字限时默认 300 秒。实测 qwen3.5:9b（M5 Pro）：同一条 12 分钟视频，16 帧加全部转写首字约 14 秒、输入 7.3k token；64 帧首字约 39 秒、输入 1.9 万 token。qwen3-vl:8b 的图片 token 约多 3 倍，16 帧首字要 90 秒。本地模型不太遵守"不用 Markdown"的要求，回答里可能出现 `**`。
-- 文本模型可用 `LLM_API_KEY`、`DEEPSEEK_API_KEY` 或 `LLM_KEY_FILE` 提供密钥。各预设的地址和默认模型见[模型协议](modules/llm_protocol.py)。切换 OpenAI 兼容服务时配置对应的预设或服务地址、模型和密钥。视觉与文本使用同一模型时，该服务需支持 `image_url` 图片输入。
+- 文本模型可用 `LLM_API_KEY`、`DEEPSEEK_API_KEY` 或 `LLM_KEY_FILE` 提供密钥。各预设的地址和默认模型见[模型协议](modules/config/llm_protocol.py)。切换 OpenAI 兼容服务时配置对应的预设或服务地址、模型和密钥。视觉与文本使用同一模型时，该服务需支持 `image_url` 图片输入。
 - 实测：12 分钟视频全部 64 帧，约 13k 输入 token、11 秒完成；21 秒视频发 16 帧时约 3.6k token、7 秒。
 - 本地视频与链接导入共用问答入口。能否再次从原片取帧取决于源文件是否保留，以及平台链接是否仍可访问。
 
@@ -356,6 +366,6 @@ QWEN_ASR_API_KEY=填你的千问AI平台按量API密钥
    - 可选 `fallback_streams(video)`：更宽松的备用地址。
 2. 错误统一抛出 `ResolveError(code, 中文说明, retryable=...)`。
 3. 在 `registry.default_registry()` 中注册。
-4. 参照 `tests/test_bilibili.py`，用 `httpx.MockTransport` 写不联网的测试。
+4. 参照 `tests/video/test_bilibili.py`，用 `httpx.MockTransport` 写不联网的测试。
 
 抽帧、缺帧、补抓和前端界面都不需要改动。

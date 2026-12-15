@@ -1,13 +1,10 @@
 """Experience: lessons distilled from past answers reach the system prompt; test runs never feed them."""
 import json
 import sys
-from pathlib import Path
 
 import pytest
 
 from modules.agent import experience
-
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
 
 
 def test_no_file_adds_nothing(monkeypatch, tmp_path):
@@ -26,7 +23,7 @@ def test_lessons_are_listed_by_kind(monkeypatch, tmp_path):
 
 
 def test_distilling_refuses_test_runs(tmp_path, monkeypatch):
-    import experience as distill_script
+    from scripts.motionbench import experience as distill_script
 
     run = tmp_path / "run.json"
     run.write_text(json.dumps({"split": "test", "results": []}))
@@ -37,7 +34,7 @@ def test_distilling_refuses_test_runs(tmp_path, monkeypatch):
 
 
 def test_a_record_shows_what_was_looked_at():
-    import experience as distill_script
+    from scripts.motionbench import experience as distill_script
 
     text = distill_script.record({"correct": False, "question": "How many times?\nA. 2\nB. 4", "answer": "B", "choice": "A",
                                   "trace": [{"tool": "frames.motion", "args": {"start": "0", "end": "5"}, "output": "峰值 8 个"}],

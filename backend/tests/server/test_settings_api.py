@@ -3,7 +3,7 @@ public-demo lock, and rebuilding the LLM client on a model change."""
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import settings as settings_module
+from modules.config import settings as settings_module
 
 
 @pytest.fixture

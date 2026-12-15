@@ -1,6 +1,6 @@
 """What the software itself says: node catalogs the model's readings are checked against.
 
-blender_nodes.json (scripts/blender_catalog.py) lists every geometry, shader and compositor node of
+blender_nodes.json (scripts/preparation/blender_catalog.py) lists every geometry, shader and compositor node of
 Blender 5.0 with its sockets and defaults, in English and in Blender's own Chinese. A node the model
 names (噪波纹理, Noise Texture, "noise texture") is matched to its entry, so the drawing shows every
 socket the real node has and a name that isn't a Blender node is left as the model said it.

@@ -2,7 +2,7 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import members, visitors
+from modules.accounts import members, visitors
 from modules.frames import FrameJob
 from modules.screentext import ScreenText
 from modules.store import SessionStore
@@ -195,7 +195,8 @@ def test_each_account_links_its_own_bilibili_login(api, monkeypatch):
     """Scanning B 站's QR saves the login to that account only, encrypted; others and the server's own stay out."""
     import httpx
 
-    from modules import accounts, settings
+    from modules import accounts
+    from modules.config import settings
 
     app, _ = api
     monkeypatch.setenv("BILIBILI_COOKIE", "SESSDATA=server-own")  # the server's: never used for visitors

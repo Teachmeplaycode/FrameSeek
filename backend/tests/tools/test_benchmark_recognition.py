@@ -7,7 +7,7 @@ import wave
 
 import pytest
 
-from scripts import benchmark_recognition as bench
+from scripts.evaluation import benchmark_recognition as bench
 
 
 @pytest.fixture

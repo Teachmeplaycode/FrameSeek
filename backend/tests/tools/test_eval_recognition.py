@@ -3,7 +3,7 @@ import json
 
 import pytest
 
-from scripts import eval_recognition as ev
+from scripts.evaluation import eval_recognition as ev
 
 
 def segment(text, start=0, end=1):

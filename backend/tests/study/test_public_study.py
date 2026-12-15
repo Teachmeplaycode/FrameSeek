@@ -9,7 +9,7 @@ from types import SimpleNamespace
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import members, visitors
+from modules.accounts import members, visitors
 from modules.llm import LLMError
 from modules.store import SessionStore
 

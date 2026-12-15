@@ -36,7 +36,7 @@ def test_settings_config_dir_env_override(tmp_path, monkeypatch):
     cfg_dir.mkdir()
     (cfg_dir / ".env.local").write_text("LLM_MODEL=desktop-test-model\n", encoding="utf-8")
 
-    import modules.settings as settings_mod
+    import modules.config.settings as settings_mod
 
     monkeypatch.setenv("GONGJING_CONFIG_DIR", str(cfg_dir))
     reloaded = importlib.reload(settings_mod)

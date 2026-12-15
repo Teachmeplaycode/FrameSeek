@@ -1,4 +1,4 @@
-"""The tutorial-glossary batch run (scripts/context_terms_eval.py) against a fake backend (#168)."""
+"""The tutorial-glossary batch run (scripts/evaluation/context_terms_eval.py) against a fake backend (#168)."""
 import csv
 from hashlib import sha256
 import json
@@ -6,7 +6,7 @@ import json
 import httpx
 import pytest
 
-from scripts import context_terms_eval, eval_recognition
+from scripts.evaluation import context_terms_eval, eval_recognition
 
 TRANSCRIPT = {
     "segments": [

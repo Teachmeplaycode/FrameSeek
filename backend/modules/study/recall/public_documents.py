@@ -16,8 +16,8 @@ from pathlib import Path
 
 from fastapi import HTTPException, UploadFile
 
-from ... import visitors
-from ...subproc import no_window_kwargs
+from modules.accounts import visitors
+from modules.runtime.subproc import no_window_kwargs
 from .config import IMAGE_EXTENSIONS, PDF_EXTENSIONS, PDF_RENDER_SCALE
 from .ocr_core import box_to_dict, union_boxes
 from .payloads import page_payload, text_from_pages

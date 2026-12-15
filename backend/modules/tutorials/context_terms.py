@@ -14,7 +14,7 @@ from collections import Counter
 from dataclasses import dataclass, field
 from typing import Any
 
-from .settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 
 DEFAULT_MAX_CHARS = 400
 DEFAULT_ASR_MAX_TERMS = 20

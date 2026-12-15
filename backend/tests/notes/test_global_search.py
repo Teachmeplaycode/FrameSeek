@@ -8,7 +8,8 @@ from pathlib import Path
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
-from modules import search, visitors
+from modules.store import search
+from modules.accounts import visitors
 from modules.routes import session_routes
 from modules.frames import FrameJob
 from modules.store.sessions import SessionStore

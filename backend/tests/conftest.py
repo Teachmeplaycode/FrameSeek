@@ -1,6 +1,6 @@
 import pytest
 
-from modules import settings
+from modules.config import settings
 
 _LEAKABLE_ENV_KEYS = (
     "DEEPSEEK_API_KEY",

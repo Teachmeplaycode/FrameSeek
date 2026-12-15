@@ -217,7 +217,7 @@ def test_the_video_material_is_the_same_for_every_question_so_it_can_be_cached(t
 
 
 def test_next_answer_uses_updated_local_frame_and_token_limits(tmp_path, monkeypatch):
-    from modules import settings
+    from modules.config import settings
 
     monkeypatch.setattr(settings, "ENV_FILE", tmp_path / ".env")
     monkeypatch.setattr(settings, "ACCOUNTS_FILE", tmp_path / ".env.accounts")

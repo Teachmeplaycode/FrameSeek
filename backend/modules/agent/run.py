@@ -26,7 +26,7 @@ from modules.tutorials import stuck
 from . import commands, experience, intent, locate, progressive, response_plan, skills
 
 from ..frames import images as picture_sets
-from ..settings import DEFAULT_AGENT_MODE, settings, settings_int
+from modules.config.settings import DEFAULT_AGENT_MODE, settings, settings_int
 from ..llm.vision import VisionRouter
 from .model_steps import stream_with_model_steps
 from .state import requires_full_video_pass

@@ -1,10 +1,10 @@
-"""The step-card batch run (scripts/step_eval.py) against a fake backend."""
+"""The step-card batch run (scripts/evaluation/step_eval.py) against a fake backend."""
 import csv
 import json
 
 import httpx
 
-from scripts import step_eval
+from scripts.evaluation import step_eval
 
 CARDS = [
     {"n": 1, "time": 12.0, "action": "点「数据」选项卡里的「数据验证」", "detail": "", "frame": 0, "shot": True,

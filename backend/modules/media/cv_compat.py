@@ -11,7 +11,7 @@ function call.
 
 Usage::
 
-    from modules.cv_compat import imread, imwrite
+    from modules.media.cv_compat import imread, imwrite
     image = imread("/data/视频/帧.jpg")
     imwrite("/data/视频/out.jpg", image)
 """

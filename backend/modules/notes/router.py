@@ -20,7 +20,7 @@ from urllib.parse import quote
 from fastapi import APIRouter, Body, HTTPException
 from fastapi.responses import HTMLResponse, Response
 
-from modules import log
+from modules.runtime import log
 from modules.agent.tools import AgentTools
 from modules.tutorials import steps as step_cards
 from modules.chapters import load as load_chapters

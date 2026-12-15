@@ -16,7 +16,7 @@ from contextlib import asynccontextmanager
 from dataclasses import dataclass, field
 from pathlib import Path
 
-from .. import concurrency
+from modules.runtime import concurrency
 from ..frames import FrameJob
 from ..frames import resume, sampling
 from ..frames.grabber import GrabResult, classify
@@ -84,7 +84,7 @@ async def _frames_from(stream: Stream, folder: Path, offset: float, timeout: flo
     args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-y", "-threads", str(concurrency.ffmpeg_threads()),
             *resume.seek_args(stream, offset), "-an",
             "-vf", f"fps={fps},scale=-2:{HEIGHT}", "-q:v", "5", "-start_number", str(first), str(folder / "%05d.jpg")]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     proc = await asyncio.create_subprocess_exec(
         *args, stdout=asyncio.subprocess.DEVNULL, stderr=asyncio.subprocess.PIPE, **no_window_kwargs(),

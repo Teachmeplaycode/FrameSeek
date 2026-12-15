@@ -53,7 +53,7 @@ def test_the_build_context_keeps_secrets_and_local_installs_out():
 
 
 def test_env_example_lists_every_setting_the_panel_shows():
-    from modules.settings import SECRET_FIELDS, SETTINGS_FIELDS, read_env_file
+    from modules.config.settings import SECRET_FIELDS, SETTINGS_FIELDS, read_env_file
 
     shown = {key for key, field in SETTINGS_FIELDS.items() if not field.get("internal")}
     template = ROOT / "backend" / ".env.example"
@@ -80,7 +80,7 @@ def test_copying_env_example_preserves_runtime_defaults(monkeypatch):
 
     from modules.llm import LLMConfig
     from modules.screentext import ocr
-    from modules.settings import read_env_file, video_agent_mode
+    from modules.config.settings import read_env_file, video_agent_mode
 
     template = read_env_file(ROOT / "backend" / ".env.example")
     assert video_agent_mode(template) == video_agent_mode({})

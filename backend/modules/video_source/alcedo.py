@@ -37,8 +37,8 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from .. import concurrency
-from ..settings import settings
+from modules.runtime import concurrency
+from modules.config.settings import settings
 from . import post_text, xhs_comments
 from .base import CommentPage, ResolveError, ResolvedVideo, Resolver, Stream
 
@@ -183,7 +183,7 @@ async def probe_duration(stream: Stream) -> float:
     args = ["ffprobe", "-v", "error", "-show_entries", "format=duration", "-of", "default=nw=1:nk=1"]
     if stream.headers:
         args += ["-headers", "".join(f"{k}: {v}\r\n" for k, v in stream.headers.items())]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     try:
         proc = await asyncio.create_subprocess_exec(*args, stream.url, stdout=asyncio.subprocess.PIPE,
@@ -246,7 +246,7 @@ class AlcedoResolver(Resolver):
         binary = find_binary()
         if not binary:
             raise ResolveError("unsupported_platform", "暂不支持这个链接（没有安装 alcedo）")
-        from ..subproc import no_window_kwargs
+        from modules.runtime.subproc import no_window_kwargs
 
         async with concurrency.alcedo_slot():
             proc = await asyncio.create_subprocess_exec(binary, "--json", url, env=child_env(),

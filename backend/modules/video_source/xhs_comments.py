@@ -13,7 +13,7 @@ from __future__ import annotations
 import asyncio
 import time
 
-from ..settings import settings
+from modules.config.settings import settings
 from .base import Comment, CommentPage, ResolveError
 from .post_text import clean
 

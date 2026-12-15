@@ -1115,7 +1115,7 @@ class ActiveVideoTools:
 
             def _do_crop() -> tuple[int, int] | None:
                 import cv2
-                from modules import cv_compat as cv_io
+                from modules.media import cv_compat as cv_io
 
                 img = cv_io.imread(str(src_path))
                 if img is None:

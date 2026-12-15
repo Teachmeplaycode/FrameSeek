@@ -21,8 +21,8 @@ from weakref import WeakKeyDictionary
 
 import httpx
 
-from .frames import FrameJob, sampling
-from .video_source.base import ResolveError, Stream
+from modules.frames import FrameJob, sampling
+from modules.video_source.base import ResolveError, Stream
 
 LOCAL = "local"
 PLAY_TTL = 600            # seconds a found playable address is reused before asking the platform again

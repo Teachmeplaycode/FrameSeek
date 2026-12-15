@@ -8,8 +8,8 @@ from urllib.parse import urlencode, urlsplit
 from fastapi import HTTPException, Request
 from pydantic import BaseModel, ConfigDict, Field
 
-from . import settings as config
-from .llm_protocol import endpoint_parts
+from modules.config import settings as config
+from modules.config.llm_protocol import endpoint_parts
 
 
 class SettingsUpdate(BaseModel):

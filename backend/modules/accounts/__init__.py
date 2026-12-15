@@ -28,7 +28,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from modules.settings import ACCOUNTS_FILE, ENV_FILE, cn_proxy, overlay, parse_assignment, read_env_file, settings, vault
+from modules.config.settings import ACCOUNTS_FILE, ENV_FILE, cn_proxy, overlay, parse_assignment, read_env_file, settings, vault
 
 UA = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 "
       "(KHTML, like Gecko) Chrome/130.0.0.0 Safari/537.36")

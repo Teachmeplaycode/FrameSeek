@@ -1,4 +1,4 @@
-"""Summarize the structured logs (modules/log.py): answers, speed, tokens, tools, failures.
+"""Summarize the structured logs (modules/runtime/log.py): answers, speed, tokens, tools, failures.
 
     uv run python -m scripts log_stats            # last 7 days
     uv run python -m scripts log_stats --days 1

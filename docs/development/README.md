@@ -35,8 +35,8 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/frameseek-dev ./dev.sh
 以下命令都从仓库根目录开始。第一组经过真实问答入口，用模拟模型检查截图、说明和慢放帧的顺序。第二组检查定位、回看依据和生成题核验。
 
 ```bash
-(cd backend && uv run --frozen --python 3.12 --extra study python -m pytest -q tests/test_zoom_attachment_order.py tests/test_prelook_attachment_edges.py)
-(cd backend && uv run --frozen --python 3.12 --extra study python -m pytest -q tests/test_launcher.py tests/test_locate.py tests/test_locate_multiscale.py tests/test_evidence.py tests/test_replay.py tests/test_study_questions.py tests/test_study_question_verification.py)
+(cd backend && uv run --frozen --python 3.12 --extra study python -m pytest -q tests/agent/test_zoom_attachment_order.py tests/agent/test_prelook_attachment_edges.py)
+(cd backend && uv run --frozen --python 3.12 --extra study python -m pytest -q tests/deployment/test_launcher.py tests/frames/test_locate.py tests/frames/test_locate_multiscale.py tests/agent/test_evidence.py tests/frames/test_replay.py tests/study/test_study_questions.py tests/study/test_study_question_verification.py)
 (cd front && node --test test/studyVideo.test.mjs test/commandPalette.test.mjs test/workspaceNavigation.test.mjs)
 ```
 

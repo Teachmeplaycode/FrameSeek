@@ -7,7 +7,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 from modules.agent import locate, run
 from modules.frames import FrameJob
 from modules.video_source import ResolvedVideo, Stream

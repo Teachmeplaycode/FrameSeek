@@ -18,7 +18,7 @@ services:
       - path: .env          # LLM_* keys and other secrets; never committed. Wins over app.env
         required: false
     environment:
-      ARCHIVE_DIR: /archive   # kept uploads go to the COS bucket (modules/archive.py)
+      ARCHIVE_DIR: /archive   # kept uploads go to the COS bucket (modules/store/archive.py)
       PUBLIC_URL: https://linyi.work/ZhenXun   # OAuth callbacks come back here
       PUBLIC_PLATFORMS: bilibili,local,alcedo,wechat_channels   # alcedo: 抖音、小红书、快手等; 视频号 needs one's own 元宝 login
       BIND_PLATFORMS: bilibili,yuanbao   # logins each account may link (QR), through CN_PROXY. 小红书 notes parse without a login; its QR login stalls on a security check from the server

@@ -10,9 +10,9 @@ from pathlib import Path
 
 import httpx
 
-from .. import spend
+from modules.accounts import spend
 from ..llm.client import LLMConfig, LLMError, origin_of
-from ..llm_protocol import PRESETS, endpoint_parts, preset_name
+from modules.config.llm_protocol import PRESETS, endpoint_parts, preset_name
 from . import paraformer, timing
 from .audio import RATE
 from .cloud import Chunk, CloudASRError, recognize_wav

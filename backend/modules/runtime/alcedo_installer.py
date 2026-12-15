@@ -47,7 +47,8 @@ def tools_dir() -> Path:
     data_dir = os.environ.get("GONGJING_DATA_DIR", "").strip()
     if data_dir:
         return Path(data_dir).expanduser() / "tools"
-    return Path(__file__).resolve().parents[3] / "tools"
+    # The launcher also looks beside the project directory.
+    return Path(__file__).resolve().parents[4] / "tools"
 
 
 def install_alcedo(version: str = PINNED_VERSION) -> Path:

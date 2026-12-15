@@ -7,7 +7,7 @@ import json
 import pytest
 from fastapi import HTTPException, UploadFile
 
-from modules import visitors
+from modules.accounts import visitors
 from modules.study.recall import public_documents as docs
 
 pdf = pytest.importorskip("pymupdf")

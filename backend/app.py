@@ -24,7 +24,11 @@ from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request,
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from pydantic import BaseModel, Field
 
-from modules import accounts, archive, backup, blender, concurrency, environment, readiness, clip, log, members, playback, spend, visitors
+from modules import accounts, blender
+from modules.store import archive, backup
+from modules.runtime import concurrency, environment, readiness, log
+from modules.media import clip, playback
+from modules.accounts import members, spend, visitors
 from modules.blender import recipe, recipe_revise, recipe_script
 from modules.tutorials import compare, compare_check, steps, steps_pipeline, steps_review, stuck
 from modules.blender import check as blender_check
@@ -50,9 +54,10 @@ from modules.decide import Decider
 from modules.decide import enabled as decision_enabled
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage, exact
 from modules.store import SessionStore
-from modules.settings import overlay as settings_overlay, vault as settings_vault, settings as all_settings, SETTINGS_GROUPS, video_agent_mode, write_local
-from modules import cv_compat as cv_io, local_config
-from modules.local_config import SettingsUpdate
+from modules.config.settings import overlay as settings_overlay, vault as settings_vault, settings as all_settings, SETTINGS_GROUPS, video_agent_mode, write_local
+from modules.media import cv_compat as cv_io
+from modules.config import local_config
+from modules.config.local_config import SettingsUpdate
 from modules.llm.vision import VisionRouter, answer_client
 from modules.llm.routing import TASK_SETTING, client_for_task, effective_target, routing_summary
 from modules.llm import probe as llm_probe
@@ -79,7 +84,7 @@ JOB_TTL = 6 * 3600  # seconds an idle job stays in memory; its session and frame
 MAX_UPLOAD = 4 << 30  # bytes
 SOURCE = "source"  # an uploaded file is kept as <job dir>/source.<ext>
 # Uploads are kept after processing, so a cited moment can be played in the original and replay and
-# close looks can read it again (modules/playback). KEEP_UPLOADS=off deletes them once read (e.g. a
+# close looks can read it again (modules/media/playback). KEEP_UPLOADS=off deletes them once read (e.g. a
 # shared server); the user can also delete one session's original from the page.
 KEEP_UPLOADS = os.environ.get("KEEP_UPLOADS", "on").lower() not in ("0", "off", "false", "no")
 
@@ -100,7 +105,7 @@ _stale_llm: list = []
 async def lifespan(_: FastAPI):
     log.setup(DATA_ROOT / "logs")
     prune(force=True)
-    if archive.root() is not None:  # databases and secrets into the bucket, daily (modules/backup.py)
+    if archive.root() is not None:  # databases and secrets into the bucket, daily (modules/store/backup.py)
         tasks.add(asyncio.create_task(backup.daily(DATA_ROOT)))
     yield
     await public_study.shutdown()
@@ -540,7 +545,7 @@ def from_inside(request: Request) -> bool:
 @app.get("/api/health")
 async def health(request: Request, deep: int = 0):
     """Up, which commit, which model. With deep=1, asked from inside the container: whether data, the
-    database, the archive and ffmpeg actually work (modules/readiness.py); 503 when one doesn't."""
+    database, the archive and ffmpeg actually work (modules/runtime/readiness.py); 503 when one doesn't."""
     if deep and from_inside(request):
         result = await asyncio.to_thread(readiness.check, DATA_ROOT, DB_PATH,
                                          Path(os.environ["ARCHIVE_DIR"]) if os.environ.get("ARCHIVE_DIR") else None)
@@ -578,7 +583,7 @@ async def work_in_flight(request: Request):
             "background": background}
 
 
-spend.use(lambda: DATA_ROOT / "spend.sqlite3")  # the public site's daily spend (modules/spend.py)
+spend.use(lambda: DATA_ROOT / "spend.sqlite3")  # the public site's daily spend (modules/accounts/spend.py)
 member_service = members.Members(lambda: DATA_ROOT / "members.sqlite3", lambda: visitors.secret(DATA_ROOT),
                                  lambda old, new: store.reassign(old, new))
 app.include_router(member_service.router)

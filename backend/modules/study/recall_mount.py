@@ -7,7 +7,8 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
 
-from .. import local_config, settings, visitors
+from modules.config import local_config, settings
+from modules.accounts import visitors
 
 
 def configure_runtime(data_root: Path) -> None:

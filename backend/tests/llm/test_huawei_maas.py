@@ -7,7 +7,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import settings as settings_module
+from modules.config import settings as settings_module
 from modules.llm import ChatClient, LLMConfig, OllamaClient, Usage
 from modules.llm import probe as probe_module, routing
 from modules.llm.routing import FallbackClient, client_for_task, routing_summary
