@@ -8,6 +8,7 @@ import '../styles/workspace-rail.css'
 const DESTINATIONS = [
   { id: 'home', label: '首页', glyph: 'compass' },
   { id: 'chat', label: '对话', glyph: 'twirl' },
+  { id: 'library', label: '笔记', glyph: 'lily' },
   { id: 'knowledge', label: '个人知识库', shortLabel: '知识库', glyph: 'clover' },
   { id: 'practice', label: '学习练习', shortLabel: '练习', glyph: 'burst' },
   { id: 'mistakes', label: '错题本', glyph: 'swirl' },
@@ -17,6 +18,7 @@ export default function WorkspaceRail({
   active,
   onNavigate,
   hideHome = false,
+  hasLibrary = false,
   settingsOpen = false,
   onOpenSettings,
   themeChoice = 'system',
@@ -25,7 +27,7 @@ export default function WorkspaceRail({
   onOpenSearch,
   publicDemo = false,
 }) {
-  const destinations = DESTINATIONS.filter((item) => !(hideHome && item.id === 'home'))
+  const destinations = DESTINATIONS.filter((item) => !(hideHome && item.id === 'home') && (hasLibrary || item.id !== 'library'))
     .map(item => publicDemo && item.id === 'practice' ? { ...item, label: '题库练习', shortLabel: '题库' } : item)
   const [indicator, setIndicator] = useState({ top: 0, height: 50 })
   const [ready, setReady] = useState(false)

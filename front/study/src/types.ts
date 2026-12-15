@@ -130,6 +130,8 @@ export type AnswerWorkspace = {
 }
 
 export type ParsedQuestion = {
+  // Ranges refer to UTF-16 offsets in the LF-normalized cited revision.
+  noteSource?: { rootId: string; documentId: string; revision: string; ranges: [number, number][] }
   answerLayout?: AnswerLayout
   id: string
   type: QuestionType

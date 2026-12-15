@@ -27,7 +27,7 @@ export default function useWorkspaceNavigation({ onWorkbenchClose } = {}) {
   const pendingQuizRef = useRef(null)
 
   useEffect(() => {
-    if (studyView) setStudyMounted(true)
+    if (studyView && studyView !== 'library') setStudyMounted(true)
   }, [studyView])
 
   const flushPendingQuiz = useCallback(() => {

@@ -1,0 +1,68 @@
+.lib-workspace {
+  display: flex;
+  height: 100%;
+  min-width: 0;
+  color: var(--text-primary);
+  background: var(--bg-canvas);
+  font: var(--fs-body-sm)/1.55 var(--font-sans);
+}
+.lib-workspace[hidden], .lib-workspace[data-panel=false] .lib-tree { display: none; }
+.lib-tree, .lib-main { display: flex; flex-direction: column; min-height: 0; min-width: 0; overflow: hidden; }
+.lib-tree { flex: 0 0 clamp(210px, 22vw, 310px); padding: 0 12px 12px; }
+.lib-main { flex: 1; border-inline-start: var(--border-hairline); background: var(--bg-surface); }
+.lib-bar { display: flex; gap: 6px; align-items: center; padding: 10px 4px; min-height: 60px; -webkit-app-region: drag; }
+.lib-main > .lib-bar { padding-inline: 16px; border-bottom: var(--border-hairline); }
+html[data-desktop='win32'] .lib-main > .lib-bar { padding-right: 148px; }
+.lib-bar strong, .lib-path { margin-right: auto; }
+.lib-bar strong { font-size: var(--fs-h2); }
+.lib-path, .lib-target span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.lib-path { color: var(--text-secondary); }
+.lib-workspace :where(button, input, textarea) { font: inherit; color: inherit; -webkit-app-region: no-drag; }
+.lib-workspace :is(.lib-tree,.lib-bar,.lib-notice) button {
+  display: inline-flex; align-items: center; justify-content: center; gap: 6px; flex-shrink: 0;
+  border: 0; border-radius: var(--radius-md); background: transparent; min-height: 32px; padding: 4px 8px; cursor: pointer;
+}
+.lib-workspace :is(.lib-tree,.lib-bar) .lib-icon { width: 32px; color: var(--text-secondary); }
+.lib-workspace :is(.lib-tree,.lib-bar) button:hover, .lib-row:hover { background: color-mix(in srgb, var(--text-primary) 6%, transparent); }
+.lib-workspace :is(.lib-tree,.lib-bar) button:disabled { opacity: .45; cursor: default; }
+.lib-workspace .lib-bar .lib-primary, .lib-tree .lib-dialog .lib-primary {
+  padding-inline: 14px; background: var(--accent-active); color: var(--text-on-accent); font-weight: 500;
+}
+.lib-workspace .lib-bar .lib-primary:hover, .lib-tree .lib-dialog .lib-primary:hover { background: var(--accent-active-dim); }
+.lib-modes { display: flex; padding: 3px; border-radius: var(--radius-lg); background: var(--bg-canvas); }
+.lib-bar .lib-modes button[aria-pressed=true] { background: var(--bg-surface); box-shadow: 0 1px 3px #0001; }
+.lib-tree input { width: 100%; background: var(--bg-surface); border: var(--border-hairline); padding: 8px 10px; border-radius: var(--radius-md); }
+.lib-tree ul { margin: 0; padding: 0; list-style: none; }
+.lib-tree .lib-roots { flex: 1; overflow: auto; margin-block: 12px; }
+.lib-row { display: flex; align-items: center; border-radius: var(--radius-md); min-height: 36px; }
+.lib-row[data-selected] { background: var(--bg-surface); }
+.lib-row .lib-target { flex: 1; min-width: 0; justify-content: flex-start !important; padding-inline: 0 !important; }
+.lib-roots > li > .lib-row .lib-target { font-weight: 600; }
+.lib-target i { display: inline-block; width: 13px; }
+.lib-target svg, .lib-target i { flex: none; }
+.lib-actions { background: var(--bg-surface); margin: 4px; padding: 4px; display: grid; border-radius: var(--radius-lg); border: var(--border-hairline); }
+.lib-muted { color: var(--text-secondary); padding: 4px 18px; font-size: var(--fs-caption); }
+.lib-tree .lib-add { border: 1px dashed var(--border-strong); min-height: 38px; }
+.lib-dialog { margin: auto; color: var(--text-primary); background: var(--bg-surface); border: var(--border-hairline); border-radius: var(--radius-lg); padding: 22px; width: min(430px, 90vw); }
+.lib-dialog::backdrop { background: #0004; }
+.lib-dialog form, .lib-dialog label { display: grid; gap: 14px; }
+.lib-dialog form > div { display: flex; justify-content: flex-end; gap: 8px; }
+.lib-reader, .lib-source { flex: 1; width: 100%; min-height: 0; padding: clamp(20px,4vw,64px); overflow: auto; }
+.lib-reader article { max-width: 780px; margin-inline: auto; font-size: var(--fs-body-reading); line-height: 1.95; overflow-wrap: anywhere; }
+.lib-reader article .md-h--1 { font-size: 1.85em; margin-bottom: 1em; letter-spacing: -.025em; }
+.lib-reader article .md-h--2 { font-size: 1.35em; margin-top: 1.65em; }
+.lib-source { resize: none; background: var(--bg-surface); border: 0; font: 15px/1.9 var(--font-mono); tab-size: 4; outline-offset: -2px; }
+.lib-empty { margin: auto; padding: 30px; text-align: center; }
+.lib-empty h2 { margin: 14px 0 8px; font-size: var(--fs-h2); }
+.lib-empty p { color: var(--text-secondary); line-height: 1.8; }
+.lib-notice { display: flex; justify-content: space-between; align-items: center; padding: 10px 20px; background: var(--diff-removed); color: var(--text-primary); }
+@media (max-width: 1000px) {
+  .lib-modes span { display: none; }
+  .lib-main > .lib-bar { padding-inline: 6px; gap: 2px; }
+}
+@media (max-width: 759px) {
+  .lib-workspace[data-panel=true] .lib-tree { flex: 1; }
+  .lib-workspace[data-panel=true] .lib-main { display: none; }
+  .lib-workspace[data-panel=true] .lib-tree .lib-hide { display: inline-flex; }
+}
+@media (min-width: 760px) { .lib-workspace .lib-tree .lib-bar .lib-hide { display: none; } }

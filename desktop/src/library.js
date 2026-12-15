@@ -1,0 +1,282 @@
+'use strict'
+
+// Only the main process holds real paths. The renderer receives opaque root IDs
+// and portable, slash-separated paths relative to the selected directories.
+const fs = require('node:fs/promises')
+const { constants } = require('node:fs')
+const path = require('node:path')
+const { randomUUID, createHash } = require('node:crypto')
+
+const MAX_TEXT = 4 * 1024 * 1024
+const names = new Intl.Collator('zh-CN', { numeric: true })
+const TEXT = /\.(?:md|mdx|markdown|txt|rst|org|csv|tsv|json|jsonc|yaml|yml|toml|xml|svg|canvas|tex|py|js|mjs|cjs|ts|jsx|tsx|vue|html?|css|scss|java|kt|go|rs|rb|c|h|cpp|hpp|cc|cs|swift|sql|sh|r)$/i
+
+class LibraryError extends Error {}
+function check(valid, message = 'INVALID_PATH 文件路径无效') {
+  if (!valid) throw new LibraryError(message)
+}
+
+function validSegment(part) {
+  return part && !part.startsWith('.') && !/[. ]$|[<>:"\\|?*\x00-\x1f]/.test(part)
+    && !/^(?:con|prn|aux|nul|com[1-9¹²³]|lpt[1-9¹²³])(?:\.|$)/i.test(part)
+}
+
+function entry(relative, directory) {
+  return { name: path.posix.basename(relative), path: relative, kind: directory ? 'directory' : 'file',
+    editable: !directory && TEXT.test(relative) }
+}
+
+function identity(stat) {
+  // A rename (including an ancestor rename) keeps this key. Birth time
+  // distinguishes a recycled inode from a previously registered document.
+  return [stat.dev, stat.ino, stat.birthtimeNs].join(':')
+}
+
+async function locate(root, relative, { allowRoot = false, create = false } = {}) {
+  check(typeof relative === 'string' && (relative || allowRoot))
+  const parts = relative ? relative.split('/') : []
+  check(parts.every(validSegment))
+  let file = root.directory
+  const offline = 'OFFLINE 目录已断开或被替换，请重新连接'
+  let stat = await fs.lstat(file, { bigint: true }).catch(() => null)
+  check(stat?.isDirectory() && identity(stat) === root.key && await fs.realpath(file) === file, offline)
+
+  for (const [index, part] of parts.entries()) {
+    check(stat.isDirectory())
+    file = path.join(file, part)
+    stat = await fs.lstat(file, { bigint: true, throwIfNoEntry: false }).catch(error => {
+      if (error.code !== 'ENOENT') throw error
+    })
+    if (!stat) {
+      check(create && index === parts.length - 1, 'MISSING 文件或目录不存在')
+      return { file }
+    }
+    // Reject symlinks and junctions at every level, as well as hard-linked
+    // files, devices and named pipes. Never interpret a link as a new grant.
+    check(stat.isDirectory() || (stat.isFile() && stat.nlink === 1n), 'UNSAFE 不能访问链接或特殊文件')
+  }
+  check(!create, 'EXISTS 同名文件或目录已存在')
+  return { file, stat }
+}
+
+function revision(id, bytes) {
+  return createHash('sha256').update(id).update(bytes).digest('hex')
+}
+
+async function snapshot(root, relative) {
+  const { file, stat } = await locate(root, relative)
+  check(stat.isFile() && TEXT.test(relative), 'FORMAT 仅支持编辑文本文件')
+  check(stat.size <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
+  const handle = await fs.open(file, constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0))
+  try {
+    const actual = await handle.stat({ bigint: true })
+    check(identity(stat) === identity(actual) && actual.size === stat.size, 'CONFLICT 文件已变更，请刷新')
+    const bytes = Buffer.alloc(Number(stat.size))
+    let offset = 0
+    while (offset < bytes.length) {
+      const { bytesRead } = await handle.read(bytes, offset, bytes.length - offset, offset)
+      check(bytesRead > 0, 'CONFLICT 文件已变更，请刷新')
+      offset += bytesRead
+    }
+    const after = await handle.stat({ bigint: true })
+    check(after.size === actual.size && after.mtimeNs === actual.mtimeNs, 'CONFLICT 文件已变更，请刷新')
+    check(!bytes.includes(0), 'FORMAT 文件不是可编辑文本')
+    return { file, stat, bytes, key: identity(stat) }
+  } finally {
+    await handle.close()
+  }
+}
+
+function describe(root, relative, bytes, documentId) {
+  let text
+  try {
+    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+  } catch {
+    throw new LibraryError('FORMAT 文件不是 UTF-8 文本')
+  }
+  return { rootId: root.id, path: relative, documentId, text, revision: revision(documentId, bytes) }
+}
+
+// Save to a sibling so a failed write leaves the original intact. Run the
+// revision check after flushing, immediately before committing the replacement.
+async function replace(file, bytes, mode, beforeRename) {
+  const temp = path.join(path.dirname(file), '.' + randomUUID() + '.tmp')
+  const handle = await fs.open(temp, 'wx', mode)
+  try {
+    try {
+      await handle.writeFile(bytes)
+      await handle.sync()
+    } finally {
+      await handle.close()
+    }
+    await beforeRename()
+    await fs.rename(temp, file)
+  } finally {
+    await fs.unlink(temp).catch(() => {})
+  }
+}
+
+function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, trashItem, revealItem }) {
+  function roots() {
+    return readRoots() || []
+  }
+
+  function rootFor(id) {
+    const root = roots().find(r => r.id === id)
+    check(root, 'UNKNOWN_ROOT 此目录未授权或已移除')
+    return root
+  }
+
+  function listRoots() {
+    return roots().map(({ id, directory }) => ({ id, name: path.basename(directory) || '磁盘根目录' }))
+  }
+
+  function store(root) {
+    storeRoots(roots().map(r => r.id === root.id ? root : r))
+  }
+
+  const api = {
+    listRoots,
+
+    async pickRoots() {
+      const next = roots()
+      for (const selected of await pickDirectories()) {
+        const directory = await fs.realpath(selected)
+        const stat = await fs.stat(directory, { bigint: true })
+        check(stat.isDirectory())
+        const key = identity(stat)
+        const existing = next.find(r => r.key === key)
+        if (existing) {
+          // Picking an externally renamed folder reconnects its existing entry.
+          existing.directory = directory
+          continue
+        }
+        next.push({ id: randomUUID(), directory, key, documents: {} })
+      }
+      storeRoots(next)
+      return listRoots()
+    },
+
+    forgetRoot(id) {
+      rootFor(id)
+      storeRoots(roots().filter(r => r.id !== id))
+      return listRoots()
+    },
+
+    async list(id, relative = '') {
+      const { file, stat } = await locate(rootFor(id), relative, { allowRoot: true })
+      check(stat.isDirectory())
+      const entries = await fs.readdir(file, { withFileTypes: true })
+      return entries.filter(e => validSegment(e.name) && (e.isDirectory() || e.isFile()))
+        .map(e => entry(path.posix.join(relative, e.name), e.isDirectory()))
+        .sort((a, b) => a.kind.localeCompare(b.kind) || names.compare(a.name, b.name))
+    },
+
+    async read(id, relative) {
+      const root = rootFor(id)
+      const { key, bytes } = await snapshot(root, relative)
+      const documentId = root.documents[key] || randomUUID()
+      const result = describe(root, relative, bytes, documentId)
+      if (root.paths?.[documentId] !== relative) {
+        root.documents[key] = documentId
+        root.paths ??= {}
+        root.paths[documentId] = relative
+        store(root)
+      }
+      return result
+    },
+
+    async readById(id, documentId) {
+      const root = rootFor(id)
+      const missing = 'MISSING 笔记已移动或失效，请先在文件夹中重新打开'
+      check(typeof documentId === 'string' && Object.hasOwn(root.paths || {}, documentId), missing)
+      const relative = root.paths[documentId]
+      const { key, bytes } = await snapshot(root, relative)
+      check(root.documents[key] === documentId, missing)
+      return describe(root, relative, bytes, documentId)
+    },
+
+    async save(id, relative, text, expected) {
+      check(typeof text === 'string' && !text.includes('\0') && Buffer.byteLength(text) <= MAX_TEXT,
+        'FORMAT 请使用 4 MiB 以内的文本')
+      const root = rootFor(id)
+      const { file, key, stat, bytes } = await snapshot(root, relative)
+      const documentId = root.documents[key]
+      const conflict = 'CONFLICT 文件已在其他地方修改，请保留草稿后重新打开'
+      check(documentId && expected === revision(documentId, bytes), conflict)
+      const prev = describe(root, relative, bytes, documentId)
+      if (prev.text === text) return prev
+      // Textareas normalize CRLF on Windows. Preserve both line endings and UTF-8 BOM.
+      if (prev.text.includes('\r\n') && !/(^|[^\r])\n/.test(prev.text)) text = text.replace(/\r?\n/g, '\r\n')
+      const next = Buffer.from((bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191])) ? '\ufeff' : '') + text)
+      check(next.length <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
+      await fs.access(file, constants.W_OK)
+      await replace(file, next, Number(stat.mode & 0o777n), async () => {
+        const current = await snapshot(root, relative)
+        check(current.key === key && current.bytes.equals(bytes), conflict)
+      })
+      delete root.documents[key]
+      root.documents[identity(await fs.lstat(file, { bigint: true }))] = documentId
+      store(root)
+      return describe(root, relative, next, documentId)
+    },
+
+    async create(id, relative, kind = 'file') {
+      const { file } = await locate(rootFor(id), relative, { create: true })
+      if (kind === 'directory') await fs.mkdir(file)
+      else {
+        check(kind === 'file' && TEXT.test(relative), 'FORMAT 请输入文本文件名和扩展名')
+        await fs.writeFile(file, '', { flag: 'wx' })
+      }
+      return entry(relative, kind === 'directory')
+    },
+
+    async move(id, from, to) {
+      const root = rootFor(id)
+      const source = await locate(root, from)
+      const target = await locate(root, to, { create: true })
+      check(!source.stat.isFile() || !TEXT.test(from) || TEXT.test(to),
+        'FORMAT 请保留可编辑的文本扩展名')
+      await fs.rename(source.file, target.file)
+      for (const [docId, original] of Object.entries(root.paths || {})) {
+        if (original === from || original.startsWith(from + '/')) root.paths[docId] = to + original.slice(from.length)
+      }
+      store(root)
+      return entry(to, source.stat.isDirectory())
+    },
+
+    async copy(id, from, to) {
+      const root = rootFor(id)
+      const source = await locate(root, from)
+      check(source.stat.isFile(), 'FORMAT 请选择要复制的文件')
+      const target = await locate(root, to, { create: true })
+      await fs.copyFile(source.file, target.file, constants.COPYFILE_EXCL)
+      return entry(to, false)
+    },
+
+    async trash(id, relative) {
+      const root = rootFor(id)
+      const source = await locate(root, relative)
+      if (!await confirmTrash(source.file)) return false
+      const current = await locate(root, relative)
+      check(identity(source.stat) === identity(current.stat), 'CONFLICT 文件已变更，请刷新')
+      await trashItem(source.file)
+      return true
+    },
+
+    async reveal(id, relative = '') {
+      const { file } = await locate(rootFor(id), relative, { allowRoot: true })
+      revealItem(file)
+    },
+  }
+
+  // Avoid racing two saves of the same revision or revoking access mid-write.
+  let pending = Promise.resolve()
+  return Object.fromEntries(Object.entries(api).map(([name, call]) => [name, (...args) => {
+    const result = pending.then(() => call(...args))
+    pending = result.catch(() => {})
+    return result
+  }]))
+}
+
+module.exports = { createLibrary, LibraryError }
