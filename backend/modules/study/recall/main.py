@@ -7,7 +7,7 @@ from fastapi.responses import JSONResponse
 from .browser_models import browser_ocr_manifest_payload, browser_ocr_model_response
 from .config import CORS_ORIGINS
 from .jobs import OcrJobService
-from .ocr_core import TEMP_ROOT, configure_d_drive_runtime, ensure_not_c_drive
+from .ocr_core import OcrPathError, TEMP_ROOT, configure_ocr_runtime, ensure_not_c_drive
 from .ocr_engine import OcrEngineManager
 from .ai_import import AiImportService, create_ai_router
 from .code_judge import router as code_judge_router
@@ -18,7 +18,7 @@ from .language_review import router as language_review_router
 from .local_models import create_local_models_router
 
 
-configure_d_drive_runtime()
+configure_ocr_runtime()
 
 engine_manager = OcrEngineManager()
 ocr_jobs = OcrJobService(engine_manager)
@@ -38,6 +38,11 @@ app.add_middleware(
     allow_methods=["*"],
     allow_headers=["*"],
 )
+
+
+@app.exception_handler(OcrPathError)
+async def invalid_ocr_storage(_, exc: OcrPathError) -> JSONResponse:
+    return JSONResponse(status_code=503, content={"detail": str(exc)})
 
 
 @app.get("/api/health")

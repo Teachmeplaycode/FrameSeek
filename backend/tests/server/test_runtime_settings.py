@@ -251,6 +251,7 @@ DESKTOP_PROCESS_ONLY = {
 # Bundled Recall keeps private settings in its own SQLite database, independent
 # of FrameSeek's layers. These are narrowly scoped process defaults for Recall.
 RECALL_PROCESS_ONLY = {
+    "FRAMESEEK_DESKTOP": "Electron launcher selects a per-user OCR storage tree before the app is mounted.",
     "SYSTEMROOT": "Windows needs SystemRoot to load native DLLs in isolated public document workers.",
     "LOCALAPPDATA": "Operating-system location for the optional Ollama installation.",
     "OLLAMA_MODELS": "Operating-system location of the Ollama model directory.",

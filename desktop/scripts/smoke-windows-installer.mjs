@@ -6,6 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import runtime from '../src/runtime.js'
+import { checkDesktopOcr } from './check-desktop-ocr.mjs'
 
 assert.equal(process.platform, 'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted')
@@ -19,7 +20,9 @@ execFileSync(installer, ['/S', `/D=${install}`], { windowsVerbatimArguments: tru
 const resources = join(install, 'resources')
 const python = join(resources, 'python', 'python.exe')
 assert.ok(existsSync(join(resources, 'python', 'msvcp140.dll')))
-const profile = join(root, '旧版 用户')
+// The hosted runner's build and TEMP paths may point to D:. Exercise the C: profile.
+const profile = mkdtempSync(join(process.env.LOCALAPPDATA, '帧寻 旧版用户-'))
+assert.equal(profile.slice(0, 2).toUpperCase(), 'C:')
 const stale = join(profile, 'backend-venv', 'Scripts', 'python.exe')
 const marker = join(profile, 'data', 'existing.txt')
 for (const file of [stale, marker]) {
@@ -53,6 +56,7 @@ try {
     assert.deepEqual(Buffer.from(await result.arrayBuffer()),
       readFileSync(join(resources, 'front-dist', route, 'index.html')))
   }
+  await checkDesktopOcr({ url, python, profile, env })
   assert.match(readFileSync(log, 'utf8'), /bundled Python 3\.12/)
   assert.equal(readFileSync(marker, 'utf8'), 'preserve')
   assert.equal(readFileSync(stale, 'utf8'), 'preserve')
