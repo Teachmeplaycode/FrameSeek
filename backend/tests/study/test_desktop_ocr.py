@@ -3,7 +3,7 @@ import os
 from pathlib import Path, PureWindowsPath
 import subprocess
 import sys
-from unittest.mock import Mock
+from unittest.mock import Mock, patch
 
 import pytest
 
@@ -102,21 +102,35 @@ def _import_pdf():
             page.insert_textbox((12, 12, 340, 165), f"Section {index}. " + "Synthetic PDF text layer. " * 5)
         contents = pdf.tobytes()
 
+    from modules.study.recall import jobs
     from modules.study.recall.main import ocr_jobs
 
     def upload(content):
         return client.post(base + "/ocr/import", files={"file": ("临时 试卷.pdf", content, "application/pdf")})
 
-    response = upload(contents)
-    assert response.status_code == 200
-    job = response.json()["ocr"]["jobId"]
-    ocr_jobs.executor.shutdown(wait=True)
+    cleanup = jobs._cleanup
+    before_cleanup = []
+
+    def observe_cleanup(directory):
+        before_cleanup.append([item["status"] for item in ocr_jobs.jobs.values()])
+        cleanup(directory)
+
+    with patch.object(jobs, "_cleanup", observe_cleanup):
+        response = upload(contents)
+        assert response.status_code == 200
+        job = response.json()["ocr"]["jobId"]
+        ocr_jobs.executor.shutdown(wait=True)
+    assert before_cleanup == [["processing"]]
     assert Path(ocr_jobs.jobs[job]["sourcePath"]).parent.parent == temp
     result = client.get(base + "/ocr/jobs/" + job).json()
     assert result["ocr"]["status"] == "complete" and result["ocr"]["processedPages"] == 2
     assert all(page["engine"] == "pdf_text" for page in result["ocr"]["pages"])
     assert "Section 0" in result["text"] and "Section 1" in result["text"]
+    assert list(temp.iterdir()) == [marker.parent], "completed PDF left temporary files"
     assert upload(b"broken").status_code == 422
+    assert list(temp.iterdir()) == [marker.parent], "malformed PDF left temporary files"
+    assert upload(b"").status_code == 422
+    assert list(temp.iterdir()) == [marker.parent], "empty PDF left temporary files"
     # A closed executor refuses the hand-off. The caller must clean that request, too.
     with pytest.raises(RuntimeError, match="shutdown"):
         upload(contents)
