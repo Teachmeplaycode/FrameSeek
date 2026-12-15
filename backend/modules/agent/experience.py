@@ -1,6 +1,6 @@
 """Lessons the agent learned from its own past answers, put into its instructions.
 
-scripts/experience.py distills them from logged runs on questions with known answers (what the agent
+scripts/motionbench/experience.py distills them from logged runs on questions with known answers (what the agent
 looked at, what the instruments read, what it chose, whether it was right). The file is plain JSON, so
 what the agent "learned" can be read, checked and edited — the capability grows in a document, not in
 weights. EXPERIENCE_FILE points at it; without it nothing is added.
@@ -13,7 +13,7 @@ import re
 from pathlib import Path
 
 from modules.llm import Usage
-from modules.settings import settings
+from modules.config.settings import settings
 
 # Which kinds a question belongs to, asked of the answering model in one small call (~120 tokens).
 # On 120 MotionBench training questions (2026-10-17) the right kind was among its top two 94% of the

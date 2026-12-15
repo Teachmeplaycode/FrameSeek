@@ -1,4 +1,4 @@
-// Node cards drawn the way Blender draws them (backend modules/recipe.py + modules/knowledge): a title bar
+// Node cards drawn the way Blender draws them (backend modules/blender/recipe.py + modules/knowledge): a title bar
 // coloured by the node's kind, every output socket on the right, every input on the left with its value
 // when nothing is linked to it, the settings the tutorial changed marked. Geometry only: the canvas
 // (RecipeCanvas.jsx) places cards and draws the curves from these numbers.

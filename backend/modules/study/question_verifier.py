@@ -669,7 +669,7 @@ def _docker_judge_ready() -> tuple[str | None, bool]:
     if not docker:
         return None, False
     if _CODE_IMAGE_AVAILABLE is None:
-        from ..subproc import no_window_kwargs
+        from modules.runtime.subproc import no_window_kwargs
 
         try:
             proc = subprocess.run(

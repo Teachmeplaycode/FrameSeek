@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
 
-// Suggested questions as pills above the input (backend modules/suggest.py writes them for the video),
+// Suggested questions as pills above the input (backend modules/composer/suggest.py writes them for the video),
 // pictures attached to a question, and the grey Tab completion while typing.
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
 

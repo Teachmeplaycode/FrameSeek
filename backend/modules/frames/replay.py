@@ -78,7 +78,7 @@ def view_plan(start: float, end: float, count: int, *, width: int = VIEW_WIDTH) 
 
 
 async def _ffmpeg(args: list[str], timeout: float) -> tuple[int, str]:
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     try:
         proc = await asyncio.create_subprocess_exec(

@@ -2,7 +2,7 @@ import React from 'react'
 import { stepShotUrl } from '../../api/client'
 import { fmtClock } from '../../lib/format'
 
-// The comparison of 2–5 tutorials (backend modules/compare.py): each video with its label and what it
+// The comparison of 2–5 tutorials (backend modules/tutorials/compare.py): each video with its label and what it
 // suits, the summary, then one row per operation with each video's step. `onJump(video, cell)` opens a
 // step; `currentId` marks the video being watched (the 对照 tab), none on the homepage's comparison.
 export default function CompareTable({ result, currentId = null, onJump }) {

@@ -102,7 +102,7 @@ rapidocr-onnxruntime 声明依赖非 headless 的 `opencv-python`：它需要 li
 
 2026-11-30 在干净的 Linux aarch64 容器（python:3.12-slim，无 libGL）里实测两条路径：版本与锁文件一致（如 fastapi 0.143.1、rapidocr-onnxruntime 1.4.4、opencv-python-headless 5.0.0.93），没有安装 opencv-python，`uv.lock` 未被改写，RapidOCR 识别合成文字正确。
 
-回归保障：`backend/tests/test_cloud_deps.py` 锁定这些约束（主依赖保持 headless、cloud 组不含 opencv-python、uv exclusion 存在、`prepare.sh` 两条路径都只装锁定版本、`requirements-cloud.txt` 与 `uv export` 当前输出一致——锁更新后忘记重新导出会让测试失败）。
+回归保障：`backend/tests/deployment/test_cloud_deps.py` 锁定这些约束（主依赖保持 headless、cloud 组不含 opencv-python、uv exclusion 存在、`prepare.sh` 两条路径都只装锁定版本、`requirements-cloud.txt` 与 `uv export` 当前输出一致——锁更新后忘记重新导出会让测试失败）。
 
 主模型配置项：`LLM_PROVIDER=deepseek`（本项目通用 OpenAI 兼容客户端名称）、`LLM_BASE_URL`、`LLM_MODEL`、`LLM_API_KEY`。密钥在云端单独配置，不从本机代码包迁移；切勿写进前端或提交到仓库。先确认服务支持 `image_url` 与工具调用；仅文字模型不能承担视频画面问答。
 
@@ -110,7 +110,7 @@ rapidocr-onnxruntime 声明依赖非 headless 的 `opencv-python`：它需要 li
 
 ## 公网演示模式
 
-对外开放时在启动环境里设 `PUBLIC_DEMO=1`（`backend/modules/visitors.py`）：
+对外开放时在启动环境里设 `PUBLIC_DEMO=1`（`backend/modules/accounts/visitors.py`）：
 
 - 每个浏览器拿到一个签名 Cookie 里的匿名访客 ID；会话归创建它的访客，别人列不出、打不开、问不了、删不掉（返回 404）。
 - 平台账号接口全部返回 403，前端隐藏「账号」按钮。

@@ -17,7 +17,7 @@ from pathlib import Path
 
 from . import resume
 from .grabber import classify
-from ..concurrency import ffmpeg_threads, scan_slot
+from modules.runtime.concurrency import ffmpeg_threads, scan_slot
 from ..video_source import Stream
 
 SAMPLE_FPS = 4       # scene scores between frames 0.25 s apart: a cut lands within a quarter second
@@ -53,7 +53,7 @@ async def _pass(stream: Stream, folder: Path, offset: float, timeout: float) -> 
     graph = f"fps={SAMPLE_FPS},scale=-2:120,select='gt(scene,{THRESHOLD})',metadata=print:file={out.name}"
     args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-threads", str(ffmpeg_threads()),
             *resume.seek_args(stream, offset), "-an", "-sn", "-vf", graph, "-f", "null", "-"]
-    from ..subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     proc = await asyncio.create_subprocess_exec(*args, cwd=folder, stdout=asyncio.subprocess.DEVNULL,
                                                 stderr=asyncio.subprocess.PIPE, **no_window_kwargs())

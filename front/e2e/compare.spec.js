@@ -1,4 +1,4 @@
-// Tutorials side by side (backend modules/compare.py): pick another session, rows of the same
+// Tutorials side by side (backend modules/tutorials/compare.py): pick another session, rows of the same
 // operation; this video's time seeks here, another's opens that session.
 import { test, expect } from '@playwright/test'
 import { MockApi, openBench, video } from './mock-api.js'

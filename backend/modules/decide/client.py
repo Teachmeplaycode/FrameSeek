@@ -20,7 +20,7 @@ from dataclasses import dataclass, field
 
 import httpx
 
-from ..settings import settings
+from modules.config.settings import settings
 
 LETTERS = "ABCDEFGHIJKLMNOP"
 TOP_LOGPROBS = 20

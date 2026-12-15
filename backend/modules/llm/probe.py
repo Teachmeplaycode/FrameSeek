@@ -5,7 +5,7 @@ import zlib
 
 import httpx
 
-from ..llm_protocol import PRESETS, endpoint_parts, preset_name
+from modules.config.llm_protocol import PRESETS, endpoint_parts, preset_name
 from .client import LLMConfig, LLMError, OLLAMA_BASE_URL, Usage, create_client, extra_headers, origin_of
 
 _CREDENTIAL_FIELDS = {"DEEPSEEK_API_KEY", "VISION_REUSE_KEY"} | {

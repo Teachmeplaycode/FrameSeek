@@ -40,10 +40,10 @@
 
 ```bash
 cd backend
-uv run python scripts/check_links.py                     # 只解析，逐条比对 expect
-uv run python scripts/check_links.py --frames 16         # 同时每条抽 16 帧，报告覆盖率和耗时
-uv run python scripts/check_links.py --only bili-long-bare-bv
-uv run python scripts/check_links.py --frames 16 --record   # 抽帧结果写回 observed（已有记录的保留，加 --overwrite 覆盖）
+uv run python -m scripts check_links                     # 只解析，逐条比对 expect
+uv run python -m scripts check_links --frames 16         # 同时每条抽 16 帧，报告覆盖率和耗时
+uv run python -m scripts check_links --only bili-long-bare-bv
+uv run python -m scripts check_links --frames 16 --record   # 抽帧结果写回 observed（已有记录的保留，加 --overwrite 覆盖）
 ```
 
 全量 60 条、每条抽 16 帧约需 20 分钟。公开视频可能被删除或改标题：`video_id`、分P、时长不一致才判失败，标题或 UP 主变化只提示。

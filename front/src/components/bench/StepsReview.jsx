@@ -2,7 +2,7 @@ import React, { useEffect, useState } from 'react'
 import { buildStepsReview, getStepsReview } from '../../api/client'
 import { fmtClock } from '../../lib/format'
 
-// The step cards' self-check (backend modules/steps_review.py): could someone do the whole tutorial from
+// The step cards' self-check (backend modules/tutorials/steps_review.py): could someone do the whole tutorial from
 // the cards alone? 检查一遍 asks once (counts as a question) and lists what the cards leave out — a step
 // shown but not carded (漏步), two in the wrong order (顺序), a value the video uses but the card omits
 // (缺参数) — each with the second to look at. When the cards are made again the old check says it's stale.

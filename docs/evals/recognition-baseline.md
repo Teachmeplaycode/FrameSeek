@@ -1,6 +1,6 @@
 # 识别层评测（#165）
 
-`backend/scripts/eval_recognition.py` 读取已保存的转写和画面文字结果，按同一份人工标注比较不同识别配置。脚本只用 Python 标准库，不下载视频、不加载模型、不访问服务。
+`backend/scripts/evaluation/eval_recognition.py` 读取已保存的转写和画面文字结果，按同一份人工标注比较不同识别配置。脚本只用 Python 标准库，不下载视频、不加载模型、不访问服务。
 
 需要从本地音频和帧图片重新识别时，使用下方的 [本机识别与计时](#本机识别与计时)。两种入口共用评分逻辑和标注格式。
 
@@ -12,9 +12,9 @@
 
 ```sh
 cd backend
-python scripts/eval_recognition.py --gold gold.json --predictions runs/model-a --out reports/final
-python scripts/eval_recognition.py --gold gold.json --predictions runs/model-a --out reports/original --asr-text original
-python -m pytest tests/test_eval_recognition.py tests/test_benchmark_recognition.py tests/test_context_terms_eval.py
+python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/final
+python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/original --asr-text original
+python -m pytest tests/tools/test_eval_recognition.py tests/tools/test_benchmark_recognition.py tests/tools/test_context_terms_eval.py
 ```
 
 下面的 `gold.json` 是演示格式的虚构片段。每条 `id` 必须唯一，可含字母、数字、下划线和连字符。每段必须显式提供 `segments`、`terms` 和 `frames`。空的 `segments` 表示人工确认整段无口播，空的 `frames` 表示该段不评画面。所有时间均以裁剪后的片段起点为零，单位为秒。对同一长视频的不同区间应分别导出并重置时间。
@@ -63,7 +63,7 @@ python -m pytest tests/test_eval_recognition.py tests/test_benchmark_recognition
 
 ```sh
 ASR_BACKEND=faster-whisper OCR_BACKEND=rapidocr \
-  python -m scripts.benchmark_recognition --gold /path/to/gold.json \
+  python -m scripts benchmark_recognition --gold /path/to/gold.json \
   --media /path/to/media --model-dir /path/to/whisper-small \
   --asr-threads 4 --ocr-threads 3 --out /path/to/new-run
 ```
@@ -79,7 +79,7 @@ ASR_BACKEND=faster-whisper OCR_BACKEND=rapidocr \
 已有文件时可直接运行上面的两次离线评分。需要重新采集时，在配置好的独立后端上使用 [#168 术语评测脚本](context-terms.md)。`urls.txt` 中的 ID 要与标注一致，链接需对应整段标注。采集会导入视频并可能产生模型调用费用。附加开关仅向同一任务多发一次 GET 请求，读取已有画面文字，不发起第二次识别。
 
 ```sh
-python scripts/context_terms_eval.py --urls urls.txt --api http://127.0.0.1:8011 \
+python -m scripts context_terms_eval --urls urls.txt --api http://127.0.0.1:8011 \
   --out runs/model-a --save-screentext
 ```
 

@@ -80,7 +80,7 @@ def execute_case(docker, language, source, stdin, auto_imports=None):
 
 
 def clean_container(docker, name):
-    from ...subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     try:
         subprocess.run(
@@ -93,7 +93,7 @@ def clean_container(docker, name):
 
 
 def run_container(command, payload):
-    from ...subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     with tempfile.TemporaryFile() as source_file:
         source_file.write(payload)

@@ -12,7 +12,7 @@ const LAST_KEY = (jobId) => `compare.last.${jobId}` // the videos last compared 
 // Keep an in-flight comparison until its panel receives the outcome, even if the panel unmounts.
 const comparisonRuns = new Map()
 
-// Tutorials of the same task side by side (backend modules/compare.py): one row per operation with
+// Tutorials of the same task side by side (backend modules/tutorials/compare.py): one row per operation with
 // each video's step for it, what differs, and which video suits whom. This video's times seek its
 // timeline; another video's time opens that session at that second.
 export default function CompareTab({ video, onSeek = null, onOpenSession = null, onBusy = null, sources, onImportLinks = null, activeId = video?.jobId }) {

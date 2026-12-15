@@ -15,7 +15,7 @@ from dataclasses import dataclass, field
 from functools import lru_cache
 from pathlib import Path
 
-from ..settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 from .cloud import CloudASRError
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -370,7 +370,7 @@ async def _local_fallback(
     spans=None,
     context_terms: list[str] | None = None,
 ) -> list[Segment] | None:
-    from modules import log
+    from modules.runtime import log
     from . import qwen_local, timing
 
     whisper = "faster-whisper" if failed_backend == "paraformer" else _platform_whisper()
