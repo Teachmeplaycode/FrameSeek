@@ -3,7 +3,7 @@ import asyncio
 
 import pytest
 
-from modules import step_marks, steps
+from modules.tutorials import step_marks, steps
 from modules.screentext import ScreenText
 from modules.screentext.merge import Caption
 from modules.screentext.ocr import Line

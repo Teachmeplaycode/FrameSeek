@@ -1,6 +1,6 @@
 """A second look at a tutorial's step cards: could someone do the whole thing from them alone?
 
-One model call reads the step cards (modules/steps.py) next to the same timed speech and screen text
+One model call reads the step cards (modules/tutorials/steps.py) next to the same timed speech and screen text
 they were made from, and lists what would stop a viewer: a step that was shown but isn't on a card
 (漏步), two cards in a different order than the video does them (顺序), or a card that leaves out a value
 the video uses — the formula typed, the option picked (缺参数). The question is the one TASKER (ECCV

@@ -339,7 +339,7 @@ def test_steps_go_into_a_note_only_when_asked_and_built(env, monkeypatch):
     service, job, client, _ = env
     assert client.post("/api/link-jobs/j/notes", json={"source": "video", "use_steps": True}).status_code == 409
     assert client.post("/api/link-jobs/j/notes", json={"source": "video", "use_steps": "yes"}).status_code == 422
-    from modules import steps
+    from modules.tutorials import steps
     steps.save(job.root, {"status": "done", "kind": "content", "steps": [{"n": 1, "time": 5, "action": "介绍低机位", "detail": ""}]})
     given = []
 

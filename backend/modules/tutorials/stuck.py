@@ -1,7 +1,7 @@
 """Where viewers got stuck: comments and danmaku matched to the tutorial's step cards.
 
 A tutorial's comments are full of "第 5 步我这里没有那个按钮", "Mac 版在哪" and "已解决，要先……".
-One model call reads them next to the steps (modules/steps.py) and labels each that is about a step:
+One model call reads them next to the steps (modules/tutorials/steps.py) and labels each that is about a step:
 stuck there, a fix for it, or a difference between versions. The original words are kept and shown
 as they were written; the model only labels and sums up. Danmaku carry their second, which says
 where in the video the viewer was. Built when asked, cached as stuck.json in the job folder.

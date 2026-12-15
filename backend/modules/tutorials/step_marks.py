@@ -1,7 +1,7 @@
 """Where on a step card's picture the step's control is: 「点『数据』选项卡里的『数据验证』」 gets a box
 around 数据验证, found with the on-device OCR (modules/screentext/ocr.py), no model call.
 
-The step prompt (modules/steps.py) puts control names in 「」, 『』 or “”. The last one is usually what
+The step prompt (modules/tutorials/steps.py) puts control names in 「」, 『』 or “”. The last one is usually what
 the viewer has to click, so names are tried from the last back, each first on the step's own sharper
 picture (steps/NN.jpg) and then on its nearest keyframe; the first one found is the mark. Only pictures
 already on disk are read.
@@ -26,7 +26,7 @@ from collections.abc import Callable
 from pathlib import Path
 
 from . import steps as step_cards
-from .screentext import ocr
+from modules.screentext import ocr
 
 QUOTED = re.compile(r"「([^」]+)」|『([^』]+)』|“([^”]+)”")
 # macOS Vision reads Chinese UI text at 1.0, 0.5 or 0.3 and little else: on a WPS dialog (EX01, 2026-11-30)

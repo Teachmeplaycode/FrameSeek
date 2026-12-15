@@ -1,9 +1,9 @@
-"""AI 修改 (modules/recipe_revise.py): what it calls a problem, how edits land, the loop with a scripted model."""
+"""AI 修改 (modules/blender/recipe_revise.py): what it calls a problem, how edits land, the loop with a scripted model."""
 import asyncio
 import json
 from types import SimpleNamespace
 
-from modules import recipe, recipe_revise
+from modules.blender import recipe, recipe_revise
 from modules.llm import ToolCall
 
 

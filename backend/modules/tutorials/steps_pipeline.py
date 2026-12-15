@@ -3,8 +3,8 @@ self-check, one after the other, each shown as soon as it's there.
 
 Opening the steps tab starts it (POST …/steps/auto; asking again while it runs changes nothing). It
 waits while frames are sampled, speech transcribed and screen text read, then builds the cards
-(modules/steps.py, which also boxes each step's control, modules/step_marks.py) and checks them
-(modules/steps_review.py; a talk or a vlog isn't checked). Cards already built on everything the video
+(modules/tutorials/steps.py, which also boxes each step's control, modules/tutorials/step_marks.py) and checks them
+(modules/tutorials/steps_review.py; a talk or a vlog isn't checked). Cards already built on everything the video
 had are kept; cards built while the speech or the screen text was still coming are made again, once,
 on the full material. The page follows GET …/steps/auto until the stage is done or failed.
 

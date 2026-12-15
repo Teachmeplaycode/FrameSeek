@@ -5,7 +5,7 @@ import json
 import httpx
 from fastapi.testclient import TestClient
 
-from modules import suggest
+from modules.composer import suggest
 from modules.frames import FrameJob
 from modules.llm import ChatClient, LLMConfig
 from modules.screentext.merge import Caption

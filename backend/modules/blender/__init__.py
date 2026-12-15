@@ -2,7 +2,7 @@
 
 Only on this computer: the add-on listens on 127.0.0.1:9877 and the app talks to it here, one JSON line
 each way. The web demo never offers it (another person's Blender isn't on our server). Used to build a
-抄作业 graph in Blender directly (run the script from modules/recipe_script.py) and to read the person's
+抄作业 graph in Blender directly (run the script from modules/blender/recipe_script.py) and to read the person's
 tree back and compare it with the graph (check.py: 对答案).
 """
 from __future__ import annotations

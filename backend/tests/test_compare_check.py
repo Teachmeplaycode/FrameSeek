@@ -1,9 +1,9 @@
-"""Before comparing: do the tutorials teach the same task? (modules/compare_check.py, POST /api/compare/check)"""
+"""Before comparing: do the tutorials teach the same task? (modules/tutorials/compare_check.py, POST /api/compare/check)"""
 import asyncio
 
 from fastapi.testclient import TestClient
 
-from modules import compare_check
+from modules.tutorials import compare_check
 from modules.video_source import ResolveError, ResolvedVideo, Stream
 
 

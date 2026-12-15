@@ -1,4 +1,4 @@
-"""Before tutorials are compared side by side (modules/compare.py): are they about the same task at all?
+"""Before tutorials are compared side by side (modules/tutorials/compare.py): are they about the same task at all?
 
 Three VLOOKUP tutorials line up step by step; a modelling video and a rendering video don't, and a table
 made of them says nothing. From each link's title and description (read before anything is imported)

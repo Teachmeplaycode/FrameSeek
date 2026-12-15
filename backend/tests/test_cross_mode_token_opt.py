@@ -10,7 +10,7 @@ import cv2
 import httpx
 import numpy as np
 
-from modules import steps
+from modules.tutorials import steps
 from modules.agent.active_run import (
     CLOUD_CACHE_VISUAL_WINDOW,
     STAGE2_RICH_MEMORY_FRAMES,

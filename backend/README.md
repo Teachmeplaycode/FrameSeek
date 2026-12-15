@@ -52,6 +52,10 @@ uv run --frozen --extra study uvicorn app:app --port 8000 --reload
 
 ```
 app.py                       HTTP 接口（FastAPI）
+modules/routes/              账号、会话、导入和设置的 HTTP 路由
+modules/tutorials/           步骤卡生成、标注、检查、教程对比和卡点分析
+modules/blender/             节点图生成、脚本、修订、校验和 Blender 桥接
+modules/composer/            对话输入建议和问题补全
 modules/video_source/        链接解析：每个平台一个解析器
   base.py                    统一契约：Resolver / ResolvedVideo / Stream / ResolveError
   registry.py                从分享文本里取链接，按域名选解析器
@@ -225,7 +229,7 @@ tests/                       解析器与抽帧任务的单元测试
 
 ## 本地上传
 
-`POST /api/videos` 接收不超过 4 GiB 的视频。服务用 ffprobe 读取时长和音轨，再启动抽帧、转写和可选的文字识别。[导入逻辑](modules/import_routes.py)和[启动配置](app.py)共同决定文件的保留方式。
+`POST /api/videos` 接收不超过 4 GiB 的视频。服务用 ffprobe 读取时长和音轨，再启动抽帧、转写和可选的文字识别。[导入逻辑](modules/routes/import_routes.py)和[启动配置](app.py)共同决定文件的保留方式。
 
 - **默认保留**　上传副本位于 `data/jobs/<job_id>/source.<ext>`，可供原片回放、局部补看和重试。设置 `ARCHIVE_DIR` 时，[归档模块](modules/archive.py)可将副本移入归档目录，在任务目录保留链接。
 - **处理后删除**　启动前设置进程环境变量 `KEEP_UPLOADS=off`。也可在任务处理完后调用 `DELETE /api/link-jobs/{job_id}/source` 单独删除上传副本，保留已有关键帧、文字和回答。若需重新读取已删除的原片，请重新上传。

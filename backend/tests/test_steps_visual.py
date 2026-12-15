@@ -6,7 +6,7 @@ import cv2
 import numpy as np
 from fastapi.testclient import TestClient
 
-from modules import step_marks, steps, steps_pipeline, steps_review
+from modules.tutorials import step_marks, steps, steps_pipeline, steps_review
 from modules.screentext import ScreenText
 from modules.store import SessionStore
 from modules.transcript import Transcript

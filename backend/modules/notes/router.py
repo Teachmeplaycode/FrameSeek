@@ -22,7 +22,7 @@ from fastapi.responses import HTMLResponse, Response
 
 from modules import log
 from modules.agent.tools import AgentTools
-from modules import steps as step_cards
+from modules.tutorials import steps as step_cards
 from modules.chapters import load as load_chapters
 from modules.llm import LLMError, Usage
 from modules.llm.vision import use_vision_cache

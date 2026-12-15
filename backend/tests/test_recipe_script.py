@@ -5,7 +5,7 @@ from pathlib import Path
 
 from fastapi.testclient import TestClient
 
-from modules import recipe, recipe_script
+from modules.blender import recipe, recipe_script
 from tests.test_replay import job_for
 
 ZONE = json.loads((Path(__file__).parents[2] / "front/e2e/fixtures/recipe-zone.json").read_text())  # a real Blender tutorial

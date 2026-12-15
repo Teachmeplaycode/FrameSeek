@@ -1,7 +1,7 @@
 """Tab completion: the continuation only, short, and rate-limited per person."""
 from fastapi.testclient import TestClient
 
-from modules import complete
+from modules.composer import complete
 from tests.test_replay import job_for
 
 

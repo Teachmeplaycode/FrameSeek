@@ -3,7 +3,7 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from modules import steps, steps_review
+from modules.tutorials import steps, steps_review
 from modules.store.sessions import SessionStore
 from tests.test_steps import ANSWER, tutorial
 

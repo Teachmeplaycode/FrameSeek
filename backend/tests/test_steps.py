@@ -3,7 +3,7 @@ import asyncio
 
 from fastapi.testclient import TestClient
 
-from modules import steps
+from modules.tutorials import steps
 from modules.screentext import ScreenText
 from modules.store.sessions import SessionStore
 from modules.screentext.merge import Caption

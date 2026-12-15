@@ -16,8 +16,8 @@ from collections.abc import Awaitable, Callable
 from dataclasses import dataclass
 from pathlib import Path
 
-from .frames.preview import picture_data
-from .settings import settings_int
+from modules.frames.preview import picture_data
+from modules.settings import settings_int
 
 FILE = "steps.json"
 ROUNDS = 6  # calls at most: a reply that stops short of the end (or is cut by length) is followed on from there
@@ -96,7 +96,7 @@ class VisualFrame:
 
 def visual_frames(job, limit: int) -> list[VisualFrame]:
     """An even sample of real, readable frames, with replacement for corrupt images."""
-    from .agent.run import spread
+    from modules.agent.run import spread
 
     available = [slot for slot in job.in_time_order() if slot.status == "ok"]
     picked = spread(available, limit)
@@ -268,10 +268,10 @@ async def _ask(job, complete: Completer, lines: list[str], duration: float, fram
 
 async def _swarm_ask(job, complete: Completer, transcript, screentext, duration: float) -> tuple[list[dict], str] | None:
     """Parallel shard step extraction when `AGENT_MODE=swarm` or imported with `swarm=True`, deduplicating overlap boundaries."""
-    from .agent.state import observation_similarity
-    from .agent.swarm_run import plan_shards, resolve_swarm_concurrency
-    from .frames import sampling
-    from .settings import video_agent_mode
+    from modules.agent.state import observation_similarity
+    from modules.agent.swarm_run import plan_shards, resolve_swarm_concurrency
+    from modules.frames import sampling
+    from modules.settings import video_agent_mode
 
     use_swarm = video_agent_mode() == "swarm" or bool(sampling.saved(job.video).get("swarm"))
     if not use_swarm or duration <= 0:
@@ -325,7 +325,7 @@ async def _swarm_ask(job, complete: Completer, transcript, screentext, duration:
 
 async def build(job, complete: Completer, sharp: Sharp | None = None, recognize=None, *, visual: bool = True) -> dict:
     """Build cards from available video evidence, attach the supporting frames, and cache."""
-    from .llm.vision import use_vision_cache
+    from modules.llm.vision import use_vision_cache
 
     with use_vision_cache(getattr(job, "root", None)):
         return await _build_inner(job, complete, sharp, recognize, visual=visual)

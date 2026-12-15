@@ -12,7 +12,7 @@ import math
 from collections import defaultdict
 
 from .. import knowledge
-from .. import recipe_script
+from . import recipe_script
 
 TOLERANCE = 1e-3
 
