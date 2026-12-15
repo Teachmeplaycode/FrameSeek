@@ -48,6 +48,7 @@ class Evidence:
     video_id: str = ""
     frame: VideoFrame | None = None
     shown_image: FrameImage | None = None
+    material_section: int | None = None
 
 
 def jpeg_dimensions(data: bytes) -> tuple[int, int] | None:
@@ -207,7 +208,17 @@ def conversation_evidence(
     return title[:160], text
 
 
-def material_evidence(title: str, text: str) -> list[Evidence]:
-    text = text.strip()[:MAX_MATERIAL_TEXT]
-    return [Evidence(f"{title} · 第 {index // 3000 + 1} 段", text[index:index + 3000])
-            for index in range(0, len(text), 3000)]
+def material_evidence(title: str, text: str, section_lengths: list[int] | None = None) -> list[Evidence]:
+    # Explicit boundaries refer to the exact request text, including whitespace.
+    # Ordinary uploads keep their original trimming and global chunk numbering.
+    if section_lengths is None:
+        text = text.strip()[:MAX_MATERIAL_TEXT]
+    rows = []
+    offset = 0
+    for section, length in enumerate(section_lengths or [len(text)]):
+        end = offset + length
+        for start in range(offset, end, 3000):
+            rows.append(Evidence(f"{title} · 第 {len(rows) + 1} 段", text[start:min(start + 3000, end)],
+                                 material_section=section if section_lengths is not None else None))
+        offset = end + 2
+    return rows

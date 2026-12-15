@@ -11,7 +11,7 @@ from typing import Annotated, Literal, get_args
 from uuid import uuid4
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
-from pydantic import BaseModel, Field, StringConstraints
+from pydantic import BaseModel, Field, StringConstraints, model_validator
 
 from modules.accounts import visitors
 from modules.agent import web
@@ -22,8 +22,8 @@ from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 from . import question_agent, question_sources, question_verifier
 from .answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
 from .code_statement import CODE_GUIDANCE, code_stem, complete_code_statement, is_listing, is_short_listing
-from .evidence import (MAX_SOURCES, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, VideoFrame, conversation_evidence,
-                       material_evidence, read_frame_image, safe_url)
+from .evidence import (MAX_MATERIAL_TEXT, MAX_SOURCES, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, VideoFrame,
+                       conversation_evidence, material_evidence, read_frame_image, safe_url)
 from .question_types import (CHOICE_VARIANTS, QUESTION_TYPES, RecallQuestionType, RequestedQuestionType, choice_variant,
                              matches_allowed_types, normalize_programming, resolve_question_type,
                              variant_prompt_instructions)
@@ -54,7 +54,26 @@ SYSTEM = """你是一个学习出题助手。用户消息中有出题要求和�
 
 class StudyMaterial(BaseModel):
     title: str = Field(default="学习资料", max_length=180)
-    text: str = Field(min_length=1, max_length=36000)
+    text: str = Field(min_length=1, max_length=MAX_MATERIAL_TEXT)
+    section_lengths: list[Annotated[int, Field(strict=True, gt=0)]] | None = Field(
+        default=None, strict=True, min_length=1, max_length=128,
+        description="Selected section lengths in Unicode code points, excluding the two LF characters between sections.",
+    )
+
+    @model_validator(mode="after")
+    def check_sections(self):
+        if "section_lengths" not in self.model_fields_set:
+            return self
+        lengths = self.section_lengths
+        if not lengths or sum(lengths) + 2 * (len(lengths) - 1) != len(self.text):
+            raise ValueError("章节长度与学习资料不一致")
+        offset = 0
+        for length in lengths[:-1]:
+            offset += length
+            if not self.text.startswith("\n\n", offset):
+                raise ValueError("章节之间需要两个换行符")
+            offset += 2
+        return self
 
 
 StudyModel = Literal["frameseek", "recall-api", "recall-ollama"]
@@ -206,6 +225,8 @@ def normalize_question(row: dict, refs: dict[str, Evidence], point_ids: dict[str
         result["passage"] = passage
     if evidence.url:
         result["reference"] = {"title": evidence.label, "url": evidence.url}
+    if evidence.material_section is not None:
+        result["materialSection"] = evidence.material_section
     return result
 
 
@@ -469,7 +490,7 @@ async def collect_sources(request, jobs, histories, include_images):
         title, sources = await asyncio.to_thread(conversation_evidence, jobs, histories, include_images=include_images)
     if request.material:
         name = request.material.title.strip() or "补充学习资料"
-        sources.extend(material_evidence(name, request.material.text))
+        sources.extend(material_evidence(name, request.material.text, request.material.section_lengths))
         if not jobs:
             title = name
     if request.web:
