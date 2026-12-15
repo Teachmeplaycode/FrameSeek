@@ -9,6 +9,7 @@ import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { loadSampling } from '../stages/ImportPanel'
 import { loadStudyPrefs, saveStudyPrefs, subscribeStudyModelsUpdated, subscribeStudyPrefs } from '../lib/studyPrefs'
 import { requestedCount, runStudyAgent } from './studyAgent'
+import { bindNoteSources, noteMaterial } from '../library/sources.mjs'
 import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from './studyVideo'
 import './study-workspace.css'
 
@@ -443,7 +444,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     const { name, text, source } = studyTarget.note
     const filename = /\.(md|markdown|txt)$/i.test(name) ? name : name + '.txt'
     const attachment = new File([text], filename, { type: 'text/plain' })
-    noteAttachment.current = { attachment, source }
+    noteAttachment.current = { attachment, source, text }
     setPracticeFrameOpen(false)
     setContext(EMPTY_CONTEXT)
     setSourceIds([])
@@ -627,9 +628,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       }
       setProgress(links.length || videoFile ? '正在解析视频' : file ? '正在读取资料' : '正在准备出题')
       const revising = Boolean(context.bankId && instruction)
-      const noteSource = file && file === noteAttachment.current?.attachment ? noteAttachment.current.source : null
-      const combine = Boolean(noteSource || links.length || selectedVideos.length || wantsBank || revising)
-      const read = file && !videoFile ? await callFrame('read-material', { file, combine }, signal, 120_000) : null
+      const note = file && file === noteAttachment.current?.attachment ? noteAttachment.current : null
+      const combine = Boolean(links.length || selectedVideos.length || wantsBank || revising)
+      // Editor selections have already been read and checked. Running the
+      // generic importer here can normalize whitespace and break offsets.
+      const read = note ? { material: noteMaterial(file.name, note.text, note.source) }
+        : file && !videoFile ? await callFrame('read-material', { file, combine }, signal, 120_000) : null
       if (read?.annotatedBank || read?.inspectionText) {
         setProgress(read.annotatedBank ? '正在按原文整理题库' : 'AI 正在检查文档内容')
         const kind = read.annotatedBank ? 'bank' : await inspectDocument({ title: read.material.title, text: read.inspectionText }, modelSource, signal)
@@ -664,6 +668,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       const next = {
         sources: videoSources.length ? videoSources : inherited.sources,
         material: read?.material || (wantsBank ? material : inherited.material),
+        noteSource: read ? note?.source : wantsBank ? null : inherited.noteSource,
         topic: inherited.topic,
         history: inherited.history,
       }
@@ -690,10 +695,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         ...(sourceMode === 'prefer_authoritative' && allowVariants ? { allow_variants: true } : {}),
         ...(previousBank ? { previous_bank: previousBank, history: inherited.history } : {}),
       }, onStep, signal, onObservation)
-      if (noteSource && !imported) {
-        quiz.questions = quiz.questions.map(question => ({ ...question, noteSource }))
-        noteAttachment.current = null
+      if (!imported) {
+        const noteOnly = !useWeb && !next.sources.length && sourceMode === 'material_only'
+        quiz.questions = bindNoteSources(quiz.questions, next.noteSource, previousBank, noteOnly)
       }
+      noteAttachment.current = null
       if (!imported) setCount(String(quiz.questions.length))
       setDraft('')
       setFile(null)

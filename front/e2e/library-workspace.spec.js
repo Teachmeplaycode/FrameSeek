@@ -7,6 +7,84 @@ import { MockApi } from './mock-api.js'
 
 const { createLibrary } = createRequire(import.meta.url)('../../desktop/src/library.js')
 
+test('a question sourced from the second selected chapter returns there after grading', async ({ page }, info) => {
+  const errors = []
+  page.on('pageerror', err => errors.push(err.message))
+  page.on('console', msg => {
+    if (['warning', 'error'].includes(msg.type())) console.log(msg.type(), msg.text().slice(0, 200), msg.location().url)
+  })
+  const base = await mkdtemp(path.join(tmpdir(), 'frameseek-chapters-'))
+  const dir = path.join(base, '操作系统复习')
+  const first = '## 页面置换 📚\n\nLRU 优先淘汰最近最久未使用的页面。\n\n'
+  const second = '## 分段管理\n\n段表记录每个段的基址和长度。'
+  const text = '# 操作系统\n\n' + first + '## 不参与出题\n\n跳过本节。\n\n' + second
+  let roots = []
+  try {
+    await mkdir(dir)
+    await writeFile(path.join(dir, '内存管理.md'), text.replaceAll('\n', '\r\n'))
+    const library = createLibrary({
+      readRoots: () => structuredClone(roots),
+      storeRoots: value => { roots = structuredClone(value) },
+      pickDirectories: async () => [dir],
+    })
+    await page.exposeFunction('libraryRequest', (method, args) => library[method](...args))
+    await page.addInitScript(actions => {
+      localStorage.setItem('zhenxun.guide.v1', '1')
+      window.frameSeekDesktop = { library: Object.fromEntries(actions.map(action =>
+        [action, (...args) => window.libraryRequest(action, args)])) }
+    }, Object.keys(library))
+    await new MockApi(page).install()
+    await page.route('**/api/assist/status', route => route.fulfill({ json: { available: false, models: [] } }))
+    let sent
+    await page.route('**/api/study/questions/stream', route => {
+      sent = route.request().postDataJSON()
+      const quiz = { title: '存储管理练习', sourceFile: '内存管理.md', text: sent.material.text,
+        questions: [{ id: 'q-2', type: 'choice', stem: '段表记录了哪些信息？', answer: 'B',
+          explanation: '每段对应一个基址和一段长度。', materialSection: 1,
+          options: [{ label: 'A', text: '访问顺序' }, { label: 'B', text: '基址和长度' }],
+          knowledgeIds: [], raw: '', confidence: 1, warnings: [], enabled: true }],
+        knowledge: [], importWarnings: [] }
+      return route.fulfill({ contentType: 'text/event-stream', body: 'event: result\ndata: ' + JSON.stringify(quiz) + '\n\n' })
+    })
+    await page.goto('/')
+    await expect(page).toHaveTitle(/帧寻|FrameSeek/)
+    const button = name => page.getByRole('button', { name, exact: true })
+    await button('笔记').click()
+    await button('打开文件夹').click()
+    await button('内存管理.md').click()
+    await button('思维导图').click()
+    await page.getByRole('checkbox', { name: /页面置换/ }).check()
+    await page.getByRole('checkbox', { name: /分段管理/ }).check()
+    await page.getByRole('region', { name: '章节导图' }).getByRole('button', { name: '出题', exact: true }).click()
+    await expect(page.getByLabel('练习要求')).toHaveValue(/笔记/)
+    await button('发送').click()
+    await button('打开题库').click()
+    expect(sent.material.section_lengths).toEqual([Array.from(first).length, second.length])
+    expect(sent.material.text).toBe(first + '\n\n' + second)
+    expect(JSON.stringify(sent)).not.toContain(roots[0].id)
+    const embed = page.frameLocator('iframe[title="学习工作台"]')
+    await embed.getByRole('button', { name: '保存并练习' }).click()
+    await embed.getByRole('button', { name: '开始作答' }).click()
+    const quiz = embed.locator('.quiz-page')
+    await quiz.getByRole('radio', { name: '交卷判' }).click()
+    await quiz.getByRole('button', { name: /访问顺序/ }).click()
+    await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+    const back = embed.locator('.result-review').getByRole('button', { name: '回到笔记' })
+    await expect(back).toBeVisible()
+    await back.scrollIntoViewIfNeeded()
+    await page.screenshot({ path: info.outputPath('review.png'), animations: 'disabled' })
+    await back.click()
+    const source = page.getByRole('textbox', { name: '笔记源码' })
+    await expect.poll(() => source.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(second)
+    await expect(page.locator('vite-error-overlay')).toHaveCount(0)
+    expect(errors).toEqual([])
+    console.log('verified', page.url(), await page.title(), page.viewportSize(), 'selected', second)
+    await page.screenshot({ path: info.outputPath('second-chapter.png'), animations: 'disabled' })
+  } finally {
+    await rm(base, { recursive: true, force: true })
+  }
+})
+
 test('two real folders → edit with outline → send one section → protect an external change', async ({ page }, info) => {
   const base = await mkdtemp(path.join(tmpdir(), 'frameseek-notes-'))
   const dirs = ['复习', '课堂'].map(group => path.join(base, group, '操作系统'))
@@ -63,7 +141,7 @@ test('two real folders → edit with outline → send one section → protect an
     expect(await source.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe('## LRU 页面置换')
     await button('思维导图').click()
     await page.getByRole('checkbox', { name: /LRU 页面置换/ }).check()
-    await page.getByRole('region', { name: '章节导图' }).getByRole('button', { name: '出题' }).click()
+    await page.getByRole('region', { name: '章节导图' }).getByRole('button', { name: '出题', exact: true }).click()
     await expect(page.getByLabel('练习要求')).toHaveValue(/笔记/)
     expect(requests).toEqual([])
     await button('发送').click()
