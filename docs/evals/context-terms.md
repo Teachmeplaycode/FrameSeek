@@ -39,7 +39,7 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/zx-eval ./dev.sh
 
 ```bash
 cd backend
-uv run python scripts/context_terms_eval.py --urls urls.txt --golden golden.json \
+uv run python -m scripts context_terms_eval --urls urls.txt --golden golden.json \
     --out ../runs/context-terms-$(date +%F) --api http://127.0.0.1:8011
 ```
 

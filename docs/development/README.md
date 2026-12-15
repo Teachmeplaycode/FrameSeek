@@ -56,13 +56,13 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/frameseek-dev ./dev.sh
 
 ## 用真实内容评测
 
-以下脚本在 `backend/` 下运行。链接检查需要网络，模型评测可能产生调用费用。测试真实链接前请确认有权使用相关素材。
+以下命令在 `backend/` 下运行。可用 `uv run python -m scripts --help` 查看[所有工具与迁移对照](../../backend/scripts/README.md)。链接检查需要网络，模型评测可能产生调用费用。测试真实链接前请确认有权使用相关素材。
 
 | 命令 | 核对内容 |
 | --- | --- |
-| `uv run python scripts/check_links.py` | 用样例链接检查解析器 |
-| `uv run python scripts/eval.py --judge` | 根据[评测题](../../backend/evals/cases.json)核对工具调用、时间引用和回答。独立实例将结果保存在 `backend/data/evals/results/` |
-| `uv run python scripts/log_stats.py` | 汇总本地日志的耗时、用量、工具调用和失败原因。加 `--errors` 可查看异常 |
+| `uv run python -m scripts check_links` | 用样例链接检查解析器 |
+| `uv run python -m scripts eval --judge` | 根据[评测题](../../backend/evals/cases.json)核对工具调用、时间引用和回答。独立实例将结果保存在 `backend/data/evals/results/` |
+| `uv run python -m scripts log_stats` | 汇总本地日志的耗时、用量、工具调用和失败原因。加 `--errors` 可查看异常 |
 
 还可以按[步骤卡核对指南](../evals/step-eval.md)逐张检查操作与画面是否一致。相关记录包括 [MotionBench 视频问答](../experiments/2026-10-17-motionbench.md)、[软件教程步骤评测](../evals/vg-gui-bench.md)和[语音、画面文字识别基线](../evals/recognition-baseline.md)。
 

@@ -74,7 +74,7 @@ modules/study/               课程材料、出题、题目核验与本机复习
 modules/agent/browser.py     浏览器操作：无头 Chromium（Playwright）+ 一个小的模型循环，按编号点击、输入、滚动
 modules/accounts/            扫码登录 B 站和腾讯元宝，凭证存 .env.accounts
 modules/log.py               结构化日志：data/logs/日期.jsonl
-evals/cases.json             回答质量评测集（scripts/eval.py 运行，scripts/log_stats.py 看日志统计）
+evals/cases.json             回答质量评测集（python -m scripts eval 运行，python -m scripts log_stats 看日志统计）
 modules/store/sessions.py    会话存储（SQLite）：每个链接任务一个会话，含帧状态、语音转写与对话记录
 modules/transcript/          语音转写：audio.py 读音轨 → asr.py 选择转写服务 → task.py 任务与事件
 modules/screentext/          可选的画面文字识别、字幕合并与去水印

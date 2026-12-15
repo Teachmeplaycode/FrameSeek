@@ -14,7 +14,7 @@
 | 随附的 KaTeX 数学渲染组件 | [KaTeX](https://github.com/KaTeX/KaTeX)，MIT | [许可原文](backend/modules/math_render/vendor/LICENSE) |
 | FrameSeek Rounded SC 中文界面字体 | [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990)，SIL OFL-1.1 | Regular 与 Medium 字重的重命名 WOFF2 子集，覆盖 GB2312 一级汉字和界面现有用字。[上游许可原文](front/public/fonts/FrameSeek-Rounded-SC-OFL.txt) |
 | 首页 GitHub 与 Bilibili 图标 | [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/28241d80f8422eaed317ef968ad1e40b6d0d9163)，CC0-1.0 | 原始 SVG 用于指向相应平台。品牌商标归各权利方所有。[本地图标与许可](front/src/assets/social) |
-| VG-GUI-Bench 的动作解析、评分规则与提示词（改写） | [VG-GUI-TASKER](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)（Fan 等，ECCV 2026），仓库 README 声明 MIT，仓库内未附 LICENSE 文件 | [backend/scripts/vg_gui_bench.py](backend/scripts/vg_gui_bench.py) 文件头注明来源；未复制上游其余代码 |
+| VG-GUI-Bench 的动作解析、评分规则与提示词（改写） | [VG-GUI-TASKER](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)（Fan 等，ECCV 2026），仓库 README 声明 MIT，仓库内未附 LICENSE 文件 | [backend/scripts/evaluation/vg_gui_bench.py](backend/scripts/evaluation/vg_gui_bench.py) 文件头注明来源；未复制上游其余代码 |
 
 React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按原条款用于应用、网站或产品，同时限制组件本身的销售、再许可或再分发。具体范围以保留的许可原文为准，不能把这些文件重新标记为本项目的 MIT 代码。
 
