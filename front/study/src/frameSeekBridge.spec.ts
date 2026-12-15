@@ -52,7 +52,7 @@ afterEach(() => {
 it('only exchanges public study data with a host using the same account scope', async () => {
   const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('synthetic-A')
   const { sent, send, persist } = await setupBridge()
-  expect(sent).toHaveBeenCalledWith({ channel, type: 'ready', study_scope: 'synthetic-A' }, window.location.origin)
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({ channel, type: 'ready', study_scope: 'synthetic-A' }), window.location.origin)
   requestStudyLogin()
   expect(sent).toHaveBeenCalledWith({ channel, type: 'request-login', study_scope: 'synthetic-A' }, window.location.origin)
   const message = { type: 'import-quiz', requestId: 'wrong', payload: { title: '测试', sourceFile: 'test', questions: [{}] } }
@@ -340,4 +340,75 @@ it('returns fenced sample exercises as original material without publishing a qu
   expect(message.material.text).toBe(text)
   expect(message.quiz).toBeUndefined()
   expect(persist).not.toHaveBeenCalled()
+})
+
+it('routes scoped practice uploads through the public importer without publishing bank contents', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('scope')
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { sent, send, store, result, persist } = await setupBridge()
+  const file = new File(['private document'], 'bank.doc')
+  const set: StudySet = { id: 'bank', title: '练习', sourceFile: file.name, questions: [], createdAt: 1, updatedAt: 1 }
+  const imports = vi.spyOn(store, 'importFiles').mockImplementation(async () => {
+    store.currentSet = set
+    store.importBatch = [{ id: 'one', status: 'complete', studySetId: set.id, name: file.name }]
+  })
+  const message = { type: 'public-import', file, requestId: 'upload', mode: 'questions', useAi: true }
+  send({ ...message, study_scope: 'wrong' })
+  send({ type: 'read-material', requestId: 'read', study_scope: 'scope', file })
+  send({ type: 'import-quiz', requestId: 'inject', study_scope: 'scope',
+    payload: { title: '测试', sourceFile: 'test', questions: [{}] } })
+  await flushPromises()
+  expect(imports).not.toHaveBeenCalled()
+  expect(persist).not.toHaveBeenCalled()
+  send({ ...message, study_scope: 'scope' })
+  expect(await result('upload')).toEqual({
+    channel, type: 'public-import-result', requestId: 'upload', study_scope: 'scope',
+    ok: true, setId: 'bank', title: '练习', count: 0, warnings: [],
+  })
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: true })
+  expect(sent.mock.calls.some(([data]) => data.type === 'material' || data.type === 'material-result')).toBe(false)
+  store.publicRepairNotes.other = ' unrelated '
+  store.publicRepairNotes.bank = 'AI 已补充 1 题的解析'
+  await flushPromises()
+  expect(sent.mock.calls.map(([data]) => data).filter(data => data.type === 'public-repair-note')).toEqual([
+    { channel, type: 'public-repair-note', study_scope: 'scope', setId: 'bank', note: 'AI 已补充 1 题的解析' },
+  ])
+})
+
+it('keeps AI off for public guests, honours scoped cancellation and drops stale responses', async () => {
+  const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('guest')
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(false)
+  const { sent, send, store } = await setupBridge(true)
+  let finish!: () => void
+  const imports = vi.spyOn(store, 'importFiles').mockReturnValue(new Promise(resolve => { finish = resolve }))
+  const cancel = vi.spyOn(store, 'cancelFileImports').mockImplementation(() => {})
+  const file = new File(['private document'], 'bank.docx')
+  send({ type: 'public-import', requestId: 'a', mode: 'questions', file, useAi: true, study_scope: 'guest' })
+  await flushPromises()
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: false })
+  send({ type: 'cancel-public-import', requestId: 'a', study_scope: 'wrong' })
+  send({ type: 'cancel-public-import', requestId: 'b', study_scope: 'guest' })
+  expect(cancel).not.toHaveBeenCalled()
+  send({ type: 'cancel-public-import', requestId: 'a', study_scope: 'guest' })
+  expect(cancel).toHaveBeenCalledTimes(1)
+  scope.mockReturnValue('next-user')
+  finish()
+  await flushPromises()
+  expect(sent.mock.calls.some(([data]) => data.requestId === 'a')).toBe(false)
+})
+
+it('opens a clearly keyed Word bank without a model classifier on desktop', async () => {
+  const { read, result, sent, store } = await setupBridge()
+  const file = new File(['<p>一、单选题</p><p>1、哪个数是偶数？</p><p>A、3</p><p>B、4</p><p>正确答案：B</p>'], 'demo.doc')
+  read(file)
+  const message = await result('read')
+  expect(message.annotatedBank).toBe(true)
+  expect(message.inspectionText).toBeUndefined()
+  store.recentSets = [{ id: 'set_video_demo', title: 'test', sourceFile: file.name, questions: [
+    { id: 'q', stem: '哪个数是偶数？', type: 'choice', options: [], answer: 'B', raw: '', warnings: [], confidence: 1, enabled: true },
+  ], createdAt: 1, updatedAt: 1 }]
+  await flushPromises()
+  expect(sent).toHaveBeenCalledWith(expect.objectContaining({
+    type: 'bank-status', banks: [{ setId: 'set_video_demo', status: 'complete', count: 1 }],
+  }), window.location.origin)
 })

@@ -1,0 +1,72 @@
+import { describe, expect, it } from 'vitest'
+import { parseQuestions } from './questionParser'
+import { isPracticeQuestion } from '../questions/questionTypes'
+
+describe('Word question exports with separate answer and analysis blocks', () => {
+  it('keeps answer labels quoted in explanations out of both the prompt and the options', () => {
+    const rows = parseQuestions(`一、单选题 （共2题，2分）
+1、哪个图形有三条边？
+A、 正方形
+B、 三角形
+C、 五边形
+D、 圆形
+正确答案： B
+解析：A、C、D 都不符合要求。
+2、哪个数是偶数？
+A、 3
+B、 4
+标准答案：
+B
+解析：能被 2 整除。`)
+    expect(rows.map(q => [q.type, q.sourceSection, q.stem, q.answer, q.explanation])).toEqual([
+      ['choice', '单选题', '哪个图形有三条边？', 'B', 'A、C、D 都不符合要求。'],
+      ['choice', '单选题', '哪个数是偶数？', 'B', '能被 2 整除。'],
+    ])
+    expect(rows[0].options.map(o => o.text)).toEqual(['正方形', '三角形', '五边形', '圆形'])
+    expect(rows[0].raw).toContain('正确答案： B')
+  })
+
+  it('reads inline and line-wrapped named blank keys, keeping partial keys in review', () => {
+    const rows = parseQuestions(`二、填空题（共4题）
+1、首字母是______。
+正确答案： 第1空:A
+2、前后分别是______和______。
+正确答案：
+第1空:前
+第2空：后
+解析：按出现顺序填写。
+3、两个元素______及______。
+正确答案：第1空:甲 第2空:乙
+4、尚有______、______。
+正确答案：第1空:一
+解析：这里没有给出第二个答案。`)
+    expect(rows.map(q => [q.answer, q.blankAnswers])).toEqual([
+      ['A', [['A']]], ['前；后', [['前'], ['后']]], ['甲；乙', [['甲'], ['乙']]], ['一', [['一']]],
+    ])
+    expect(rows[1].explanation).toBe('按出现顺序填写。')
+    expect(rows[3].answerNeedsReview).toBe(true)
+    expect(isPracticeQuestion(rows[3])).toBe(false)
+    expect(rows[3].warnings[0]).toContain('题干有 2 个空，答案有 1 组')
+    expect(rows.every(q => !q.stem.includes('正确答案') && !q.stem.includes('解析'))).toBe(true)
+  })
+
+  it('retains multiple-choice keys, empty marked keys and explanations for unheaded numbered questions', () => {
+    const [a, b, c] = parseQuestions(`1、说明原因。
+正确答案：简单。
+解析：参考第 2 章。
+二、多选题
+1、选出正确项。
+A、甲
+B、乙
+正确答案: A、B
+解析：都正确。
+2、请选择。
+A、甲
+B、乙
+正确答案：
+解析：此题尚有争议。`)
+    expect(a).toMatchObject({ answer: '简单。', explanation: '参考第 2 章。' })
+    expect(b).toMatchObject({ answer: 'AB', explanation: '都正确。' })
+    expect(c).toMatchObject({ answer: '', answerNeedsReview: true, explanation: '此题尚有争议。' })
+  })
+})

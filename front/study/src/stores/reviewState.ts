@@ -1,4 +1,5 @@
-import { publicStudyMode } from '../services/studyIdentity'
+import { readLocal } from '../services/db/browserStorage'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import type {
   AnswerWorkspace,
   Attempt,
@@ -31,6 +32,7 @@ export type Station = 'graph' | 'recite' | 'mistakes' | 'library' | 'memory' | '
 export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'interface'
 
 export type FileBatchSettings = {
+  instruction?: string
   mode: ImportMode
   useAi: boolean
   textOcr: boolean
@@ -80,6 +82,8 @@ export type ReviewState = {
   attemptId: string
   error: string
   loadedStudySetId: string
+  publicRepairQueue: { id: string; explicit: boolean }[]
+  publicRepairNotes: Record<string, string>
   answerBackfillBankId: string
   station: Station | null
   importMode: ImportMode
@@ -142,7 +146,7 @@ export function createReviewState(): ReviewState {
     importBatchFiles: {},
     importBatchSettings: null,
     importCancelRequested: false,
-    aiImportEnabled: !publicStudyMode(),
+    aiImportEnabled: !publicStudyMode() || (publicStudySignedIn() && readLocal('study.aiImportEnabled') !== 'false'),
     aiJob: null,
     submitting: false,
     answerReviewProgress: null,
@@ -151,6 +155,8 @@ export function createReviewState(): ReviewState {
     attemptId: '',
     error: '',
     loadedStudySetId: '',
+    publicRepairQueue: [],
+    publicRepairNotes: {},
     answerBackfillBankId: '',
     station: null,
     importMode: publicStudyMode() ? 'questions' : 'material',

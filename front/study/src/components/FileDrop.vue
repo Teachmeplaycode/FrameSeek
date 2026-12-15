@@ -47,7 +47,7 @@ function onDrop(event: DragEvent) {
     />
     <span class="file-drop__icon"><FileUp :size="22" :stroke-width="1.6" aria-hidden="true" /></span>
     <strong>{{ busy ? '正在处理文件…' : mode === 'material' ? '拖入讲义、笔记或教材章节' : '拖入题库文件' }}</strong>
-    <small v-if="!busy && publicStudyMode()">或 <u>点击选择文件</u> · 支持多选<br />DOCX、Markdown、TXT 最大 25 MB · 登录后可上传 PDF 或图片（8 MB，最多 20 页）</small>
+    <small v-if="!busy && publicStudyMode()">或 <u>点击选择文件</u> · 支持多选<br />DOC、DOCX、Markdown、TXT 最大 25 MB · 登录后可上传 PDF 或图片（8 MB，最多 20 页）</small>
     <small v-else-if="!busy">或 <u>点击选择文件</u> · 可多选，单个文件最大 25MB<br />Word、PPT、PDF、Markdown、TXT、图片 · 每个文件独立建库</small>
   </label>
 </template>

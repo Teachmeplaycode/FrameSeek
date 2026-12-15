@@ -20,7 +20,7 @@ const reviewModeOptions: { label: string; description: string; value: ReviewMode
 
 const groupBySource = computed(() => {
   const bank = store.currentSet
-  return !!bank && /\.docx$/i.test(bank.sourceFile) && bank.questions.some((question) => question.sourceSection?.trim())
+  return !!bank && /\.docx?$/i.test(bank.sourceFile) && bank.questions.some((question) => question.sourceSection?.trim())
 })
 
 function isUnfilteredVisual(question: ParsedQuestion) {

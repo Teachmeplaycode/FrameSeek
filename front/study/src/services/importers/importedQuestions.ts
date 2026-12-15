@@ -2,7 +2,7 @@ import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
 import { normalizeVisualOnlyQuestions } from '../questions/visualQuestion'
 import { questionFigureFields } from '../questions/questionFigureFields'
-import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
+import { canConfirmQuestionAnswer, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { inspectImportedRow } from './sourceIntegrity'
 import {
   attachOcrVisuals,
@@ -34,6 +34,19 @@ export function buildQuestionsFromImport(
     }
     return imported.knowledge?.length ? question : inspectImportedRow(question, lostFigure)
   })
+}
+
+/** Recognize explicit Word exports without treating every numbered handout as a question bank. */
+export function isAnnotatedWordBank(imported: ImportedText): boolean {
+  if (!/\.docx?$/i.test(imported.sourceFile)) return false
+  const marker = /^[^\S\r\n]*(?:正确答案|标准答案|参考答案|答案)[^\S\r\n]*[:：]/gm
+  const count = imported.text.match(marker)?.length
+  if (!count || imported.importWarnings?.length || imported.unassignedFigureAssetIds?.length) return false
+  const rows = buildQuestionsFromImport(imported)
+  return rows.length === count && rows.every(row =>
+    !row.optionNeedsReview && row.verification?.status !== 'needs_review' &&
+    ((row.type === 'choice' && !row.answerNeedsReview && canConfirmQuestionAnswer(row)) || row.type === 'blank') && row.answerSource === 'source' &&
+    row.answer.trim() && row.raw.match(marker)?.length === 1)
 }
 
 export function parseImportedQuestions(imported: ImportedText): ParsedQuestion[] {

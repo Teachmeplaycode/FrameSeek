@@ -275,3 +275,37 @@ def test_vision_grader_gets_the_original_image_without_frame_descriptions(api, m
     assert response.status_code == 200
     assert not text.calls and not router.cache
     assert model.calls[0][-1]["content"][-1]["image_url"]["url"] == image
+
+
+def test_material_chat_passes_bounded_instruction_as_user_data_only(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/ai/organize"
+    payload = {"text": "三角形的内角和为180度。", "mode": "material", "instruction": "只出一道简答题"}
+    assert client.post(path, json={**payload, "instruction": "长" * 501}).status_code == 422
+    assert not model.calls
+    model.reply = {"questions": [{"type": "short", "stem": "内角和是多少？", "options": [], "answer": "180°"}], "hasMore": False}
+    assert client.post(path, json=payload).status_code == 200
+    system, user = model.calls[-1]
+    assert payload["instruction"] not in system["content"]
+    assert json.loads(user["content"]) == {"text": payload["text"], "instruction": payload["instruction"]}
+    assert client.post(path, json={**payload, "mode": "questions"}).status_code == 200
+    assert "instruction" not in json.loads(model.calls[-1][-1]["content"])
+
+
+def test_public_repair_returns_only_valid_requested_ids(api):
+    client, model = api
+    _register(client)
+    row = {"id": "even", "type": "choice", "stem": "哪个是偶数？",
+           "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}]}
+    correct = {"id": "even", "answer": "B", "note": "4 能被 2 整除。"}
+    model.reply = {"repairs": [correct, {**correct, "id": "unknown"}]}
+    response = client.post(BASE + "/ai/answers/suggest", json={"questions": [row]})
+    assert response.status_code == 200
+    assert response.json() == {"suggestions": {"even": {"suggestedAnswer": "B", "answerRepairNote": correct["note"]}}}
+    model.reply = {"explanations": [{"id": "even", "explanation": correct["note"]},
+                                    {"id": "unknown", "explanation": "unexpected"}]}
+    response = client.post(BASE + "/ai/answers/explain/batch", json={"questions": [{**row, "answer": "B"}]})
+    assert response.status_code == 200
+    assert response.json() == {"explanations": {"even": correct["note"]}}
+    assert len(model.calls) == 2

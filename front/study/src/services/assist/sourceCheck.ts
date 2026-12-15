@@ -100,7 +100,7 @@ export function useSourceCheck(store: Store | null) {
     const bank = store?.currentSet
     const id = request.question.id
     if (!store || !bank || !bank.sourceAssetId) return local('这份题库没有保存原件，无法核对或复原本题。')
-    if (!/\.(?:docx|md|markdown|txt)$/i.test(bank.sourceFile)) {
+    if (!/\.(?:docx?|md|markdown|txt)$/i.test(bank.sourceFile)) {
       return local('当前原件暂不支持离线核查。本次没有上传文件，请在原件中核对本题。')
     }
     if (request.signal?.aborted) return local('已取消核查。')

@@ -55,9 +55,8 @@ const recent = computed(() => store.recentSets.slice(0, 5))
 
 function setMode(mode: ImportMode) {
   if (publicStudyMode() && mode === 'material' && !publicStudySignedIn()) return requestStudyLogin()
-  if (publicStudyMode() && mode === 'questions') store.aiImportEnabled = false
   store.importMode = mode
-  if (mode === 'material') store.aiImportEnabled = true
+  if (!publicStudyMode() && mode === 'material') store.aiImportEnabled = true
 }
 
 function stepPerPoint(delta: number) {
@@ -174,9 +173,11 @@ onMounted(() => {
         <FileDrop v-else-if="!store.importing || !showBatch" :busy="store.importing" :mode="store.importMode" @files="store.importFiles" />
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
-          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理文字、补充解析</label>
-          <small class="muted" v-if="store.aiImportEnabled">{{ materialMode ? '从讲义文字生成练习' : '保留原题和题图' }} · 将提取的文字发送给站点 AI，限 16000 字，每个文件消耗 1 次提问额度。</small>
-          <small class="muted" v-else>Word 和文本在浏览器内处理。PDF 和图片会上传解析，每个文件消耗 1 次上传额度。扫描页保留原图。</small>
+          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理，补全答案建议和解析</label>
+          <small v-if="materialMode" class="muted">将提取的文字发送给站点 AI 生成练习，限 16000 字，每个文件消耗 1 次提问额度。</small>
+          <small v-else-if="store.aiImportEnabled" class="muted">先按原文修复，仅将缺答案或解析的题目文字发送给站点 AI。每批最多 12 题，消耗 1 次提问额度。未识别到题目时改用提取的全文整理。</small>
+          <small v-else class="muted">Word 和文本在浏览器内处理。</small>
+          <small class="muted">PDF 和图片需登录后上传解析，每个文件消耗 1 次上传额度。扫描页保留原图。</small>
         </div>
         <div v-else-if="materialMode && !store.importing" class="composer-options">
           <div class="stepper" role="group" aria-label="每个知识点出题数">

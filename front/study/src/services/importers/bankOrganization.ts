@@ -15,7 +15,7 @@ import { prepareQuestionFigureAssets } from './figureAssets'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { sourceCandidates, sourceNumber } from './sourceIntegrity'
 import { finishDocumentInspection } from './inspectedQuestionBank'
-import { aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
+import { aiImportFile, aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
 import { applyAnswerSuggestion, needsAnswerSuggestion, answerSuggestionInput, requestAnswerSuggestions } from './answerSuggestions'
 import { applyExplanation, bankPaused, pauseBank, explanationState, canGenerateQuestionExplanation, explanationSummary, fillExplanations, hasFigures } from './questionExplanation'
 
@@ -224,7 +224,7 @@ export function useBankOrganization(store: ReviewStore) {
       let jobId = state.jobId
       if (jobId && state.resumeFromFile) {
         const body = new FormData()
-        body.append('file', file)
+        body.append('file', await aiImportFile(file, abort.signal))
         await aiRequest<AiImportJob>(`/imports/${encodeURIComponent(jobId)}/resume`, {
           method: 'POST', body, signal: abort.signal,
         })
@@ -350,7 +350,7 @@ export function useBankOrganization(store: ReviewStore) {
     const current = store.currentSet
     const eligible = (set: StudySet) => !set.aiReviewDisabled && !bankPaused(set.id) && !attempted.has(set.id) &&
       (!set.aiOrganization || set.aiOrganization.status === 'complete') &&
-      (retryBank.value.id === set.id || set.origin === 'questions' || (set.sourceAssetId && /\.docx$/i.test(set.sourceFile))) &&
+      (retryBank.value.id === set.id || set.origin === 'questions' || (set.sourceAssetId && /\.docx?$/i.test(set.sourceFile))) &&
       set.questions.some(q => needsAnswerSuggestion(q, set.origin) || (!q.ignored && explanationState(q, set.origin).status !== 'complete'))
     const active = current && current.id === store.loadedStudySetId && eligible(current) ? current : undefined
     const target = request ?? active ?? store.recentSets.find(set => scheduled.has(set.id) && eligible(set))
@@ -386,6 +386,14 @@ export function useBankOrganization(store: ReviewStore) {
     }
   }
 
+  // Directly parsed Word files in a multi-file import are never opened by the batch UI.
+  watch(() => store.importing, importing => {
+    if (importing || store.importBatch.length < 2) return
+    for (const item of store.importBatch) {
+      if (item.status === 'complete' && item.studySetId && /\.docx?$/i.test(item.name)) scheduled.add(item.studySetId)
+    }
+    void run()
+  })
   watch(retryBank, ({ id }) => {
     attempted.delete(id)
     scheduled.add(id)
