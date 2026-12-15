@@ -11,8 +11,8 @@ import sys
 from dataclasses import dataclass
 from functools import lru_cache
 
-from modules.cv_compat import imread as _imread
-from modules.settings import settings
+from modules.media.cv_compat import imread as _imread
+from modules.config.settings import settings
 
 
 @dataclass

@@ -4,7 +4,8 @@ import subprocess
 
 import pytest
 
-from modules import archive, clip
+from modules.store import archive
+from modules.media import clip
 from modules.frames import FrameJob
 from modules.video_source import ResolvedVideo, Stream
 from modules.video_source.local import PLATFORM as LOCAL

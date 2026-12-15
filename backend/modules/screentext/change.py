@@ -10,7 +10,7 @@ levels, must not. Measured on 10 minutes of a screen-recorded maths lecture (BV1
 """
 from __future__ import annotations
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 
 from pathlib import Path
 

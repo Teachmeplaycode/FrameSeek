@@ -7,12 +7,12 @@ from typing import Any
 import httpx
 from fastapi import APIRouter, HTTPException, Request
 
-from modules import local_config
+from modules.config import local_config
 from modules.agent import web as agent_web
 from modules.llm import LLMError
-from modules.llm_protocol import configured_vision_mode
+from modules.config.llm_protocol import configured_vision_mode
 from modules.llm.routing import effective_target
-from modules.local_config import SettingsUpdate
+from modules.config.local_config import SettingsUpdate
 
 
 def create_router(

@@ -8,7 +8,8 @@ from typing import Any, Callable
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
-from modules import archive, search, visitors
+from modules.store import archive, search
+from modules.accounts import visitors
 
 
 class FolderRequest(BaseModel):

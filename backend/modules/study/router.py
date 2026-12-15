@@ -13,7 +13,7 @@ from uuid import uuid4
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
-from modules import visitors
+from modules.accounts import visitors
 from modules.agent import web
 from modules.agent.tools import web_enabled
 from modules.frames import FrameJob

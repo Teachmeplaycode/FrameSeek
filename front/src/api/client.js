@@ -476,7 +476,7 @@ export function exportSessionUrl(id, { format = 'md', ids = null } = {}) {
  * sessions and platform logins are closed. */
 export const getHealth = () => linkRequest('/api/health')
 
-// ---- Web demo: accounts and daily allowances (backend modules/members.py) ---------------
+// ---- Web demo: accounts and daily allowances (backend modules/accounts/members.py) ---------------
 const postJson = (path, body) => linkRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })
 export const signUp = (name, password) => postJson('/api/auth/register', { name, password })
 export const signIn = (name, password) => postJson('/api/auth/login', { name, password })

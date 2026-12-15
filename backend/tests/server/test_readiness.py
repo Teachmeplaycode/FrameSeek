@@ -1,11 +1,11 @@
-"""Deep health (modules/readiness.py, /api/health?deep=1) and what a restart would cut off (/api/internal/busy)."""
+"""Deep health (modules/runtime/readiness.py, /api/health?deep=1) and what a restart would cut off (/api/internal/busy)."""
 import os
 import sqlite3
 
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import readiness
+from modules.runtime import readiness
 
 ok = lambda tool: ""  # noqa: E731 — ffmpeg / ffprobe stand-ins
 

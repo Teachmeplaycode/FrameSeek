@@ -2,7 +2,7 @@ from __future__ import annotations
 
 import subprocess
 
-from modules.subproc import _CREATE_NO_WINDOW, no_window_kwargs
+from modules.runtime.subproc import _CREATE_NO_WINDOW, no_window_kwargs
 
 
 def test_no_window_kwargs_returns_creationflags_on_win32() -> None:

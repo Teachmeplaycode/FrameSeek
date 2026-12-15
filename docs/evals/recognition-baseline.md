@@ -1,6 +1,6 @@
 # 识别层离线评分（#165）
 
-`backend/scripts/eval_recognition.py` 读取已保存的转写和画面文字结果，按同一份人工标注比较不同识别配置。脚本只用 Python 标准库，不下载视频、不加载模型、不访问服务。
+`backend/scripts/evaluation/eval_recognition.py` 读取已保存的转写和画面文字结果，按同一份人工标注比较不同识别配置。脚本只用 Python 标准库，不下载视频、不加载模型、不访问服务。
 
 **进度**　已用合成输入验证评分逻辑。尚未收集 8–12 段有来源及授权记录的真实视频标注，也未运行真实识别模型。此处没有可用于比较模型的实测基线。
 
@@ -10,9 +10,9 @@
 
 ```sh
 cd backend
-python scripts/eval_recognition.py --gold gold.json --predictions runs/model-a --out reports/final
-python scripts/eval_recognition.py --gold gold.json --predictions runs/model-a --out reports/original --asr-text original
-python -m pytest tests/test_eval_recognition.py tests/test_context_terms_eval.py
+python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/final
+python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/original --asr-text original
+python -m pytest tests/tools/test_eval_recognition.py tests/tools/test_context_terms_eval.py
 ```
 
 下面的 `gold.json` 是演示格式的虚构片段。每条 `id` 必须唯一，可含字母、数字、下划线和连字符。每段必须显式提供 `segments`、`terms` 和 `frames`。空的 `segments` 表示人工确认整段无口播，空的 `frames` 表示该段不评画面。所有时间均以裁剪后的片段起点为零，单位为秒。对同一长视频的不同区间应分别导出并重置时间。
@@ -46,7 +46,7 @@ python -m pytest tests/test_eval_recognition.py tests/test_context_terms_eval.py
 已有文件时可直接运行上面的两次离线评分。需要重新采集时，在配置好的独立后端上使用 [#168 术语评测脚本](context-terms.md)。`urls.txt` 中的 ID 要与标注一致，链接需对应整段标注。采集会导入视频并可能产生模型调用费用。附加开关仅向同一任务多发一次 GET 请求，读取已有画面文字，不发起第二次识别。
 
 ```sh
-python scripts/context_terms_eval.py --urls urls.txt --api http://127.0.0.1:8011 \
+python -m scripts context_terms_eval --urls urls.txt --api http://127.0.0.1:8011 \
   --out runs/model-a --save-screentext
 ```
 

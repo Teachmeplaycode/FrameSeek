@@ -9,7 +9,7 @@ from fastapi import HTTPException
 
 from ..llm import ChatClient, LLMConfig, LLMError, OllamaClient, create_client
 from ..llm.client import OLLAMA_FIRST_TOKEN_TIMEOUT, OLLAMA_MODEL
-from ..llm_protocol import DEFAULT_MODEL_PRESETS, configured_vision_mode, endpoint_parts, preset_model, preset_name
+from modules.config.llm_protocol import DEFAULT_MODEL_PRESETS, configured_vision_mode, endpoint_parts, preset_model, preset_name
 from .recall_mount import configure_runtime
 
 

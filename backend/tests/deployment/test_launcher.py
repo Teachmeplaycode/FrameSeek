@@ -22,7 +22,7 @@ ROOT = Path(__file__).resolve().parents[3]
 
 
 def test_imread_returns_same_as_cv2(tmp_path):
-    from modules.cv_compat import imread
+    from modules.media.cv_compat import imread
 
     img = np.full((30, 40, 3), 128, dtype=np.uint8)
     path = tmp_path / "frame.jpg"
@@ -33,7 +33,7 @@ def test_imread_returns_same_as_cv2(tmp_path):
 
 
 def test_imwrite_round_trips(tmp_path):
-    from modules.cv_compat import imwrite, imread
+    from modules.media.cv_compat import imwrite, imread
 
     img = np.full((20, 20, 3), 200, dtype=np.uint8)
     path = tmp_path / "out.jpg"
@@ -44,13 +44,13 @@ def test_imwrite_round_trips(tmp_path):
 
 
 def test_imread_missing_file_returns_none(tmp_path):
-    from modules.cv_compat import imread
+    from modules.media.cv_compat import imread
 
     assert imread(tmp_path / "does_not_exist.jpg") is None
 
 
 def test_imread_gray(tmp_path):
-    from modules.cv_compat import imread_gray
+    from modules.media.cv_compat import imread_gray
 
     img = np.full((10, 10, 3), 50, dtype=np.uint8)
     path = tmp_path / "gray.png"
@@ -62,7 +62,7 @@ def test_imread_gray(tmp_path):
 
 def test_imwrite_with_unicode_path(tmp_path):
     """A path with non-ASCII characters should round-trip through imwrite/imread."""
-    from modules.cv_compat import imwrite, imread
+    from modules.media.cv_compat import imwrite, imread
 
     folder = tmp_path / "视频文件夹"
     folder.mkdir()

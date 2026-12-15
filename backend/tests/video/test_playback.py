@@ -5,7 +5,7 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import playback
+from modules.media import playback
 from modules.frames import FrameJob
 from modules.store import SessionStore
 from modules.video_source import ResolvedVideo, Stream

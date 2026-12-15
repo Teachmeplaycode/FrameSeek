@@ -5,7 +5,7 @@ from types import SimpleNamespace
 
 import pytest
 
-from modules import settings
+from modules.config import settings
 from modules.agent import active_run, intent, run
 from modules.agent.commands import compose_question
 from modules.frames.job import use_sequential_sampling

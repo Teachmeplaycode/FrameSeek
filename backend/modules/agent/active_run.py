@@ -31,7 +31,7 @@ from modules.frames.grabber import PAUSE_WIDTH
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage, assistant_message, exact, tool_message
 from modules.llm.routing import effective_target
 from modules.llm.vision import VisionRouter
-from modules.settings import settings, video_agent_mode
+from modules.config.settings import settings, video_agent_mode
 
 from . import progressive
 from .active_tools import ACTIVE_TRACE_NAMES, ActiveVideoTools, default_step_duration

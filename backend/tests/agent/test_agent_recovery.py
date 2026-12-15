@@ -11,7 +11,7 @@ import pytest
 import uvicorn
 from fastapi import HTTPException
 
-from modules import visitors
+from modules.accounts import visitors
 from modules.frames import FrameJob
 from modules.store import SessionStore
 from modules.video_source import ResolvedVideo

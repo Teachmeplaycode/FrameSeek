@@ -1,5 +1,5 @@
-"""The eval runner's automatic checks (scripts/eval.py)."""
-from scripts.eval import check
+"""The eval runner's automatic checks (scripts/evaluation/eval.py)."""
+from scripts.evaluation.eval import check
 
 
 def run(answer="", tools=(), status="done"):
@@ -27,7 +27,7 @@ def test_text_checks_ignore_spaces():
 
 
 def test_unknown_token_totals_are_excluded_from_known_average(capsys):
-    from scripts.eval import summary, print_report
+    from scripts.evaluation.eval import summary, print_report
     results = [{"id": "known", "prompt_tokens": 2000, "seconds": 1, "passed": True, "fails": []},
                {"id": "unknown", "prompt_tokens": None, "seconds": 1, "passed": True, "fails": []}]
     got = summary(results)
@@ -40,6 +40,6 @@ def test_unknown_token_totals_are_excluded_from_known_average(capsys):
 
 
 def test_no_known_usage_has_no_numeric_average():
-    from scripts.eval import summary
+    from scripts.evaluation.eval import summary
     got = summary([{"prompt_tokens": None, "seconds": 1, "passed": False}])
     assert got["avg_prompt_k"] is None and got["prompt_unknown_cases"] == 1

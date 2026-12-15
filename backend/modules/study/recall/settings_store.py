@@ -29,9 +29,9 @@ URL_PATTERN = re.compile(r"^https?://[^\s/$.?#][^\s]*$")
 def _frameseek_fallback() -> dict:
     """Inherit cloud/Ollama credentials from FrameSeek's main settings when Recall has no explicit key."""
     try:
-        from ... import settings as frameseek_settings
+        from modules.config import settings as frameseek_settings
         from ...llm.routing import local_ollama_config
-        from ...llm_protocol import PRESETS, preset_name
+        from modules.config.llm_protocol import PRESETS, preset_name
     except ImportError:
         return {}
     env = frameseek_settings.settings()

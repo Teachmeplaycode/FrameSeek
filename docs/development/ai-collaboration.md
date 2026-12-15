@@ -28,7 +28,7 @@
 
 - **10 月 30 日**，网页码道完成复现、首修和重构，保留了[原始记录和补丁](../../codearts_proof/2026-10-30/README.md)。
 - **10 月 31 日**，在 VS Code 里用码道插件对原版和打补丁后的副本[分别复测](../../codearts_proof/2026-10-31-ide/README.md)，新增了无预看时保持原顺序、附件缺失时不虚构说明两项测试。
-- **11 月 4 日**，团队将原补丁和边界测试[移植到提交版](submission-20261104.md)。今天仍可运行[消息顺序测试](../../backend/tests/test_zoom_attachment_order.py)和[边界测试](../../backend/tests/test_prelook_attachment_edges.py)。
+- **11 月 4 日**，团队将原补丁和边界测试[移植到提交版](submission-20261104.md)。今天仍可运行[消息顺序测试](../../backend/tests/agent/test_zoom_attachment_order.py)和[边界测试](../../backend/tests/agent/test_prelook_attachment_edges.py)。
 
 这八项测试能检查模型收到了什么。判断模型能否看懂操作，还得回到视频本身。
 

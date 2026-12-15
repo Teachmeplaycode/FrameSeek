@@ -1,9 +1,6 @@
 import asyncio
-import sys
-from pathlib import Path
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "scripts"))
-import factcheck_eval as fe  # noqa: E402
+from scripts.evaluation import factcheck_eval as fe
 
 ITEM = {"id": "vinegar", "url": "https://x", "reviewed": True, "claims": [
     {"id": "c1", "claim": "每天空腹喝白醋能降血压，不用吃药", "label": "wrong", "evidence": ["https://kepuchina.cn/1"]},

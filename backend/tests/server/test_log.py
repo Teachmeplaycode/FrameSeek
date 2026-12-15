@@ -3,7 +3,7 @@ import time
 
 import pytest
 
-from modules import log
+from modules.runtime import log
 
 
 @pytest.fixture(autouse=True)
@@ -53,7 +53,7 @@ def test_track_times_each_tool_call():
 
 
 def test_stats_report_summarizes():
-    from scripts.log_stats import report
+    from scripts.operations.log_stats import report
 
     now = time.time()
     rows = [
@@ -74,7 +74,7 @@ def test_partial_answer_usage_survives_logging_and_stats(tmp_path, monkeypatch, 
     import asyncio
     from types import SimpleNamespace
     import app
-    from scripts.log_stats import report
+    from scripts.operations.log_stats import report
 
     job = SimpleNamespace(id="job", video=SimpleNamespace(platform="test"))
     monkeypatch.setattr(app, "find_job", lambda _: job)
@@ -106,7 +106,7 @@ def test_partial_answer_usage_survives_logging_and_stats(tmp_path, monkeypatch, 
 
 
 def test_stats_never_double_adds_known_counts_or_zero_fills_unknown():
-    from scripts.log_stats import report
+    from scripts.operations.log_stats import report
     rows = [{"event": "answer", "status": "error", "prompt_tokens": 1000, "known_prompt_tokens": 1000,
              "completion_tokens": None, "known_completion_tokens": 5, "usage_complete": False},
             {"event": "answer", "status": "error", "prompt_tokens": None, "completion_tokens": None}]

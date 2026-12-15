@@ -1,0 +1,17 @@
+# Only the optional wrappers produced by --install-legacy.
+/ablate.py
+/bench.py
+/blender_catalog.py
+/calibrate.py
+/check_links.py
+/context_terms_eval.py
+/eval.py
+/eval_recognition.py
+/eval_study_verification.py
+/experience.py
+/factcheck_draft.py
+/factcheck_eval.py
+/intent_eval.py
+/log_stats.py
+/step_eval.py
+/vg_gui_bench.py

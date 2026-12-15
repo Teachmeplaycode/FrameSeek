@@ -2,7 +2,7 @@
 import asyncio
 
 from modules.agent import intent
-from scripts import intent_eval
+from scripts.evaluation import intent_eval
 
 
 def test_unavailable_decider_does_not_call_main_model(monkeypatch, capsys):

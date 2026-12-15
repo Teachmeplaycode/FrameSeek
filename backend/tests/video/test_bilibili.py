@@ -168,7 +168,7 @@ def test_classify_ignores_hex_addresses():
 
 
 def test_hd_streams_use_the_persons_login_and_go_up_to_1080p(monkeypatch):
-    from modules import settings as config
+    from modules.config import settings as config
 
     transport, calls = make_api()
     resolver = BilibiliResolver(transport)

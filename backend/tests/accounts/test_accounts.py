@@ -6,7 +6,8 @@ import httpx
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import accounts, settings as settings_module
+from modules import accounts
+from modules.config import settings as settings_module
 
 
 @pytest.fixture

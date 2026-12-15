@@ -11,7 +11,7 @@ import httpx
 import numpy as np
 
 from modules.tutorials import steps
-from modules.context_terms import ContextTerms, correct_segments, extract_deterministic, imported_payload
+from modules.tutorials.context_terms import ContextTerms, correct_segments, extract_deterministic, imported_payload
 from modules.frames import FrameJob
 from modules.store.sessions import SessionStore
 from modules.transcript import asr, groq_asr, paraformer, qwen_asr, qwen_local, vad

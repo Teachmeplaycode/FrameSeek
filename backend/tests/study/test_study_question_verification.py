@@ -428,7 +428,7 @@ def test_stream_endpoint_runs_verification_and_auto_repairs_when_verify_enabled(
 
 
 def test_60_question_cross_disciplinary_eval_benchmark():
-    from scripts.eval_study_verification import run_eval
+    from scripts.evaluation.eval_study_verification import run_eval
 
     report = asyncio.run(run_eval())
     assert report["total"] == 60

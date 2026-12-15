@@ -36,7 +36,7 @@ class MeteringSpy:
 
 @pytest.fixture(autouse=True)
 def injected_client_only(monkeypatch):
-    monkeypatch.setattr("modules.settings.settings", lambda: {"INTENT_LLM_FALLBACK_TIMEOUT": "0.02"})
+    monkeypatch.setattr("modules.config.settings.settings", lambda: {"INTENT_LLM_FALLBACK_TIMEOUT": "0.02"})
 
     def forbidden(*args, **kwargs):
         raise AssertionError("injected client must not create a private model client/config")

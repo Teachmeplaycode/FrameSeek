@@ -4,8 +4,8 @@ from __future__ import annotations
 from collections.abc import AsyncIterator
 from contextlib import aclosing
 
-from .. import log
-from ..llm_protocol import configured_vision_mode, maas_text_only
+from modules.runtime import log
+from modules.config.llm_protocol import configured_vision_mode, maas_text_only
 from .client import (
     ChatClient,
     LLMConfig,

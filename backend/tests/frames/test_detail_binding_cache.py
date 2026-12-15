@@ -11,7 +11,7 @@ from tests.frames.test_replay import job_for
 @pytest.fixture
 def scenario(tmp_path, monkeypatch):
     import app
-    from modules import settings as config
+    from modules.config import settings as config
 
     job = job_for(tmp_path)
     job.slots[0].status = 'ok'

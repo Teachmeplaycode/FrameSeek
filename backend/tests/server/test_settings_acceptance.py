@@ -5,7 +5,7 @@ import stat
 import pytest
 from fastapi.testclient import TestClient
 
-from modules import settings as config
+from modules.config import settings as config
 from modules.llm import LLMConfig
 from tests.server.test_settings_api import files  # isolated config files, never real credentials
 

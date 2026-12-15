@@ -203,7 +203,7 @@ def undo(root: Path) -> dict | None:
 def model_client():
     """Resolve the revision model and its thinking preference from the same settings snapshot."""
     from modules.llm import LLMConfig, create_client
-    from modules.settings import settings
+    from modules.config.settings import settings
 
     env = settings()
     config = LLMConfig.from_env(env)

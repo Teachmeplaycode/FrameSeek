@@ -142,7 +142,7 @@ def test_independent_vision_routes_and_reuses_descriptions():
 
 def test_local_probe_redirects_no_credentials_to_new_host(files, monkeypatch):
     import app
-    from modules.settings import write_local
+    from modules.config.settings import write_local
 
     write_local({"LLM_API_KEY": "saved-fixture", "LLM_MODEL": "m"})
     client = _client()
@@ -157,7 +157,7 @@ def test_local_probe_redirects_no_credentials_to_new_host(files, monkeypatch):
 
 
 def test_service_change_needs_a_key_for_the_new_origin(files):
-    from modules.settings import read_local, write_local
+    from modules.config.settings import read_local, write_local
 
     write_local({"LLM_API_KEY": "saved-fixture", "LLM_BASE_URL": "https://first.test/v1", "LLM_MODEL": "m"})
     client = _client()
@@ -177,7 +177,7 @@ def test_service_change_needs_a_key_for_the_new_origin(files):
 
 def test_separate_vision_key_needs_its_own_origin_even_when_reuse_is_on(files, monkeypatch):
     from modules.llm import probe
-    from modules.settings import write_local
+    from modules.config.settings import write_local
 
     write_local({"VISION_MODE": "separate", "VISION_PRESET": "openai",
                  "VISION_API_KEY": "vision-fixture", "VISION_MODEL": "vision-model",
@@ -211,7 +211,7 @@ def test_new_key_does_not_go_to_an_environment_locked_origin(files, monkeypatch)
 @pytest.mark.parametrize(("prefix", "role"), [("LLM", "text"), ("VISION", "vision")])
 def test_new_key_does_not_carry_saved_private_headers_to_another_origin(files, monkeypatch, prefix, role):
     from modules.llm import probe
-    from modules.settings import read_local, write_local
+    from modules.config.settings import read_local, write_local
 
     field = f"{prefix}_EXTRA_HEADERS"
     saved_header = '{"X-Service-Token":"fixture-old-header"}'
@@ -250,7 +250,7 @@ def test_new_key_does_not_carry_saved_private_headers_to_another_origin(files, m
 
 
 def test_headers_in_incomplete_profile_stay_at_their_origin(files):
-    from modules.settings import read_local, write_local
+    from modules.config.settings import read_local, write_local
 
     write_local({"LLM_BASE_URL": "https://first.test/v1",
                  "LLM_EXTRA_HEADERS": '{"X-Service-Token":"fixture-header"}'})
@@ -260,7 +260,7 @@ def test_headers_in_incomplete_profile_stay_at_their_origin(files):
 
 
 def test_environment_overrides_protect_effective_private_headers(files, monkeypatch):
-    from modules.settings import write_local
+    from modules.config.settings import write_local
 
     write_local({"LLM_BASE_URL": "https://first.test/v1", "LLM_API_KEY": "fixture-key", "LLM_MODEL": "m"})
     monkeypatch.setenv("LLM_EXTRA_HEADERS", '{"X-Service-Token":"fixture-environment-header"}')

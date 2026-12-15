@@ -17,7 +17,7 @@ from importlib.util import find_spec
 from pathlib import Path
 from threading import Event
 
-from ..settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 from . import timing
 from .audio import RATE
 

@@ -2,7 +2,7 @@ from fastapi import FastAPI
 from fastapi.testclient import TestClient
 import pytest
 
-from modules import settings
+from modules.config import settings
 from modules.study import recall_mount
 from modules.study.recall.settings_store import SettingsStore
 

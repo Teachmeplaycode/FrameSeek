@@ -9,10 +9,10 @@ from pathlib import Path
 import httpx
 import pytest
 
-from modules import concurrency
+from modules.runtime import concurrency
 from modules.frames import FrameJob
 from modules.frames.grabber import GrabResult
-from modules.members import Users
+from modules.accounts.members import Users
 from modules.store import SessionStore
 from modules.video_source import ResolvedVideo, Resolver, Stream
 from modules.video_source.bilibili import BilibiliResolver

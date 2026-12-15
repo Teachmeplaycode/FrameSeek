@@ -247,7 +247,7 @@ async def _by_main_model(question: str, *, client=None, context: str = "") -> tu
     try:
         from modules.llm import create_client
         from modules.llm.client import LLMConfig, Usage
-        from modules.settings import settings
+        from modules.config.settings import settings
 
         if settings().get(LLM_FALLBACK_SETTING, "on").lower() in ("off", "0", "false"):
             return None, None, 0, ""
