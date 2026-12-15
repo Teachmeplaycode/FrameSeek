@@ -58,10 +58,13 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
     return imported
   }
 
-  if (TEXT_EXTENSIONS.has(extension)) {
-    const text = normalizeText(await readTextFile(file))
-
+  if (extension === 'doc' || TEXT_EXTENSIONS.has(extension)) {
+    const content = extension === 'doc'
+      ? await (await import('./legacyDoc')).readLegacyDoc(file, signal)
+      : { text: await readTextFile(file) }
+    const text = normalizeText(content.text)
     return {
+      ...content,
       title: withoutExtension(file.name),
       sourceFile: file.name,
       text,
@@ -69,7 +72,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
     }
   }
 
-  throw new Error('暂时只支持 docx、md、markdown、txt、pdf 和图片文件')
+  throw new Error('暂时只支持 doc、docx、md、markdown、txt、pdf 和图片文件')
 }
 
 export function isOcrAutoFile(fileName: string): boolean {

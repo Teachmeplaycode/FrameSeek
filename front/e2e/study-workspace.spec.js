@@ -2607,3 +2607,25 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   await expect(number).toHaveText('14')
   expect(errors).toEqual([])
 })
+
+test('direct desktop Word batch supplements every bank without requiring a separate open', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  const stems = []
+  await page.route('**/api/study/recall/api/ai/answers/explain/batch', route => {
+    const [question] = route.request().postDataJSON().questions
+    stems.push(question.stem)
+    return route.fulfill({ json: { explanations: { [question.id]: '四是二的两倍。' } } })
+  })
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByRole('button', { name: '导入资料出题', exact: true }).click()
+  await embed.getByRole('radio', { name: '现成题库' }).click()
+  await embed.getByRole('checkbox', { name: '用 AI 整理题干、选项和答案' }).check()
+  const prompts = ['哪个数字是偶数？', '哪个数是二的倍数？']
+  await embed.getByLabel('选择题库文件').setInputFiles(prompts.map((prompt, i) => ({
+    name: '练习' + i + '.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
+    buffer: wordParagraphs(['一、单选题', '1、' + prompt, 'A、3', 'B、4', '正确答案：B']),
+  })))
+  await expect.poll(() => [...stems].sort()).toEqual([...prompts].sort())
+})

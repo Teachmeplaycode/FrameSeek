@@ -207,7 +207,7 @@ export function reconcileInspectedWord(result: ImportedText, source: ImportedTex
 
 export async function finishDocumentInspection(result: ImportedText, original: File, signal: AbortSignal): Promise<ImportedText> {
   let checked = result
-  if (/\.docx$/i.test(original.name)) {
+  if (/\.docx?$/i.test(original.name)) {
     if (result.sourceLayout?.kind === 'annotated-docx') {
       const source = await importStudyFile(original, { textOcrEnabled: false, documentEdits: result.sourceLayout.edits }, signal)
       const backendBlanks = result.text?.match(/_{2,}/g)?.length ?? 0

@@ -7,6 +7,7 @@ import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
 import { needsAnswerSuggestion } from '../services/importers/answerSuggestions'
 import { explanationBlock, explanationSummary } from '../services/importers/questionExplanation'
+import { pausePublicRepair, repairPlan } from '../services/importers/publicRepair'
 import { cancelExplanations, retryExplanations } from '../services/importers/bankOrganization'
 import { hasPendingWordMath, validateQuestionBankFormulas, type FormulaIssue } from '../services/questions/formulaValidation'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
@@ -213,6 +214,24 @@ const currentPositionLabel = computed(() => {
 watch(() => progress.value?.blocked.length, (count) => {
   if (!count && previewFilter.value === 'blocked') previewFilter.value = 'all'
 })
+const publicBatches = computed(() => publicStudyMode() && store.currentSet ? repairPlan(store.currentSet).length : 0)
+const savingForRepair = ref(false)
+async function repairBank(id: string) {
+  if (!publicStudySignedIn()) return requestStudyLogin()
+  if (savingForRepair.value || store.currentSet?.id !== id || store.publicRepairQueue.some(item => item.id === id)) return
+  savingForRepair.value = true
+  try {
+    await store.saveCurrentSet()
+    if (store.currentSet?.id === id && publicStudySignedIn() && store.answerBackfillBankId !== id) {
+      store.publicRepairQueue.push({ id, explicit: true })
+    }
+  } catch {
+    store.publicRepairNotes[id] = '保存修改失败，未开始 AI 修复。请检查浏览器存储空间。'
+  } finally {
+    savingForRepair.value = false
+  }
+}
+
 const canRequestSuggestion = computed(() => progress.value?.blocked.some(q => needsAnswerSuggestion(q, store.currentSet?.origin)))
 const isBackfillingAnswers = computed(() => Boolean(store.currentSet?.id && store.answerBackfillBankId === store.currentSet.id))
 
@@ -437,8 +456,12 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
         <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '仍有题目缺少解析' : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
-        <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="cancelExplanations(store.currentSet.id)">暂停补写</button>
-        <button v-else-if="!publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
+        <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="publicStudyMode() ? pausePublicRepair(store.currentSet.id) : cancelExplanations(store.currentSet.id)">暂停补写</button>
+        <button v-else-if="publicBatches" :disabled="savingForRepair || store.publicRepairQueue.some(item => item.id === store.currentSet?.id)" type="button" class="btn-outline btn-sm" @click="repairBank(store.currentSet.id)">
+          {{ publicStudySignedIn() ? 'AI 修复缺项（' + publicBatches + ' 次提问）' : '登录使用 AI 修复' }}
+        </button>
+        <small v-if="publicStudyMode() && store.publicRepairNotes[store.currentSet.id]">{{ store.publicRepairNotes[store.currentSet.id] }}</small>
+        <button v-if="!isBackfillingAnswers && !publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
           type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">
           {{ progress.canRetry ? '继续补写缺失解析' : '请求答案建议' }}
         </button>
@@ -457,7 +480,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     </div>
 
-    <BankSourceRecheck v-if="store.currentSet && /\.docx$/i.test(store.currentSet.sourceFile)"
+    <BankSourceRecheck v-if="store.currentSet && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">

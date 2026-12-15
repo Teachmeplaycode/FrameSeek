@@ -26,6 +26,16 @@ export function getAiSettings(): Promise<AiSettings> {
 
 export type MaterialOptions = { perPoint: number; types: QuestionType[]; search: boolean }
 
+/** Use identical extracted bytes for an initial job and any subsequent resume. Keep the original in IndexedDB. */
+export async function aiImportFile(file: File, signal?: AbortSignal) {
+  if (!/\.doc$/i.test(file.name)) return file
+  const { readLegacyDoc } = await import('./legacyDoc')
+  const { text } = await readLegacyDoc(file, signal)
+  const upload = new File([text], file.name.replace(/\.doc$/i, '.txt'), { type: 'text/plain' })
+  if (upload.size > 25 * 1024 * 1024) throw new Error('DOC 提取文字超过 25MB，请拆分文件。')
+  return upload
+}
+
 export async function startAiImport(
   file: File,
   mode: ImportMode = 'questions',
@@ -34,7 +44,7 @@ export async function startAiImport(
 ): Promise<AiImportJob> {
   if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
   const body = new FormData()
-  body.append('file', file)
+  body.append('file', await aiImportFile(file, background?.signal))
   body.append('mode', mode)
   if (options) {
     body.append('perPoint', String(options.perPoint))

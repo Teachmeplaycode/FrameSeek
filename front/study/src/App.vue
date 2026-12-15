@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { publicStudyMode } from './services/studyIdentity'
-import { computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
+import { writeLocal } from './services/db/browserStorage'
+import { usePublicRepair } from './services/importers/publicRepair'
+import { watch, computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
@@ -33,7 +35,10 @@ const MemoryStation = studyView(() => import('./stations/MemoryStation.vue'))
 const TutorialStation = studyView(() => import('./stations/TutorialStation.vue'))
 
 const store = useReviewStore()
-if (!publicStudyMode()) useBankOrganization(store)
+if (publicStudyMode()) {
+  watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
+  usePublicRepair(store)
+} else useBankOrganization(store)
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))

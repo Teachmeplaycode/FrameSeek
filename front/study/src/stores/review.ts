@@ -54,10 +54,11 @@ import { PRACTICE_QUESTION_TYPES } from '../types'
 import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
 import { rescanPageWithBrowserOcr } from '../services/importers/browserOcr'
 import { fetchOcrUpdate, importStudyFile } from '../services/importers/fileImporter'
-import { buildQuestionsFromImport, buildQuestionsFromOcrPages } from '../services/importers/importedQuestions'
+import { buildQuestionsFromImport, buildQuestionsFromOcrPages, isAnnotatedWordBank } from '../services/importers/importedQuestions'
 import { importedAssetsToStudyAssets } from '../services/importers/ocrVisuals'
 import { questionFigureFields, questionFigureIds } from '../services/questions/questionFigureFields'
 import { restoreStoredDocxFigures } from '../services/importers/restoreStoredDocxFigures'
+import { restoreStoredWordKeys } from '../services/importers/exportedWordRecovery'
 import { restoreStoredDocxQuestions } from '../services/importers/restoreStoredDocxQuestions'
 import { applyDocxChoiceSnapshot, applyDocxFigureSnapshot, applyDocxSectionSnapshot } from '../services/db/organizationSnapshot'
 import { createManualVisualQuestion } from '../services/questions/manualVisualQuestion'
@@ -268,14 +269,15 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async importFiles(files: File[]) {
+    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction'>) {
       if (!files.length || this.importing || this.submitting) return
       const batchId = createId('import')
       this.importBatch = files.map((file, index) => ({ id: `${batchId}_${index}`, name: file.name, status: 'queued' }))
       this.importBatchFiles = Object.fromEntries(files.map((file, index) => [this.importBatch[index].id, file]))
       this.importBatchSettings = {
-        mode: this.importMode,
-        useAi: this.aiImportEnabled,
+        mode: options?.mode ?? this.importMode,
+        useAi: options?.useAi ?? this.aiImportEnabled,
+        instruction: options?.instruction,
         textOcr: this.textOcrEnabled,
         material: { ...this.materialOptions, types: [...this.materialOptions.types] },
       }
@@ -328,9 +330,11 @@ export const useReviewStore = defineStore('review', {
             if (isArchive) {
               set = await this.persistBankArchive(file, settings.useAi)
             } else if (publicStudyMode()) {
-              const imported = await importPublicFile(file, settings.mode, settings.useAi, signal)
+              const imported = await importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
               signal.throwIfAborted()
-              set = await this.persistImportedFile(imported, undefined, { file, organize: false, aiReviewDisabled: true })
+              const repair = settings.useAi && settings.mode === 'questions' && publicStudySignedIn()
+              set = await this.persistImportedFile(imported, undefined, { file, organize: false, aiReviewDisabled: !repair })
+              if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
             } else if (settings.useAi) {
@@ -396,8 +400,25 @@ export const useReviewStore = defineStore('review', {
       signal?.throwIfAborted()
       if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
       if (publicStudyMode()) {
-        const imported = await importPublicFile(file, 'questions', false, signal)
-        return this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: true })
+        const repair = publicStudySignedIn() && this.aiImportEnabled
+        const imported = await importPublicFile(file, 'questions', repair, signal)
+        signal?.throwIfAborted()
+        const set = await this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: !repair })
+        if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
+        return set
+      }
+      // Annotated Word banks can be used immediately, including on machines without a model.
+      // Keep the existing full inspection pipeline for unstructured or ambiguous documents.
+      if (/\.docx?$/i.test(file.name)) {
+        const imported = await importStudyFile(file, { textOcrEnabled: false }, signal).catch(error => {
+          // DOCX has an independent server reader. A legacy DOC requires the local decoder.
+          if (/\.doc$/i.test(file.name)) throw error
+          return undefined
+        })
+        signal?.throwIfAborted()
+        if (imported && isAnnotatedWordBank(imported)) {
+          return this.persistImportedFile(imported, persistId, { file, organize: false })
+        }
       }
       return this.persistImportedFile({
         title: file.name.replace(/\.[^.]+$/, '') || file.name,
@@ -610,6 +631,15 @@ export const useReviewStore = defineStore('review', {
         }
       }
       if (this.currentSet !== activeSet) return
+      const recovered = await restoreStoredWordKeys(activeSet, () => this.currentSet === activeSet).catch(() => undefined)
+      if (this.currentSet !== activeSet) return
+      if (recovered) {
+        this.recentSets = this.recentSets.map(set => set.id === recovered.id ? recovered : set)
+        activeSet.questions = recovered.questions
+        activeSet.aiSupplemented = recovered.aiSupplemented
+        activeSet.updatedAt = recovered.updatedAt
+        void this.loadSetSummaries()
+      }
       this.loadedStudySetId = activeSet.id
       this.reviewStats = await listReviewStats(studySet.id)
       this.knowledgeStats = await listKnowledgeStats(studySet.id)
@@ -714,11 +744,18 @@ export const useReviewStore = defineStore('review', {
         question.explanationEdited = patch.explanationSource !== 'ai'
         delete question.explanationTask
       }
-      if (patch.explanation === undefined && explanationVersion(question) !== previousVersion) invalidateGenerated(question, true)
+      if (explanationVersion(question) !== previousVersion) {
+        if (patch.explanation === undefined) invalidateGenerated(question, true)
+        // Trying a manual choice key and clearing it should bring back the same suggestion.
+        if (substantiveEdit && (wasBlank || patch.stem !== undefined || patch.options !== undefined ||
+          patch.passage !== undefined || patch.type !== undefined || patch.blankAnswers !== undefined)) {
+          delete question.suggestedAnswer
+          delete question.suggestedOptions
+          delete question.answerRepairNote
+        }
+      }
       if (substantiveEdit && (wasBlank || question.type === 'blank')) {
         Object.assign(question, withBlankReview(question))
-        delete question.suggestedAnswer
-        delete question.answerRepairNote
       }
       if (substantiveEdit && patch.verification === undefined && question.verification) {
         delete question.verification
@@ -852,23 +889,19 @@ export const useReviewStore = defineStore('review', {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       const option = question?.options[optionIndex]
       if (!option) return
-      Object.assign(option, patch)
-      if (question.verification) delete question.verification
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: question.options.map((o, i) => i === optionIndex ? { ...o, ...patch } : o) })
     },
 
     addOption(questionId: string) {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       if (!question) return
-      question.options.push({ label: nextOptionLabel(question.options), text: '' })
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: [...question.options, { label: nextOptionLabel(question.options), text: '' }] })
     },
 
     removeOption(questionId: string, optionIndex: number) {
       const question = this.currentSet?.questions.find((item) => item.id === questionId)
       if (!question) return
-      question.options.splice(optionIndex, 1)
-      this.touchCurrentSet()
+      this.updateQuestion(questionId, { options: question.options.filter((_, i) => i !== optionIndex) })
     },
 
     splitQuestion(id: string) {

@@ -35,7 +35,7 @@ it('does not spend a model call on visual-only, complete or over-limit banks', a
   for (const bank of [
     { ...doc, questions: [{ ...original, figureAssetIds: ['fig'] }] },
     { ...doc, questions: [proposed] },
-    { ...doc, text: 'x'.repeat(16001) },
+    { ...doc, text: 'x'.repeat(16001), questions: [proposed] },
   ]) {
     vi.mocked(importStudyFile).mockResolvedValueOnce(bank)
     const result = await importPublicFile(new File([], 'sample.docx'), 'questions', true)
@@ -51,6 +51,35 @@ it('keeps a usable source bank on quota failure but never claims that a lecture 
   const file = new File([], 'sample.docx')
   const result = await importPublicFile(file, 'questions', true)
   expect(result.questions).toEqual(doc.questions)
-  expect(result.importWarnings?.[0]).toContain('提问次数已用完')
+  expect(aiRequest).not.toHaveBeenCalled()
   await expect(importPublicFile(file, 'material', true)).rejects.toThrow('提问次数已用完')
+})
+
+it('keeps a large parsed bank local and delegates only missing fields to the post-save queue', async () => {
+  const bank = { ...doc, text: 'x'.repeat(17000), questions: [
+    { ...original, id: 'missing', answer: '', answerNeedsReview: true }, original, { ...proposed, id: 'done' },
+  ] }
+  vi.mocked(importStudyFile).mockResolvedValue(bank)
+  const result = await importPublicFile(new File([], 'sample.docx'), 'questions', true)
+  expect(result.importWarnings ?? []).toEqual([])
+  expect(result.questions).toEqual(bank.questions)
+  expect(aiRequest).not.toHaveBeenCalled()
+})
+
+it('forwards chat instructions only when generating new exercises', async () => {
+  vi.mocked(importStudyFile).mockResolvedValue(doc)
+  vi.mocked(aiRequest).mockResolvedValue({ questions: [proposed] })
+  await importPublicFile(new File([], 'notes.txt'), 'material', true, undefined, '只出一道题')
+  expect(JSON.parse(String(vi.mocked(aiRequest).mock.calls[0][1]?.body))).toEqual({
+    text: doc.text, mode: 'material', instruction: '只出一道题',
+  })
+})
+
+it('keeps model-extracted rows and unassigned pictures for review when local parsing found no rows', async () => {
+  const bank = { ...doc, questions: [], figureAssets: [{ id: 'fig', width: 50, height: 50, dataUrl: 'data:image/png;base64,AA==', mimeType: 'image/png' }] }
+  vi.mocked(importStudyFile).mockResolvedValue(bank)
+  vi.mocked(aiRequest).mockResolvedValue({ questions: [proposed] })
+  const imported = await importPublicFile(new File([], 'sample.docx'), 'questions', true)
+  expect(imported.questions).toMatchObject([{ id: 'new', answerNeedsReview: true, verification: { status: 'needs_review' } }])
+  expect(imported.unassignedFigureAssetIds).toEqual(['fig'])
 })

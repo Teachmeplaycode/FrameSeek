@@ -1,13 +1,14 @@
 import { withoutFencedCode, protectFences } from './markdownFences'
+import { namedBlankKey, readNamedBlankKeys } from '../questions/blankAnswers'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
-export const annotatedAnswerMarker = /^\s*(?:参考答案|答案|回答|答|解|(?:reference\s+)?answer|solution)\s*[:：;；，]\s*(.*)$/i
-const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
+export const annotatedAnswerMarker = /^\s*(?:参考答案|正确答案|标准答案|答案|回答|答|解|(?:reference\s+)?answer|solution)\s*[:：;；，]\s*(.*)$/i
+const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|单选|多选|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
 export const annotatedChapterHeading = /^\s*(?:#{1,6}\s*)?(?:第[一二三四五六七八九十百\d]+章(?:\s|[、：:]|$)|chapter\s+\d+\b)/i
 const numberedMarker = /^\s*(?:#{1,6}\s*)?(\d+)\s*(?:[.．:：](?!\d)|[、)）])\s*(.+)$/
 const typeMap: Record<string, QuestionType> = {
-  单项选择: 'choice', 多项选择: 'choice', 选择: 'choice', 填空: 'blank', 判断: 'true_false', 是非: 'true_false',
+  单项选择: 'choice', 多项选择: 'choice', 单选: 'choice', 多选: 'choice', 选择: 'choice', 填空: 'blank', 判断: 'true_false', 是非: 'true_false',
   简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short',
 }
 const specializedSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:高数|高等数学|数学)\s*)?(计算|运算|作图|绘图|画图|证明)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
@@ -149,7 +150,8 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
     const detachedChoiceKey = hint === 'choice' && answerState === 'bare'
       && /^(?:[A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*|[（(][1-8][）)](?:[\s、,，]*[（(][1-8][）)])*)$/i.test(line.trim())
     const nextUnnumbered = answerState !== 'none' && ['choice', 'blank', 'true_false'].includes(hint ?? '')
-      && !answerMarker && !detachedChoiceKey
+      && !answerMarker && !detachedChoiceKey && !specializedAnalysisMarker.test(line)
+      && !(hint === 'blank' && namedBlankKey.test(line))
       && !(hint === 'blank' && current && answerState === 'present' && continuesBlankKey(current, lines, at))
     if (numbered || nextUnnumbered || (!current && hint)) {
       if (current) blocks.push(current)
@@ -174,6 +176,12 @@ function parseOptions(lines: string[]) {
   const matched = Array.from(lines.join('\n').matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-HＡ-Ｈ]\s*[.．、]|$)/g))
     .map((match) => ({ label: match[1].normalize('NFKC'), text: match[2].trim() }))
   return splitGluedChoiceOptions(matched)
+}
+
+/** The old parser treated option references after an unrecognised export key as more choices. */
+export function wouldDropUnsectionedChoice(q: ParsedQuestion) {
+  return q.type === 'choice' && (q.sourceSection === '单选题' || q.sourceSection === '多选题') &&
+    !hasCompleteChoiceOptions(parseOptions(q.raw.split('\n').slice(1)))
 }
 
 const numericOptionPrefix = /^\s*[（(][1-8][）)]/
@@ -218,8 +226,9 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   const implicitAnswerIndex = markerIndex < 0 ? implicitNumericAnswerIndex(block) : -1
   const inferredType = implicitAnswerIndex >= 0 ? 'calculation' : specializedPromptType(block.lines[0] ?? '')
   const typeHint = block.sourceSection === '应用题' ? inferredType ?? 'short' : block.hint
-  const analysisIndex = isSpecializedType(typeHint ?? inferredType)
-    ? block.lines.findIndex((line) => specializedAnalysisMarker.test(line)) : -1
+  const specialized = isSpecializedType(typeHint ?? inferredType)
+  const analysisIndex = block.lines.findIndex((line, i) =>
+    (specialized || (markerIndex >= 0 && i > markerIndex)) && specializedAnalysisMarker.test(line))
   const answerIndex = markerIndex >= 0 ? markerIndex : implicitAnswerIndex
   const stemEnd = Math.min(answerIndex < 0 ? block.lines.length : answerIndex, analysisIndex < 0 ? block.lines.length : analysisIndex)
   const before = block.lines.slice(0, stemEnd).filter((line) => line.trim())
@@ -252,11 +261,6 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
         explanation = rawAnswer.slice(token[0].length).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
       }
     }
-  } else if (isSpecializedType(type)) {
-    if (analysisIndex >= 0) {
-      const rubricTail = block.lines.slice(analysisIndex + 1, markerIndex > analysisIndex ? markerIndex : undefined)
-      explanation = [block.lines[analysisIndex].match(specializedAnalysisMarker)?.[1] ?? '', ...rubricTail].join('\n').trim()
-    }
   } else if (type === 'blank') {
     const split = rawAnswer.search(/[\u3000\t]+[（(]| {2,}[（(]/)
     if (split >= 0) {
@@ -264,13 +268,23 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
       explanation = rawAnswer.slice(split).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
     }
   }
+  if (analysisIndex >= 0) {
+    const tail = block.lines.slice(analysisIndex + 1, markerIndex > analysisIndex ? markerIndex : undefined)
+    const analysis = [block.lines[analysisIndex].match(specializedAnalysisMarker)?.[1] ?? '', ...tail].join('\n').trim()
+    explanation = [explanation, analysis].filter(Boolean).join('\n')
+  }
   const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-HＡ-Ｈ]\s*[.．、]/
   const questionText = [first, ...(options.length ? before.filter((line) => !optionPrefix.test(line)) : before)].join('\n').replace(/^\s+/, '')
   const rawStem = [block.passage, questionText].filter(Boolean).join('\n\n')
   const stem = type === 'blank' ? normalizeBlankStem(rawStem, answer) : rawStem.trim()
-  const aliases = answer.match(/^(.+?)[（(]([^（）()]+)[）)]$/)
   const blankSlotCount = type === 'blank' ? countBlankSlots(stem) : 0
-  const splitMulti = type === 'blank' && answer.trim() ? splitBlankAnswerGroups(answer, blankSlotCount) : undefined
+  const named = type === 'blank' ? readNamedBlankKeys(answer) : undefined
+  // Preserve ambiguous markers for review. A single named key such as "甲、乙" cannot fill two blanks.
+  if (named?.valid && (named.values.length !== 1 || !splitBlankAnswerGroups(named.values[0], blankSlotCount))) {
+    answer = named.values.join('；')
+  }
+  const aliases = answer.match(/^(.+?)[（(]([^（）()]+)[）)]$/)
+  const splitMulti = named?.groups ?? (type === 'blank' && answer.trim() ? splitBlankAnswerGroups(answer, blankSlotCount) : undefined)
   const blankAnswers = type === 'blank'
     ? !answer.trim()
       ? undefined

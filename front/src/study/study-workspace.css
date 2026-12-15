@@ -62,6 +62,7 @@ html[data-desktop] .study-workspace__frame[data-quiz-focus]:modal .study-workspa
 
 .study-workspace__dragbar {
   display: flex;
+  gap: var(--sp-8);
   align-items: center;
   flex-shrink: 0;
   width: 100%;
@@ -409,6 +410,14 @@ html[data-desktop] .study-chat__header {
 }
 
 .study-chat__tools { display: flex; align-items: center; gap: var(--sp-2); }
+.study-chat__privacy {
+  display: block;
+  margin: var(--sp-6) var(--sp-8) var(--sp-4);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+  line-height: 1.5;
+}
+.study-chat__tools label input { margin: 0; accent-color: var(--text-primary); }
 .study-chat__tool {
   display: inline-flex;
   align-items: center;
@@ -462,6 +471,8 @@ html[data-desktop] .study-chat__header {
 }
 
 @media (max-width: 600px) {
+  .study-workspace__dragbar:has(.study-workspace__notice) { flex-wrap: wrap; }
+  .study-chat__tools { flex-wrap: wrap; }
   .study-chat__header { height: 48px; }
   .study-chat__empty { padding-inline: var(--sp-4); }
   .study-chat__empty p { line-height: 1.6; }

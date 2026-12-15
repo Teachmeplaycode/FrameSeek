@@ -88,7 +88,7 @@ function unsafeFigure(q: ParsedQuestion, owners: ReturnType<typeof occupiedFigur
 }
 
 export async function inspectSourceBank(current: StudySet, signal: AbortSignal): Promise<SourceReport> {
-  if (!/\.docx$/i.test(current.sourceFile) || !current.sourceAssetId) throw new Error(noFile)
+  if (!/\.docx?$/i.test(current.sourceFile) || !current.sourceAssetId) throw new Error(noFile)
   const [saved, previous] = await Promise.all([getStoredStudySet(current.id), listStudyAssets(current.id)])
   signal.throwIfAborted()
   if (!saved || saved.sourceAssetId !== current.sourceAssetId || saved.sourceFile !== current.sourceFile) throw new Error(stale)

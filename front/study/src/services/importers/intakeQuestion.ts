@@ -41,8 +41,11 @@ export function validateIntakeQuestion(question: ParsedQuestion) {
   const warning = !completeOptions
     ? `选择项不完整或重复：${detail}请对照原文核对。`
     : `答案与选项不匹配：${detail || '未读到标准答案。'}请对照原文核对。`
-  question.answer = ''
-  question.answerSource = 'missing'
+  // A printed key that conflicts with its options is evidence, not a missing answer.
+  if (!originalAnswer || question.answerSource !== 'source') {
+    question.answer = ''
+    question.answerSource = 'missing'
+  }
   question.answerNeedsReview = true
   if (!completeOptions) question.optionNeedsReview = true
   question.warnings = [warning, ...question.warnings]

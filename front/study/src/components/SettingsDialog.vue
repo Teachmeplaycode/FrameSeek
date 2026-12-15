@@ -438,7 +438,7 @@ onBeforeUnmount(() => {
               </span>
               <input v-model="draft.webSearch" type="checkbox" class="switch-input" />
             </label>
-            <p v-if="draft.provider !== 'deepseek'" class="settings-callout">OpenAI 兼容服务没有文档解析接口：PDF 会先在本机提取文字层再发送；扫描版 PDF、PPT 和 DOC 需要 DeepSeek，或先导出为 PDF / DOCX。</p>
+            <p v-if="draft.provider !== 'deepseek'" class="settings-callout">DOC 和 PDF 可在本机提取文字后发送。扫描版 PDF、PPT 请使用 DeepSeek，或先导出为带文字的 PDF 或 DOCX。</p>
           </template>
 
           <template v-else-if="store.settingsTab === 'ollama'">
@@ -650,7 +650,7 @@ onBeforeUnmount(() => {
                   <p v-if="role.source !== 'visionReviewer' && saved?.hasApiKey && ollama && (!ollama.available || !installed.has(draft[role.localModel]))" class="muted small">
                     云端备用模型 <code>{{ (role.apiModel && draft[role.apiModel]) || draft.model }}</code>
                   </p>
-                  <p v-if="role.source === 'generator'" class="muted small">本地模型可整理 DOCX、Markdown、TXT 和有文字层的 PDF。</p>
+                  <p v-if="role.source === 'generator'" class="muted small">本地模型可整理 DOC、DOCX、Markdown、TXT 和有文字层的 PDF。</p>
                   <p v-if="role.source === 'completionProvider'" class="muted small">本地补全需使用支持 FIM 的代码模型。</p>
                   <p v-if="role.source === 'visionReviewer'" class="muted small">请选择支持图像输入的模型。作答图片只发给配置的 Ollama 服务。</p>
                 </template>
