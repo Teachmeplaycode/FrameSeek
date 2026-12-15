@@ -39,7 +39,7 @@ RESULTS = BENCH / "results"
 HF = "https://huggingface.co/datasets/zai-org/MotionBench"
 
 CONFIGS = {  # D adds round-1 lessons (all of them), D2 only the two relevant kinds, D3 round-2 lessons that way;
-             # E replaces C's hand-written instrument notes with the table learned by scripts/calibrate.py
+             # E replaces C's hand-written instrument notes with the table learned by motionbench/calibrate.py
     "A": {"LLM_MAX_IMAGES": "16", "LLM_TOOLS": "off"},
     "A48": {"LLM_MAX_IMAGES": "48", "LLM_TOOLS": "off"},
     "B": {"LLM_MAX_IMAGES": "16", "LLM_TOOLS": "on", "INSTRUMENTS": "off"},

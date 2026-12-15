@@ -3,6 +3,7 @@ import argparse
 from importlib import import_module
 from pathlib import Path
 import runpy
+import stat
 import sys
 
 # Direct file execution and "python backend/scripts" place scripts/ on sys.path.
@@ -31,6 +32,13 @@ COMMANDS = {
     "log_stats": ("operations", "汇总日志与调用开销"),
 }
 
+# Freeze the compatibility surface. New commands only need a grouped implementation.
+_LEGACY = """
+    ablate bench benchmark_recognition blender_catalog calibrate check_links
+    context_terms_eval eval eval_recognition eval_study_verification experience
+    factcheck_draft factcheck_eval intent_eval log_stats step_eval vg_gui_bench
+""".split()
+
 
 def module_name(command: str) -> str:
     group, _ = COMMANDS[command]
@@ -43,6 +51,34 @@ def legacy(name: str, command: str) -> None:
         runpy.run_module(module_name(command), run_name="__main__", alter_sys=True)
     else:
         sys.modules[name] = import_module(module_name(command))
+
+
+def install_legacy() -> int:
+    """Recreate the former wrappers only on request, without replacing existing files."""
+    pending = {}
+    for command in _LEGACY:
+        path = Path(__file__).parent / f"{command}.py"
+        content = f'''"""Compatibility entry for {module_name(command)}."""
+if __package__:
+    from ._entry import legacy
+else:
+    from _entry import legacy
+
+legacy(__name__, "{command}")
+'''.encode("utf-8")
+        try:
+            mode = path.lstat().st_mode
+        except FileNotFoundError:
+            pending[path] = content
+            continue
+        if not stat.S_ISREG(mode) or path.read_bytes() != content:
+            raise FileExistsError(f"保留已有文件，未安装旧入口：{path}")
+
+    # Check all destinations before writing. Exclusive creation also handles races.
+    for path, content in pending.items():
+        with path.open("xb") as stream:
+            stream.write(content)
+    return len(pending)
 
 
 def main() -> None:
@@ -58,10 +94,20 @@ def main() -> None:
         description="从仓库根目录可使用 python backend/scripts <command> [options]",
         epilog="\n".join(lines), formatter_class=argparse.RawDescriptionHelpFormatter,
     )
+    parser.add_argument("--install-legacy", action="store_true", help="在本地恢复 17 个旧版脚本入口")
     if not sys.argv[1:] or sys.argv[1] in ("-h", "--help"):
         parser.print_help()
         return
     command = sys.argv.pop(1)
+    if command == "--install-legacy":
+        if sys.argv[1:]:
+            parser.error("--install-legacy 不接受其他参数")
+        try:
+            count = install_legacy()
+        except OSError as error:
+            parser.error(str(error))
+        print(f"旧版脚本入口已就绪，本次新增 {count} 个。")
+        return
     if command not in COMMANDS:
         parser.error(f"未知工具 {command!r}，使用 --help 查看可用命令")
     runpy.run_module(module_name(command), run_name="__main__", alter_sys=True)
