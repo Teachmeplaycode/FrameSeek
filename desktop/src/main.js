@@ -1,6 +1,6 @@
 'use strict'
 
-const { registerLibraryIpc } = require('./library-ipc')
+const { protectLibraryWindow, registerLibraryIpc } = require('./library-ipc')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -463,6 +463,7 @@ function createWindow() {
     },
   })
 
+  protectLibraryWindow(mainWindow, dialog)
   if (bounds.maximized) mainWindow.maximize()
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -571,7 +572,9 @@ if (!singleInstance) {
     await bootBackend()
   })
 
-  app.on('before-quit', (event) => {
+  // Stop Python only after the windows have accepted beforeunload. Calling
+  // app.exit() from before-quit would discard unsaved drafts on Cmd+Q.
+  app.on('will-quit', (event) => {
     if (quitting) return
     quitting = true
     event.preventDefault()

@@ -3,6 +3,29 @@
 const path = require('node:path')
 const { createLibrary, LibraryError } = require('./library')
 
+// An already loaded editor can finish saving its draft after Python exits.
+// New navigations (including reloads at the same URL) do not inherit the grant.
+const documents = new WeakMap()
+
+function protectLibraryWindow(win, dialog) {
+  const contents = win.webContents
+  const reset = () => documents.set(contents, {})
+  reset()
+  contents.on('did-navigate', reset)
+  contents.on('render-process-gone', reset)
+  contents.on('will-prevent-unload', event => {
+    const choice = dialog.showMessageBoxSync(win, {
+      type: 'warning',
+      message: '还有未保存的修改，要放弃修改并离开吗？',
+      buttons: ['继续编辑', '放弃修改并离开'],
+      defaultId: 0,
+      cancelId: 0,
+    })
+    // Electron's preventDefault here overrides the renderer's cancellation.
+    if (choice === 1) event.preventDefault()
+  })
+}
+
 function trustedPage(event, win, backendUrl) {
   if (!win || win.isDestroyed() || !backendUrl || event.sender !== win.webContents) return false
   const frame = event.senderFrame
@@ -42,9 +65,22 @@ function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, 
   })
   for (const [name, operation] of Object.entries(library)) {
     ipcMain.handle('desktop:library:' + name, async (event, ...args) => {
-      if (!trustedPage(event, getWindow(), getBackendUrl())) throw new Error('FORBIDDEN 仅允许帧寻主窗口访问')
+      const page = documents.get(event.sender)
+      const backend = getBackendUrl()
+      const saved = page?.draft
+      const offlineSave = !backend && name === 'save' && saved && saved.frame === event.senderFrame
+        && saved.rootId === args[0] && saved.path === args[1] && saved.revision === args[3]
+      const origin = offlineSave ? saved.origin : backend
+      if (!trustedPage(event, getWindow(), origin)) throw new Error('FORBIDDEN 仅允许帧寻主窗口访问')
+      const frame = event.senderFrame
       try {
-        return await operation(...args)
+        const result = await operation(...args)
+        // The captured page becomes unreachable on navigation, even for in-flight reads.
+        if (page && (name === 'read' || name === 'save')) {
+          const { rootId, path, revision } = result
+          page.draft = { frame, origin, rootId, path, revision }
+        }
+        return result
       } catch (error) {
         // Node error messages often include absolute paths. Keep those in the main process.
         if (error instanceof LibraryError) throw error
@@ -56,4 +92,4 @@ function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, 
   }
 }
 
-module.exports = { registerLibraryIpc }
+module.exports = { protectLibraryWindow, registerLibraryIpc }
