@@ -53,7 +53,9 @@ export type StudyBankArchive = {
   format: typeof BANK_ARCHIVE_FORMAT
   version: typeof BANK_ARCHIVE_VERSION
   exportedAt: number
-  studySet: Omit<StudySet, 'id' | 'sourceAssetId' | 'inspectedDocument' | 'aiOrganization' | 'docxFigureRecovery'>
+  studySet: Omit<StudySet, 'id' | 'sourceAssetId' | 'inspectedDocument' | 'aiOrganization' | 'docxFigureRecovery' | 'ocr' | 'questions'> & {
+    questions: Omit<ParsedQuestion, 'noteSource' | 'sourceVideoId'>[]
+  }
   assets: SerializedBankAsset[]
 }
 
@@ -126,13 +128,18 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
     })
   }
 
-  const clone = JSON.parse(JSON.stringify(set)) as Record<string, unknown>
+  const clone = JSON.parse(JSON.stringify(set)) as Partial<StudySet>
   delete clone.id
   delete clone.sourceAssetId
   delete clone.inspectedDocument
   delete clone.aiOrganization
   delete clone.docxFigureRecovery
   delete clone.ocr
+  // Only strip the originating library's bindings, leaving authored text intact.
+  for (const question of clone.questions ?? []) {
+    delete question.noteSource
+    delete question.sourceVideoId
+  }
 
   const archive: StudyBankArchive = {
     format: BANK_ARCHIVE_FORMAT,
