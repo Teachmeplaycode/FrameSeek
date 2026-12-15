@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import { parseQuestions } from './questionParser'
-import { isPracticeQuestion } from '../questions/questionTypes'
+import { canConfirmQuestionAnswer, isPracticeQuestion, repairQuestionStructure } from '../questions/questionTypes'
 
 describe('Word question exports with separate answer and analysis blocks', () => {
   it('keeps answer labels quoted in explanations out of both the prompt and the options', () => {
@@ -48,6 +48,25 @@ B
     expect(isPracticeQuestion(rows[3])).toBe(false)
     expect(rows[3].warnings[0]).toContain('题干有 2 个空，答案有 1 组')
     expect(rows.every(q => !q.stem.includes('正确答案') && !q.stem.includes('解析'))).toBe(true)
+  })
+
+  it.each(['第2空:乙 第1空:甲', '第 2 空：乙\n第1空:甲', '第2空:乙；第1空:甲'])('orders named answers by slot for %s', key => {
+    const [q] = parseQuestions(`填空题\n1、先______再______。\n正确答案：${key}`)
+    expect(q.answer).toBe('甲；乙')
+    expect(q.blankAnswers).toEqual([['甲'], ['乙']])
+    expect(q.raw).toContain(key)
+    expect(isPracticeQuestion(q)).toBe(true)
+  })
+
+  it.each(['第1空:甲 第3空:丙', '第2空:乙 第2空:甲', '第0空:甲 第1空:乙', '第1空: 第2空:乙',
+    '第1空:甲 第2空:乙 第3空:丙', '第1空:甲、乙', '第2空:乙'])('blocks malformed or missing slots for %s', key => {
+    const [q] = parseQuestions(`填空题\n1、先______再______。\n正确答案：${key}`)
+    expect(q.raw).toContain(key)
+    expect(q.answerNeedsReview).toBe(true)
+    expect(q.warnings[0]).toContain('填空答案待核对')
+    expect(isPracticeQuestion(repairQuestionStructure(q))).toBe(false)
+    expect(canConfirmQuestionAnswer(q)).toBe(false)
+    expect(canConfirmQuestionAnswer({ ...q, answer: '甲；乙', blankAnswers: undefined })).toBe(true)
   })
 
   it('retains multiple-choice keys, empty marked keys and explanations for unheaded numbered questions', () => {

@@ -1,4 +1,5 @@
 import { withoutFencedCode, protectFences } from './markdownFences'
+import { namedBlankKey, readNamedBlankKeys } from '../questions/blankAnswers'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
@@ -11,7 +12,6 @@ const typeMap: Record<string, QuestionType> = {
   简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short',
 }
 const specializedSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:高数|高等数学|数学)\s*)?(计算|运算|作图|绘图|画图|证明)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
-const namedBlankKey = /^\s*第\s*\d+\s*空\s*[:：]/
 const specializedAnalysisMarker = /^\s*(?:参考解析|解析|解题思路|评分标准|评分要点|评分细则)\s*[:：]\s*(.*)$/
 const languageSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:Part|Section)\s+[A-Z\d]+[.：:\s]+)?(?:英语\s*|English\s+)?(词汇拼写|词汇题?|阅读理解题?|阅读题|完形填空题?|英汉互译|翻译题?|写作题?|作文|Vocabulary|Reading(?:\s+Comprehension)?|Cloze(?:\s+Test)?|Translation|Writing)\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/i
 const passageMarker = /^\s*(?:passage|text)\s+(?:\d+|[IVX]+|[A-Z])\s*[:：.]?\s*$/i
@@ -267,10 +267,6 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
       answer = rawAnswer.slice(0, split).trim()
       explanation = rawAnswer.slice(split).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
     }
-    if (namedBlankKey.test(answer)) {
-      const keys = answer.split(/(?:^|\s+)第\s*\d+\s*空\s*[:：]\s*/).slice(1)
-      answer = keys.map(key => key.trim()).join('；')
-    }
   }
   if (analysisIndex >= 0) {
     const tail = block.lines.slice(analysisIndex + 1, markerIndex > analysisIndex ? markerIndex : undefined)
@@ -281,9 +277,14 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   const questionText = [first, ...(options.length ? before.filter((line) => !optionPrefix.test(line)) : before)].join('\n').replace(/^\s+/, '')
   const rawStem = [block.passage, questionText].filter(Boolean).join('\n\n')
   const stem = type === 'blank' ? normalizeBlankStem(rawStem, answer) : rawStem.trim()
-  const aliases = answer.match(/^(.+?)[（(]([^（）()]+)[）)]$/)
   const blankSlotCount = type === 'blank' ? countBlankSlots(stem) : 0
-  const splitMulti = type === 'blank' && answer.trim() ? splitBlankAnswerGroups(answer, blankSlotCount) : undefined
+  const named = type === 'blank' ? readNamedBlankKeys(answer) : undefined
+  // Preserve ambiguous markers for review. A single named key such as "甲、乙" cannot fill two blanks.
+  if (named?.valid && (named.values.length !== 1 || !splitBlankAnswerGroups(named.values[0], blankSlotCount))) {
+    answer = named.values.join('；')
+  }
+  const aliases = answer.match(/^(.+?)[（(]([^（）()]+)[）)]$/)
+  const splitMulti = named?.groups ?? (type === 'blank' && answer.trim() ? splitBlankAnswerGroups(answer, blankSlotCount) : undefined)
   const blankAnswers = type === 'blank'
     ? !answer.trim()
       ? undefined
