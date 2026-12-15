@@ -8,7 +8,7 @@
   "private": true,
   "scripts": {
     "dev": "electron .",
-    "test": "node --test test/runtime.test.mjs test/bank-parser.test.mjs",
+    "test": "node --test test/runtime.test.mjs test/bank-parser.test.mjs test/library.test.mjs",
     "icons": "node scripts/generate-icons.mjs",
     "prepare:alcedo": "node scripts/prepare-alcedo.mjs",
     "prepare:web": "npm --prefix ../front run build",

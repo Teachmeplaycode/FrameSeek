@@ -1,5 +1,6 @@
 'use strict'
 
+const { registerLibraryIpc } = require('./library-ipc')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -497,6 +498,12 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'splash.html'))
 }
+
+registerLibraryIpc({
+  ipcMain, dialog, shell, readDesktopConfig, writeDesktopConfig,
+  getWindow: () => mainWindow,
+  getBackendUrl: () => backendProc && !backendExited ? backendUrl : null,
+})
 
 ipcMain.handle('desktop:retry-boot', async () => {
   await bootBackend({ allowAutoInstallUv: true })

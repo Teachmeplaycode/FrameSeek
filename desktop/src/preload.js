@@ -16,6 +16,19 @@ if (document.readyState === 'loading') {
 
 contextBridge.exposeInMainWorld('frameSeekDesktop', {
   platform: process.platform,
+  library: {
+    listRoots: () => ipcRenderer.invoke('desktop:library:listRoots'),
+    pickRoots: () => ipcRenderer.invoke('desktop:library:pickRoots'),
+    forgetRoot: id => ipcRenderer.invoke('desktop:library:forgetRoot', id),
+    list: (id, path) => ipcRenderer.invoke('desktop:library:list', id, path),
+    read: (id, path) => ipcRenderer.invoke('desktop:library:read', id, path),
+    save: (id, path, text, revision) => ipcRenderer.invoke('desktop:library:save', id, path, text, revision),
+    create: (id, path, kind) => ipcRenderer.invoke('desktop:library:create', id, path, kind),
+    move: (id, from, to) => ipcRenderer.invoke('desktop:library:move', id, from, to),
+    copy: (id, from, to) => ipcRenderer.invoke('desktop:library:copy', id, from, to),
+    reveal: (id, path) => ipcRenderer.invoke('desktop:library:reveal', id, path),
+    trash: (id, path) => ipcRenderer.invoke('desktop:library:trash', id, path),
+  },
   onStatus: (callback) => {
     if (typeof callback !== 'function') return () => {}
     const listener = (_event, payload) => callback(payload)
