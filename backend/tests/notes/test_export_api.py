@@ -1,5 +1,4 @@
 """Exercise the actual export router against a temporary persistent session."""
-import importlib
 import io
 import zipfile
 
@@ -11,10 +10,8 @@ from modules.video_source import ResolvedVideo
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
-    monkeypatch.setenv("GONGJING_DATA_DIR", str(tmp_path))
-    import app
-    module = importlib.reload(app)
+def api(tmp_path, isolated_app):
+    module = isolated_app
     job = FrameJob("export-job", ResolvedVideo("bilibili", "BV1", "https://www.bilibili.com/video/BV1", "导出测试", 60, []), None, tmp_path / "jobs" / "export-job")
     module.jobs[job.id] = job
     module.store.create(job, "任务")

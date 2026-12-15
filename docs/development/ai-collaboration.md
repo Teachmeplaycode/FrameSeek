@@ -10,7 +10,7 @@
 
 我们用单独的脚本从断点补读尾段，合并后音轨和原片相差约 0.02 秒。随后给原型加了一条检查，时长相差超过半秒就报错。这样即使处理进程正常退出，下一步也能知道收到的材料有缺口。
 
-这里的半秒阈值只描述当时的原型。当前实现见[视频导入](../../backend/modules/import_routes.py)和[语音转写](../../backend/modules/transcript/)。
+这里的半秒阈值只描述当时的原型。当前实现见[视频导入](../../backend/modules/routes/import_routes.py)和[语音转写](../../backend/modules/transcript/)。
 
 ## 六项测试全过，为什么还要改第二遍？
 

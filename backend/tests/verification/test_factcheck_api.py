@@ -1,4 +1,3 @@
-import importlib
 import json
 import asyncio
 from types import SimpleNamespace
@@ -12,10 +11,8 @@ from modules.factcheck import api as factcheck_api
 
 
 @pytest.fixture
-def api(tmp_path, monkeypatch):
-    monkeypatch.setenv('GONGJING_DATA_DIR', str(tmp_path))
-    import app
-    module = importlib.reload(app)
+def api(tmp_path, monkeypatch, isolated_app):
+    module = isolated_app
     job = FrameJob('factcheck-job', ResolvedVideo('local', 'v', 'local://v', 'video', 60, []), None, tmp_path / 'frames')
     module.jobs[job.id] = job
     module.store.create(job, 'test')

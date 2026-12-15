@@ -89,7 +89,7 @@ def test_the_server_address_comes_from_a_repository_variable():
 
 def test_env_example_lists_every_setting_the_panel_shows():
     shown = set(re.findall(r'"name": "([A-Z][A-Z0-9_]+)"',
-                           (ROOT / "backend" / "modules" / "settings.py").read_text()))
+                           (ROOT / "backend" / "modules" / "config" / "settings.py").read_text()))
     listed = set(re.findall(r"^([A-Z][A-Z0-9_]*)=",
                             (ROOT / "backend" / ".env.example").read_text(), flags=re.M))
     assert not shown - listed, f"missing from backend/.env.example: {shown - listed}"
