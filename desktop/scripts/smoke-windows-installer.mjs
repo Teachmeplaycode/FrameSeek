@@ -7,6 +7,7 @@ import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import runtime from '../src/runtime.js'
 import { checkDesktopOcr } from './check-desktop-ocr.mjs'
+import { checkPackagedNotes } from './check-packaged-notes.mjs'
 
 assert.equal(process.platform, 'win32')
 assert.equal(process.env.RUNNER_ENVIRONMENT, 'github-hosted')
@@ -67,3 +68,9 @@ try {
 } finally {
   await runtime.terminateProcessTree(app)
 }
+
+await checkPackagedNotes({
+  executablePath: join(install, pkg.productName + '.exe'),
+  root: process.env.LOCALAPPDATA,
+  env,
+})
