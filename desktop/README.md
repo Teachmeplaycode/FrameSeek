@@ -16,8 +16,13 @@
 
 ## 常用命令
 ```bash
-# 安装桌面端依赖
-npm --prefix desktop install
+# 使用与 CI 一致的 Node 22，在仓库根目录安装桌面端依赖
+node -v
+npm --prefix desktop ci
+
+# 首次运行桌面单测或构建前端时，先安装前端与题库解析器依赖
+npm --prefix front ci
+npm --prefix front/study ci
 
 # 运行桌面运行时单测
 npm --prefix desktop test
@@ -35,6 +40,18 @@ npm --prefix desktop run dist:mac
 # 打包 Windows NSIS 安装包（构建机需 uv 0.12.9，依赖仅使用通过锁文件哈希校验的 wheel）
 npm --prefix desktop run dist:win
 ```
+
+## 开发启动前的 Electron 检查
+
+`npm --prefix desktop run dev` 会先核对 Electron 的平台入口、运行时版本和可执行文件。macOS 还会检查 Electron Framework。只想检查安装时，可在仓库根目录执行 `node desktop/scripts/check-electron.cjs`。检查通过退出码为 0，不会打开应用。
+
+在 macOS arm64 上，用 Node 26.8.1 安装 Electron 35.7.5 时曾复现安装脚本返回成功，但缺少 `path.txt` 和 `Electron Framework` 的情况。如果启动提示缺失文件、版本不符或出现 dyld 错误，请按以下步骤恢复。
+
+1. 切换到 Node 22，用 `node -v` 确认当前终端版本。
+2. 在当前终端取消 `ELECTRON_SKIP_BINARY_DOWNLOAD`。如设置了 `ELECTRON_OVERRIDE_DIST_PATH`，请确认它指向完整的自定义运行时，或取消该变量以恢复默认安装。
+3. 在仓库根目录运行 `npm --prefix desktop ci --ignore-scripts=false`，按锁文件重装桌面端依赖并允许执行安装脚本。准备好 `front/dist` 后再运行 `npm --prefix desktop run dev`。
+
+仅跑单测的 CI 可以跳过 Electron 二进制下载，`npm --prefix desktop test` 不需要安装 Electron。此检查只在开发启动时运行，不会修改用户数据或已打包的桌面应用。
 
 ## 跨平台 CI 打包
 GitHub Actions 工作流 [.github/workflows/desktop-build.yml](../.github/workflows/desktop-build.yml) 支持手动触发（`workflow_dispatch`）或推送 `v*.*.*` 标签自动构建 macOS (`arm64`) 与 Windows (`x64`) 安装包。
