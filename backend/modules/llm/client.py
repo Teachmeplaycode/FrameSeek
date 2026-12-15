@@ -25,9 +25,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from ..settings import parse_assignment, read_env_file, settings  # noqa: F401 (re-exported for tests)
-from .. import log, spend
-from ..llm_protocol import DEFAULT_MODEL_PRESETS, KEYLESS, PRESETS, endpoint_parts, preset_model, preset_name
+from modules.config.settings import parse_assignment, read_env_file, settings  # noqa: F401 (re-exported for tests)
+from modules.runtime import log
+from modules.accounts import spend
+from modules.config.llm_protocol import DEFAULT_MODEL_PRESETS, KEYLESS, PRESETS, endpoint_parts, preset_model, preset_name
 
 DEFAULT_BASE_URL = "https://api.deepseek.com"
 DEFAULT_MODEL = "deepseek-flash"
@@ -468,7 +469,7 @@ class ChatClient:
         finally:
             if response is not None:
                 await response.aclose()
-            if usage.prompt_tokens or usage.completion_tokens:  # priced against the day's budget (modules/spend.py)
+            if usage.prompt_tokens or usage.completion_tokens:  # priced against the day's budget (modules/accounts/spend.py)
                 spend.llm(usage.prompt_tokens, usage.cached_tokens, usage.completion_tokens,
                           deepseek=self.config.deepseek_protocol, vision=self.config.is_vision)
 

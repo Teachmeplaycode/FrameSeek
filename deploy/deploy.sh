@@ -24,10 +24,10 @@ cmd_check() {
     exit 1
   fi
   "$py" -m pytest -q \
-    backend/tests/test_deploy_config.py \
-    backend/tests/test_launcher.py \
-    backend/tests/test_settings_api.py \
-    backend/tests/test_environment_api.py
+    backend/tests/deployment/test_deploy_config.py \
+    backend/tests/deployment/test_launcher.py \
+    backend/tests/server/test_settings_api.py \
+    backend/tests/server/test_environment_api.py
 
   echo "==> [2/4] 执行前端生产构建"
   npm --prefix front run build

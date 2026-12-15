@@ -292,7 +292,7 @@ def runtime_packages() -> list[str]:
 
 
 def docker_status() -> dict:
-    from ...subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     docker = shutil.which("docker")
     if not docker:
@@ -317,7 +317,7 @@ def docker_status() -> dict:
 
 
 def build_image() -> None:
-    from ...subproc import no_window_kwargs
+    from modules.runtime.subproc import no_window_kwargs
 
     docker = shutil.which("docker")
     try:

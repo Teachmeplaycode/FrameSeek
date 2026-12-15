@@ -10,7 +10,7 @@ each address and the headers its CDN wants) or from an upload (`extra["images"]`
 """
 from __future__ import annotations
 
-from modules import cv_compat as cv_io
+from modules.media import cv_compat as cv_io
 
 import asyncio
 from pathlib import Path

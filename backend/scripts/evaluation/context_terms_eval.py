@@ -5,7 +5,7 @@
 Each line of the urls file is a link, optionally followed by ` #ID` and a comment
 (`https://www.bilibili.com/video/BV1oZ42187Pe/ #BL01`); blank lines and lines starting with # are skipped.
 Each video is imported (POST /api/link-jobs), waited for, and its transcript read; the lines the glossary
-corrected (modules/context_terms.py: original text + from→to fixes) and the corrected-to terms are counted.
+corrected (modules/tutorials/context_terms.py: original text + from→to fixes) and the corrected-to terms are counted.
 With --golden, a hand-annotated glossary per video, it also reports term recall and precision.
 
 Written to --out:

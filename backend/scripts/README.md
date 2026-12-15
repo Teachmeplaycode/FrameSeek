@@ -15,7 +15,7 @@ uv run python -m scripts log_stats --days 1
 
 ## 迁移对照
 
-旧的 `python scripts/名称.py`、`python -m scripts.名称` 和 `from scripts import 名称` 继续可用。下表中的实现路径相对于 `backend/scripts/`。新增工具在所属目录编写，使用包内导入，在 [命令表](_entry.py) 登记并补充这里的说明。
+请将原有的 `python scripts/名称.py` 或 `python -m scripts.名称` 改成 `python -m scripts 名称`。Python 代码从对应分组导入，例如 `from scripts.evaluation import eval_recognition`。下表中的实现路径相对于 `backend/scripts/`。新增工具在所属目录编写，使用包内导入，在 [命令表](_entry.py) 登记并补充这里的说明。
 
 | 用途 | 旧文件 | 新命令（在 backend 下） | 实现 |
 | --- | --- | --- | --- |
@@ -37,9 +37,14 @@ uv run python -m scripts log_stats --days 1
 | 核对视频链接与抽帧 | `check_links.py` | `python -m scripts check_links` | [operations/check_links.py](operations/check_links.py) |
 | 汇总日志与调用开销 | `log_stats.py` | `python -m scripts log_stats` | [operations/log_stats.py](operations/log_stats.py) |
 
-## 维护与兼容
+## 恢复旧版入口
+
+外部任务仍依赖旧文件名时，可在仓库根目录执行一次 `python backend/scripts --install-legacy`，或进入 `backend/` 执行 `python -m scripts --install-legacy`。这会在当前检出的 `backend/scripts/` 下创建表中 17 个转发文件，恢复旧版文件路径、`python -m scripts.名称` 和 `from scripts import 名称`。新旧导入指向同一个模块，修改实现只需编辑所属分组内的文件。
+
+常规命令不会创建转发文件。安装时先检查全部目标，遇到同名目录、符号链接或内容不同的文件会停止并报告冲突。重复执行只补齐缺失入口。转发文件仅供本地兼容，迁移完外部任务后可以移除这些生成文件。
+
+## 维护
 
 - `evaluation/` 放不同任务的评测，`motionbench/` 维护训练、消融和校准共用的实验流程，`preparation/` 准备目录和标注，`operations/` 放运行检查。公共数据路径由 [_paths.py](_paths.py) 提供。
-- 旧文件仅转发到同一份实现。新代码直接导入分组后的模块，例如 `from scripts.evaluation import eval_recognition`。在同一进程中进行旧导入和新导入会得到同一个模块对象。
 - 仓库根目录的 `scripts/` 保留桌面启动和 Windows 验收入口。后端的 `scripts/` 保持 Python 命名空间包，避免遮蔽 `scripts.launcher_processes`。
-- 在 `backend/` 运行 `uv run python -m pytest -q tests/test_script_catalog.py tests/test_launcher.py` 检查目录、旧调用、资源路径和启动器兼容性。
+- 在 `backend/` 运行 `uv run python -m pytest -q tests/tools/test_script_catalog.py tests/deployment/test_launcher.py` 检查目录、旧调用、资源路径和启动器兼容性。

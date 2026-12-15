@@ -12,7 +12,7 @@ import re
 from collections.abc import Awaitable, Callable
 from itertools import zip_longest
 
-from ..settings import settings, settings_int
+from modules.config.settings import settings, settings_int
 
 # ask(messages, max_tokens) -> 完整文本（由 run.py 提供真实 LLM 调用，测试可传 mock）
 Ask = Callable[[list[dict], int], Awaitable[str]]

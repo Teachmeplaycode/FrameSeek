@@ -5,7 +5,7 @@ import uuid
 from fastapi import APIRouter, HTTPException
 from fastapi.responses import StreamingResponse
 from pydantic import BaseModel
-from modules import log
+from modules.runtime import log
 from modules.llm import LLMError
 from .run import pending_content_error, run_factcheck
 

@@ -14,7 +14,7 @@
 cd backend
 python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/final
 python -m scripts eval_recognition --gold gold.json --predictions runs/model-a --out reports/original --asr-text original
-python -m pytest tests/test_eval_recognition.py tests/test_benchmark_recognition.py tests/test_context_terms_eval.py
+python -m pytest tests/tools/test_eval_recognition.py tests/tools/test_benchmark_recognition.py tests/tools/test_context_terms_eval.py
 ```
 
 下面的 `gold.json` 是演示格式的虚构片段。每条 `id` 必须唯一，可含字母、数字、下划线和连字符。每段必须显式提供 `segments`、`terms` 和 `frames`。空的 `segments` 表示人工确认整段无口播，空的 `frames` 表示该段不评画面。所有时间均以裁剪后的片段起点为零，单位为秒。对同一长视频的不同区间应分别导出并重置时间。

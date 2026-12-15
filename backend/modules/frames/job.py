@@ -13,8 +13,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import Awaitable, Callable
 
-from .. import concurrency
-from ..context_terms import ContextTerms
+from modules.runtime import concurrency
+from modules.tutorials.context_terms import ContextTerms
 from ..video_source import ResolveError, ResolvedVideo, Resolver, Stream
 from .grabber import GrabResult, grab_batch, grab_frame
 
@@ -88,7 +88,7 @@ def sequential_first(slots: list["Slot"]) -> list[int]:
 def use_sequential_sampling(explicit: bool | None = None) -> bool:
     if explicit is not None:
         return explicit
-    from ..settings import settings, video_agent_mode
+    from modules.config.settings import settings, video_agent_mode
 
     env = settings()
     order_pref = env.get("FRAME_SAMPLING_ORDER", "").strip().lower()

@@ -15,7 +15,7 @@ import re
 
 from fastapi import APIRouter
 
-from modules import log
+from modules.runtime import log
 from modules.llm import LLMError, Usage
 
 FILE = "suggestions.json"

@@ -17,7 +17,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from modules.frames.preview import picture_data
-from modules.settings import settings_int
+from modules.config.settings import settings_int
 
 FILE = "steps.json"
 ROUNDS = 6  # calls at most: a reply that stops short of the end (or is cut by length) is followed on from there
@@ -261,7 +261,7 @@ async def _ask(job, complete: Completer, lines: list[str], duration: float, fram
     output = await complete(messages(job.video.title, lines, duration, frames=frames, context_terms=getattr(job, "context_terms", None)))
     steps = parse(output, duration, ground_in_frames=bool(frames))
     if not steps and output.strip() not in ("无", ""):
-        from modules import log  # a reply in a shape parse doesn't know: keep its start to see why
+        from modules.runtime import log  # a reply in a shape parse doesn't know: keep its start to see why
         log.event("steps.unparsed", job_id=job.id, head=output.strip()[:300])
     return steps, kind_of(output)
 
@@ -271,7 +271,7 @@ async def _swarm_ask(job, complete: Completer, transcript, screentext, duration:
     from modules.agent.state import observation_similarity
     from modules.agent.swarm_run import plan_shards, resolve_swarm_concurrency
     from modules.frames import sampling
-    from modules.settings import video_agent_mode
+    from modules.config.settings import video_agent_mode
 
     use_swarm = video_agent_mode() == "swarm" or bool(sampling.saved(job.video).get("swarm"))
     if not use_swarm or duration <= 0:

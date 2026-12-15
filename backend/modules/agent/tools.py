@@ -18,7 +18,7 @@ from modules.frames import instruments, sampling
 from modules.frames import replay as slowmo
 from modules.frames.grabber import grab_frame
 from modules.tutorials import stuck
-from modules.settings import settings
+from modules.config.settings import settings
 from modules.video_source import ResolveError
 from modules.video_source.base import Comment
 
