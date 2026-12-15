@@ -5,7 +5,9 @@ from typing import Annotated, Literal
 
 from pydantic import BaseModel, ConfigDict, Field, model_validator
 
-Page = Annotated[int, Field(ge=0, strict=True)]
+# Preserve exact page IDs across JSON and the JavaScript client.
+MAX_SAFE_INTEGER = 2**53 - 1
+Page = Annotated[int, Field(ge=0, le=MAX_SAFE_INTEGER, strict=True)]
 Order = Annotated[list[Page], Field(min_length=1, max_length=64)]
 
 
@@ -24,7 +26,7 @@ class Attempt(BaseModel):
     capacity: int = Field(default=3, ge=1, le=64, strict=True)
     orders: list[Order] = Field(default_factory=list, max_length=256)
     policy: Literal["fifo", "lru"] | None = None  # only if explicitly stated by the learner
-    miss_count: int | None = Field(default=None, ge=0, strict=True)
+    miss_count: int | None = Field(default=None, ge=0, le=MAX_SAFE_INTEGER, strict=True)
 
     @model_validator(mode="after")
     def valid_trace(self):
