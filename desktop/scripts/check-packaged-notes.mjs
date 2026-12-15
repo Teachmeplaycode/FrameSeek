@@ -38,6 +38,21 @@ export async function checkPackagedNotes({ executablePath, root, env, screenshot
       const article = page.getByRole('article')
       await button('笔记').click()
       if (!restart) {
+        // Report only the comparison, never file IDs, serial numbers or user paths.
+        const metadata = await app.evaluate(async (_, file) => {
+          const fs = process.getBuiltinModule('fs/promises')
+          const pathStat = await fs.lstat(file, { bigint: true })
+          const handle = await fs.open(file, 'r')
+          try {
+            const stat = await handle.stat({ bigint: true })
+            return { uv: process.versions.uv, sameVolume: pathStat.dev === stat.dev,
+              zeroPathVolume: pathStat.dev === 0n, low32Matches: BigInt.asUintN(32, pathStat.dev) === stat.dev,
+              sameInode: pathStat.ino === stat.ino, sameBirth: pathStat.birthtimeNs === stat.birthtimeNs }
+          } finally {
+            await handle.close()
+          }
+        }, files[0])
+        console.log('Packaged file metadata', JSON.stringify(metadata))
         // Mock just the OS picker. The real IPC bridge registers both folders.
         await app.evaluate(({ dialog }, filePaths) => {
           dialog.showOpenDialog = async () => ({ canceled: false, filePaths })
@@ -70,6 +85,17 @@ export async function checkPackagedNotes({ executablePath, root, env, screenshot
       assert.equal(await readFile(files[1], 'utf8'), control)
       assert.deepEqual(errors, [])
       if (screenshots) await page.screenshot({ path: join(screenshots, restart ? 'restart.png' : 'save.png') })
+      if (restart) {
+        const note = await page.evaluate(async () => {
+          const api = window.frameSeekDesktop.library
+          return api.read((await api.listRoots())[1].id, '内存管理.md')
+        })
+        await writeFile(files[1], '外部更新')
+        await assert.rejects(page.evaluate(doc => window.frameSeekDesktop.library.save(
+          doc.rootId, doc.path, '过期草稿', doc.revision), note), /CONFLICT/)
+        assert.equal(await readFile(files[1], 'utf8'), '外部更新')
+        console.log('External change protected from a stale IPC save.')
+      }
       console.log(restart ? 'Restored both roots and read distinct notes after restart.' :
         'Packaged notes: draft, mind map, IPC save, BOM, CRLF and untouched namesake OK.')
     } finally {
