@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import NoteSourceLink from '../components/NoteSourceLink.vue'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
@@ -294,6 +295,7 @@ function resetFilters() {
           />
 
           <footer class="mistake-card__actions">
+            <NoteSourceLink :source="question(entry).noteSource" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
             <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}

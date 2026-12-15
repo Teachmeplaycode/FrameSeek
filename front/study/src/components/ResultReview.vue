@@ -14,6 +14,7 @@ import QuestionFigures from './QuestionFigures.vue'
 import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
+import NoteSourceLink from './NoteSourceLink.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
@@ -270,6 +271,7 @@ function isExpectedOption(label: string): boolean {
         </li>
       </ol>
     </section>
+    <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">
