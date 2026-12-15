@@ -199,6 +199,16 @@ def test_suggestions_empty_when_only_noise():
     assert suggestions(trace(), local=local)["videos"] == []
 
 
+def test_lru_page_replacement_recommends_only_50s_clip():
+    title = "LRU 页面置换"
+    noise = hit("手游命中率排行榜", 1)
+    clips = transcript_candidates("v", title, [noise])
+    assert suggestions(trace(), local=clips)["videos"] == []
+    clips = transcript_candidates("v", title, [noise, hit("命中后移动到队尾", 50)])
+    videos = suggestions(trace(), local=clips)["videos"]
+    assert [video["seconds"] for video in videos] == [50]
+
+
 @pytest.mark.parametrize("attempt,title,noise,lesson", [
     (trace(policy="fifo"), "LRU", "对比两个窗口", "FIFO 是先进先出"),
     (Attempt(topic="银行家算法", mistake="resource_release", evidence="未释放"),
