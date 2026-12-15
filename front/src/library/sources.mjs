@@ -48,3 +48,34 @@ export function resolveSource(reference, documents) {
   }
   return { status: 'exact', path: doc.path, ...ref }
 }
+
+// Offsets stay local in the editor's UTF-16 coordinates. Send only the sizes
+// of the selected excerpts, in the Unicode code points used by Python.
+export function noteMaterial(name, text, source) {
+  let cursor = 0
+  const lengths = source.ranges.map(([start, end], index) => {
+    if (index) {
+      if (text.slice(cursor, cursor + 2) !== '\n\n') throw new Error('笔记分段已变化，请重新选择章节。')
+      cursor += 2
+    }
+    const excerpt = text.slice(cursor, cursor + end - start)
+    cursor += end - start
+    return Array.from(excerpt).length
+  })
+  if (cursor !== text.length || lengths.some(n => n < 1)) throw new Error('笔记范围已变化，请重新选择章节。')
+  return { title: name.slice(0, 180), text, section_lengths: lengths }
+}
+
+// A generated section number only has meaning within this request. Never
+// accept a local document ID from a generation service or rebind a kept row.
+export function bindNoteSources(questions, source, previous, noteOnly) {
+  const kept = new Set(previous?.questions?.map(row => row.id))
+  return questions.map(({ noteSource: _untrusted, materialSection, ...row }) => {
+    if (!source || kept.has(row.id)) return row
+    // Older servers did not return a section index. A single, exclusive
+    // excerpt is unambiguous. Never guess a chapter in a mixed request.
+    const index = materialSection === undefined && noteOnly && source.ranges.length === 1 ? 0 : materialSection
+    if (!Number.isSafeInteger(index) || index < 0 || index >= source.ranges.length) return row
+    return { ...row, noteSource: { ...sourceRef(source), ranges: [source.ranges[index]] } }
+  })
+}

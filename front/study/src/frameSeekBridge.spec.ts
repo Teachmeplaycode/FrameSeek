@@ -3,9 +3,10 @@ import { createPinia } from 'pinia'
 import { h, reactive } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestStudyLogin, useFrameSeekBridge, type QuizSettings } from './frameSeekBridge'
+import * as db from './services/db/indexedDb'
 import * as identity from './services/studyIdentity'
 import { useReviewStore } from './stores/review'
-import type { ImportedText, QuestionVisual, StudySet } from './types'
+import type { ImportedText, ParsedQuestion, QuestionVisual, StudySet } from './types'
 
 const channel = 'frameseek-study'
 let wrapper: VueWrapper | undefined
@@ -76,6 +77,68 @@ it('returns numbered lecture notes as context without silently storing questions
   read(new File([text], 'Blender 课程.md'))
   const message = await result('read')
   expect(message).toEqual({ channel, type: 'material-result', requestId: 'read', ok: true, material: { title: 'Blender 课程', text }, inspectionText: text })
+  expect(persist).not.toHaveBeenCalled()
+})
+
+const savedNote: NonNullable<ParsedQuestion['noteSource']> = {
+  rootId: 'local-root', documentId: 'original-note', revision: 'old-revision', ranges: [[2, 20], [40, 54]],
+}
+const original: ParsedQuestion = {
+  id: 'a', type: 'short', stem: '如何选择换出页？', options: [], answer: '最近最久未使用',
+  raw: '', confidence: 1, warnings: [], enabled: true, figureAssetIds: ['image-1'],
+}
+const previous: StudySet = {
+  id: 'previous', title: '操作系统', sourceFile: '练习.txt', createdAt: 1, updatedAt: 1,
+  questions: [{ ...original, noteSource: savedNote }, { ...original, id: 'b', stem: '另一题' }],
+}
+
+it('keeps local note references out of revision requests and restores only the reused questions after reordering', async () => {
+  const { persist, result, send } = await setupBridge()
+  const read = vi.spyOn(db, 'getStoredStudySet').mockResolvedValue(previous)
+  persist.mockResolvedValue({ ...previous, id: 'next' })
+  send({ type: 'revision-source', requestId: 'source', setId: previous.id })
+  const reply = await result('source')
+  expect(reply.bank.questions).toEqual([original, previous.questions[1]])
+  expect(JSON.stringify(reply)).not.toContain('local-root')
+  expect(previous.questions[0]?.noteSource).toEqual(savedNote)
+  const updatedNote = { ...savedNote, revision: 'new-revision' }
+  const revised = { ...original, id: 'rewritten', stem: '解释 LRU', noteSource: updatedNote }
+  const added = { ...original, id: 'new' }
+  const unchanged = { answer: original.answer, ...reply.bank.questions[0] }
+  const payload = { ...reply.bank, sourceFile: '新练习.txt', questions: [revised, added, reply.bank.questions[1], unchanged] }
+  send({ type: 'import-quiz', requestId: 'save', previousSetId: previous.id, payload })
+  expect(await result('save')).toMatchObject({ ok: true, setId: 'next' })
+  expect(read).toHaveBeenCalledWith(previous.id)
+  expect(persist.mock.calls[0]?.[0].questions).toEqual([revised, added, previous.questions[1], previous.questions[0]])
+})
+
+it('does not transfer a citation by position, stem, reused ID with changed content, or ambiguous ID', async () => {
+  const { persist, result, send } = await setupBridge()
+  const duplicate = { ...original, id: 'duplicate', noteSource: savedNote }
+  const repeated = { ...original, id: 'repeated' }
+  const before = { ...previous, questions: [...previous.questions, duplicate, duplicate, { ...repeated, noteSource: savedNote }] }
+  vi.spyOn(db, 'getStoredStudySet').mockResolvedValue(before)
+  persist.mockResolvedValue({ ...before, id: 'next' })
+  const rows = [
+    { ...original, id: 'new' }, { ...original, answer: '不同的答案' }, previous.questions[1]!,
+    { ...original, id: 'duplicate' }, repeated, repeated,
+  ]
+  const questions = rows.map(row => row.id === 'new' ? row : { ...row, noteSource: savedNote })
+  send({ type: 'import-quiz', requestId: 'save', previousSetId: before.id, payload: { ...before, questions } })
+  expect(await result('save')).toMatchObject({ ok: true })
+  expect(persist.mock.calls[0]?.[0].questions).toEqual(rows)
+})
+
+it('abandons the local revision import if identity expires during the original bank lookup', async () => {
+  const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('')
+  const { persist, send } = await setupBridge()
+  const read = vi.spyOn(db, 'getStoredStudySet').mockImplementation(async () => {
+    scope.mockReturnValue(undefined)
+    return previous
+  })
+  send({ type: 'import-quiz', requestId: 'save', previousSetId: previous.id, payload: { ...previous, questions: [original] } })
+  await flushPromises()
+  expect(read).toHaveBeenCalledWith(previous.id)
   expect(persist).not.toHaveBeenCalled()
 })
 

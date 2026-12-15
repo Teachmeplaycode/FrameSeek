@@ -98,6 +98,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       : el && el.selectionStart !== el.selectionEnd ? draft.slice(el.selectionStart, el.selectionEnd) : draft
     if (dirty || changed) return setError('请先保存修改或重新读入文件，再按当前版本出题。')
     if (!text.trim()) return setError('请先选择有内容的章节。')
+    if (sections?.length > 128) return setError('每次最多选择 128 个章节，请分批出题。')
     if (text.length > 36000) return setError('资料超过 36,000 字，请在源码或导图中选取部分内容。')
     const ranges = sections ? sections.map(({ offset, end }) => [offset, end])
       : el && el.selectionStart !== el.selectionEnd ? [[el.selectionStart, el.selectionEnd]] : [[0, draft.length]]

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
-import { isRelativePath, sourceRef, resolveSource } from '../src/library/sources.mjs'
+import { bindNoteSources, isRelativePath, noteMaterial, sourceRef, resolveSource } from '../src/library/sources.mjs'
 
 const file = {
   rootId: 'course', documentId: 'lru', revision: 'v1', path: '操作系统/置换.md',
@@ -16,6 +16,38 @@ test('citations are portable and contain only explicitly selected identifiers', 
   assert.deepEqual(resolveSource(ref, [{ ...file, rootId: 'other' }]), { status: 'missing' })
   assert.equal(resolveSource(ref, [file, file]).status, 'ambiguous')
   assert.equal(resolveSource(ref, [{ ...file, revision: 'v2' }]).status, 'changed')
+})
+
+test('material preserves paragraphs and sends code point lengths without local identifiers', () => {
+  const ref = { ...sourceRef(file), ranges: [[17, 22], [50, 52]] }
+  const text = '页😀\n\n\n\n算法'
+  const material = noteMaterial('笔记', text, ref)
+  assert.deepEqual(material, { title: '笔记', text, section_lengths: [4, 2] })
+  assert.throws(() => noteMaterial('笔记', text.trimEnd().slice(1), ref))
+})
+
+test('each generated row uses its own section, independent of order and previous IDs', () => {
+  const ref = { ...sourceRef(file), ranges: [[0, 3], [10, 20]] }
+  const previous = { questions: [{ id: 'kept' }] }
+  const rows = bindNoteSources([
+    { id: 'new', materialSection: 1, noteSource: { rootId: 'foreign' } },
+    { id: 'kept', materialSection: 0 }, { id: 'revised', materialSection: 0 },
+    { id: 'other', noteSource: ref }, { id: 'invalid', materialSection: -1 },
+  ], ref, previous, false)
+  assert.deepEqual(rows, [
+    { id: 'new', noteSource: { ...ref, ranges: [[10, 20]] } },
+    { id: 'kept' }, { id: 'revised', noteSource: { ...ref, ranges: [[0, 3]] } },
+    { id: 'other' }, { id: 'invalid' },
+  ])
+})
+
+test('a missing section only falls back to one exclusive selection', () => {
+  const ref = { ...sourceRef(file), ranges: [[0, 7]] }
+  const row = { id: 'q' }
+  assert.deepEqual(bindNoteSources([row], ref, null, true), [{ ...row, noteSource: ref }])
+  assert.deepEqual(bindNoteSources([row], ref, null, false), [row])
+  assert.deepEqual(bindNoteSources([row], { ...ref, ranges: [[0, 7], [8, 14]] }, null, true), [row])
+  assert.deepEqual(bindNoteSources([{ ...row, materialSection: 0, noteSource: ref }], null, null, false), [row])
 })
 
 test('an attached clip requires a unique asset in the cited version', () => {

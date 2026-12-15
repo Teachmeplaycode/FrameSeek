@@ -122,6 +122,24 @@ def test_no_transcript_and_disabled_web_leave_an_offline_follow_up(local, monkey
     web.search.assert_not_called()
 
 
+def test_transcript_index_never_uses_software_updates_for_lru(local, tmp_path):
+    import app
+
+    video = ResolvedVideo("local", "fixture", "", "LRU 页面置换", 100, [])
+    job = FrameJob("lesson-3", video, None, tmp_path / "video", count=1)
+    job.transcript = Transcript("done", "", [
+        Segment(1, 4, "先更新软件，刷新一下网页"),
+        Segment(50, 54, "LRU 页面置换算法，命中时移动到队尾"),
+    ])
+    app.jobs[job.id] = job
+    response = local.post(ROUTE, json={"attempt": ATTEMPT, "session_id": job.id})
+    assert response.status_code == 200
+    [card] = response.json()["videos"]
+    assert card["seconds"] == 50
+    assert "命中" in card["evidence"]
+    web.search.assert_not_called()
+
+
 def test_final_answer_only_requests_more_evidence_without_search(local):
     result = local.post(ROUTE, json={"attempt": {"topic": "LRU", "miss_count": 4}, "allow_web": True})
     assert result.status_code == 200

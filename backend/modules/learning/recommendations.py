@@ -22,7 +22,7 @@ PUBLIC_TOPICS = {
     "链表反转": "链表反转", "进程调度": "进程调度", "动态规划": "动态规划",
 }
 FOCUS = {
-    "missed_refresh": ("命中", "访问顺序", "刷新", "更新"),
+    "missed_refresh": ("命中", "访问顺序", "队尾", "刷新", "更新"),
     "fifo_confusion": ("FIFO", "先进先出", "对比", "调入"),
     "resource_release": ("资源释放", "归还", "Work", "Allocation"),
     "procedure": ("步骤", "过程", "推演", "例题"),
@@ -30,6 +30,14 @@ FOCUS = {
     "calculation": ("计算", "例题", "验算"),
 }
 SITES = {"bilibili": "bilibili.com", "youtube": "youtube.com"}
+
+# Search terms improve recall, but generic words such as 更新 and 步骤
+# cannot locate a passage on their own, even in a correctly titled video.
+PASSAGE_CUES = {
+    "missed_refresh": re.compile(r"访问顺序|队尾|最近访问|页面命中|缓存命中|命中.{0,8}(?:刷新|更新|移动|调序)"),
+    "fifo_confusion": re.compile(r"(?<![a-z])fifo(?![a-z])|先进先出", re.I),
+    "resource_release": re.compile(r"资源释放|释放资源|归还资源|(?<![a-z])allocation(?![a-z])", re.I),
+}
 
 
 @dataclass(frozen=True)
@@ -116,11 +124,13 @@ def _rank(attempt: Attempt, code: str, local: Iterable[Clip], remote: list[dict]
         rank = platforms.index(card["platform"]) if card["platform"] in platforms else len(platforms)
         candidates.append(((priority, -len(matches), rank), card))
 
+    cue = PASSAGE_CUES.get(code)
     for clip in local:
-        if not clip.video_id or not _matches(clip.text + " " + clip.title, topic):
+        if not clip.video_id:
             continue
-        # The title alone cannot justify jumping to an arbitrary second.
-        if not _matches(clip.text, topic) and not any(w.casefold() in clip.text.casefold() for w in FOCUS[code]):
+        if not _matches(clip.text, topic) and not (
+            cue and _matches(clip.title, topic) and cue.search(clip.text)
+        ):
             continue
         platform, url = _video(clip.url) or ("local", "")
         add(0 if clip.current else 1, {
