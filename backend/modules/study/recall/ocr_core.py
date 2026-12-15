@@ -7,14 +7,48 @@ from typing import Iterable, Sequence
 
 
 PROJECT_ROOT = Path(__file__).resolve().parents[1]
-D_DRIVE_ROOT = Path(os.environ.get("REVIEW_RUNTIME_ROOT", str(
-    PROJECT_ROOT if os.name != "nt" or PROJECT_ROOT.drive.upper().startswith("D:")
-    else Path("D:/pyPrj/review-slide-tool-upload")
-)))
-MODEL_ROOT = D_DRIVE_ROOT / ".models" / "paddleocr"
-WEB_OCR_MODEL_ROOT = D_DRIVE_ROOT / ".models" / "web-ocr"
-RUNTIME_ROOT = D_DRIVE_ROOT / ".runtime"
+# app imports Recall types before the lazy ASGI mount. Capture the launcher-selected
+# directory here so a preloaded module cannot fall back to a build directory or D:.
+_data_dir = os.environ.get("GONGJING_DATA_DIR")
+DESKTOP_DATA_ROOT = Path(_data_dir).resolve() if _data_dir and os.environ.get("FRAMESEEK_DESKTOP") == "1" else None
+if DESKTOP_DATA_ROOT is not None:
+    STORAGE_ROOT = DESKTOP_DATA_ROOT / "recall"
+else:
+    STORAGE_ROOT = Path(os.environ.get("REVIEW_RUNTIME_ROOT", str(
+        PROJECT_ROOT if os.name != "nt" or PROJECT_ROOT.drive.upper() == "D:"
+        else Path("D:/pyPrj/review-slide-tool-upload")
+    )))
+MODEL_ROOT = STORAGE_ROOT / ".models" / "paddleocr"
+WEB_OCR_MODEL_ROOT = STORAGE_ROOT / ".models" / "web-ocr"
+RUNTIME_ROOT = STORAGE_ROOT / ".runtime"
 TEMP_ROOT = RUNTIME_ROOT / "ocr-tmp"
+
+
+class OcrPathError(RuntimeError):
+    """An OCR location is outside its permitted storage."""
+
+
+def validate_desktop_storage(data_root: Path) -> None:
+    """Reject redirected folders before creating any caches or opening the settings DB."""
+    if DESKTOP_DATA_ROOT is None:
+        return
+    storage = DESKTOP_DATA_ROOT / "recall"
+    if data_root.resolve() != DESKTOP_DATA_ROOT or any(
+        (storage / child).resolve() != storage / child
+        for child in (".runtime/ocr-tmp", ".runtime/ai.sqlite", ".models/paddleocr/paddlex", ".models/web-ocr")
+    ):
+        raise OcrPathError("学习组件目录必须位于桌面数据目录内，请检查目录链接。")
+
+
+def ensure_not_c_drive(path: Path) -> Path:
+    """Only desktop OCR may use C:, and only within its dedicated temporary tree."""
+    resolved = path.resolve()
+    if DESKTOP_DATA_ROOT is not None:
+        if not resolved.is_relative_to(DESKTOP_DATA_ROOT / "recall/.runtime/ocr-tmp"):
+            raise OcrPathError("OCR 临时文件必须位于桌面学习组件的临时目录内。")
+    elif resolved.drive.upper() == "C:":
+        raise OcrPathError(f"Refusing to use C drive runtime path: {resolved}")
+    return resolved
 
 
 @dataclass(frozen=True)
@@ -42,18 +76,21 @@ class OcrPage:
     lines: tuple[OcrLine, ...]
 
 
-def configure_d_drive_runtime() -> None:
-    """Keep model and runtime caches on D drive before OCR libraries import."""
-
+def configure_ocr_runtime() -> None:
+    """Initialize OCR directories before loading model libraries."""
+    if DESKTOP_DATA_ROOT is not None:
+        validate_desktop_storage(DESKTOP_DATA_ROOT)
     MODEL_ROOT.mkdir(parents=True, exist_ok=True)
     WEB_OCR_MODEL_ROOT.mkdir(parents=True, exist_ok=True)
     TEMP_ROOT.mkdir(parents=True, exist_ok=True)
 
-    os.environ.setdefault("PADDLE_HOME", str(MODEL_ROOT))
-    os.environ.setdefault("PADDLEOCR_HOME", str(MODEL_ROOT))
-    os.environ.setdefault("PADDLE_PDX_CACHE_HOME", str(MODEL_ROOT / "paddlex"))
+    for key, path in (("PADDLE_HOME", MODEL_ROOT), ("PADDLEOCR_HOME", MODEL_ROOT),
+                      ("PADDLE_PDX_CACHE_HOME", MODEL_ROOT / "paddlex")):
+        if DESKTOP_DATA_ROOT is not None:
+            os.environ[key] = str(path)
+        else:
+            os.environ.setdefault(key, str(path))
     os.environ.setdefault("PADDLE_PDX_DISABLE_MODEL_SOURCE_CHECK", "True")
-
 
 
 def normalize_box(points: Sequence[Sequence[float]], width: int, height: int) -> OcrBox:
@@ -115,13 +152,6 @@ def line_to_dict(line: OcrLine) -> dict[str, object]:
         "confidence": round(line.confidence, 4),
         "box": box_to_dict(line.box),
     }
-
-
-def ensure_not_c_drive(path: Path) -> Path:
-    resolved = path.resolve()
-    if resolved.drive.upper().startswith("C:"):
-        raise RuntimeError(f"Refusing to use C drive runtime path: {resolved}")
-    return resolved
 
 
 def clamp(value: float, low: float = 0.0, high: float = 1.0) -> float:

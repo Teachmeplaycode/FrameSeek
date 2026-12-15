@@ -32,18 +32,21 @@ class OcrJobService:
             raise HTTPException(status_code=415, detail="OCR v1 支持 PDF 和图片文件。")
 
         request_dir = ensure_not_c_drive(TEMP_ROOT / uuid.uuid4().hex)
-        request_dir.mkdir(parents=True, exist_ok=True)
-        source_path = request_dir / f"source{extension or '.bin'}"
-        with source_path.open("wb") as handle:
-            shutil.copyfileobj(file.file, handle)
-
-        if extension in PDF_EXTENSIONS:
-            return self.create_progressive_pdf_job(source_path, request_dir, file.filename or "OCR Import")
-
+        request_dir.mkdir(parents=True, exist_ok=False)
+        worker_owns_dir = False
         try:
+            source_path = request_dir / f"source{extension}"
+            with source_path.open("xb") as handle:
+                shutil.copyfileobj(file.file, handle)
+
+            if extension in PDF_EXTENSIONS:
+                result = self.create_progressive_pdf_job(source_path, request_dir, file.filename or "OCR Import")
+                worker_owns_dir = True
+                return result
             return self.process_image_file(source_path, file.filename or "OCR Import")
         finally:
-            shutil.rmtree(request_dir, ignore_errors=True)
+            if not worker_owns_dir:
+                shutil.rmtree(request_dir, ignore_errors=True)
 
     def get_payload(self, job_id: str, after_page: int = 0) -> dict[str, Any]:
         with self.lock:
@@ -59,14 +62,14 @@ class OcrJobService:
             raise HTTPException(status_code=503, detail="PyMuPDF is required for PDF OCR. Install server requirements.") from error
 
         job_id = uuid.uuid4().hex
-        document = fitz.open(source_path)
-        total_pages = document.page_count
-        if total_pages <= 0:
-            document.close()
-            raise HTTPException(status_code=422, detail="PDF has no pages.")
-
-        first_rendered = render_pdf_page(document, 1, job_dir)
-        document.close()
+        try:
+            with fitz.open(source_path) as document:
+                total_pages = document.page_count
+                if total_pages <= 0:
+                    raise HTTPException(status_code=422, detail="PDF has no pages.")
+                first_rendered = render_pdf_page(document, 1, job_dir)
+        except fitz.FileDataError as error:
+            raise HTTPException(status_code=422, detail="PDF 文件损坏或无法读取。") from error
 
         job: dict[str, Any] = {
             "id": job_id,
@@ -84,11 +87,16 @@ class OcrJobService:
         }
         self.upsert_rendered_page(job, first_rendered, lines=[], engine="pending")
 
+        payload = self.job_payload(job)
         with self.lock:
             self.jobs[job_id] = job
-
-        self.executor.submit(self.process_pdf_job, job_id)
-        return self.job_payload(job)
+        try:
+            self.executor.submit(self.process_pdf_job, job_id)
+        except Exception:
+            with self.lock:
+                self.jobs.pop(job_id, None)
+            raise
+        return payload
 
     def process_pdf_job(self, job_id: str) -> None:
         with self.lock:
@@ -105,19 +113,19 @@ class OcrJobService:
             except Exception as error:
                 raise RuntimeError("PyMuPDF is required for PDF OCR. Install server requirements.") from error
 
-            document = fitz.open(source_path)
-            for page_number in range(1, total_pages + 1):
-                rendered = render_pdf_page(document, page_number, job_dir)
-                lines, engine_name, page_error = self.recognize_pdf_page(document[page_number - 1], rendered, page_number)
+            # Windows cannot remove source.pdf until PyMuPDF releases the handle.
+            with fitz.open(source_path) as document:
+                for page_number in range(1, total_pages + 1):
+                    rendered = render_pdf_page(document, page_number, job_dir)
+                    lines, engine_name, page_error = self.recognize_pdf_page(document[page_number - 1], rendered, page_number)
 
-                with self.lock:
-                    current = self.jobs.get(job_id)
-                    if not current:
-                        return
-                    self.upsert_rendered_page(current, rendered, lines, engine=engine_name, error=page_error)
-                    current["processedPages"] = page_number
+                    with self.lock:
+                        current = self.jobs.get(job_id)
+                        if not current:
+                            return
+                        self.upsert_rendered_page(current, rendered, lines, engine=engine_name, error=page_error)
+                        current["processedPages"] = page_number
 
-            document.close()
             with self.lock:
                 if job_id in self.jobs:
                     self.jobs[job_id]["status"] = "complete"

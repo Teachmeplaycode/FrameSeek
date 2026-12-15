@@ -14,6 +14,12 @@
   4. 开发模式下的 `backend/.venv`
   5. macOS 或开发模式下应用托管的 `userData/backend-venv`（若首次运行不存在且本机安装了 `uv`，将自动执行一次 `uv sync --no-dev` 初始化）
 
+## 学习组件存储
+
+桌面开发版和安装版都以启动器传入的 `GONGJING_DATA_DIR` 为数据目录。开发版默认使用 `backend/data`，安装版默认使用系统应用目录下的 `data`。可以在启动前将 `GONGJING_DATA_DIR` 指向自定义目录。更改目录不会搬迁或删除原有学习记录。
+
+Windows 只有 C 盘也可使用。桌面学习组件的设置与模型缓存位于数据目录下的 `recall`，OCR 每个任务仅在 `recall/.runtime/ocr-tmp` 内创建独立目录，处理结束后清理。旧的 `REVIEW_RUNTIME_ROOT` 和 Paddle 缓存变量不覆盖桌面路径。独立运行的 Recall 仍遵循原来的盘符限制。
+
 ## 常用命令
 ```bash
 # 安装桌面端依赖

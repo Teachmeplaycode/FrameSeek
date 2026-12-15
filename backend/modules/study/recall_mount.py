@@ -7,14 +7,20 @@ from pathlib import Path
 from fastapi import HTTPException, Request
 from starlette.responses import JSONResponse
 
-from modules.config import local_config, settings
+from modules.config import local_config
 from modules.accounts import visitors
 
 
 def configure_runtime(data_root: Path) -> None:
     storage = (data_root / "recall").resolve()
-    if settings.settings().get("FRAMESEEK_DESKTOP") == "1" or storage.drive.upper() != "C:":
+    if storage.drive.upper() != "C:":
         os.environ.setdefault("REVIEW_RUNTIME_ROOT", str(storage))
+    from .recall.ocr_core import OcrPathError, validate_desktop_storage
+
+    try:
+        validate_desktop_storage(data_root)
+    except OcrPathError as error:
+        raise HTTPException(503, str(error)) from error
 
 
 def recall_app(data_root: Path, public_app=None):
