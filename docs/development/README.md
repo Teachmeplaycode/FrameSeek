@@ -6,7 +6,7 @@
 
 | 想了解的问题 | 前端入口 | 后端入口 |
 | --- | --- | --- |
-| 粘贴链接或上传文件后，视频怎样变成时间轴？ | [导入面板](../../front/src/stages/ImportPanel.jsx) | [导入任务](../../backend/modules/import_routes.py)、[抽帧](../../backend/modules/frames/)、[语音](../../backend/modules/transcript/)、[画面文字](../../backend/modules/screentext/) |
+| 粘贴链接或上传文件后，视频怎样变成时间轴？ | [导入面板](../../front/src/stages/ImportPanel.jsx) | [导入任务](../../backend/modules/routes/import_routes.py)、[抽帧](../../backend/modules/frames/)、[语音](../../backend/modules/transcript/)、[画面文字](../../backend/modules/screentext/) |
 | 只发一张截图，怎么找到对应步骤？ | [提问框](../../front/src/components/Composer.jsx) | [截图匹配](../../backend/modules/agent/locate.py)、[请求组装](../../backend/modules/agent/run.py)、[补看与慢放](../../backend/modules/agent/tools.py) |
 | 如何回到原片、把步骤存进笔记？ | [步骤卡](../../front/src/components/bench/StepsTab.jsx)、[笔记](../../front/src/components/bench/NotesTab.jsx) | [来源检查](../../backend/modules/agent/evidence.py)、[笔记导出](../../backend/modules/notes/export.py) |
 | 练习题用到了哪些资料？ | [学习练习](../../front/src/study/StudyWorkspace.jsx)、[资料导入](../../front/study/src/slides/ImportSlide.vue) | [题目依据](../../backend/modules/study/evidence.py)、[生成题核验](../../backend/modules/study/question_verifier.py)、[题库与复习](../../backend/modules/study/recall/) |
