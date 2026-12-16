@@ -56,15 +56,17 @@ const activePageIgnored = computed(() => allPageQuestions.value.length > 0 && al
 
 const pageOptions = computed(() => {
   const counts = new Map<number, number>()
+  const pending = new Set<number>()
   for (const question of props.questions) {
     if (question.visual && !question.ignored) {
       const page = question.visual.pageNumber
+      if (question.ocrReviewState === 'needs_review') pending.add(page)
       counts.set(page, (counts.get(page) ?? 0) + 1)
     }
   }
   return props.pages.map((page) => ({
     value: page.pageNumber,
-    label: `第 ${page.pageNumber} 页 · ${counts.get(page.pageNumber) ?? 0} 题 · ${page.pageReviewState || '扫描中'}`,
+    label: `第 ${page.pageNumber} 页 · ${counts.get(page.pageNumber) ?? 0} 题 · ${page.engine === 'pending' ? '识别中' : pending.has(page.pageNumber) ? '待确认' : counts.has(page.pageNumber) ? '已确认' : '已忽略'}`,
   }))
 })
 
@@ -78,7 +80,7 @@ function boxStyle(box: OcrBox) {
 }
 
 function startDrag(event: PointerEvent, question: ParsedQuestion, mode: DragMode) {
-  if (!question.visual || question.ignored) return
+  if (addMode.value || !question.visual || question.ignored) return
 
   const stage = (event.currentTarget as HTMLElement).closest<HTMLElement>('.ocr-page-stage')
   if (!stage) return

@@ -94,7 +94,7 @@ export function listQuestionImageRefs(
 ): { label: string; url: string; crop?: OcrBox }[] {
   const refs: { label: string; url: string; crop?: OcrBox }[] = []
   const visual = question.visual
-  if (visual && visual.source !== 'synthetic_text' && assetUrls?.[visual.assetId]) {
+  if (visual && !visual.hidePreview && visual.source !== 'synthetic_text' && assetUrls?.[visual.assetId]) {
     refs.push({ label: '题干截图', url: assetUrls[visual.assetId], crop: visual.box })
   }
   const seenUrls = new Set<string>(refs.map((item) => item.url))

@@ -217,11 +217,47 @@ def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypat
         assert selected["model"] == "mock-vision"
         parts = payload["messages"][1]["content"]
         assert parts[1]["image_url"]["url"] == data["images"][0]["dataUrl"]
-        assert all(item in parts[0]["text"] for item in ("阅读材料", "B. 4", '"answer": "B"'))
-        return '{"explanation":"由图中两行各两列可知共有四格。"}'
+        assert json.loads(parts[0]["text"]) == {key: data[key] for key in ("stem", "passage", "options")}
+        return json.dumps({"observations": "两行各两列", "selfSufficient": True, "missingConditions": [],
+                           "solvedAnswer": "B", "explanation": "由图中两行各两列可知共有四格。"})
     monkeypatch.setattr(interactive_models, "cloud_text", fake)
     store.save({"visionReviewer": "api", "visionReviewApiModel": "mock-vision"})
     assert client.post(route, json=data).json()["explanation"].endswith("四格。")
+    assert client.post(route, json={**data, "answer": "A"}).json() == {"explanation": ""}
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_figure_model_never_receives_answer_or_solution_images(local):
+    image = "data:image/png;base64,aW1hZ2U="
+    solution = "data:image/png;base64,c29sdXRpb24="
+    data = answer_assist.FigureExplanation(stem="根据图中两个数求和。", answer="secret-key-in-fixture", images=[
+        {"label": "题干附图", "dataUrl": image}, {"label": "解析附图", "dataUrl": solution},
+    ])
+    messages = answer_assist.figure_messages(data, ollama=local)
+    assert messages == answer_assist.figure_messages(data.model_copy(update={"answer": "different"}), ollama=local)
+    user = messages[-1]
+    if local:
+        assert user["images"] == ["aW1hZ2U="]
+        text = user["content"]
+    else:
+        assert user["content"][1:] == [{"type": "image_url", "image_url": {"url": image}}]
+        text = user["content"][0]["text"]
+    assert json.loads(text) == {"stem": data.stem, "options": [], "passage": ""}
+
+
+@pytest.mark.parametrize("update", [
+    {"selfSufficient": False}, {"selfSufficient": "true"}, {"missingConditions": ["B 是问号"]},
+    {"missingConditions": None}, {"observations": ""}, {"solvedAnswer": "38"}, {"solvedAnswer": "3.7"},
+    {"solvedAnswer": "-37"}, {"explanation": 37},
+])
+def test_figure_requires_visible_evidence_sufficient_conditions_and_matching_independent_answer(update):
+    data = answer_assist.FigureExplanation(stem="读图求和。", answer="$37$",
+                                           images=[{"dataUrl": "data:image/png;base64,aW1hZ2U="}])
+    result = {"observations": "A 为 23，B 为 14", "selfSufficient": True, "missingConditions": [],
+              "solvedAnswer": "37", "explanation": "23+14=37"}
+    verify = answer_assist.checked_figure_explanation
+    assert verify(json.dumps(result), data) == "23+14=37"
+    assert verify(json.dumps({**result, **update}), data) == ""
 
 
 @pytest.mark.parametrize("mode,enabled,system,question,expect", [

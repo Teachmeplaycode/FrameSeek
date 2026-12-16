@@ -8,35 +8,11 @@ export function isChoiceQuestion(question: Pick<ParsedQuestion, 'type' | 'option
 }
 
 export function isVisualOnlyQuestion(question: VisualQuestion): boolean {
-  return Boolean(question.visual && question.visual.source !== 'synthetic_text' && !isMathQuestionType(question.type))
+  return Boolean(question.visual && !question.visual.structured && question.visual.source !== 'synthetic_text' && !isMathQuestionType(question.type))
 }
 
 export function visualQuestionStem(pageNumber: number, ordinal: number): string {
   return `第 ${pageNumber} 页框选题 ${ordinal}`
-}
-
-export function normalizeVisualOnlyQuestions(questions: ParsedQuestion[]): ParsedQuestion[] {
-  const pageCounts = new Map<number, number>()
-
-  return questions.map((question) => {
-    if (!isVisualOnlyQuestion(question) || !question.visual) return question
-
-    const nextOrdinal = (pageCounts.get(question.visual.pageNumber) ?? 0) + 1
-    pageCounts.set(question.visual.pageNumber, nextOrdinal)
-    const ignored = question.ignored || question.ocrReviewState === 'ignored'
-
-    return {
-      ...question,
-      type: 'short',
-      stem: visualQuestionStem(question.visual.pageNumber, nextOrdinal),
-      options: [],
-      answer: '',
-      warnings: question.warnings.filter((warning) => warning !== '未识别到标准答案'),
-      enabled: !ignored,
-      ignored,
-      ocrReviewState: ignored ? 'ignored' : 'confirmed',
-    }
-  })
 }
 
 export const QUESTION_TYPE_LABELS: Record<QuestionType, string> = {

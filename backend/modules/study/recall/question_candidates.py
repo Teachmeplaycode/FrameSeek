@@ -4,12 +4,18 @@ import re
 from typing import Any
 
 from .ocr_core import OcrLine, box_to_dict, union_boxes
+from .formula_check import question_math_issues
 
 QUESTION_ANCHOR_RE = re.compile(
-    r"^\s*(?P<label>(?:\d{1,3})|(?:[（(]\d{1,3}[)）])|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳]|(?:[一二三四五六七八九十]{1,3}))\s*[.)、．。]?\s*(?P<body>.+?)\s*$"
+    r"^\s*(?P<label>(?:\d{1,4}|[一二三四五六七八九十]{1,3})(?:[)）、．。]|\.(?!\d))"
+    r"|[（(]\d{1,3}[)）]|[①②③④⑤⑥⑦⑧⑨⑩⑪⑫⑬⑭⑮⑯⑰⑱⑲⑳])\s*(?P<body>.+?)\s*$"
 )
-OPTION_RE = re.compile(r"^\s*([A-Ha-h])\s*[.)、．。]?\s*(.+?)\s*$")
-ANSWER_RE = re.compile(r"^\s*(?:答案|参考答案|正确答案|答)\s*[:：]?\s*(.+?)\s*$", re.I)
+OPTION_RE = re.compile(r"(?<![a-zA-Z])([A-H])[ \t]*[.)）、．。](?![.])", re.I)
+_KEY = (r"(?:[【\[]\s*)?(?:(?P<answer>(?:参考|正确|标准)?答案|答|answers?(?:\s*&\s*explanation)?)"
+        r"|(?P<explanation>解析|解答|solution|explanation))"
+        r"(?:\s*[】\]]\s*[:：]?|\s*[:：]|\s*$|(?=\s*[A-H√×对错]\s*$))\s*")
+KEY_LINE = re.compile(r"^\s*" + _KEY, re.I)
+INLINE_KEY = re.compile(r"(?<![a-zA-Z])" + _KEY, re.I)
 QUESTION_SECTION_RE = re.compile(r"(?:[一二三四五六七八九十]+[、．。]\s*)?(?:单选|选择|判断|填空|简答|编程|程序|阅读).*题|本大题|每小题|共\s*\d+\s*分")
 INSTRUCTION_RE = re.compile(r"注意事项|考试提交|提交文件|文件夹|命名为|考生文件|评分标准|题号|得分|流水评卷人|审核人")
 PAGE_FOOTER_RE = re.compile(r"第\s*\d+\s*页|共\s*\d+\s*页")
@@ -24,19 +30,15 @@ def build_question_candidates(
     height: int,
     engine: str,
 ) -> list[dict[str, Any]]:
-    content_lines = [line for line in sorted(lines, key=lambda item: (item.box.y, item.box.x)) if is_content_line(line)]
+    content_lines = [line for line in lines if is_content_line(line)]
     if not content_lines:
         return []
     if all(INSTRUCTION_RE.search(line.text) for line in content_lines):
         return []
 
-    section_index = first_question_section_index(content_lines)
-    scan_start = section_index + 1 if section_index >= 0 else 0
-    anchors = [
-        index
-        for index in range(scan_start, len(content_lines))
-        if is_question_anchor(content_lines[index].text)
-    ]
+    # Preserve the reading order supplied by the PDF / OCR layout pass.
+    # A section heading half-way down the page must not discard earlier rows.
+    anchors = [i for i, line in enumerate(content_lines) if is_question_anchor(line.text)]
 
     if not anchors:
         return []
@@ -45,8 +47,8 @@ def build_question_candidates(
     for ordinal, start in enumerate(anchors, start=1):
         end = anchors[ordinal] if ordinal < len(anchors) else len(content_lines)
         block = content_lines[start:end]
-        if not block:
-            continue
+        while len(block) > 1 and QUESTION_SECTION_RE.fullmatch(block[-1].text.strip()):
+            block.pop()
         candidate = candidate_from_lines(block, page_number, ordinal, asset_id, width, height, engine)
         if candidate:
             candidates.append(candidate)
@@ -67,14 +69,17 @@ def candidate_from_lines(
         return None
 
     raw_text = "\n".join(raw_lines)
-    first_line = raw_lines[0]
-    stem = strip_question_anchor(first_line)
-    options = parse_candidate_options(raw_lines[1:])
-    answer = parse_candidate_answer(raw_lines)
+    stem, options, answer, explanation, key_count = _split_parts(raw_lines)
     question_type = infer_candidate_type(stem, options, answer)
     confidence = candidate_confidence(lines, options, answer)
     ignored = is_instruction_candidate(raw_text)
     warnings = candidate_warnings(question_type, options, answer, confidence)
+    if key_count > 1:
+        warnings.append("有多个答案标记，请对照原页。")
+    if question_math_issues(dict(stem=stem, options=options, answer=answer, explanation=explanation, type=question_type)):
+        warnings.append("公式结构异常，请对照原页。")
+    if engine not in {"pdf_text", "manual"} or any(line.confidence < .65 for line in lines):
+        warnings.append("请对照原页核对识别内容。")
     review_state = "ignored" if ignored else ("needs_review" if warnings else "confirmed")
 
     return {
@@ -84,6 +89,7 @@ def candidate_from_lines(
         "stem": stem,
         "options": options,
         "answer": answer,
+        "explanation": explanation,
         "raw": raw_text,
         "confidence": confidence,
         "warnings": warnings,
@@ -115,19 +121,11 @@ def page_review_state(candidates: list[dict[str, Any]], engine: str, error: str)
     return "confirmed"
 
 
-def first_question_section_index(lines: list[OcrLine]) -> int:
-    for index, line in enumerate(lines):
-        text = line.text.strip()
-        if QUESTION_SECTION_RE.search(text) and not looks_like_score_table_line(text):
-            return index
-    return -1
-
-
 def is_content_line(line: OcrLine) -> bool:
     text = line.text.strip()
     if not text:
         return False
-    if line.box.y < 0.035 or line.box.y > 0.965:
+    if (line.box.y < 0.015 or line.box.y > 0.98) and text.isdigit():
         return False
     if PAGE_FOOTER_RE.search(text):
         return False
@@ -157,7 +155,7 @@ def is_instruction_candidate(text: str) -> bool:
     compact = re.sub(r"\s+", "", text)
     if INSTRUCTION_RE.search(compact):
         return True
-    if len(compact) < 12 and not re.search(r"[?？]|_{2,}|（\s*）|\(\s*\)", compact):
+    if len(compact) < 12 and not any(key_marker(line) for line in text.splitlines()) and not re.search(r"[?？]|_{2,}|（\s*）|\(\s*\)", compact):
         return True
     return False
 
@@ -167,39 +165,50 @@ def strip_question_anchor(text: str) -> str:
     return (match.group("body") if match else text).strip()
 
 
-def parse_candidate_options(lines: list[str]) -> list[dict[str, str]]:
-    options: list[dict[str, str]] = []
-    for line in lines:
-        if ANSWER_RE.match(line):
-            continue
-        match = OPTION_RE.match(line)
-        if match:
-            options.append({"label": match.group(1).upper(), "text": match.group(2).strip()})
-    if len(options) >= 2:
-        return options
-
-    joined = "\n".join(lines)
-    compact_matches = list(re.finditer(r"([A-Ha-h])\s*[.)、．。]?\s*([\s\S]*?)(?=(?:[A-Ha-h]\s*[.)、．。])|$)", joined))
-    compact_options = [
-        {"label": match.group(1).upper(), "text": match.group(2).strip()}
-        for match in compact_matches
-        if match.group(2).strip()
-    ]
-    return compact_options if len(compact_options) >= 2 else options
+def key_marker(line: str):
+    """A bare heading may start a line, but prose ending in 'answer' is not a key."""
+    if match := KEY_LINE.match(line):
+        return match
+    return next((m for m in INLINE_KEY.finditer(line) if re.search(r"[:：】\]]", m[0])), None)
 
 
-def parse_candidate_answer(lines: list[str]) -> str:
-    answers: list[str] = []
-    for line in lines:
-        match = ANSWER_RE.match(line)
-        if match:
-            answers.append(match.group(1).strip())
-    return "\n".join(answers).strip()
+def _split_parts(lines: list[str]):
+    stem, options, answer, explanation = [], [], [], []
+    target = stem
+    count = 0
+    for i, raw in enumerate(lines):
+        line = raw if i else strip_question_anchor(raw)
+        marker = key_marker(line)
+        body = line[:marker.start()].strip() if marker else line
+        if body and target is stem and not body.startswith("|"):
+            choices = list(OPTION_RE.finditer(body))
+            if choices and (not choices[0].start() or len(choices) >= 2):
+                prefix = body[:choices[0].start()].strip()
+                if prefix:
+                    stem.append(prefix)
+                for j, match in enumerate(choices):
+                    end = choices[j+1].start() if j+1 < len(choices) else len(body)
+                    options.append({"label": match[1].upper(), "text": body[match.end():end].strip()})
+                body = ""
+            elif options:
+                options[-1]["text"] += "\n" + body
+                body = ""
+        if body:
+            target.append(body)
+        while marker:
+            target = answer if marker["answer"] else explanation
+            count += int(target is answer)
+            line = line[marker.end():]
+            marker = key_marker(line)
+            value = line[:marker.start()].strip() if marker else line.strip()
+            if value:
+                target.append(value)
+    return "\n".join(stem), options, "\n".join(answer), "\n".join(explanation), count
 
 
 def infer_candidate_type(stem: str, options: list[dict[str, str]], answer: str) -> str:
     answer_token = re.sub(r"\s+", "", answer).upper()
-    if len(options) >= 2:
+    if options:
         return "choice"
     if answer_token in {"T", "F", "TRUE", "FALSE", "对", "错", "正确", "错误", "√", "×"}:
         return "true_false"
@@ -224,6 +233,10 @@ def candidate_warnings(question_type: str, options: list[dict[str, str]], answer
         warnings.append("低置信度")
     if not answer:
         warnings.append("未识别到标准答案")
-    if question_type == "choice" and len(options) < 2:
-        warnings.append("选择题选项不足")
+    if question_type == "choice":
+        labels = "".join(o["label"] for o in options)
+        if len(labels) < 2 or labels != "ABCDEFGH"[:len(labels)] or any(not o["text"] for o in options):
+            warnings.append("选择题选项缺失、重复或顺序异常。")
+        if answer and any(token not in labels for token in re.sub(r"[\s,，、]+", "", answer.upper())):
+            warnings.append("标答与选项不匹配。")
     return warnings

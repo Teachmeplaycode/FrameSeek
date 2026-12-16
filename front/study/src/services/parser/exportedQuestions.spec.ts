@@ -91,3 +91,15 @@ B、乙
     expect(c).toMatchObject({ answer: '', answerNeedsReview: true, explanation: '此题尚有争议。' })
   })
 })
+
+it.each([
+  ['A\nExplanation: See the blue chart.', 'A', 'See the blue chart.'],
+  ['B\nEXPLANATION：A is red.', 'B', 'A is red.'],
+  ['A Explanation: Both labels are valid.', 'A', 'Both labels are valid.'],
+  ['A B Because both are valid.', 'AB', 'Because both are valid.'],
+  ['AB\nEach dot is green.', 'AB', 'Each dot is green.'],
+])('keeps English explanation text out of the printed key %s', (tail, answer, explanation) => {
+  const rows = parseQuestions('1. Which color is shown in figure 1?\nConsider the area inside the box.\nA. Red   B. Green\nAnswer: ' + tail)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ type: 'choice', answer, explanation })
+})

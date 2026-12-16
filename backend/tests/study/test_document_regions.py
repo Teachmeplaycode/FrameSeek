@@ -1,0 +1,278 @@
+"""Cross-path regressions. All pages and images in this file are synthetic."""
+import base64
+import io
+import json
+import shutil
+from pathlib import Path
+
+import pytest
+
+from modules.study.recall import public_documents as docs
+from modules.study.recall import question_candidates as qc
+from modules.study.recall.ocr_core import OcrLine, OcrBox
+
+fitz = pytest.importorskip("pymupdf")
+Image = pytest.importorskip("PIL.Image")
+
+
+def png(color):
+    image = Image.new("RGB", (110, 80), color)
+    data = io.BytesIO()
+    image.save(data, "PNG")
+    return data.getvalue()
+
+
+def colored_paper(rotation=0):
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        for x, number, color, answer in [(32, 1, "red", "A"), (340, 2, "green", "B")]:
+            page.insert_text((x, 65), f"{number}. Which color is shown in figure {number}?")
+            page.insert_text((x, 86), "Consider the area inside the box.")
+            page.insert_image((x, 105, x + 140, 195), stream=png(color))
+            page.insert_text((x, 224), "A. Red   B. Green")
+            page.insert_text((x, 270), "Answer: " + answer)
+            page.insert_text((x, 300), "Explanation: See the blue chart.")
+            page.insert_image((x, 322, x + 130, 398), stream=png("blue"))
+        page.set_rotation(rotation)
+        return pdf.tobytes()
+
+
+def pixel(asset):
+    with Image.open(io.BytesIO(base64.b64decode(asset["dataUrl"].split(",")[1]))) as im:
+        return im.convert("RGB").getpixel((im.width // 2, im.height // 2))
+
+
+def test_key_boundaries():
+    # CodeArts CLI suggestions, independently checked against the cropper.
+    KEY_LINE = qc.KEY_LINE
+    assert KEY_LINE.match("参考答案")
+    assert KEY_LINE.match("解析：")
+    assert KEY_LINE.match("Answer & Explanation")
+    assert not KEY_LINE.match("答案是否唯一？")
+    assert not KEY_LINE.match("Answering this question requires care.")
+    assert not KEY_LINE.match("下列说法正确的是（ ）")
+    assert KEY_LINE.match("【标准答案】A")
+    assert not KEY_LINE.match("Answer the following question.")
+    assert not qc.is_instruction_candidate("1. 选项\n答案：A")
+    assert qc.is_instruction_candidate("1. 注意事项")
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_columns_keep_stems_options_and_crops_separate(rotation):
+    result = json.loads(docs._render(colored_paper(rotation), ".pdf"))
+    page, = result["ocr"]["pages"]
+    left, right = page["candidates"]
+    assert [q["answer"] for q in (left, right)] == ["A", "B"]
+    for index, q in enumerate((left, right)):
+        assert "Consider the area" in q["stem"]
+        assert [o["text"] for o in q["options"]] == ["Red", "Green"]
+        assert q["explanation"] == "See the blue chart."
+        assert q["hasPromptFigure"] and q["visual"]["figureBox"] != q["visual"]["box"]
+        box = q["visual"]["box"]
+        for x, y, inside in [(.15 + .51 * index, .2, True), (.15 + .51 * (1-index), .2, False),
+                             (.1 + .51 * index, .33, False)]:
+            for _ in range(rotation // 90):
+                x, y = 1-y, x
+            assert (box["x"] <= x <= box["x"] + box["width"] and
+                    box["y"] <= y <= box["y"] + box["height"]) == inside
+        ref, = q["explanationFigureAssetIds"]
+        assert pixel(next(a for a in result["figureAssets"] if a["id"] == ref)) == (0, 0, 255)
+
+
+def _lines(*texts):
+    return [OcrLine(str(i), t, 1, OcrBox(.05, .10 + .05 * i, .36, .03)) for i, t in enumerate(texts)]
+
+
+def test_multiline_inline_and_gap_diagnostics():
+    rows = qc.build_question_candidates(_lines(
+        "1. 下列程序的输出是？", "一个变量初始为 1", "A. 10 C. 30", "答案：B", "解析：缺标号。",
+        "2. 计算结果是？", "Answering is optional.", "答案是否唯一？", "答案：2 解析：两数相加。"),
+        1, "source", 900, 1200, "pdf_text")
+    a, b = rows
+    assert a["reviewState"] == "needs_review" and a["warnings"]
+    assert a["stem"].endswith("一个变量初始为 1") and a["answer"] == "B"
+    assert not b["options"] and "答案是否唯一？" in b["stem"]
+    assert b["answer"] == "2" and b["explanation"] == "两数相加。"
+
+
+requires_node = pytest.mark.skipif(
+    not shutil.which("node") or not (Path(__file__).resolve().parents[3] / "front/study/node_modules/katex").is_dir(),
+    reason="needs the app's parser",
+)
+
+
+@requires_node
+def test_offline_import_preserves_both_roles_and_never_exposes_original(tmp_path):
+    from modules.study.bank_offline import compile_bank
+
+    path = tmp_path / "quiz.pdf"
+    path.write_bytes(colored_paper(90))
+    study, assets, report, _ = compile_bank(path, repair=True)
+    assert report["unassignedFigures"] == report["missingFigures"] == 0
+    assert len(assets) == 4 and report["pdf"]["columnPages"] == [1]
+    assert [q["answer"] for q in study["questions"]] == ["A", "B"]
+    available = {a["id"]: pixel(a) for a in assets}
+    for q, color in zip(study["questions"], [(255, 0, 0), (0, 128, 0)], strict=True):
+        assert available[q["figureAssetIds"][0]] == color
+        assert available[q["explanationFigureAssetIds"][0]] == (0, 0, 255)
+        assert q["answerNeedsReview"]
+    assert "Which color" not in json.dumps(report)
+
+
+def test_ai_cannot_reassign_ambiguous_figures_by_position():
+    from modules.study.recall.visual_document import read_visual_document
+
+    doc = read_visual_document(colored_paper())
+    first, second = doc.candidates
+    rows = [{"stem": c["stem"]} for c in [second, first, first]]
+    doc.review_import(rows)
+    assert rows[0]["figureAssetIds"] == second["figureAssetIds"]
+    assert rows[0]["explanationFigureAssetIds"] == second["explanationFigureAssetIds"]
+    assert all("figureAssetIds" not in q for q in rows[1:])
+    assert all(q["answerNeedsReview"] for q in rows)
+    doc.candidates.append(dict(second))
+    one = [{"stem": second["stem"]}]
+    doc.bind(one)
+    assert "figureAssetIds" not in one[0]
+
+
+def test_inline_key_not_visible_and_false_prefix_not_cut():
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((45, 88), "1. What color is the sky? Answer: Blue")
+        page.insert_text((45, 168), "2. Which of these is a number?")
+        page.insert_text((45, 212), "Answering is optional.")
+        page.insert_text((45, 245), "Answer: Two")
+        page, = json.loads(docs._render(pdf.tobytes(), ".pdf"))["ocr"]["pages"]
+    a, b = page["candidates"]
+    assert a["hidePreview"] and a["reviewState"] == "needs_review"
+    assert a["stem"].endswith("?") and a["answer"] == "Blue" and not a["visual"]["lineIds"]
+    assert len(b["visual"]["lineIds"]) == 2 and b["answer"] == "Two"
+
+
+def test_mixed_page_retains_native_lines_and_weak_question_boundaries(monkeypatch):
+    from modules.study.recall import ocr_engine
+    from modules.study.recall.visual_document import read_visual_document
+
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        page.insert_text((30, 90), "Native header is reliable.")
+        page.insert_image((20, 120, 580, 790), stream=png("white"), keep_proportion=False)
+        content = pdf.tobytes()
+    lines = _lines("Misspelt header", "1. Which letter comes first?", "A. A", "B. B", "Answer: A",
+                   "2. How many colors?", "Answer: 3")
+    lines[5] = OcrLine("bad", lines[5].text, .3, lines[5].box)
+    monkeypatch.setattr(ocr_engine, "recognize_scan", lambda *_: (lines, "vision"))
+    rendered = docs._render(content, ".pdf", queue_scans=True)
+    result = json.loads(docs._scan_pages(json.loads(rendered)))
+    page, = result["ocr"]["pages"]
+    assert "_scan" not in page and "Misspelt" not in result["text"]
+    assert result["text"].count("Native header") == 1 and "How many" in result["text"]
+    assert [c["answer"] for c in page["candidates"]] == ["A", "3"]
+    assert all(c["reviewState"] == "needs_review" for c in page["candidates"])
+    doc = read_visual_document(content)
+    assert doc.scans == [{"page": 1, "engine": "vision", "lines": 6, "minConfidence": .3}]
+    assert doc.text == result["text"]
+    monkeypatch.setattr(ocr_engine, "recognize_scan", lambda *_: ([], "manual"))
+    fallback = json.loads(docs._scan_pages(json.loads(rendered)))
+    assert fallback["text"] == "Native header is reliable."
+    assert fallback["ocr"]["pages"][0]["pageReviewState"] == "needs_review"
+
+
+@requires_node
+def test_cli_scanned_image_is_reviewable_and_preserves_the_prompt(monkeypatch, tmp_path):
+    from modules.study.bank_offline import compile_bank
+    from modules.study.recall import ocr_engine
+
+    path = tmp_path / "test.png"
+    path.write_bytes(png("yellow"))
+    lines = _lines("1. Which color is this?", "A. Red", "B. Yellow", "Answer: B")
+    monkeypatch.setattr(ocr_engine, "recognize_scan", lambda *_: (lines, "rapidocr"))
+    study, assets, report, _ = compile_bank(path, repair=True)
+    row, = study["questions"]
+    assert row["answer"] == "B" and row["answerNeedsReview"] and report["ready"] == 0
+    assert row["figureAssetIds"] == [assets[0]["id"]]
+    assert assets[0]["height"] <= 80 * lines[-1].box.y
+    assert report["pdf"]["ocrPages"][0]["engine"] == "rapidocr"
+
+
+def test_desktop_progress_only_returns_requested_figures(tmp_path):
+    from modules.study.recall.jobs import OcrJobService
+    from modules.study.recall.ocr_engine import OcrEngineManager
+
+    service = OcrJobService(OcrEngineManager())
+    folder = tmp_path / "job"
+    folder.mkdir()
+    path = folder / "quiz.pdf"
+    with fitz.open(stream=colored_paper(), filetype="pdf") as book:
+        book.fullcopy_page(0)
+        book.save(path)
+    job = service.create_progressive_pdf_job(path, folder, path.name)["ocr"]["jobId"]
+    service.executor.shutdown(wait=True)
+    assert not folder.exists()
+    first = service.get_payload(job)
+    later = service.get_payload(job, 1)
+    assert len(first["figureAssets"]) == 4 and len(later["figureAssets"]) == 2
+    page, = later["ocr"]["pages"]
+    assert [a["id"] for a in later["figureAssets"]] == [c["explanationFigureAssetIds"][0] for c in page["candidates"]]
+    assert service.get_payload(job, 2)["figureAssets"] == []
+
+
+def test_scan_worker_timeout_preserves_reviewable_page(monkeypatch):
+    import asyncio
+    from fastapi import UploadFile, HTTPException
+
+    async def worker(data, kind):
+        if kind == "scan":
+            assert b"%PDF" not in data
+            raise HTTPException(413, "timeout")
+        return json.loads(docs._render(data, kind, queue_scans=True))
+
+    monkeypatch.setattr(docs, "_run_worker", worker)
+    with fitz.open() as book:
+        book.new_page()
+        pdf = book.tobytes()
+    result = asyncio.run(docs._convert(UploadFile(io.BytesIO(pdf), filename="blank.pdf"), ".pdf", None))
+    page, = result["ocr"]["pages"]
+    assert "_scan" not in page and page["pageReviewState"] == "needs_review"
+    assert page["candidates"][0]["engine"] == "manual"
+
+
+def test_model_text_path_uses_local_figure_roles_and_review_state(tmp_path):
+    import asyncio
+    import httpx
+    from modules.study.recall.ai_import import AiImportService
+
+    def route(request):
+        assert b"data:image" not in request.content and b"%PDF" not in request.content
+        system = json.loads(request.content)["messages"][0]["content"]
+        if system.startswith("你负责在切题之前"):
+            reply = {"toolCalls": [{"name": "organize_questions"}]}
+        else:
+            # Deliberately reversed to catch a join based only on model order.
+            reply = {"hasMore": False, "questions": [
+                {"type": "choice", "stem": f"Which color is shown in figure {n}?\nConsider the area inside the box.",
+                 "sourceLabel": f"选择题 {n}", "answer": key, "answerSource": "source",
+                 "options": [{"label": "A", "text": "Red"}, {"label": "B", "text": "Green"}],
+                 "explanation": "See the blue chart."} for n, key in [(2, "B"), (1, "A")]]}
+        return httpx.Response(200, json={"choices": [{"finish_reason": "stop", "message": {"content": json.dumps(reply)}}]})
+
+    service = AiImportService(tmp_path / "job.sqlite", transport=httpx.MockTransport(route))
+    service.store.save({"provider": "openai", "generator": "api", "baseUrl": "https://model.test/v1",
+                        "model": "mock-model", "apiKey": "fixture"})
+
+    async def import_pdf():
+        job = await service.create_job("mock.pdf", colored_paper())
+        if task := service.tasks.get(job["id"]):
+            await task
+        return service.get_job(job["id"])
+
+    job = asyncio.run(import_pdf())
+    assert job["status"] == "complete", job.get("error")
+    result = job["result"]
+    assert len(result["questions"]) == 2 and not result.get("unassignedFigureAssetIds")
+    colors = {a["id"]: pixel(a) for a in result["figureAssets"]}
+    for q in result["questions"]:
+        assert q["answerNeedsReview"]
+        assert colors[q["figureAssetIds"][0]] == ((0, 128, 0) if q["answer"] == "B" else (255, 0, 0))
+        assert colors[q["explanationFigureAssetIds"][0]] == (0, 0, 255)

@@ -5,7 +5,6 @@ from __future__ import annotations
 import asyncio
 import base64
 import json
-import os
 import re
 import sqlite3
 import time
@@ -21,12 +20,14 @@ from pydantic import BaseModel, Field, ValidationError
 from ..answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
 from . import bank_intake
 from .import_progress import ImportProgress, digest, failure_kind, resumable
-from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_pdf_for_ai, extract_text
+from .bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, chunk_text, extract_text
+from .visual_document import read_visual_document
 from .formula_check import question_math_issues
 from .blank_answers import (
     blank_answer_warning, count_blank_slots, normalize_blank_stem_and_answers, split_multi_blank_answers,
 )
 from .docx_import import FIGURE_INSTRUCTION, FIGURE_MARKER, bind_docx_figures, extract_docx_figures, limit_docx_figure_claims
+from .markdown_fences import fenced_code_lines
 from .ocr_core import RUNTIME_ROOT
 from .question_type_review import QUESTION_TYPE_NAMES, classify_question, question_type_data, SYSTEM_PROMPT as TYPE_REVIEW_PROMPT, parse_type_review
 from .settings_store import SettingsStore, api_status, ollama_status, resolve_role_model, set_default_store
@@ -114,6 +115,10 @@ UNSEEN_FIGURE_REFERENCE = re.compile(
     r"如(?:下|上|左|右|附)?图(?!书|像|片|形)|(?:见|参见|观察|根据|结合)(?:下|上|左|右|附|题)图"
     r"|(?:下|上|左|右|附)图(?:中|所示|给出|显示|表示|[，,：:\s])"
     r"|(?:由|根据|参见|见)图(?:中|可知|所示|\s*[\d一二三四五六七八九十])"
+    # Match the visible graph, not technical terms such as 图像处理 or 图像中值滤波.
+    r"|(?:见|如|参看|参照|结合|观察|根据|按照?|由|该|此|本|(?<!数)据)\s*图像"
+    r"(?=\s*(?:所示|中(?!值)|可知|计算|回答|分析(?!算法)|判断|求|说明|写出|选择|确定|推断|完成|[，。,:：、]|$))"
+    r"|\b(?:based on|according to|refer to|look at|from|using) (?:the|this) (?:figure|image|diagram|chart|graph)(?=\s*[,.:;?!]|$)"
     r"|(?:figure|image|diagram|chart|graph)\s+(?:above|below|shown|[0-9]+)"
     r"|shown in (?:the )?(?:following )?(?:figure|image|diagram|chart|graph)",
     re.I,
@@ -472,11 +477,19 @@ class AiImportService(AnswerRequests):
                 last_output_error = None
                 skipped_rows = 0
                 notices = []
-                if isinstance(content, str) or extension in TEXT_EXTENSIONS or (text_pdf and extension == ".pdf"):
-                    if extension == ".pdf" and isinstance(content, bytes):
-                        pdf = extract_pdf_for_ai(content)
-                        text = pdf.text
+                pdf = None
+                if extension == ".pdf" and isinstance(content, bytes):
+                    try:
+                        pdf = await asyncio.to_thread(read_visual_document, content)
+                    except (ValueError, RuntimeError, ImportError):
+                        if text_pdf:
+                            raise
+                        notices.append("本机未能提取 PDF 图文，请对照原件检查版面识别结果。")
+                    if pdf:
                         notices.extend(f"第 {item['page']} 页：{item['message']}" for item in pdf.warnings)
+                if isinstance(content, str) or extension in TEXT_EXTENSIONS or (text_pdf and extension == ".pdf"):
+                    if pdf:
+                        text = pdf.text
                     else:
                         text = docx.text if docx else content if isinstance(content, str) else extract_text(content, extension)
                     inspection = bank_intake.SourceInspection(text, allow_annotated=bool(docx and (options or {}).get("sourceLayout")))
@@ -582,6 +595,8 @@ class AiImportService(AnswerRequests):
                     bind_docx_figures(questions, docx.text, docx.question_refs, docx.explanation_refs)
                     for question in questions:
                         apply_answer_layout(question, question.get("answerLayout"))
+                if pdf:
+                    pdf.review_import(questions)
                 usable = [row for row in questions if not bank_intake.unusable_question(row["stem"], row.get("figureAssetIds"))]
                 if len(usable) != len(questions):
                     notices.append(f"{len(questions) - len(usable)} 条只有题号或缺少题图的记录未生成题卡，原件已保留。")
@@ -589,19 +604,20 @@ class AiImportService(AnswerRequests):
                         raise ValueError("只读到孤立题号或图像占位文字，无法整理成可作答的题目")
                     result["questions"] = questions = usable
                 job["questionCount"] = len(questions)
-                if docx:
-                    if docx.assets:
-                        result["figureAssets"] = docx.assets
+                source = docx or pdf
+                if source:
+                    if source.assets:
+                        result["figureAssets"] = source.assets
                         attached = {
                             asset_id for question in questions
                             for field in ("figureAssetIds", "explanationFigureAssetIds")
                             for asset_id in question.get(field, [])
                         }
-                        unassigned = [asset["id"] for asset in docx.assets if asset["id"] not in attached]
+                        unassigned = [asset["id"] for asset in source.assets if asset["id"] not in attached]
                         if unassigned:
                             result["unassignedFigureAssetIds"] = unassigned
                             notices.append(f"{len(unassigned)} 张原图无法可靠定位到题目，原图仍随题库保存。")
-                    if docx.missing:
+                    if docx and docx.missing:
                         notices.append(f"{docx.missing} 个内嵌图片引用无法读取，建议核对原文。")
                 # Review the final normalized fields after targeted corrections. A malformed
                 # expression cannot be resolved by generating another answer or explanation.
@@ -1234,12 +1250,20 @@ def readable_import_options(options, *, normalize_width):
 
 def complete_choice_options(options):
     labels = {option["label"] for option in options}
-    return len(options) >= 2 and len(labels) == len(options) and all(re.fullmatch(r"[A-H]", label) for label in labels)
+    # Two choices are valid. A missing prefix or gap is not a complete choice set.
+    return 2 <= len(options) <= 8 and labels == set("ABCDEFGH"[:len(options)])
+
+
+def _prose(text):
+    lines = text.splitlines()
+    fenced = fenced_code_lines(lines)
+    return "\n".join(re.sub(r"`[^`\n]*`", "", line) for i, line in enumerate(lines) if i not in fenced)
 
 
 def references_unavailable_figure(stem, options, answer, passage):
-    visible_question = "\n".join([stem, *(option["text"] for option in options), answer, passage])
-    return UNSEEN_FIGURE_REFERENCE.search(visible_question) or FIGURE_MARKER.search(visible_question)
+    # A code block in one field must not hide a reference in another.
+    return any(UNSEEN_FIGURE_REFERENCE.search(_prose(text)) or FIGURE_MARKER.search(text)
+               for text in (stem, *(option["text"] for option in options), answer, passage))
 
 
 def answer_explanation_payload(question: AnswerExplanationInput):
@@ -1259,11 +1283,32 @@ def answer_explanation_payload(question: AnswerExplanationInput):
     return payload
 
 
+# Reject an explicit verdict against the supplied key, not an explanation of
+# why a distractor (or the statement of a true/false question) is wrong.
+_KEY_CONFLICT = re.compile(
+    r"(?:(?:原(?:始)?|现有|给定的?|所给的?|提供的|参考|标准)(?:答案|标答)|标答)\s*"
+    r"(?:(?:为|是|:)?\s*[「“\"(]?\s*[√×✓✗A-H0-9π+*/^$.−-]{1,32}\s*[」”\")]?\s*)?"
+    r"(?:有误|不成立|不正确|是错误的|错误(?!选项|率))"
+    r"|\b(?:(?:given|provided|supplied|official|reference|standard|original|current) (?:answer|key)|answer key)"
+    r"(?:\s+[\"'(]?[A-H0-9π√×+*/^$.−-]{1,32}[\"')]?)?\s+(?:is|was|appears to be)\s+"
+    r"(?:incorrect|wrong|not correct|inconsistent with|not supported)\b", re.I,
+)
+
+
+def _supported_explanation(text):
+    prose = " ".join(unicodedata.normalize("NFKC", _prose(text)).split())
+    for match in _KEY_CONFLICT.finditer(prose):
+        before = prose[max(0, match.start() - 32):match.start()]
+        if not re.search(r"(?:并非|不是|不代表|不表示|不能说明|假设|若|如果|\bif|\bnot that|\bnot mean(?: that)?) *(?:the )?$", before, re.I):
+            return ""
+    return text.strip()[:3000]
+
+
 def normalize_answer_explanation(raw):
     payload = json.loads(re.sub(r"^```(?:json)?\s*|\s*```$", "", raw.strip()))
     if not isinstance(payload, dict) or not isinstance(payload.get("explanation"), str):
         raise ValueError("explanation 必须为字符串")
-    return payload["explanation"].strip()[:3000]
+    return _supported_explanation(payload["explanation"])
 
 
 def normalize_import_explanations(raw, allowed_ids):
@@ -1283,8 +1328,8 @@ def normalize_import_explanations(raw, allowed_ids):
             explanations.pop(question_id, None)
             continue
         seen.add(question_id)
-        if isinstance(explanation, str) and explanation.strip():
-            explanations[question_id] = explanation.strip()[:3000]
+        if isinstance(explanation, str) and (accepted := _supported_explanation(explanation)):
+            explanations[question_id] = accepted
     return explanations
 
 

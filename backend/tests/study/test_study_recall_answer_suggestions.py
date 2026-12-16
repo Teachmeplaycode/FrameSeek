@@ -5,6 +5,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 
+from modules.study.recall import ai_import
 from modules.study.recall.ai_import import AiImportService, create_ai_router, normalize_question_row
 
 
@@ -238,6 +239,10 @@ def test_explains_the_existing_key_without_returning_a_replacement(suggestion_ap
 @pytest.mark.parametrize("question", [
     {"stem": "选择连接符。", "answer": "×", "hasQuestionFigure": True},
     {"stem": "根据下图判断节点关系。", "answer": "不相邻"},
+    {"stem": "根据图像求物体从起点到终点的平均速度。", "answer": "5 米/秒"},
+    {"stem": "结合图像判断运动方向。", "answer": "向东"},
+    {"stem": "Based on the graph, calculate the mean speed.", "answer": "3 m/s"},
+    {"stem": "~~~\nprint('ok')", "answer": "A", "passage": "观察图像，求最大值。"},
     {"stem": "阅读原文再判断。", "answer": "成立", "passage": "资料：〔DOCX 题图 F1〕"},
 ])
 def test_explanation_abstains_when_required_images_are_unavailable(suggestion_api, question):
@@ -319,6 +324,58 @@ def test_batch_explanation_with_no_usable_rows_avoids_model_access(suggestion_ap
         ]})
     assert response.status_code == 200
     assert response.json() == {"explanations": {}}
+
+
+def test_batch_explanation_drops_gaps_and_accepts_intact_options_without_reordering(suggestion_api):
+    def row(labels):
+        return {"id": labels, "type": "choice", "stem": "选出最小项。", "answer": min(labels),
+                "options": [{"label": label, "text": str(ord(label))} for label in labels]}
+
+    def upstream(request):
+        parts = json.loads(request.content)["messages"][1]["content"]
+        assert json.loads(parts[0]["text"]) == [row("BA"), row("ABC")]
+        return httpx.Response(200, json={"choices": [{"message": {"content": '{"explanations":[]}'}}]})
+
+    with suggestion_api(upstream) as client:
+        response = client.post("/api/ai/answers/explain/batch", json={
+            "questions": [row(labels) for labels in ("AC", "BA", "ABD", "BC", "ABC")],
+        })
+        assert response.status_code == 200
+        assert solve(client, row("AC")).status_code == 422
+
+
+@pytest.mark.parametrize("text", [
+    "根据图像处理算法说明平滑的作用。", "结合图像中值滤波原理回答。", "根据图像分析算法分类。",
+    "Explain the algorithm based on the graph theory definition.",
+    "解释 `根据图像求和` 的含义。", "说明程序的输出。\n~~~\nprint('see diagram below')\n~~~",
+])
+def test_technical_terms_and_code_literals_need_no_diagram(text):
+    assert not ai_import.references_unavailable_figure(text, [], "", "")
+
+
+@pytest.mark.parametrize(("text", "accept"), [
+    ("地球绕太阳运行，现有答案√不成立。", False),
+    ("计算结果为 9π，现有答案 6π 不成立。", False),
+    ("题目所给答案“B”有误，应该选 C。", False),
+    ("标答不正确。", False),
+    ("The provided answer (B) is incorrect.", False),
+    ("The answer key is wrong.", False),
+    ("The supplied answer is not supported by the passage.", False),
+    ("标准答案是 B，A 选项错误。", True),
+    ("该说法错误，因此标准答案为错误。", True),
+    ("甲的做法有误，并非标准答案有误。", True),
+    ("如果原答案错误，就需要重新核对。", True),
+    ("Option B is incorrect, so the provided answer A is correct.", True),
+    ("The given answer is false because the premise is false.", True),
+    ("This does not mean the given answer is incorrect.", True),
+    ("输出 `标准答案错误`。", True),
+])
+def test_single_and_batch_explanations_agree_on_explicit_key_conflicts(text, accept):
+    row = {"id": "item", "explanation": text}
+    assert ai_import.normalize_answer_explanation(json.dumps(row)) == (text if accept else "")
+    batch = json.dumps({"explanations": [row, {"id": "ok", "explanation": "17+28=45"}]})
+    expected = {"ok": "17+28=45", **({"item": text} if accept else {})}
+    assert ai_import.normalize_import_explanations(batch, {"item", "ok"}) == expected
 
 
 @pytest.mark.parametrize("count", [0, 21])

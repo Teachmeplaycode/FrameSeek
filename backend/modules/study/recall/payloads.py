@@ -32,7 +32,7 @@ def text_from_pages(pages: list[dict[str, Any]]) -> str:
         lines = [
             str(line["text"]).strip()
             for line in page.get("lines", [])
-            if str(line.get("text", "")).strip() and float(line.get("confidence", 0)) >= 0.35
+            if str(line.get("text", "")).strip()
         ]
         if lines:
             page_texts.append("\n".join(lines))

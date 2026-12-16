@@ -7,21 +7,21 @@ import io
 import json
 import math
 import os
-import re
 import sys
 import uuid
 from collections.abc import Callable
 from contextlib import suppress
 from pathlib import Path
+from dataclasses import asdict
 
 from fastapi import HTTPException, UploadFile
 
 from modules.accounts import visitors
 from modules.runtime.subproc import no_window_kwargs
 from .config import IMAGE_EXTENSIONS, PDF_EXTENSIONS, PDF_RENDER_SCALE
-from .ocr_core import box_to_dict, union_boxes
-from .payloads import page_payload, text_from_pages
-from .pdf_text import extract_pdf_text_lines
+from .ocr_core import OcrBox, OcrLine
+from .page_regions import Layout, inspect_page, supplement, visual_page
+from .payloads import text_from_pages
 
 MAX_FILE_BYTES = 8 << 20
 MAX_PAGES = 20
@@ -99,12 +99,27 @@ async def _convert(file: UploadFile, extension: str, charge: Callable[[], None] 
     if charge:
         charge()
 
+    result = await _run_worker(content, extension)
+    if any("_scan" in page for page in result["ocr"]["pages"]):
+        # Only rendered PNG and normalized coordinates enter the model worker.
+        # It cannot read the original uploaded PDF, paths or account settings.
+        try:
+            return await _run_worker(json.dumps(result, ensure_ascii=False).encode(), "scan")
+        except HTTPException:
+            # OCR is optional. The bounded renderer has already produced reviewable pages.
+            for page in result["ocr"]["pages"]:
+                page.pop("_scan", None)
+    return result
+
+
+async def _run_worker(content: bytes, extension: str) -> dict:
     # No user path, application configuration or credentials in the worker's inputs.
     try:
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-s", "-m", "modules.study.recall.public_documents", extension,
             cwd=Path(__file__).resolve().parents[3],
-            env={"SystemRoot": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {},
+            env={"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
+                 **({"SystemRoot": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {})},
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             **no_window_kwargs(),
         )
@@ -151,7 +166,7 @@ def _image(content: bytes):
         image.info.clear()
         output = io.BytesIO()
         image.save(output, format="PNG")
-        yield image.width, image.height, output.getvalue(), [], 0, False
+        yield image.width, image.height, output.getvalue(), Layout()
 
 
 def _pdf(content: bytes):
@@ -171,115 +186,89 @@ def _pdf(content: bytes):
             total += max(embedded, pixels)
             if embedded > MAX_PAGE_PIXELS or total > MAX_TOTAL_PIXELS:
                 raise _TooLarge
-            # Text coordinates are unrotated. Build question groups in that space
-            # before mapping the final boxes onto the original displayed page.
-            rotation = page.rotation
-            if rotation:
-                page.set_rotation(0)
-            lines = extract_pdf_text_lines(page, number)
-            illustrated = bool(embedded) or any(
-                kind in {"fill-path", "stroke-path"} and x1 - x0 > 12 and y1 - y0 > 12
-                for kind, (x0, y0, x1, y1) in page.get_bboxlog()
-            )
-            if rotation:
-                page.set_rotation(rotation)
+            layout = inspect_page(page, number)
             pixmap = page.get_pixmap(matrix=matrix, alpha=False)
-            yield pixmap.width, pixmap.height, pixmap.tobytes("png"), lines, rotation, illustrated
+            yield pixmap.width, pixmap.height, pixmap.tobytes("png"), layout
 
 
-_KEY_LINE = re.compile(r"^\s*[【\[]?\s*(?:(?:参考|正确|标准)?答案|解析|解答|答\s*[:：]|answer\b|solution\b|explanation\b)", re.I)
-
-
-def _public_crops(page, lines, rotation, illustrated):
-    """Keep the complete page asset for editing, but don't show an answer line in a quiz."""
-    by_id = {line.id: line for line in lines}
-    candidates = page["candidates"]
-    for index, candidate in enumerate(candidates):
-        visual = candidate["visual"]
-        block = [by_id[key] for key in visual["lineIds"]] or lines
-        if not block:
-            continue
-        split = next((i for i, line in enumerate(block) if i and _KEY_LINE.match(line.text)), len(block))
-        prompt = block[:split]
-        visual["lineIds"] = [line.id for line in prompt]
-        box = box_to_dict(union_boxes(line.box for line in prompt))
-        end = block[split].box.y if split < len(block) else 1
-        if index + 1 < len(candidates):
-            next_id = candidates[index + 1]["visual"]["lineIds"][0]
-            end = min(end, by_id[next_id].box.y)
-        uncertain = end <= max(line.box.y + line.box.height for line in prompt)
-        if illustrated or candidate["engine"] == "manual":
-            # A drawing can sit below the last text line or above the first question.
-            top = box["y"] if index else 0
-            box = {"x": 0, "y": top, "width": 1, "height": 1 - top}
-        # Adjacent glyph boxes can overlap slightly. Still stop at the key's
-        # top edge if every prompt line begins above it, and flag for review.
-        if end < 1 and all(line.box.y < end for line in prompt):
-            box["height"] = min(box["height"], end - box["y"])
-        visual["box"] = box
-        if (illustrated or uncertain or rotation) and not candidate["ignored"]:
-            candidate["reviewState"] = page["pageReviewState"] = "needs_review"
-            candidate["warnings"].append("请对照原页核对题图和答案的框选范围。")
-
-    if not rotation:
-        return
-    for item in [*page["lines"], *(c["visual"] for c in candidates)]:
-        box = item["box"]
-        for _ in range(rotation // 90):
-            box = {"x": max(0, 1 - box["y"] - box["height"]), "y": box["x"],
-                   "width": box["height"], "height": box["width"]}
-        item["box"] = box
-
-
-def _render(content: bytes, extension: str) -> bytes:
+def _render(content: bytes, extension: str, *, queue_scans=False) -> bytes:
     is_pdf = extension in PDF_EXTENSIONS
-    pages, assets = [], []
+    pages, assets, figures = [], [], []
     size = chars = 0
     source = _pdf(content) if is_pdf else _image(content)
-    for number, (width, height, png, lines, rotation, illustrated) in enumerate(source, 1):
+    for number, (width, height, png, layout) in enumerate(source, 1):
         size += len(png)
-        chars += sum(len(line.text) for line in lines)
-        if size * 4 > MAX_RESPONSE_BYTES * 3 or len(lines) > 1000 or chars > 200_000:
+        chars += sum(len(line.text) for line in layout.lines)
+        if size * 4 > MAX_RESPONSE_BYTES * 3 or len(layout.lines) > 1000 or chars > 200_000:
             raise _TooLarge
         asset_id = f"asset_{uuid.uuid4().hex}"
         rendered = {"pageNumber": number, "width": width, "height": height}
-        page = page_payload(rendered, asset_id, lines, engine="pdf_text" if lines else "manual")
-        if not is_pdf:
-            page.update(pageReviewState="confirmed", candidateCount=1)
-        elif not page["candidateCount"]:
-            # With no readable question anchors, keep the whole page usable as an image question.
-            page.update(pageReviewState="needs_review", candidateCount=1, candidates=[{
-                "id": f"p{number}_image", "pageNumber": number, "type": "short", "engine": "manual",
-                "stem": "", "options": [], "answer": "", "raw": "", "confidence": 1,
-                "ignored": False, "warnings": ["请对照原页确认题目范围。"], "reviewState": "needs_review",
-                "visual": {"source": "ocr", "assetId": asset_id, "pageNumber": number, "engine": "manual",
-                           "pageWidth": width, "pageHeight": height, "lineIds": [], "confidence": 1,
-                           "box": {"x": 0, "y": 0, "width": 1, "height": 1}},
-            }])
-        if is_pdf:
-            _public_crops(page, lines, rotation, illustrated)
+        page, images = visual_page(rendered, asset_id, layout, png, image_file=not is_pdf)
+        if queue_scans and layout.needs_scan:
+            page["_scan"] = asdict(layout)
         pages.append(page)
+        figures.extend(images)
         assets.append({"id": asset_id, "width": width, "height": height, "mimeType": "image/png",
                        "dataUrl": "data:image/png;base64," + base64.b64encode(png).decode("ascii")})
 
     ocr = {"mode": "auto", "sourceKind": "pdf" if is_pdf else "image", "status": "complete",
            "processedPages": len(pages), "totalPages": len(pages), "pages": pages, "assets": assets}
-    output = json.dumps({"text": text_from_pages(pages), "ocr": ocr}, ensure_ascii=False, allow_nan=False).encode()
+    return _encode(ocr, figures)
+
+
+def _scan_pages(payload):
+    ocr = payload["ocr"]
+    figures = payload.get("figureAssets", [])
+    for index, (page, asset) in enumerate(zip(ocr["pages"], ocr["assets"], strict=True)):
+        raw = page.pop("_scan", None)
+        if raw is None:
+            continue
+        layout = Layout(**raw)
+        layout.graphics = [OcrBox(**box) for box in raw["graphics"]]
+        layout.lines = [OcrLine(**{**line, "box": OcrBox(**line["box"])}) for line in raw["lines"]]
+        png = base64.b64decode(asset["dataUrl"].split(",", 1)[1], validate=True)
+        supplement(layout, png, page["pageNumber"])
+        if layout.engine == raw["engine"]:
+            continue
+        original = {ref for q in page["candidates"] for ref in q.get("explanationFigureAssetIds", [])}
+        figures = [asset for asset in figures if asset["id"] not in original]
+        updated, extra = visual_page(page, page["assetId"], layout, png, image_file=ocr["sourceKind"] == "image")
+        ocr["pages"][index] = updated
+        figures.extend(extra)
+    return _encode(ocr, figures)
+
+
+def _encode(ocr, figures):
+    text = text_from_pages(ocr["pages"])
+    if len(text) > 200_000 or any(len(page["lines"]) > 1000 for page in ocr["pages"]):
+        raise _TooLarge
+    payload = {"text": text, "ocr": ocr}
+    if figures:
+        payload["figureAssets"] = figures
+    output = json.dumps(payload, ensure_ascii=False, allow_nan=False).encode()
     if len(output) > MAX_RESPONSE_BYTES:
         raise _TooLarge
     return output
 
 
 def _worker() -> int:
+    scan = sys.argv[1] == "scan"
     if sys.platform == "linux":
         import resource
 
         # Bound native PDF/image decoding separately from the application process.
         resource.setrlimit(resource.RLIMIT_CORE, (0, 0))
-        resource.setrlimit(resource.RLIMIT_AS, (512 << 20, 512 << 20))
+        # ONNX maps native libraries and model tensors. Keep its address
+        # space allowance separate from the untrusted document decoder.
+        limit = (2048 if scan else 512) << 20
+        resource.setrlimit(resource.RLIMIT_AS, (limit, limit))
         resource.setrlimit(resource.RLIMIT_CPU, (TIMEOUT_SECONDS, TIMEOUT_SECONDS))
     try:
-        sys.stdout.buffer.write(_render(sys.stdin.buffer.read(MAX_FILE_BYTES + 1), sys.argv[1]))
+        if scan:
+            result = _scan_pages(json.loads(sys.stdin.buffer.read(MAX_RESPONSE_BYTES + 1)))
+        else:
+            result = _render(sys.stdin.buffer.read(MAX_FILE_BYTES + 1), sys.argv[1], queue_scans=True)
+        sys.stdout.buffer.write(result)
         return 0
     except (_TooLarge, MemoryError):
         return EXIT_TOO_LARGE

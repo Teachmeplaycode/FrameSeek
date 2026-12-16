@@ -193,11 +193,12 @@ it('finishes a PDF scan and retains the native OCR question, crop, pages and ass
   }
   const complete: ImportedText = {
     ...initial, text,
+    figureAssets: [{ id: 'solution', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', width: 100, height: 100 }],
     ocr: {
       ...initial.ocr!, status: 'complete', processedPages: 1,
       pages: [{ pageNumber: 1, assetId: 'p1', width: 100, height: 100, lines: [], candidates: [{
         id: 'q1', pageNumber: 1, type: 'choice', stem: '哪种修改器可制作对称模型？', options: [{ label: 'A', text: '镜像' }, { label: 'B', text: '倒角' }],
-        answer: 'A', raw: text, confidence: 0.9, warnings: [], ignored: false, reviewState: 'confirmed', engine: 'pdf_text', visual,
+        answer: 'A', explanation: '原页解析', explanationFigureAssetIds: ['solution'], raw: text, confidence: 0.9, warnings: [], ignored: false, reviewState: 'confirmed', engine: 'pdf_text', visual,
       }] }],
       assets: [{ id: 'p1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', width: 100, height: 100 }],
     },
@@ -207,8 +208,27 @@ it('finishes a PDF scan and retains the native OCR question, crop, pages and ass
   read(new File(['pdf'], '带图测验.pdf'))
   const message = await result('read')
   expect(message.quiz.ocr).toEqual(complete.ocr)
-  expect(message.quiz.questions[0]).toMatchObject({ visual, answer: 'A', type: 'choice', ocrReviewState: 'confirmed' })
+  expect(message.quiz.figureAssets).toEqual(complete.figureAssets)
+  expect(message.quiz.questions[0]).toMatchObject({ visual: { ...visual, structured: true }, answer: 'A', type: 'choice',
+    explanation: '原页解析', explanationFigureAssetIds: ['solution'], ocrReviewState: 'confirmed' })
   expect(fetchMock).toHaveBeenCalledWith(expect.stringContaining('/api/ocr/jobs/scan?afterPage=0'), expect.any(Object))
+  expect(persist).not.toHaveBeenCalled()
+})
+
+it.each([true, false])('offers an image-only PDF for explicit review in chat, local mode %s', async localOnly => {
+  const { read, result, persist } = await setupBridge(localOnly)
+  const output: ImportedText = {
+    title: '扫描测验', sourceFile: '扫描测验.pdf', text: '',
+    ocr: { mode: 'auto', sourceKind: 'pdf', status: 'complete',
+      pages: [{ pageNumber: 1, assetId: 'p1', engine: 'failed', width: 100, height: 100, lines: [] }],
+      assets: [{ id: 'p1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', width: 100, height: 100 }] },
+  }
+  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(output)))
+  read(new File(['pdf'], output.sourceFile))
+  const message = await result('read')
+  expect(message).toMatchObject({ type: 'material-result', ok: true, material: { text: '' },
+    quiz: { questions: [{ visual: { assetId: 'p1' }, ocrReviewState: 'needs_review' }] } })
+  expect(message).not.toHaveProperty('inspectionText')
   expect(persist).not.toHaveBeenCalled()
 })
 

@@ -13,7 +13,7 @@ import { aiRequest } from './aiImporter'
 type Task = NonNullable<ParsedQuestion['explanationTask']>
 export type ExplanationResult = Task & { text?: string }
 type Urls = Record<string, string>
-export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && q.visual.source !== 'synthetic_text'))
+export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text'))
 
 const paused = new Set<string>()
 export function pauseBank(id: string, pause: boolean) {
@@ -28,6 +28,7 @@ export function pauseBank(id: string, pause: boolean) {
 export function bankPaused(id: string) { return paused.has(id) || readLocal('study.pause.' + id) === 'true' }
 
 export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
+  if (q.ocrReviewState === 'needs_review') return '原页题框待核对'
   if (isCodeReferenceOnly(q)) return '编程题面未补齐'
   if (q.explanationEdited && !q.explanation?.trim()) return '手动清空了原解析'
   if (!q.stem.trim() || (!q.answer.trim() && isDiagramPlaceholder(q)) || q.optionNeedsReview || q.verification?.status === 'needs_review') return '原题条件待核对'

@@ -2,7 +2,7 @@
 from __future__ import annotations
 
 import re
-from collections import Counter
+from bisect import bisect_right
 from collections.abc import Iterable
 from dataclasses import dataclass, field
 from itertools import groupby
@@ -10,11 +10,10 @@ from typing import Any
 
 from .docx_import import _table_rows_to_markdown
 from .ocr_core import OcrLine, normalize_box
+from .pdf_layout import Box, Line as _Line, reading_order
+from .pdf_math import Rule, fraction_bar, restore_fraction, restore_indices
 
 MIN_TEXT_LAYER_CHARS = 80
-Box = tuple[float, float, float, float]
-Rule = tuple[float, float, float]
-_NUMBER = re.compile(r"^\s*(\d{1,4})[.．、)）]\s*(?=\D)")
 _MATH = re.compile(r"[∫∬∮∑∏√∛∂∇∞⎛⎝⎡⎣]|[\u2070-\u209f²³¹]")
 
 
@@ -30,14 +29,6 @@ class PdfExtraction:
 
     def warn(self, kind: str, message: str) -> None:
         self.warnings.append({"page": self.pages, "kind": kind, "message": message})
-
-
-@dataclass
-class _Line:
-    text: str
-    box: Box
-    baseline: float
-    size: float
 
 
 def _rules(page: Any, report: PdfExtraction) -> tuple[list[Rule], bool]:
@@ -63,9 +54,16 @@ def _rules(page: Any, report: PdfExtraction) -> tuple[list[Rule], bool]:
                 continue
             if abs(y1 - y0) >= 10 and (item[0] == "re" or abs(x1 - x0) <= 2):
                 uprights += 2 if item[0] == "re" else 1
-            if abs(x1 - x0) >= 12 and abs(y1 - y0) <= (3.5 if item[0] == "re" else 1):
+            if abs(x1 - x0) >= 5 and abs(y1 - y0) <= (3.5 if item[0] == "re" else 1):
                 rules.add((min(x0, x1), max(x0, x1), (y0 + y1) / 2))
-    return sorted(rules), uprights >= 3
+    # PDF writers can split one continuous underline into adjacent strokes.
+    merged: list[Rule] = []
+    for x0, x1, y in sorted(rules, key=lambda r: (r[2], r[0])):
+        if merged and y == merged[-1][2] and x0 <= merged[-1][1] + .5:
+            merged[-1] = (merged[-1][0], max(x1, merged[-1][1]), y)
+        else:
+            merged.append((x0, x1, y))
+    return sorted(merged), uprights >= 3
 
 
 def _has_underline_in_gap(
@@ -132,7 +130,14 @@ def _restore_span_text(span: dict, rules: list[Rule], report: PdfExtraction) -> 
     span["text"] = "".join(parts)
 
 
-def _table_regions(page: Any, report: PdfExtraction) -> list[tuple[Box, list[list[str]]]]:
+@dataclass
+class _Table:
+    box: Box
+    rows: list[list[str | None]]
+    cells: list[list[Box | None]]
+
+
+def _table_regions(page: Any, report: PdfExtraction) -> list[_Table]:
     """Use physical borders only, never infer a table from aligned prose."""
     try:
         # PyMuPDF 1.28 otherwise prints an installation suggestion to CLI stdout.
@@ -140,27 +145,59 @@ def _table_regions(page: Any, report: PdfExtraction) -> list[tuple[Box, list[lis
         if hasattr(pymupdf, "no_recommend_layout"):
             pymupdf.no_recommend_layout()
         tables = page.find_tables(strategy="lines_strict").tables
-        return [(tuple(t.bbox), t.extract()) for t in tables if t.row_count >= 2 and t.col_count >= 2]
+        return [_Table(tuple(t.bbox), t.extract(), [row.cells for row in t.rows])
+                for t in tables if t.row_count >= 2 and t.col_count >= 2]
     except (ImportError, AttributeError, RuntimeError, ValueError, IndexError, TypeError):
         report.warn("ambiguous_layout", "表格边界识别失败，已保留文字层，请核对行列。")
         return []
 
 
-def _insert_table(lines: list[_Line], box: Box, rows: list[list[str]], report: PdfExtraction) -> None:
-    x0, y0, x1, y1 = box
+def _verified_rows(table: _Table, lines: list[_Line]) -> list[list[str]] | None:
+    """Verify text per physical cell, allowing line wrapping but not merged cells."""
+    if not table.cells or any(not row or any(not box for box in row) for row in table.cells):
+        return None
+    xs = [cell[0] for cell in table.cells[0]]
+    ys = [row[0][1] for row in table.cells]
+    if any(len(row) != len(xs) for row in table.cells) or len(table.rows) != len(ys):
+        return None
+    content = [[[] for _ in xs] for _ in ys]
+    for line in lines:
+        x0, y0, x1, y1 = line.box
+        col = bisect_right(xs, (x0 + x1) / 2) - 1
+        row = bisect_right(ys, (y0 + y1) / 2) - 1
+        if row < 0 or col < 0:
+            return None
+        left, top, right, bottom = table.cells[row][col]
+        if x0 < left - 1 or x1 > right + 1 or not top <= line.baseline <= bottom:
+            return None
+        content[row][col].append(line)
+    verified = []
+    for cells, row in zip(content, table.rows, strict=True):
+        if len(row) != len(xs):
+            return None
+        values = []
+        for parts, value in zip(cells, row, strict=True):
+            if value is None:
+                return None
+            text = "".join(part.text for part in sorted(parts, key=lambda line: (line.box[1], line.box[0])))
+            if "".join(text.split()) != "".join(value.split()):
+                return None
+            values.append(value)
+        verified.append(values)
+    return verified
+
+
+def _insert_table(lines: list[_Line], table: _Table, report: PdfExtraction) -> None:
+    x0, y0, x1, y1 = table.box
     inside = [i for i, line in enumerate(lines)
               if x0 <= (line.box[0] + line.box[2]) / 2 <= x1 and y0 <= (line.box[1] + line.box[3]) / 2 <= y1]
     if not inside:
         return
-    # Reject merged cells and any extraction which changed the page's glyphs,
-    # including partially captured words straddling a border.
-    raw = Counter("".join(lines[i].text.split()) for i in inside)
-    cells = Counter("".join(cell.split()) for row in rows for cell in row if cell and cell.strip())
-    if (not rows or any(cell is None or "\n" in cell for row in rows for cell in row)
-            or raw != cells):
-        report.warn("ambiguous_layout", "表格含合并、换行或跨界单元格，已保留文字层，请核对行列。")
+    rows = _verified_rows(table, [lines[i] for i in inside])
+    if not rows:
+        report.warn("ambiguous_layout", "表格含合并、跨界或无法核实的单元格，已保留文字层，请核对行列。")
         return
-    lines[inside[0]] = _Line("\n".join(_table_rows_to_markdown(rows)), box, y1, 0)
+    lines[inside[0]] = _Line("\n".join(_table_rows_to_markdown(rows)), table.box, y1, 0)
     for i in reversed(inside[1:]):
         del lines[i]
     report.tables += 1
@@ -192,92 +229,11 @@ def _attach_blanks(lines: list[_Line], rules: list[Rule], width: float, report: 
         report.vector_blanks += 1
 
 
-def _fraction_bar(rule: Rule, raw_lines: list[dict]) -> bool:
-    """A short line with text stacked above and below must never create a blank."""
-    x0, x1, y = rule
-    above = below = False
-    for line in raw_lines:
-        box = line.get("bbox")
-        if not box or box[0] < x0 - 3 or box[2] > x1 + 3:
-            continue
-        center = (box[1] + box[3]) / 2
-        height = box[3] - box[1]
-        above |= .25 * height < y - center < 1.5 * height
-        below |= .25 * height < center - y < 1.5 * height
-        if above and below:
-            return True
-    return False
-
-
-def _column_band(band: list[_Line], middle: float, report: PdfExtraction) -> list[_Line] | None:
-    """A central gutter alone is also common in option lists and borderless tables."""
-    left = [line for line in band if line.box[2] <= middle]
-    right = [line for line in band if line.box[2] > middle]
-    if min(len(left), len(right)) < 2:
-        return None
-    if min(r.box[0] for r in right) - max(l.box[2] for l in left) < middle * .07:
-        return None
-    if min(r.box[0] for r in right) > middle * 1.36:
-        return None
-    if min(left[-1].box[3], right[-1].box[3]) <= max(left[0].box[1], right[0].box[1]):
-        return None
-    nums = [[int(m[1]) for line in side if (m := _NUMBER.match(line.text))] for side in (left, right)]
-    if all(nums):
-        # A row-major sequence (1 2, 3 4) must not become 1 3 2 4.
-        numbers = nums[0] + nums[1]
-        if numbers != sorted(set(numbers)):
-            if len(numbers) != len(set(numbers)):
-                report.warn("ambiguous_layout", "两栏题号重复，已保留原有顺序，请核对。")
-            return None
-    else:
-        # For unnumbered text require sustained prose on both sides, not
-        # pairs of answers, labels or short columns of numeric data.
-        def prose(line: _Line) -> bool:
-            return (len(line.text) >= 12 and sum(c.isalpha() for c in line.text) >= 6
-                    and not re.match(r"^[A-H][.、)）]", line.text))
-
-        if not all(sum(prose(line) for line in side) >= 3 for side in (left, right)):
-            return None
-    if not report.column_pages or report.column_pages[-1] != report.pages:
-        report.column_pages.append(report.pages)
-    return left + right
-
-
-def _reading_order(lines: list[_Line], width: float, report: PdfExtraction, *, geometric: bool) -> list[_Line]:
-    # Spanning titles, tables and footers split independent two-column bands.
-    ordered = sorted(lines, key=lambda row: (row.box[1], row.box[0]))
-    # Change only the slots of proven column bands. Elsewhere keep native
-    # block order for import and geometric order for the OCR editor.
-    result = (ordered if geometric else lines).copy()
-    positions = {id(line): index for index, line in enumerate(result)}
-    middle = width / 2
-    band: list[_Line] = []
-
-    def flush() -> None:
-        if columns := _column_band(band, middle, report):
-            slots = sorted(positions[id(row)] for row in band)
-            for slot, row in zip(slots, columns, strict=True):
-                result[slot] = row
-        band.clear()
-
-    for index, line in enumerate(ordered):
-        spanning = line.box[0] < middle < line.box[2]
-        gap = bool(band) and line.box[1] - band[-1].box[3] > max(20, 2 * line.size)
-        paired = (index + 1 < len(ordered) and ordered[index + 1].box[1] - line.box[1] <= line.size
-                  and line.box[2] <= middle <= ordered[index + 1].box[0])
-        if spanning or (gap and not paired):
-            flush()
-        if not spanning:
-            band.append(line)
-    flush()
-    return result
-
-
 def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> list[_Line]:
     rules, grid = _rules(page, report)
     tables = _table_regions(page, report) if grid else []
     rules = [(a, b, y) for a, b, y in rules if not any(
-        box[1] - 2 <= y <= box[3] + 2 and a < box[2] and b > box[0] for box, _ in tables)]
+        t.box[1] - 2 <= y <= t.box[3] + 2 and a < t.box[2] and b > t.box[0] for t in tables)]
     try:
         import pymupdf
         # Avoid materializing the binary payload of every scan / illustration.
@@ -288,8 +244,8 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
     width, height = float(payload.get("width", 0)), float(payload.get("height", 0))
     raw_lines = [line for block in payload.get("blocks", []) if block.get("type") == 0
                  for line in block.get("lines", [])]
-    fractions = {rule for rule in rules if _fraction_bar(rule, raw_lines)}
-    rules = [rule for rule in rules if rule not in fractions]
+    fractions = {rule for rule in rules if fraction_bar(rule, raw_lines)}
+    rules = [rule for rule in rules if rule not in fractions and rule[1] - rule[0] >= 12]
     lines = []
     formula = bool(fractions)
     for line in raw_lines:
@@ -297,6 +253,8 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
         for span in spans:
             if "chars" in span:
                 _restore_span_text(span, rules, report)
+        if line.get("dir", (1, 0)) == (1, 0) and restore_indices(spans):
+            formula = True
         text = join_pdf_line_spans(spans, rules)
         if not text:
             continue
@@ -320,13 +278,18 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
                 and 0 <= index.box[0] - base.box[2] <= base.size
                 and base.size * .25 <= abs(base.baseline - index.baseline) <= base.size * .8):
             formula = True
-            break
+            # Keep a detached index after its base when sorting by y. Otherwise
+            # a raised glyph can become the previous page's answer continuation.
+            x, y, right, bottom = base.box
+            base.box = (x, min(y, index.box[1]), right, bottom)
     if formula:
         report.warn("formula", "含上下标或复杂公式，文字层可能丢失二维结构，请对照原页核对。")
-    for box, rows in tables:
-        _insert_table(lines, box, rows, report)
+    for table in tables:
+        _insert_table(lines, table, report)
+    for rule in sorted(fractions):
+        restore_fraction(lines, rule)
     _attach_blanks(lines, rules, width, report)
-    return _reading_order(lines, width, report, geometric=geometric)
+    return reading_order(lines, width, report, geometric=geometric)
 
 
 def _page_text(page: Any, report: PdfExtraction) -> tuple[str, list[_Line]]:
@@ -388,6 +351,27 @@ def _image_risk(page: Any, lines: list[_Line]) -> str | None:
     return "partial_scan" if scan else "missing_figure"
 
 
+def _inspect_page(page: Any, text: str, lines: list[_Line], report: PdfExtraction) -> bool:
+    """Record page-local risks for both offline extraction and the OCR editor."""
+    if not text.strip():
+        report.warn("missing_text", "本页没有可读取的文字层，可能是扫描页、插图或空白页。")
+        return False
+    if re.search(r"[\ufffd\ue000-\uf8ff]", text):
+        report.warn("invalid_glyphs", "文字层包含缺字或自定义字符，请对照原页核对。")
+    try:
+        risk = _image_risk(page, lines)
+    except (AttributeError, KeyError, RuntimeError, TypeError, ValueError, ZeroDivisionError):
+        report.warn("ambiguous_layout", "无法核对图片位置，已保留文字层，请对照原页。")
+        risk = None
+    if risk == "partial_scan":
+        report.warn(risk, "本页含大面积图片，扫描内容可能缺失，请对照原页。")
+        if len(text.strip()) < 10:
+            return False
+    elif risk == "missing_figure":
+        report.warn(risk, "本页有图片未包含在文字层中，请核对题图、选项和解析。")
+    return True
+
+
 def extract_pdf_document(document: Any) -> PdfExtraction:
     report = PdfExtraction()
     texts = []
@@ -399,40 +383,46 @@ def extract_pdf_document(document: Any) -> PdfExtraction:
         text, lines = _page_text(page, report)
         texts.append(text)
         next_line += len((text + "\n\n").splitlines())
-        if not text.strip():
-            report.warn("missing_text", "本页没有可读取的文字层，可能是扫描页、插图或空白页。")
-            continue
-        if re.search(r"[\ufffd\ue000-\uf8ff]", text):
-            report.warn("invalid_glyphs", "文字层包含缺字或自定义字符，请对照原页核对。")
-        try:
-            risk = _image_risk(page, lines)
-        except (AttributeError, KeyError, RuntimeError, TypeError, ValueError, ZeroDivisionError):
-            report.warn("ambiguous_layout", "无法核对图片位置，已保留文字层，请对照原页。")
-            risk = None
-        if risk == "partial_scan":
-            report.warn(risk, "本页含大面积图片，扫描内容可能缺失，请对照原页。")
-            if len(text.strip()) < 10:
-                continue
-        elif risk == "missing_figure":
-            report.warn(risk, "本页有图片未包含在文字层中，请核对题图、选项和解析。")
-        readable = True
+        if _inspect_page(page, text, lines, report):
+            readable = True
     if not readable:
         raise ValueError("这个 PDF 没有可读取的文字层，扫描件请改用 DeepSeek 解析版面")
     report.text = "\n\n".join(texts)
     return report
 
 
-def extract_pdf_text_lines(page: Any, page_number: int) -> list[OcrLine]:
+def extract_pdf_text_lines(page: Any, page_number: int, report: PdfExtraction | None = None) -> list[OcrLine]:
+    target = report or PdfExtraction()
+    target.pages = page_number
     try:
-        lines = _read_page(page, PdfExtraction(pages=page_number), geometric=True)
+        lines = _read_page(page, target, geometric=True)
     except (AttributeError, ValueError, RuntimeError, TypeError):
+        target.warn("ambiguous_layout", "版面分析失败，请对照原页核对。")
         return []
+    if report is not None:
+        _inspect_page(page, "\n".join(line.text for line in lines), lines, report)
     result = []
     for index, line in enumerate(lines, start=1):
         x0, y0, x1, y1 = line.box
+        if getattr(page, "rotation", 0):
+            # get_text() is unrotated, whereas the OCR editor displays get_pixmap().
+            x0, y0, x1, y1 = type(page.rect)(line.box) * page.rotation_matrix
         box = normalize_box([[x0, y0], [x1, y1]], int(page.rect.width), int(page.rect.height))
         result.append(OcrLine(id=f"p{page_number}_l{index}", text=line.text, confidence=1.0, box=box))
     return result
+
+
+def order_ocr_lines(lines: Iterable[OcrLine], report: PdfExtraction | None = None) -> list[OcrLine]:
+    """Sort normalized OCR detections without changing their IDs, scores, or source rectangles."""
+    # Project normalized coordinates onto a nominal portrait page for gap
+    # tolerances. Keep the original rectangles, including sub-pixel precision.
+    rows: dict[_Line, OcrLine] = {}
+    for line in lines:
+        b = line.box
+        box = (600 * b.x, 800 * b.y, 600 * (b.x + b.width), 800 * (b.y + b.height))
+        rows[_Line(line.text, box, box[3], 600 * b.height)] = line
+    ordered = reading_order(list(rows), 600, report or PdfExtraction(pages=1), geometric=True)
+    return [rows[row] for row in ordered]
 
 
 def is_good_text_layer(lines: Iterable[OcrLine | _Line]) -> bool:

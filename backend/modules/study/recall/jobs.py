@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import mmap
 import shutil
 import threading
@@ -12,10 +13,10 @@ from typing import Any
 from fastapi import HTTPException, UploadFile
 
 from .config import IMAGE_EXTENSIONS, OCR_WORKERS, PDF_EXTENSIONS, PPT_EXTENSIONS
-from .ocr_core import OcrLine, TEMP_ROOT, ensure_not_c_drive
+from .ocr_core import TEMP_ROOT, ensure_not_c_drive
 from .ocr_engine import OcrEngineManager
 from .payloads import page_payload, text_from_pages
-from .pdf_text import extract_pdf_text_lines, is_good_text_layer
+from .page_regions import Layout, inspect_page, merge_detections, visual_page
 from .rendering import asset_payload, image_payload, render_pdf_page
 
 
@@ -76,7 +77,9 @@ class OcrJobService:
                 result = self.create_progressive_pdf_job(source_path, request_dir, file.filename or "OCR Import")
                 worker_owns_dir = True
                 return result
-            return self.process_image_file(source_path, file.filename or "OCR Import")
+            return await asyncio.get_running_loop().run_in_executor(
+                self.executor, self.process_image_file, source_path, file.filename or "OCR Import",
+            )
         finally:
             if not worker_owns_dir:
                 _cleanup(request_dir)
@@ -110,7 +113,10 @@ class OcrJobService:
             "sourcePath": str(source_path),
             "jobDir": str(job_dir),
         }
-        self.upsert_rendered_page(job, first_rendered, lines=[], engine="pending")
+        first_id = f"asset_{job_id}_p1"
+        job["assets"][first_id] = asset_payload(first_rendered, first_id)
+        job["pages"][1] = page_payload(first_rendered, first_id, [], engine="pending")
+        job["figures"] = {}
 
         payload = self.job_payload(job)
         with self.lock:
@@ -139,13 +145,16 @@ class OcrJobService:
                 document = stack.enter_context(_open_pdf(source_path))
                 for page_number in range(1, total_pages + 1):
                     rendered = render_pdf_page(document, page_number, job_dir)
-                    lines, engine_name, page_error = self.recognize_pdf_page(document[page_number - 1], rendered, page_number)
+                    layout = inspect_page(document[page_number - 1], page_number)
+                    page, asset, figures = self.read_page(rendered, f"asset_{job_id}_p{page_number}", layout)
 
                     with self.lock:
                         current = self.jobs.get(job_id)
                         if not current:
                             return
-                        self.upsert_rendered_page(current, rendered, lines, engine=engine_name, error=page_error)
+                        current["assets"][asset["id"]] = asset
+                        current["pages"][page_number] = page
+                        current["figures"][page_number] = figures
                         current["processedPages"] = page_number
 
             with self.lock:
@@ -159,15 +168,13 @@ class OcrJobService:
 
     def process_image_file(self, source_path: Path, filename: str) -> dict[str, Any]:
         rendered = image_payload(source_path, 1)
-        asset = asset_payload(rendered, f"asset_{uuid.uuid4().hex}")
-        page = page_payload(rendered, asset["id"], [], engine="manual")
-        page["pageReviewState"] = "confirmed"
-        page["candidateCount"] = 1
+        page, asset, figures = self.read_page(rendered, f"asset_{uuid.uuid4().hex}", Layout(), image_file=True)
 
         return {
             "title": without_extension(filename),
             "sourceFile": filename,
-            "text": "",
+            "text": text_from_pages([page]),
+            "figureAssets": figures,
             "ocr": {
                 "mode": "auto",
                 "sourceKind": "image",
@@ -179,24 +186,18 @@ class OcrJobService:
             },
         }
 
-    def recognize_pdf_page(self, page: Any, rendered: dict[str, Any], page_number: int) -> tuple[list[OcrLine], str, str]:
-        text_lines = extract_pdf_text_lines(page, page_number)
-        if is_good_text_layer(text_lines):
-            return text_lines, "pdf_text", ""
-
-        try:
-            engine = self.engine_manager.get()
-            return engine.recognize(rendered["path"], rendered["width"], rendered["height"], page_number), engine.backend, ""
-        except Exception as error:
-            if text_lines:
-                return text_lines, "pdf_text_low_quality", str(getattr(error, "detail", error))
-            return [], "failed", str(getattr(error, "detail", error))
-
-    def upsert_rendered_page(self, job: dict[str, Any], rendered: dict[str, Any], lines: list[OcrLine], engine: str, error: str = "") -> None:
-        asset = asset_payload(rendered, f"asset_{job['id']}_p{rendered['pageNumber']}")
-        page = page_payload(rendered, asset["id"], lines, engine=engine, error=error)
-        job["assets"][asset["id"]] = asset
-        job["pages"][rendered["pageNumber"]] = page
+    def read_page(self, rendered, asset_id, layout, *, image_file=False):
+        if layout.needs_scan:
+            number = rendered["pageNumber"]
+            try:
+                engine = self.engine_manager.get()
+                lines = engine.recognize(rendered["path"], rendered["width"], rendered["height"], number)
+                merge_detections(layout, lines, engine.backend, number)
+            except HTTPException:
+                # Preserve the editable original and any good native text on failure.
+                pass
+        page, figures = visual_page(rendered, asset_id, layout, rendered["path"].read_bytes(), image_file=image_file)
+        return page, asset_payload(rendered, asset_id), figures
 
     def job_payload(self, job: dict[str, Any], after_page: int = 0) -> dict[str, Any]:
         all_pages = [job["pages"][key] for key in sorted(job["pages"])]
@@ -208,6 +209,7 @@ class OcrJobService:
             "title": job["title"],
             "sourceFile": job["sourceFile"],
             "text": text_from_pages(all_pages),
+            "figureAssets": [a for page in pages for a in job["figures"].get(page["pageNumber"], [])],
             "ocr": {
                 "mode": "auto",
                 "sourceKind": job["sourceKind"],
