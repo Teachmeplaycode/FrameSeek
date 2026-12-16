@@ -335,6 +335,16 @@ SETTINGS_GROUPS: list[dict] = [
         {"name": "ALCEDO_CLI_SLOTS", "label": "Alcedo 下载并发槽位", "type": "number",
          "min": 1, "max": 16, "step": 1, "integer": True, "advanced": True},
     ]},
+    {"id": "storage", "label": "华为云 OBS", "fields": [
+        {"name": "OBS_ENABLED", "label": "云端同步", "type": "select", "default": "0",
+         "options": [{"value": "0", "label": "仅保存在本地"}, {"value": "1", "label": "启用 OBS"}]},
+        {"name": "OBS_ENDPOINT", "label": "区域终端节点", "type": "url",
+         "placeholder": "https://obs.cn-north-4.myhuaweicloud.com"},
+        {"name": "OBS_BUCKET", "label": "私有桶名称", "type": "text"},
+        {"name": "OBS_PREFIX", "label": "对象前缀", "type": "text", "placeholder": "frameseek"},
+        {"name": "OBS_ACCESS_KEY", "label": "访问密钥 ID（AK）", "type": "secret"},
+        {"name": "OBS_SECRET_KEY", "label": "秘密访问密钥（SK）", "type": "secret"},
+    ]},
     {"id": "routing", "label": "功能分流", "fields": [
         {"name": "ROUTE_CHAT", "label": "视频问答与核查", "type": "select", "default": "auto",
          "options": [

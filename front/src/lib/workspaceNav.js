@@ -26,7 +26,7 @@ export function workspaceDestinations(hasLibrary = false) {
 }
 
 export function readSettingsTab(hash = typeof window !== 'undefined' ? window.location.hash : '') {
-  const match = /^#\/settings(?:\/(model|routing|quiz|env|accounts|runtime))?\/?$/.exec(hash || '')
+  const match = /^#\/settings(?:\/(model|routing|quiz|env|accounts|runtime|storage))?\/?$/.exec(hash || '')
   if (!match) return null
   return match[1] === 'quiz' ? 'routing' : (match[1] || 'model')
 }

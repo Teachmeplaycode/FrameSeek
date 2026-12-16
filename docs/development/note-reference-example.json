@@ -1,0 +1,10 @@
+{
+  "folder": "课程",
+  "path": "复习.md",
+  "moved": "归档.md",
+  "text": "# 缓存\n\n## 同名\n记录甲\n\n## 同名\n记录乙 📚\n\n![顺序](顺序.svg)",
+  "excerpt": "记录乙 📚",
+  "next": "# 缓存\n\n## 同名\n修订",
+  "asset": "顺序.svg",
+  "svg": "<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"32\" height=\"32\"><circle r=\"10\"/></svg>"
+}

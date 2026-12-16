@@ -1,10 +1,11 @@
 <script setup lang="ts">
+import BackupBank from '../components/BackupBank.vue'
 import NoteSourceLink from '../components/NoteSourceLink.vue'
 import ReviewLearning from '../components/ReviewLearning.vue'
 import { buildLearningAttempt } from '../services/learning/trace'
 import { localStudy } from '../services/learning/recommendations'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import QuestionReferenceLink from '../components/QuestionReferenceLink.vue'
@@ -48,6 +49,8 @@ const visible = computed(() => byStatus.value.filter((entry) => {
   return true
 }))
 const enabledIds = computed(() => new Set(store.enabledQuestions.map((question) => question.id)))
+const backupError = ref('')
+const backupIds = computed(() => visible.value.map(entry => entry.questionId).filter(id => enabledIds.value.has(id)))
 const practiceIds = computed(() => visible.value.filter((entry) => !entry.resolved && enabledIds.value.has(entry.questionId)).map((entry) => entry.questionId))
 const openCount = computed(() => entries.value.filter((entry) => !entry.resolved).length)
 const resolvedCount = computed(() => entries.value.length - openCount.value)
@@ -67,6 +70,7 @@ watch(
       status.value = 'open'
     }
     store.focusMistakeQuestionId = null
+    void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
   },
   { immediate: true },
 )
@@ -184,11 +188,13 @@ function resetFilters() {
         <p class="muted">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握 · 连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
       </div>
       <div class="page-head__actions">
+        <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
         <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
           <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
         </button>
       </div>
     </header>
+    <p v-if="backupError" class="banner banner--error" role="alert">{{ backupError }}</p>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
 
     <div class="mistakes-layout">
@@ -241,7 +247,7 @@ function resetFilters() {
       </aside>
 
       <div class="mistakes-list">
-        <article v-for="entry in visible" :key="entry.id" class="mistake-card card" :class="{ resolved: entry.resolved }">
+        <article v-for="entry in visible" :key="entry.id" :id="'mistake-' + entry.questionId" class="mistake-card card" :class="{ resolved: entry.resolved }">
           <header class="mistake-card__meta">
             <span class="type-pill">{{ visualQuestionTypeLabel(question(entry)) }}</span>
             <span v-for="id in question(entry).knowledgeIds ?? []" :key="id" class="chip chip--static">{{ titleOf(id) }}</span>
@@ -309,7 +315,7 @@ function resetFilters() {
           />
 
           <footer class="mistake-card__actions">
-            <NoteSourceLink :source="question(entry).noteSource" />
+            <NoteSourceLink :source="question(entry).noteSource" :question-id="entry.questionId" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
             <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}

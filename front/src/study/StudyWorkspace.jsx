@@ -10,7 +10,8 @@ import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { loadSampling } from '../stages/ImportPanel'
 import { loadStudyPrefs, saveStudyPrefs, subscribeStudyModelsUpdated, subscribeStudyPrefs } from '../lib/studyPrefs'
 import { requestedCount, runStudyAgent } from './studyAgent'
-import { bindNoteSources, noteMaterial, sourceRef } from '../library/sources.mjs'
+import { sourceRef } from '../library/sources.mjs'
+import { bindPracticeSelection, practiceSelection } from './notePractice.mjs'
 import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from './studyVideo'
 import { bindVideoSources, localMoment, variantMaterial, videoCitation } from './reviewVideo'
 import ReviewVideoDialog from './ReviewVideoDialog'
@@ -95,7 +96,7 @@ export default function StudyWorkspace(props) {
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenNote, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -146,7 +147,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
   const frameVisible = active && showFrame && !settingsOpen
-  latest.current = { onOpenPractice, onOpenNote, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
+  latest.current = { onOpenPractice, onOpenNote, onBackupBank, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
   useEffect(() => {
     if (!frameVisible) setReview(null)
   }, [frameVisible])
@@ -278,6 +279,28 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       if (event.origin !== window.location.origin || event.source !== iframe.current?.contentWindow) return
       const message = event.data
       if (message?.channel !== CHANNEL) return
+      if (message.type === 'backup-bank') {
+        if ((publicDemo && (!signedIn || message.study_scope !== studyScope)) || !latest.current.frameVisible ||
+            !(message.file instanceof File) || !/\.frameseek\.json$/i.test(message.file.name) ||
+            !message.file.size || message.file.size > 50 * 1024 * 1024) return
+        post({ type: 'exit-quiz-focus' })
+        setQuizExpanded(false)
+        latest.current.onBackupBank?.(message.file)
+        return
+      }
+      if (message.type === 'note-variant-ready') {
+        if ((publicDemo && (!signedIn || message.study_scope !== studyScope)) || !latest.current.frameVisible ||
+            typeof message.setId !== 'string' || !message.setId.startsWith('set_')) return
+        post({ type: 'exit-quiz-focus' })
+        setQuizExpanded(false)
+        setPracticeFrameOpen(false)
+        setTurns(items => [...items, {
+          id: crypto.randomUUID(), message: '根据笔记原题出一道独立变式',
+          result: { id: message.setId, title: '笔记变式练习', count: 1, imported: false },
+        }])
+        latest.current.onOpenPractice?.()
+        return
+      }
       if (publicDemo) {
         if (message.study_scope !== studyScope) return
         if (message.type === 'request-login' && !signedIn && latest.current.active) {
@@ -496,18 +519,51 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   const consumedTargetNonce = useRef(null)
 
+  useEffect(() => {
+    if (view !== 'practice' || !ready || busy || unsaved || !studyTarget?.importBank ||
+        studyTarget.nonce === consumedTargetNonce.current) return
+    if (publicDemo && (!signedIn || !studyScope || studyTarget.studyScope !== studyScope)) return
+    consumedTargetNonce.current = studyTarget.nonce
+    setPracticeFrameOpen(false)
+    void execute(async signal => {
+      setProgress('正在检查题库备份')
+      const preview = await callFrame('preview-bank', { file: studyTarget.importBank }, signal)
+      const { previewId, title, count, images, points } = preview
+      if (!window.confirm(`导入《${title}》？\n${count} 道题，${points} 个知识点，${images} 张图片。\n将新建独立题库，保留现有题库和作答记录。`)) {
+        await callFrame('discard-bank', { previewId }, signal)
+        setPracticeFrameOpen(practiceFrameOpen)
+        return
+      }
+      setProgress('正在保存题库副本')
+      const saved = await callFrame('restore-bank', { previewId }, signal)
+      setTurns(items => [...items, { id: crypto.randomUUID(), message: '导入题库备份',
+        result: { id: saved.setId, title: saved.title, count: saved.count, imported: true } }])
+    })
+  }, [view, ready, busy, unsaved, studyTarget, publicDemo, signedIn, studyScope, callFrame, practiceFrameOpen])
+
   // The editor passes an in-memory selection. Never upload on navigation,
   // combine it with a prior bank, or re-send a previous note after a tab switch.
   useEffect(() => {
     if (view !== 'practice' || !studyTarget?.note || busy || unsaved ||
         studyTarget.nonce === consumedTargetNonce.current) return
     if (publicDemo && (!signedIn || !onOpenNote || !studyScope || studyTarget.studyScope !== studyScope)) return
+    if (studyTarget.note.setId) {
+      if (!ready) return
+      consumedTargetNonce.current = studyTarget.nonce
+      const { setId, questionId, action } = studyTarget.note
+      setPracticeFrameOpen(false)
+      openPracticeView('open-set', { setId, questionId, action }, '正在定位练习')
+      return
+    }
     consumedTargetNonce.current = studyTarget.nonce
     if ((file || draft.trim()) && !window.confirm('用这份笔记替换当前待发送的资料和练习要求？')) return
-    const { name, text, source, scope } = studyTarget.note
+    const { name, text, scope } = studyTarget.note
+    let selection
+    try { selection = practiceSelection(studyTarget.note, publicDemo) }
+    catch (cause) { setError(cause.message); return }
     const filename = /\.(md|markdown|txt)$/i.test(name) ? name : name + '.txt'
     const attachment = new File([text], filename, { type: 'text/plain' })
-    noteAttachment.current = { attachment, source, text, studyScope, scope }
+    noteAttachment.current = { attachment, note: studyTarget.note, selection, text, studyScope, scope }
     if (publicDemo) setWebImportMode('material')
     setPracticeFrameOpen(false)
     setContext(EMPTY_CONTEXT)
@@ -517,7 +573,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     setFile(attachment)
     setDraft('仅根据这份笔记出题，并给出解析。')
     setError('')
-  }, [publicDemo, view, studyTarget, busy, unsaved, draft, file, signedIn, studyScope, onOpenNote])
+  }, [publicDemo, view, studyTarget, busy, unsaved, draft, file, signedIn, studyScope, onOpenNote, ready])
 
   useEffect(() => {
     if (ready && active) {
@@ -631,11 +687,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     void execute(async (signal) => {
       setTurns(items => [...items, { id, message: message || (generate ? '根据资料出题' : '整理原题'), label: file?.name }])
       setProgress(generate ? '正在根据资料出题' : '正在读取和检查原题')
-      // Only the scoped frame receives this binding. The public AI call uses
-      // the same text-only request as a regular handout.
-      const source = hostedNote?.source
+      // The scope-bound iframe owns the citation list. Only ordinals go to AI.
+      if (hostedNote) await onValidateNote?.(hostedNote.note)
+      const selection = hostedNote?.selection
       const saved = await callFrame('public-import', {
-        ...(source ? { noteSource: { ...sourceRef(source), ranges: source.ranges } } : {}),
+        ...(selection && { noteSelection: { sources: selection.sources, images: selection.material.images || [] } }),
         mode, useAi, file: file || new File([message], '练习主题.txt', { type: 'text/plain' }),
         ...(generate && message ? { instruction: message } : {}),
       }, signal, 180_000)
@@ -706,7 +762,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       const combine = Boolean(links.length || selectedVideos.length || wantsBank || revising)
       // Editor selections have already been read and checked. Running the
       // generic importer here can normalize whitespace and break offsets.
-      const read = note ? { material: noteMaterial(file.name, note.text, note.source) }
+      const read = note ? { material: note.selection.material }
         : file && !videoFile ? await callFrame('read-material', { file, combine }, signal, 120_000) : null
       if (read?.annotatedBank || read?.inspectionText) {
         setProgress(read.annotatedBank ? '正在按原文整理题库' : 'AI 正在检查文档内容')
@@ -742,7 +798,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       const next = {
         sources: videoSources.length ? videoSources : inherited.sources,
         material: read?.material || (wantsBank ? material : inherited.material),
-        noteSource: read ? note?.source : wantsBank ? null : inherited.noteSource,
+        noteAttachment: read ? note : wantsBank ? null : inherited.noteAttachment,
         topic: inherited.topic,
         history: inherited.history,
       }
@@ -755,6 +811,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       const useWeb = Boolean(next.topic) && (web || (!next.sources.length && !next.material && !inherited.bankId))
       setProgress(useWeb ? '正在查找资料并出题' : '正在根据资料出题')
       const previousBank = inherited.bankId ? (await callFrame('revision-source', { setId: inherited.bankId }, signal)).bank : null
+      if (next.noteAttachment) {
+        if (useWeb || next.sources.length || wantsBank || sourceMode !== 'material_only') {
+          throw new Error('笔记出题仅使用选中范围，请取消额外来源、联网或权威题库设置。')
+        }
+        await onValidateNote?.(next.noteAttachment.note)
+        signal.throwIfAborted()
+      }
       const quiz = imported ? read.quiz : await runStudyAgent({
         question_count: questionCount,
         ...(next.sources.length === 1 ? { session_id: next.sources[0].id } : {}),
@@ -771,7 +834,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       }, onStep, signal, onObservation)
       if (!imported) {
         const noteOnly = !useWeb && !next.sources.length && sourceMode === 'material_only'
-        quiz.questions = bindNoteSources(quiz.questions, next.noteSource, previousBank, noteOnly)
+        quiz.questions = bindPracticeSelection(quiz.questions, next.noteAttachment?.selection.sources, previousBank, noteOnly)
       }
       const singleVideo = !imported && !useWeb && !previousBank && !next.material &&
         sourceMode === 'material_only' && next.sources.length === 1
@@ -987,7 +1050,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             {file && !busy ? (
               <div className="study-chat__attachment"><IconBook size={15} /><span title={file.name}>{file.name}</span>
                 {noteAttachment.current?.attachment === file && noteAttachment.current.scope &&
-                  <small>{noteAttachment.current.scope} · {Array.from(noteAttachment.current.text).length} 字</small>}
+                  <small>{noteAttachment.current.scope} · {Array.from(noteAttachment.current.text).length} 字
+                    {noteAttachment.current.selection.material.images?.length > 0 && ` · ${noteAttachment.current.selection.material.images.length} 张图`}</small>}
                 <button type="button" disabled={busy} aria-label="移除资料" onClick={() => { noteAttachment.current = null; setFile(null); setWebImportMode(null) }}><IconClose size={14} /></button>
               </div>
             ) : null}

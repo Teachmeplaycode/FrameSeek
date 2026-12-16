@@ -1,4 +1,5 @@
 """Stateless public endpoints. Imported only when the public learning site is used."""
+import asyncio
 import json
 import re
 import time
@@ -11,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
+from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
 
 
@@ -18,6 +20,11 @@ def conversation(system, data):
     if not isinstance(data, (list, str)):
         data = json.dumps(data, ensure_ascii=False)
     return [{"role": "system", "content": system}, {"role": "user", "content": data}]
+
+
+class NoteExercise(StudyMaterial, extra="forbid"):
+    text: str = Field(min_length=1, max_length=16000)
+    instruction: str = Field(default="", max_length=500)
 
 
 class Material(BaseModel):
@@ -110,6 +117,25 @@ def create_app(service):
             raise HTTPException(422, "未能归纳知识点，请检查所选题目") from None
         return {"knowledge": [study_agent.public_point(p) for p in points], "questionLinks": links}
 
+
+    @app.post("/api/ai/organize-notes")
+    async def organize_notes(data: NoteExercise):
+        # Reuse the desktop writer and checks. The public route still uses
+        # exactly one metered completion and has no file or search tools.
+        from .router import QuestionRequest, Sources, parse_answer, question_prompt
+
+        if not data.section_lengths or not data.text.strip():
+            raise HTTPException(422, "请先选择包含文字的笔记范围")
+        rows = await asyncio.to_thread(data.evidence, "笔记")
+        sources = Sources("笔记练习", {f"E{i}": row for i, row in enumerate(rows, 1)}, [])
+        request = QuestionRequest(material=data, instruction=data.instruction)
+        prompt = question_prompt(request, sources, "按用户要求出 1 至 10 题，未指定时出 3 至 5 题")
+
+        def parse(raw):
+            questions, knowledge, assets = parse_answer(raw, sources.refs, 10, set())
+            return {"questions": questions, "knowledge": knowledge, "figureAssets": assets}
+
+        return await service.complete(prompt, 6144, parse)
 
     @app.post("/api/ai/organize")
     async def organize(data: Material):

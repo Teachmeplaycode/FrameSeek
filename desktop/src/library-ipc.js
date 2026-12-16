@@ -38,8 +38,9 @@ function trustedPage(event, win, backendUrl) {
   }
 }
 
-function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, readDesktopConfig, writeDesktopConfig }) {
+function registerLibraryIpc({ historyDir, ipcMain, dialog, shell, getWindow, getBackendUrl, readDesktopConfig, writeDesktopConfig }) {
   const library = createLibrary({
+    historyDir,
     readRoots: () => readDesktopConfig().libraryRoots,
     storeRoots: libraryRoots => writeDesktopConfig({ libraryRoots }),
     async pickDirectories() {
@@ -76,9 +77,16 @@ function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, 
       try {
         const result = await operation(...args)
         // The captured page becomes unreachable on navigation, even for in-flight reads.
-        if (page && (name === 'read' || name === 'readById' || name === 'save')) {
+        // Looking at a historical version, indexing a course or loading
+        // linked code must not displace the verified editor on backend loss.
+        if (page && (name === 'activateDraft' || name === 'save' ||
+            (!page.draft?.pinned && (name === 'read' || (name === 'readById' && !args[2]))))) {
           const { rootId, path, revision } = result
-          page.draft = { frame, origin, rootId, path, revision }
+          if (name !== 'save' || !page.draft?.pinned ||
+              (page.draft.rootId === rootId && page.draft.path === path)) {
+            page.draft = { frame, origin, rootId, path, revision,
+              pinned: name === 'activateDraft' || Boolean(page.draft?.pinned) }
+          }
         }
         return result
       } catch (error) {

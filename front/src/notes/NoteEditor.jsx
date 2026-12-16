@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import BackupExport from '../storage/BackupExport'
 import { getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
 import PreviewDialog from '../components/PreviewDialog'
 import { formatShortcut, modKeyLabel } from '../lib/platform'
@@ -412,6 +413,7 @@ export default function NoteEditor({ jobId }) {
             <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
             <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('image', event.currentTarget)}>存为长图</button>
             <button type="button" className="btn btn--ghost" onClick={print}>打印 / PDF</button>
+            <BackupExport url={notesExportUrl(jobId)} beforeRead={save}>备份笔记</BackupExport>
             <button type="button" className="btn btn--dark" onClick={exportMarkdown}>导出 Markdown</button>
           </div>
         </div>
@@ -425,6 +427,7 @@ export default function NoteEditor({ jobId }) {
         <PreviewDialog title={shown.kind === 'image' ? '笔记长图' : '导出预览'} src={shown.src} entranceOrigin={shown.entranceOrigin}
           image={shown.kind === 'image'} onClose={() => setShown(null)}>
           <button type="button" className="btn btn--ghost" onClick={() => setShown(null)}>关闭</button>
+          {shown.kind === 'image' && <BackupExport url={shown.src} name="笔记.png">备份长图</BackupExport>}
           {shown.kind === 'image'
             ? <a className="btn btn--dark" href={shown.src} download="笔记.png">下载长图</a>
             : <button type="button" className="btn btn--dark" onClick={exportMarkdown}>导出 Markdown</button>}

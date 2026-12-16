@@ -4,6 +4,7 @@ import {
   GripVertical, ListTree, Pencil, Undo2, Video, X,
 } from 'lucide-react'
 import { applyEdit, parseOutline, previewEdit, selectedSections } from './outline.js'
+import MediaDialog from './MediaDialog'
 import './outline.css'
 
 const toggle = (list, item) => list.includes(item) ? list.filter(n => n !== item) : [...list, item]
@@ -66,10 +67,11 @@ function EditDialog({ draft, stale, onCancel, onApply }) {
   )
 }
 
-export default function OutlineView({ text, revision, onChange, onLocate, onPractice, onMedia }) {
+export default function OutlineView({ text, revision, onChange, onLocate, onPractice, api, file, sessions, video, onVideo, mapTarget }) {
   const { roots, nodes } = useMemo(() => parseOutline(text), [text])
   const [folded, setFolded] = useState([])
   const [selected, setSelected] = useState([])
+  const [media, setMedia] = useState(null)
   const [draft, setDraft] = useState(null)
   const [undo, setUndo] = useState(null)
   const [over, setOver] = useState(null)
@@ -83,6 +85,13 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
     drag.current = null
     setUndo(last => last && unchanged(last, text, revision) ? last : null)
   }, [text, revision])
+
+  useEffect(() => {
+    if (mapTarget?.revision === revision && nodes.some(n => n.offset === mapTarget.offset)) {
+      setSelected([mapTarget.offset])
+      document.querySelector('.library-outline [data-offset="' + mapTarget.offset + '"]')?.scrollIntoView({ block: 'center' })
+    }
+  }, [mapTarget, revision])
 
   function apply(plan) {
     if (!unchanged(plan, text, revision)) return
@@ -108,7 +117,7 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
     const label = title || '无标题'
     return (
       <li key={offset}>
-        <div className="outline-node" data-over={over === offset} data-selected={selected.includes(offset)}
+        <div className="outline-node" data-offset={offset} data-over={over === offset} data-selected={selected.includes(offset)}
           onDragOver={e => { if (drag.current) { e.preventDefault(); setOver(offset) } }}
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(null) }}
           onDrop={e => drop(e, offset)}>
@@ -118,7 +127,7 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
               {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
             </button>
           )}
-          {(onPractice || onMedia) && (
+          {(onPractice || api) && (
             <input type="checkbox" aria-label={'选择第 ' + line + ' 行 ' + label} checked={selected.includes(offset)}
               onChange={() => setSelected(toggle(selected, offset))} />
           )}
@@ -165,7 +174,7 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
         {!!selected.length && (
           <>
             <button type="button" onClick={() => setSelected([])}>清除选择 ({selected.length})</button>
-            {onMedia && <button type="button" onClick={() => onMedia(selectedSections(text, selected))}><Video size={15} /> 关联视频</button>}
+            {api && <button type="button" disabled={!editable} onClick={() => setMedia({ text, revision, sections: selectedSections(text, selected) })}><Video size={15} /> 关联视频</button>}
             {onPractice && <button type="button" onClick={() => onPractice(selectedSections(text, selected))}><BookOpen size={15} /> 出题</button>}
           </>
         )}
@@ -181,6 +190,13 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
           <ul>{roots.map(branch)}</ul>
         </div>
       </div>
+      {media && <MediaDialog draft={media} api={api} file={file} video={video} sessions={sessions} onVideo={onVideo}
+        onCancel={() => setMedia(null)} onApply={nextText => {
+          if (!editable || !unchanged(media, text, revision)) throw new Error('笔记已变化，请重新选择章节。')
+          setUndo({ text: nextText, revision, nextText: text })
+          setMedia(null)
+          onChange(nextText)
+        }} />}
       {draft && <EditDialog draft={draft} stale={!editable || !unchanged(draft, text, revision)}
         onCancel={() => setDraft(null)} onApply={apply} />}
     </section>

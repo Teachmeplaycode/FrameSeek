@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Check, ListTree, PencilLine } from 'lucide-react'
 import { noteBlocks } from './markdown.mjs'
 import NoteContent from './NoteContent'
+import NoteEmbed from '../embeds/NoteEmbed'
 import './editor.css'
 
 // Keep positions in this window only. Identical filenames in different roots
@@ -73,6 +74,12 @@ function Reader({ value, onChange, inputRef, live, readOnly, identity, ...props 
     el.style.height = 'auto'
     el.style.height = el.scrollHeight + 'px'
   }, [active, inputRef, part])
+  const saved = value === props.document.text.replace(/\r\n?/g, '\n')
+  if (/\.canvas$/i.test(props.document.path)) {
+    return <div className="note-preview"><div ref={reader} className="lib-reader">
+      <NoteEmbed kind="canvas" standalone code={value} {...props} onReplace={!readOnly && onChange}/>
+    </div></div>
+  }
   return <div className="note-preview">
     <Contents headings={headings} reader={reader}/>
     <div ref={reader} className="lib-reader">
@@ -90,7 +97,7 @@ function Reader({ value, onChange, inputRef, live, readOnly, identity, ...props 
             aria-level={!editing ? block.heading?.level : undefined} data-level={block.heading?.level}
             data-editable={live && !readOnly && !editing || undefined}
             onClick={event => {
-              if (editing || event.target.closest('a, button, .note-media') || !window.getSelection()?.isCollapsed) return
+              if (editing || event.target.closest('a, button, .note-media, .note-embed') || !window.getSelection()?.isCollapsed) return
               edit(block, i)
             }}>
             {editing ? <div className="note-current">
@@ -108,13 +115,19 @@ function Reader({ value, onChange, inputRef, live, readOnly, identity, ...props 
               {part.trim() && <div className="note-inline-preview" aria-label="本段预览">
                 {noteBlocks(part).blocks.map(item => <div key={item.start}
                   data-source-start={start + item.start} data-source-end={start + item.end}>
-                  <NoteContent block={item} {...props}/>
+                  <NoteContent block={item} {...props} onExcerpt={null}/>
                 </div>)}
               </div>}
             </div> : <>
               {live && !readOnly && <button type="button" className="note-activate" aria-label={'编辑第 ' + (i + 1) + ' 段'}
                 title="编辑此段" onClick={() => edit(block, i)}><PencilLine size={15}/></button>}
-              <NoteContent block={block} {...props}/>
+              <NoteContent block={block} {...props} saved={saved}
+                onExcerpt={!active && props.onExcerpt}
+                onReplace={!active && !readOnly && (next => {
+                  if (block.text === value.slice(block.start, block.end)) {
+                    onChange(value.slice(0, block.start) + next + value.slice(block.end))
+                  }
+                })}/>
             </>}
           </div>
         })}

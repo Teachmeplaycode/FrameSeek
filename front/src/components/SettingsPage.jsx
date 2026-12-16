@@ -76,6 +76,12 @@ const TABS = [
     note: '登录后能解析视频号等链接，读到更多评论。',
   },
   {
+    id: 'storage',
+    label: '备份与迁移',
+    icon: IconCloud,
+    note: '按需备份笔记和题库，可选华为云 OBS。仅在确认时上传所选文件。',
+  },
+  {
     id: 'runtime',
     label: '本地运行',
     icon: IconTerminal,
@@ -242,7 +248,7 @@ function ModelChoices({ models, model, disabled, onChoose }) {
 }
 
 export default function SettingsPage({
-  tab, onTabChange, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
+  tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
   themeChoice = 'system', onCycleTheme, onOpenDocs,
 }) {
   const effectiveTab = tab === 'quiz' ? 'routing' : tab
@@ -852,7 +858,14 @@ export default function SettingsPage({
                 已保存。{effectiveTab === 'model' ? '问答与学习工作台设置已同步更新。' : effectiveTab === 'routing' ? '用途分配与出题偏好已更新。' : null}
               </p>
             ) : null}
-            {readonly && !['env', 'accounts'].includes(effectiveTab) ? (
+            {effectiveTab === 'storage' && <>
+              <p>{publicDemo ? '站点管理员配置存储，登录后可查看自己的备份。' : '默认保存在本机。要使用华为云 OBS，请配置私有桶并保存。'}</p>
+              <button type="button" className="btn btn--dark" disabled={isDirty || busy} onClick={() => onBackup()}>
+                打开备份与迁移
+              </button>
+              {isDirty && <p>请先保存设置。</p>}
+            </>}
+            {readonly && !['env', 'accounts', 'storage'].includes(effectiveTab) ? (
               <p className="mono-sm muted settings-readonly">模型由站点管理，本地启动后可以配置自己的 API</p>
             ) : null}
 

@@ -276,7 +276,7 @@ function isExpectedOption(label: string): boolean {
         </li>
       </ol>
     </section>
-    <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" />
+    <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" :question-id="props.result.question.id" />
     <ReviewLearning v-if="learning" :key="JSON.stringify(learning)" :question="result.question" :attempt="learning" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>

@@ -1,4 +1,5 @@
 import React, { useEffect, useMemo, useState } from 'react'
+import BackupExport from '../storage/BackupExport'
 import { useEscape } from '../lib/useEscape'
 import PreviewDialog from './PreviewDialog'
 import { createPortal } from 'react-dom'
@@ -142,6 +143,7 @@ export default function ExportDialog({ sessionId, messages, onClose, entranceOri
           <button type="button" className="btn btn--ghost" onClick={onClose}>取消</button>
           <button type="button" className="btn btn--ghost" disabled={!canExport}
             onClick={(event) => setPreview({ src: exportUrl('pdf'), entranceOrigin: captureWindowOrigin(event.currentTarget) })}>预览</button>
+          <BackupExport url={exportUrl('md')} disabled={!canExport}>备份图文笔记</BackupExport>
           <button type="button" className="btn btn--ghost" disabled={!canExport} onClick={downloadMarkdown}>导出 Markdown</button>
           <button type="button" className="btn btn--dark" disabled={!canExport} onClick={openPrintPage}>导出 PDF（打印页）</button>
         </footer>

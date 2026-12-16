@@ -1,6 +1,7 @@
 import {
   QUESTION_TYPES,
   type AnswerLanguage,
+  type AnswerLayout,
   type CodeTest,
   type ImportMode,
   type KnowledgePoint,
@@ -20,6 +21,7 @@ import {
   type WebCheck,
   type WebSource,
 } from '../../types'
+import { validLayout } from '../quiz/answerLayout'
 import { normalizeRichQuestionText } from '../questions/richTextBlocks'
 import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { createId } from '../../stores/reviewHelpers'
@@ -72,7 +74,7 @@ export function sanitizeExportFileName(title: string): string {
   return `${cleaned || '题库'}.frameseek.json`
 }
 
-async function blobToDataUrl(blob: Blob, fallbackMime: string): Promise<string> {
+export async function blobToDataUrl(blob: Blob, fallbackMime: string): Promise<string> {
   const mime = (blob.type || fallbackMime || 'image/png').split(';')[0].trim()
   const bytes = new Uint8Array(await blob.arrayBuffer())
   let binary = ''
@@ -409,6 +411,11 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       ...(visual ? { visual } : {}),
       ...(figureAssetIds ? { figureAssetIds } : {}),
       ...(explanationFigureAssetIds ? { explanationFigureAssetIds } : {}),
+    }
+    if (rec.answerLayout) {
+      const assets = Object.fromEntries((figureAssetIds || []).map(id => [id, id]))
+      const layout = validLayout({ ...base, sourceType: base.type, answerLayout: rec.answerLayout as AnswerLayout }, assets)
+      if (layout) base.answerLayout = layout
     }
     out.push(repairQuestionStructure(restoreQuestionType(base)))
   }
