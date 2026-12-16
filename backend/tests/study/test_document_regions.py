@@ -150,6 +150,45 @@ def test_inline_key_not_visible_and_false_prefix_not_cut():
     assert len(b["visual"]["lineIds"]) == 2 and b["answer"] == "Two"
 
 
+@pytest.mark.parametrize("literal", [
+    'print("Answer: A")',
+    "printf('答案：B');",
+    "print(f'Answer: {result}')",
+    'console.log(`Explanation: example`)',
+    '请输出“【答案】A”和‘解析：ok’。',
+    r'print("he said \"Answer: A\"")',
+    'print("Answer: A. yes B. no")',
+])
+def test_keep_key_and_option_labels_in_code_literals(literal):
+    assert qc.key_marker(literal) is None
+    stem, opts, answer, explanation, count = qc._split_parts([
+        "1. What's the output?", literal + " Answer: X Explanation: " + literal,
+    ])
+    assert stem == "What's the output?\n" + literal
+    assert (opts, answer, explanation, count) == ([], "X", literal, 1)
+
+
+def test_apostrophes_do_not_hide_real_answer_lines():
+    assert qc.key_marker("What's the result? Answer: don't know")["answer"] == "Answer"
+    assert qc.key_marker("【答案】“A”")["answer"] == "答案"
+
+
+def test_pdf_output_tracing_keeps_the_program_in_the_prompt_crop():
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        page.insert_text((45, 88), "1. What does the program print?")
+        page.insert_text((45, 125), 'print("Answer: A")')
+        page.insert_text((45, 180), 'Answer: "Answer: A"')
+        page.insert_text((45, 220), "Explanation: String literal.")
+        page, = json.loads(docs._render(pdf.tobytes(), ".pdf"))["ocr"]["pages"]
+    q, = page["candidates"]
+    assert q["stem"] == 'What does the program print?\nprint("Answer: A")'
+    assert q["answer"] == '"Answer: A"' and q["explanation"] == "String literal."
+    assert len(q["visual"]["lineIds"]) == 2
+    box = q["visual"]["box"]
+    assert 125 < (box["y"] + box["height"]) * 842 < 170
+
+
 def test_mixed_page_retains_native_lines_and_weak_question_boundaries(monkeypatch):
     from modules.study.recall import ocr_engine
     from modules.study.recall.visual_document import read_visual_document

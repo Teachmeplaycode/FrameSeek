@@ -1,3 +1,4 @@
+import { maskQuotedLiterals } from '../parser/quotedLiterals'
 import type { ImportedOcrAsset, ParsedQuestion } from '../../types'
 import { annotatedChapterHeading, annotatedQuestionSection } from '../parser/annotatedQuestions'
 
@@ -166,7 +167,7 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
     }
     if (answerSection) continue
 
-    const answerStart = block.text.match(ANSWER_START)
+    const answerStart = maskQuotedLiterals(block.text).match(ANSWER_START)
     const answerAt = answerStart?.index === undefined ? -1 : answerStart.index + answerStart[1].length
     const prompt = (answerAt < 0 ? block.text : block.text.slice(0, answerAt)).trim()
     const exact = numberedAnchors.get(sourceKey(prompt))

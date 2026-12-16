@@ -682,6 +682,25 @@ describe('review store recent study sets', () => {
     expect(store.enabledQuestions).toHaveLength(1)
   })
 
+  it('confirms a crop containing literal program output and blocks expansion across the actual key', () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const page = makeOcrPage(1, 'print("Answer: A")', 'p1_q1')
+    page.lines.push({ id: 'key', text: '答案：A', confidence: 1, box: { x: 0.1, y: 0.5, width: 0.5, height: 0.1 } })
+    set.ocr = { enabled: true, mode: 'auto', sourceKind: 'pdf', pages: [page] }
+    set.questions = questionsFromOcrPages([page])
+    store.currentSet = set
+    store.assetUrls = { asset_1: 'blob:original' }
+    const row = store.currentSet.questions[0]
+    expect(store.ocrConfirmationBlock(row)).toBe('')
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions[0]?.stem).toBe('print("Answer: A")')
+    store.updateQuestionVisual(row.id, { ...row.visual!.box, height: 0.6 })
+    expect(store.ocrConfirmationBlock(row)).toContain('答案')
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions).toHaveLength(0)
+  })
+
   it('requires a new crop when a native text box explicitly omits a referenced figure', () => {
     const store = useReviewStore()
     const set = makeStudySet()

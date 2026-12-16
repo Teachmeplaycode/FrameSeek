@@ -1,3 +1,4 @@
+import { maskQuotedLiterals } from './quotedLiterals'
 import { withoutFencedCode, protectFences } from './markdownFences'
 import { namedBlankKey, readNamedBlankKeys } from '../questions/blankAnswers'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
@@ -172,10 +173,20 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
     || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isFence))
 }
 
+export function letteredOptions(lines: string[], allowLowercase = false) {
+  const text = lines.join('\n')
+  const pattern = allowLowercase
+    ? /(?<![A-Za-zＡ-Ｚａ-ｚ])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]/g
+    : /(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]/g
+  const labels = [...maskQuotedLiterals(text).matchAll(pattern)]
+  return labels.map((match, index) => ({
+    label: match[1].normalize('NFKC').toUpperCase(),
+    text: text.slice(match.index + match[0].length, labels[index + 1]?.index).trim(),
+  }))
+}
+
 function parseOptions(lines: string[]) {
-  const matched = Array.from(lines.join('\n').matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-HＡ-Ｈ]\s*[.．、]|$)/g))
-    .map((match) => ({ label: match[1].normalize('NFKC'), text: match[2].trim() }))
-  return splitGluedChoiceOptions(matched)
+  return splitGluedChoiceOptions(letteredOptions(lines))
 }
 
 /** The old parser treated option references after an unrecognised export key as more choices. */

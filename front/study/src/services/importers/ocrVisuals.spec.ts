@@ -173,6 +173,12 @@ describe('mixed OCR documents', () => {
 })
 
 it.each([
+  ["print(f'Answer: {answer}')", true], ["print(r'答案：B')", true], ["print(fr'解析：{x}')", true],
+  ["print(F'Answer: {value}') Solution: A", false], ['print("example") 参考答案：B', false],
+  ['print("Answer: A")', true], ["print('答案：A')", true], ['const s = `Explanation: blue`;', true],
+  ['输出“解析：示例”', true], ['阅读‘【答案】B’', true], ['print("he said \\"Answer: A\\"")', true],
+  ['print("Answer: A") Answer: B', false], ["print('答案：A') 解析：见下图", false],
+  ['Answer: "A"', false], ['答案：“A”', false], ["Don't guess. Answer: It's red.", false],
   ['1. How many? Answer: 42', false], ['1. 三加二？答案：5', false], ['答案是否唯一？', true], ['Answering a question', true], ['解答以下问题', true], ['解析几何的定义是什么？', true],
   ['【标准答案】A', false], ['答案：A', false], ['解析: 见图', false], ['Answer & Explanation', false], ['Solution: A', false],
 ])('distinguishes labels from prose in %s', (text, allowed) => {

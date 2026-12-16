@@ -1,3 +1,4 @@
+import { maskQuotedLiterals } from '../parser/quotedLiterals'
 import { READING_WRITING_QUESTION_TYPES, type ImportMode, type ParsedQuestion, type QuestionOption, type QuestionType, type ReadingWritingQuestionType } from '../../types'
 import { normalizeAnswer } from '../grading/normalize'
 import { isChoiceQuestion, isVisualOnlyQuestion } from './visualQuestion'
@@ -99,7 +100,7 @@ export function splitGluedChoiceOptions(options: QuestionOption[]): QuestionOpti
       const pattern = new RegExp(
         `(?:(?:\\s{2,}|\\t|\\n)\\s*(?:[（(]?${nextLabel}[)）.．、:：]\\s*|${nextLabel}\\s+|${nextLabel}(?=[\\u4e00-\\u9fff]))|(?<=\\s)[（(]?${nextLabel}[)）.．、:：]\\s*)(?=\\S)`,
       )
-      const match = pattern.exec(text)
+      const match = pattern.exec(maskQuotedLiterals(text))
       if (!match) continue
       const left = text.slice(0, match.index).trim()
       const right = text.slice(match.index + match[0].length).trim()

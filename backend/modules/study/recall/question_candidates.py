@@ -16,6 +16,11 @@ _KEY = (r"(?:[【\[]\s*)?(?:(?P<answer>(?:参考|正确|标准)?答案|答|answe
         r"(?:\s*[】\]]\s*[:：]?|\s*[:：]|\s*$|(?=\s*[A-H√×对错]\s*$))\s*")
 KEY_LINE = re.compile(r"^\s*" + _KEY, re.I)
 INLINE_KEY = re.compile(r"(?<![a-zA-Z])" + _KEY, re.I)
+_LITERALS = re.compile(
+    r'(?<!\\)"(?:\\.|[^"\\])*"'
+    r"|(?<![a-zA-Z0-9\\])[furbFURB]{0,2}'(?:\\.|[^'\\])*'"
+    r"|(?<!\\)`(?:\\.|[^`\\])*`|“[^“”]*”|‘[^‘’]*’"
+)
 QUESTION_SECTION_RE = re.compile(r"(?:[一二三四五六七八九十]+[、．。]\s*)?(?:单选|选择|判断|填空|简答|编程|程序|阅读).*题|本大题|每小题|共\s*\d+\s*分")
 INSTRUCTION_RE = re.compile(r"注意事项|考试提交|提交文件|文件夹|命名为|考生文件|评分标准|题号|得分|流水评卷人|审核人")
 PAGE_FOOTER_RE = re.compile(r"第\s*\d+\s*页|共\s*\d+\s*页")
@@ -165,11 +170,16 @@ def strip_question_anchor(text: str) -> str:
     return (match.group("body") if match else text).strip()
 
 
+def _mask_literals(line: str) -> str:
+    """Keep source offsets intact and leave real labels after quoted text visible."""
+    return _LITERALS.sub(lambda m: "\ufffc" * len(m[0]), line)
+
+
 def key_marker(line: str):
     """A bare heading may start a line, but prose ending in 'answer' is not a key."""
     if match := KEY_LINE.match(line):
         return match
-    return next((m for m in INLINE_KEY.finditer(line) if re.search(r"[:：】\]]", m[0])), None)
+    return next((m for m in INLINE_KEY.finditer(_mask_literals(line)) if re.search(r"[:：】\]]", m[0])), None)
 
 
 def _split_parts(lines: list[str]):
@@ -181,7 +191,7 @@ def _split_parts(lines: list[str]):
         marker = key_marker(line)
         body = line[:marker.start()].strip() if marker else line
         if body and target is stem and not body.startswith("|"):
-            choices = list(OPTION_RE.finditer(body))
+            choices = list(OPTION_RE.finditer(_mask_literals(body)))
             if choices and (not choices[0].start() or len(choices) >= 2):
                 prefix = body[:choices[0].start()].strip()
                 if prefix:

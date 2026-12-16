@@ -24,6 +24,16 @@ describe('bindDocxFigures', () => {
     expect(bound.unassignedFigureAssetIds).toEqual([])
   })
 
+  it('keeps literal markers in the prompt while using the real inline marker for figure offsets', () => {
+    const source = '1. What does this program print?\nprint("Output Answer: A")\nAnswer: A'
+    const questions = parseQuestions(source)
+    expect(questions[0]).toMatchObject({ stem: 'What does this program print?\nprint("Output Answer: A")', answer: 'A' })
+    const html = '<p>1. What does this program print?</p>' +
+      '<p>print("Output Answer: A")<img src="data:,prompt"> Answer: A<img src="data:,key"></p>'
+    const bound = bindDocxFigures(html, assetIds('prompt', 'key'), questions)
+    expect(bound.questions[0]).toMatchObject({ figureAssetIds: ['prompt'], explanationFigureAssetIds: ['key'] })
+  })
+
   it('retains option figures and keeps a repeated stem in the answer appendix unassigned', () => {
     const questions = parseQuestions('1. 请选择正确的结构示意图。\nA. 栈\nB. 队列\n答案：A')
     const html = `
