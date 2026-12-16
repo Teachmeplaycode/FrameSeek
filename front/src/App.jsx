@@ -17,6 +17,7 @@ import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
 import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
+import { workspaceDestinations } from './lib/workspaceNav'
 import useWorkspaceNavigation, {
   DOCKED_SIDEBAR,
   DRAWER_WORKBENCH,
@@ -78,9 +79,8 @@ function pixelDelay(index, reverse = false) {
 }
 
 export default function App() {
-  const desktopApp = typeof window !== 'undefined' && Boolean(window.frameSeekDesktop)
   const mobile = useMobileViewport()
-  const [stage, setStage] = useState(() => (desktopApp ? 'chat-lobby' : 'idle'))
+  const [stage, setStage] = useState('idle')
   const [importPanelKey, setImportPanelKey] = useState(0)
   const [conversationId, setConversationId] = useState(null)
   const lastConversation = useRef(null)
@@ -620,7 +620,7 @@ export default function App() {
     }
     if (sculptureLayerRef.current) gsap.set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
     restoreImport()
-    setStage(desktopApp ? 'chat-lobby' : 'idle')
+    setStage('idle')
     setConversationId(null)
     setViewKey(null)
     setTimelineOpen(false)
@@ -667,11 +667,6 @@ export default function App() {
   const navigateWorkspace = (view, { target = null } = {}) => {
     setStudyTarget(target)
     if (view === 'home') {
-      if (desktopApp) {
-        setStudyView(null)
-        newConversation()
-        return
-      }
       setStudyView(null)
       if (stage !== 'idle') void goBack()
     } else if (view === 'chat') {
@@ -828,12 +823,13 @@ export default function App() {
 
   const mobileProcessing = mobile && meta && ['uploading', 'analyzing', 'ready'].includes(stage)
   const desktopTitle = chatLobby ? '对话' : video?.title
-  const library = desktopApp && !publicDemo ? window.frameSeekDesktop.library : null
+  const library = healthStatus === 'ready' && !publicDemo ? window.frameSeekDesktop?.library : null
+  const destinations = workspaceDestinations(Boolean(library))
   const [libraryOpened, setLibraryOpened] = useState(false)
   useEffect(() => {
     if (studyView === 'library') setLibraryOpened(true)
   }, [studyView])
-  const workspaceView = resolveWorkspaceView({ studyView, desktopApp, inConversation, chatLobby })
+  const workspaceView = resolveWorkspaceView({ studyView, inConversation, chatLobby })
   const studyConversation = conversationId ? { conversationId, sourceId: video?.jobId } : lastConversation.current
 
   const handlePaletteSelect = (payload) => {
@@ -860,7 +856,7 @@ export default function App() {
       seekTimeline(payload.time)
     } else if (payload.type === 'new-chat') {
       setStudyView(null)
-      reset()
+      newConversation()
     } else if (payload.type === 'settings') {
       openSettings(payload.tab || 'model')
     } else if (payload.type === 'theme') {
@@ -875,15 +871,13 @@ export default function App() {
     <WorkspaceRail
       active={workspaceView}
       onNavigate={navigateWorkspace}
-      hideHome={desktopApp}
-      hasLibrary={Boolean(library)}
+      destinations={destinations}
       settingsOpen={Boolean(settingsTab)}
       onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
       themeChoice={themeChoice}
       onCycleTheme={cycleTheme}
       onOpenDocs={(control) => setDocsDialog({ entranceOrigin: captureWindowOrigin(control) })}
       onOpenSearch={() => setPaletteOpen(true)}
-      publicDemo={publicDemo}
     />
     <div hidden={Boolean(studyView)} data-sidebar={desktopLayout && sidebarOpen || undefined}
       className={`app app--${stage === 'uploading' ? 'idle app--uploading' : stage}${mobileProcessing ? ' app--mobile-processing' : ''}${desktopLayout ? ' app--desktop-chat' : ''}`}>
@@ -1198,8 +1192,7 @@ export default function App() {
           activeSessionId={conversationId}
           themeChoice={themeChoice}
           publicDemo={publicDemo || healthStatus !== 'ready'}
-          hideHome={desktopApp}
-      hasLibrary={Boolean(library)}
+          destinations={destinations}
           onSelect={handlePaletteSelect}
         />
       </Suspense>

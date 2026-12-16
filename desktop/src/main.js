@@ -246,6 +246,7 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
     backendUrl = `http://127.0.0.1:${port}`
     const env = buildBackendEnv({ paths, port })
+    if (app.isPackaged) env.APP_VERSION = 'v' + app.getVersion()
     sendStatus({ message: '正在启动帧寻本地后端服务…', detail: '', error: false })
 
     backendExited = false
