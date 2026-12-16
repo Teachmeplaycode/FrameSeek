@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import { dirname, join } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import runtime from '../src/runtime.js'
-import { checkDesktopOcr } from './check-desktop-ocr.mjs'
+import { checkDesktopOcr, prepareDesktopOcrPdf } from './check-desktop-ocr.mjs'
 import { checkPackagedNotes } from './check-packaged-notes.mjs'
 
 assert.equal(process.platform, 'win32')
@@ -37,9 +37,7 @@ const env = {
   PYTHONHOME: dirname(stale), PYTHONPATH: dirname(stale),
   PATH: join(process.env.SystemRoot, 'System32'),
 }
-execFileSync(python, ['-I', '-B', '-c',
-  'import sys, sqlite3, ssl, yaml, uvicorn, cv2, numpy, fitz, PIL.Image; print(sys.version); assert sys.version_info[:2] == (3, 12)'],
-{ env, cwd: root, stdio: 'inherit' })
+const pdf = await prepareDesktopOcrPdf({ python, env, cwd: root })
 console.log('NSIS install and bundled native imports OK')
 const app = spawn(join(install, pkg.productName + '.exe'), [`--user-data-dir=${profile}`], {
   cwd: root, env, stdio: 'inherit',
@@ -57,7 +55,7 @@ try {
     assert.deepEqual(Buffer.from(await result.arrayBuffer()),
       readFileSync(join(resources, 'front-dist', route, 'index.html')))
   }
-  await checkDesktopOcr({ url, python, profile, env })
+  await checkDesktopOcr({ url, pdf, profile })
   assert.match(readFileSync(log, 'utf8'), /bundled Python 3\.12/)
   assert.equal(readFileSync(marker, 'utf8'), 'preserve')
   assert.equal(readFileSync(stale, 'utf8'), 'preserve')
