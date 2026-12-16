@@ -4,6 +4,11 @@ import { h, reactive } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
 import { requestStudyLogin, useFrameSeekBridge, type QuizSettings } from './frameSeekBridge'
 import * as db from './services/db/indexedDb'
+import * as ai from './services/importers/aiImporter'
+import { serializeStudyBankArchive } from './services/db/bankArchive'
+import { gradeQuiz } from './services/grading/grader'
+import * as judge from './services/judge/codeReview'
+import { requestLanguageReview } from './services/judge/languageReview'
 import * as identity from './services/studyIdentity'
 import { useReviewStore } from './stores/review'
 import type { ImportedText, ParsedQuestion, QuestionVisual, StudySet } from './types'
@@ -475,4 +480,92 @@ it('opens a clearly keyed Word bank without a model classifier on desktop', asyn
   expect(sent).toHaveBeenCalledWith(expect.objectContaining({
     type: 'bank-status', banks: [{ setId: 'set_video_demo', status: 'complete', count: 1 }],
   }), window.location.origin)
+})
+
+it('keeps scoped note references through grading without copying the selected file or sending IDs to AI', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
+  vi.spyOn(identity, 'publicStudyMode').mockReturnValue(true)
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { send, store, result } = await setupBridge()
+  const noteSource = { rootId: 'private-root', documentId: 'private-note', revision: 'private-revision', ranges: [[12, 16], [40, 44]] }
+  const rows = [
+    { ...original, id: 'new-1', noteSource: savedNote, sourceVideoId: 'fake' },
+    { ...original, id: 'new-2', stem: '另一个问题', figureAssetIds: [] },
+  ]
+  const request = vi.spyOn(ai, 'aiRequest').mockResolvedValue({ questions: rows })
+  const saved = vi.spyOn(db, 'saveImportedStudySet').mockResolvedValue()
+  vi.mocked(store.loadStudySet).mockImplementation(async set => { store.currentSet = set })
+  const text = '缓存命中\n\n页面置换'
+  const file = new File([text], '复习.md', { type: 'text/plain' })
+  send({ type: 'public-import', requestId: 'from-note', study_scope: 'account-A', mode: 'material',
+    useAi: true, instruction: '两道题', file, noteSource: { ...noteSource, path: '/secret/private.md', text } })
+  const receipt = await result('from-note')
+  expect(receipt).toMatchObject({ ok: true, count: 2 })
+  expect(JSON.stringify(receipt)).not.toMatch(/private-|缓存命中|noteSource/)
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(request.mock.calls[0][0]).toBe('/organize')
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({ mode: 'material', text, instruction: '两道题' })
+  const bank = saved.mock.calls[0][0]
+  expect(bank.questions).toHaveLength(2)
+  for (const question of bank.questions) {
+    expect(question.noteSource).toEqual({ ...noteSource, studyScope: 'account-A' })
+    expect(question.sourceVideoId).toBeUndefined()
+  }
+  vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+  store.startQuiz()
+  const quiz = store.quizQuestions
+  expect(quiz.map(row => row.id)).toEqual(['new-2']) // The other row references a missing figure.
+  const [wrong] = gradeQuiz(quiz, [{ questionId: 'new-2', value: '先进先出' }])
+  expect(wrong.status).toBe('wrong')
+  expect(wrong.question.noteSource).toEqual({ ...noteSource, studyScope: 'account-A' })
+  const review = vi.spyOn(judge, 'judgeRequest').mockResolvedValue({
+    score: 0, summary: '换页策略有误', referenceAnswer: original.answer, issues: [], model: 'mock',
+  })
+  await requestLanguageReview(wrong, undefined, undefined, { force: true })
+  expect(review.mock.calls[0][0]).toBe('/api/language/review')
+  expect(review.mock.calls[0][1]?.body).not.toMatch(/noteSource|private-|缓存命中|account-A/)
+  expect(saved.mock.calls[0][1]).toEqual([])
+  expect(bank.sourceAssetId).toBeUndefined()
+  expect(await serializeStudyBankArchive(bank)).not.toMatch(/noteSource|account-A|private-|secret\/private/)
+})
+
+it('rejects invalid hosted bindings and never accepts one as a regular file or a guest request', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
+  const signedIn = vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { send, result, store } = await setupBridge()
+  const imports = vi.spyOn(store, 'importFiles')
+  const file = new File(['notes'], '复习.md')
+  const msg = { type: 'public-import', study_scope: 'account-A', mode: 'material', file, noteSource: savedNote }
+  const invalid = [
+    { noteSource: { ...savedNote, ranges: [] } }, { noteSource: { ...savedNote, ranges: [[4, 2]] } },
+    { noteSource: { ...savedNote, rootId: '../foo' } }, { noteSource: { ...savedNote, studyScope: 'account-B' } },
+    { file: new File(['{}'], 'other.json') }, { mode: 'questions' },
+  ]
+  for (const [i, change] of invalid.entries()) {
+    send({ ...msg, ...change, requestId: String(i) })
+    expect(await result(String(i))).toMatchObject({ ok: false })
+  }
+  signedIn.mockReturnValue(false)
+  send({ ...msg, requestId: 'guest' })
+  expect(await result('guest')).toMatchObject({ ok: false })
+  expect(imports).not.toHaveBeenCalled()
+})
+
+it('does not persist a generation result or respond after the hosted account changes', async () => {
+  const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
+  vi.spyOn(identity, 'publicStudyMode').mockReturnValue(true)
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { store, send, sent, persist } = await setupBridge()
+  const request = vi.spyOn(ai, 'aiRequest').mockImplementation(async () => {
+    scope.mockReturnValue('account-B')
+    return { questions: [original] }
+  })
+  send({ type: 'public-import', study_scope: 'account-A', requestId: 'expired', mode: 'material',
+    noteSource: savedNote, file: new File(['lecture notes'], '选段.md') })
+  await vi.waitFor(() => expect(request).toHaveBeenCalled())
+  await vi.waitFor(() => expect(store.importBatch[0].status).toBe('failed'))
+  expect(persist).not.toHaveBeenCalled()
+  expect(sent.mock.calls.some(([data]) => data.requestId === 'expired')).toBe(false)
+  await store.retryFailedImports()
+  expect(request).toHaveBeenCalledTimes(1)
 })

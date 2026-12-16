@@ -11,7 +11,7 @@ const destinations = [
   { id: 'chat', label: '对话', glyph: 'twirl',
     subtitle: '进入视频分析与对话工作区', keywords: 'chat conversation 对话 视频' },
   { id: 'library', label: '笔记', glyph: 'lily',
-    subtitle: '浏览和编辑本地文件夹中的笔记', keywords: 'library notes 文件夹 Markdown' },
+    subtitle: '浏览、搜索和编辑文件夹中的笔记', keywords: 'library notes 文件夹 Markdown' },
   { id: 'knowledge', label: STUDY_LABELS.knowledge, shortLabel: '知识库', glyph: 'clover',
     subtitle: '浏览笔记与知识卡片', keywords: 'knowledge notes 知识库 笔记' },
   { id: 'practice', label: STUDY_LABELS.practice, shortLabel: '练习', glyph: 'burst',

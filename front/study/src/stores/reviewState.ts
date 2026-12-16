@@ -17,6 +17,7 @@ import type {
   CodeSubmission,
   LanguageReview,
   OcrPage,
+  ParsedQuestion,
   QuestionReviewStat,
   QuizConfig,
   QuizQuestion,
@@ -33,6 +34,7 @@ export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'inte
 
 export type FileBatchSettings = {
   instruction?: string
+  noteSource?: ParsedQuestion['noteSource']
   mode: ImportMode
   useAi: boolean
   textOcr: boolean

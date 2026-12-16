@@ -7,9 +7,18 @@ import time
 import httpx
 
 parser = argparse.ArgumentParser()
-parser.add_argument("video", type=Path)
+parser.add_argument("video", type=Path, nargs="?")
+parser.add_argument("--notes", action="store_true", help="Run isolated, local two-account note checks without a video")
 parser.add_argument("--base", default="http://127.0.0.1:17080")
 args = parser.parse_args()
+if args.notes:
+    if args.video:
+        parser.error("--notes runs separately from video processing")
+    from notes_smoke import verify
+    verify()
+    raise SystemExit(0)
+if not args.video:
+    parser.error("supply a video or use --notes")
 with httpx.Client(base_url=args.base, timeout=30) as client:
     health = client.get("/api/health")
     health.raise_for_status()

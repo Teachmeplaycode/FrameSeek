@@ -141,3 +141,15 @@ rapidocr-onnxruntime 声明依赖非 headless 的 `opencv-python`：它需要 li
 - 重启后执行 `smoke.py`，任务 `aa3145d5168d`：页面、健康接口、未知 API 的 404、上传、48/48 帧、JPEG 数据、OCR、SSE 事件及会话列表检查全部通过。OCR 字幕覆盖 0–9 秒，内容为 `GONGJING TEST 123`。云端日志：`/root/workspace/gongjing-smoke-result.log`。
 
 ModelScope 来源：[faster-whisper-small](https://modelscope.cn/models/pengzhendong/faster-whisper-small)。在此部署中仅使用转换后的权重及分词文件。
+
+## 托管笔记自检
+
+在**含本次代码的源码包**里，用安装了项目依赖的 Python 3.12 从项目根目录执行以下命令。旧版 WebUI 卡片需先更新代码，不能据此前的上传验证推断新版笔记可用。
+
+```bash
+backend/.venv/bin/python deploy/huawei/smoke.py --notes
+```
+
+命令在回环地址启动临时实例，用两个临时账号分别创建同名笔记，验证匿名访问限制、跨账号拒绝、过期保存与删除、历史回看、附件隔离。重启进程后重新登录并核对正文和附件字节。成功时打印三行 PASS。临时目录随后清理。该命令不读取现有服务的会话，不连接外部模型或对象存储，也不修改正在运行的服务。它只验证当前环境的后端，不能证明重建云环境后挂载卷仍保留。
+
+实际 WebUI 要提供网页笔记，需要独立的应用账号和持久化的数据目录。部署前确认平台访问控制、注册策略与容量，使用独立的 `GONGJING_DATA_DIR`，以 `PUBLIC_DEMO=1` 启动账号模式。登录正式账号后才会出现笔记入口。保留原单用户卡片的默认运行方式，不要在共用旧数据目录上直接切换模式。管理员需另行安排备份和恢复演练。

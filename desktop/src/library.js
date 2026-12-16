@@ -7,7 +7,10 @@ const { constants } = require('node:fs')
 const path = require('node:path')
 const { randomUUID, createHash } = require('node:crypto')
 
+const { assetSignature } = require('./library-assets')
+
 const MAX_TEXT = 4 * 1024 * 1024
+const MAX_ASSET = 16 * 1024 * 1024
 const names = new Intl.Collator('zh-CN', { numeric: true })
 const TEXT = /\.(?:md|mdx|markdown|txt|rst|org|csv|tsv|json|jsonc|yaml|yml|toml|xml|svg|canvas|tex|py|js|mjs|cjs|ts|jsx|tsx|vue|html?|css|scss|java|kt|go|rs|rb|c|h|cpp|hpp|cc|cs|swift|sql|sh|r)$/i
 
@@ -74,10 +77,16 @@ function revision(id, bytes) {
   return createHash('sha256').update(id).update(bytes).digest('hex')
 }
 
-async function snapshot(root, relative) {
+async function snapshot(root, relative, asset = false) {
   const { file, stat } = await locate(root, relative)
-  check(stat.isFile() && TEXT.test(relative), 'FORMAT 仅支持编辑文本文件')
-  check(stat.size <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
+  const signature = asset && assetSignature(relative)
+  if (asset) {
+    check(stat.isFile() && signature, 'FORMAT 不支持预览此附件')
+    check(stat.size <= MAX_ASSET, 'TOO_LARGE 附件超过 16 MiB')
+  } else {
+    check(stat.isFile() && TEXT.test(relative), 'FORMAT 仅支持编辑文本文件')
+    check(stat.size <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
+  }
   const flags = constants.O_RDONLY | (constants.O_NOFOLLOW || 0) | (constants.O_NONBLOCK || 0)
   const handle = await fs.open(file, flags)
   const conflict = 'CONFLICT 文件已变更，请刷新'
@@ -92,12 +101,13 @@ async function snapshot(root, relative) {
       offset += bytesRead
     }
     const after = await handle.stat({ bigint: true })
-    check(after.size === actual.size && after.mtimeNs === actual.mtimeNs, conflict)
+    // A file or any ancestor could have been replaced during a long read.
+    const current = await locate(root, relative)
+    check(sameOpenFile(stat, after) && identity(stat) === identity(current.stat)
+      && sameOpenFile(current.stat, after), conflict)
     if (stat.dev !== actual.dev) {
-      // Revalidate the entire authorized path and compare full identities
-      // within each API, including a second handle while the first is open.
-      const current = await locate(root, relative)
-      check(identity(stat) === identity(current.stat) && sameOpenFile(current.stat, after), conflict)
+      // Compare full identities within each Windows API, including a
+      // second handle while the first is open.
       const second = await fs.open(current.file, flags)
       try {
         const verified = await second.stat({ bigint: true })
@@ -106,6 +116,11 @@ async function snapshot(root, relative) {
         await second.close()
       }
     }
+    if (asset) {
+      const [mime, matches] = signature
+      check(matches(bytes, bytes.toString('latin1', 0, 256)), 'FORMAT 附件格式有误或不支持安全预览')
+      return { mime, base64: bytes.toString('base64') }
+    }
     check(!bytes.includes(0), 'FORMAT 文件不是可编辑文本')
     return { file, stat, bytes, key: identity(stat) }
   } finally {
@@ -113,14 +128,72 @@ async function snapshot(root, relative) {
   }
 }
 
-function describe(root, relative, bytes, documentId) {
-  let text
+function decodeText(bytes) {
   try {
-    text = new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
   } catch {
     throw new LibraryError('FORMAT 文件不是 UTF-8 文本')
   }
-  return { rootId: root.id, path: relative, documentId, text, revision: revision(documentId, bytes) }
+}
+
+function describe(root, relative, bytes, documentId) {
+  return { rootId: root.id, path: relative, documentId, text: decodeText(bytes), revision: revision(documentId, bytes) }
+}
+
+function excerpt(text, offset, term) {
+  if (offset < 0) return text.slice(0, 140).trim()
+  let end = offset + term.length
+  // Keep the heading and optional label together when searching for a backlink.
+  if (term.startsWith('[[')) {
+    const close = text.slice(offset, offset + 1024).indexOf(']]')
+    if (close >= 0) end = Math.max(end, offset + close + 2)
+  }
+  return text.slice(Math.max(0, offset - 48), end + 88).trim()
+}
+
+// A local, on-demand scan. Do not register every file as an opened document
+// or persist a copy of text in the desktop configuration. Bound the walk even
+// when the user selected a repository or mounted a large filesystem.
+async function searchRoots(roots, term) {
+  const results = []
+  const directories = roots.map(root => ({ root, relative: '' }))
+  let entries = 0, documents = 0, bytesLeft = 64 * 1024 * 1024
+  for (const { root, relative } of directories) {
+    try {
+      const { file, stat } = await locate(root, relative, { allowRoot: true })
+      if (!stat.isDirectory()) continue
+      const directory = await fs.opendir(file)
+      for await (const item of directory) {
+        if (++entries > 10000) return results
+        if (!validSegment(item.name)) continue
+        const name = path.posix.join(relative, item.name)
+        if (item.isDirectory()) {
+          directories.push({ root, relative: name })
+          continue
+        }
+        if (!item.isFile() || !TEXT.test(item.name)) continue
+        if (++documents > 2000 || bytesLeft <= 0) return results
+        try {
+          const { key, bytes } = await snapshot(root, name)
+          bytesLeft -= bytes.length
+          const text = decodeText(bytes)
+          const offset = text.toLowerCase().indexOf(term)
+          if (offset === -1 && !name.toLowerCase().includes(term)) continue
+          const documentId = root.documents[key]
+          results.push({ rootId: root.id, rootName: path.basename(root.directory) || '磁盘根目录',
+            path: name, ...(documentId ? { documentId } : {}), excerpt: excerpt(text, offset, term) })
+          if (results.length === 100) return results
+        } catch (error) {
+          // A malformed, oversized or concurrently moved document is not a hit.
+          if (!(error instanceof LibraryError) && !error.code) throw error
+        }
+      }
+    } catch (error) {
+      // Keep other grants searchable even when a drive has been disconnected.
+      if (!(error instanceof LibraryError) && !error.code) throw error
+    }
+  }
+  return results
 }
 
 // Save to a sibling so a failed write leaves the original intact. Run the
@@ -196,6 +269,16 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       return entries.filter(e => validSegment(e.name) && (e.isDirectory() || e.isFile()))
         .map(e => entry(path.posix.join(relative, e.name), e.isDirectory()))
         .sort((a, b) => a.kind.localeCompare(b.kind) || names.compare(a.name, b.name))
+    },
+
+    async readAsset(id, relative) {
+      return snapshot(rootFor(id), relative, true)
+    },
+
+    async search(query) {
+      check(typeof query === 'string' && query.length <= 256, 'INVALID_QUERY 搜索词不能超过 256 个字符')
+      const term = query.trim().toLowerCase()
+      return term ? searchRoots(roots(), term) : []
     },
 
     async read(id, relative) {

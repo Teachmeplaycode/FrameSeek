@@ -1,20 +1,28 @@
 <script setup lang="ts">
 import { NotebookText } from 'lucide-vue-next'
-import { getStudyScope } from '../services/studyIdentity'
+import { getStudyScope, publicStudySignedIn } from '../services/studyIdentity'
 import type { ParsedQuestion } from '../types'
 
 const props = defineProps<{ source?: ParsedQuestion['noteSource'] }>()
-const embedded = window.parent !== window && getStudyScope() === ''
+const initialScope = getStudyScope()
+
+function canOpen() {
+  if (window.parent === window || initialScope === undefined || getStudyScope() !== initialScope) return false
+  if (!initialScope) return props.source?.studyScope === undefined
+  return publicStudySignedIn() && props.source?.studyScope === initialScope
+}
 
 function open(index: number) {
-  if (!props.source || !embedded || getStudyScope() !== '') return
+  if (!props.source || !canOpen()) return
   const { rootId, documentId, revision, ranges } = props.source
   // Vue proxies cannot be structured-cloned. Only pass source identifiers.
   if (!Array.isArray(ranges) || !Array.isArray(ranges[index])) return
   const [start, end] = ranges[index]
   if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) return
   const noteRef = { rootId, documentId, revision, ranges: [[start, end]] }
-  window.parent.postMessage({ channel: 'frameseek-study', type: 'open-note', noteRef }, window.location.origin)
+  window.parent.postMessage({
+    channel: 'frameseek-study', type: 'open-note', noteRef, ...(initialScope && { study_scope: initialScope }),
+  }, window.location.origin)
 }
 
 function choose(event: Event) {
@@ -26,7 +34,7 @@ function choose(event: Event) {
 </script>
 
 <template>
-  <template v-if="embedded && source && Array.isArray(source.ranges)">
+  <template v-if="canOpen() && source && Array.isArray(source.ranges)">
     <button v-if="source.ranges.length === 1" class="btn-outline btn-sm" type="button" @click="open(0)">
       <NotebookText :size="14" /> 回到笔记
     </button>

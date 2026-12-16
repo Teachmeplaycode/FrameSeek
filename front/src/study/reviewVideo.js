@@ -32,6 +32,14 @@ const platformUrls = {
 const literal = text => typeof text === 'string'
   ? text.slice(0, 240).replace(/[\x00-\x1f\x7f\u2028\u2029\u202a-\u202e\u2066-\u2069]/g, ' ').replace(/`/g, 'ˋ').trim() : ''
 
+// Keep the cited moment stable while the player runs, including its one-second lead-in.
+export function playbackCitation(id, seconds, title) {
+  if (!jobId(id) || !time(seconds)) return null
+  const ms = Math.round(seconds * 1000)
+  return '> 视频 · `' + (literal(title) || '原片') + '`\n> [回看 ' + fmtClock(ms / 1000)
+    + '](frameseek://video/' + id + '?ms=' + ms + ')'
+}
+
 export function videoCitation(video) {
   const title = literal(video?.title)
   const clip = localMoment(video)

@@ -186,6 +186,8 @@ test('IPC limits access to the exact app frame, confirms trash, and hides OS pat
   for (const url of [backend + '1/', backend + '/api/private', backend + '.bad/', 'file:///tmp/index.html']) {
     mainFrame.url = url
     await assert.rejects(invoke('pickRoots'), /FORBIDDEN/)
+    await assert.rejects(invoke('search', 'private'), /FORBIDDEN/)
+    await assert.rejects(invoke('readAsset', 'root', 'private.jpg'), /FORBIDDEN/)
   }
   mainFrame.url = backend + '/'
   await assert.rejects(handlers['desktop:library:listRoots']({ sender: webContents, senderFrame: { ...mainFrame } }), /FORBIDDEN/)
@@ -197,6 +199,9 @@ test('IPC limits access to the exact app frame, confirms trash, and hides OS pat
   const draft = await api.read(id, 'draft.md')
   await api.save(id, 'draft.md', 'edited', draft.revision)
   assert.equal((await api.read(id, 'draft.md')).text, 'edited')
+  assert.equal((await api.search('EDITED'))[0].documentId, draft.documentId)
+  await fs.writeFile(path.join(one, '示例.svg'), '<svg/>')
+  assert.equal((await api.readAsset(id, '示例.svg')).mime, 'image/svg+xml')
   await invoke('reveal', id, 'draft.md')
   assert.equal(revealed, await fs.realpath(path.join(one, 'draft.md')))
   assert.equal(await invoke('trash', id, 'draft.md'), false)
@@ -250,4 +255,138 @@ test('a citation survives parent moves and restarts, but never opens a replaceme
   await fs.rename(path.join(one, next.path), path.join(one, 'moved.md'))
   await fs.writeFile(path.join(one, next.path), '不同的文件')
   await assert.rejects(restarted.readById(id, ref.documentId), /MISSING/)
+})
+
+test('media reads stay under the requested root and only return matching media bytes', async t => {
+  const { one, two, library, id, other } = await fixture(t)
+  const svg = '<?xml version="1.0"?>\n<!--图示--><svg xmlns="http://www.w3.org/2000/svg"><rect width="8" height="8"/></svg>'
+  const fixtures = [
+    ['插图.SVG', 'image/svg+xml', svg],
+    ['照片.jpg', 'image/jpeg', Buffer.from('ffd8ffe000', 'hex')],
+    ['示意图.png', 'image/png', Buffer.from('89504e470d0a1a0a0000000d49484452', 'hex')],
+    ['动画.gif', 'image/gif', 'GIF89a\x04\x00\x04\x00'],
+    ['插图.webp', 'image/webp', 'RIFF\x10\x00\x00\x00WEBPVP8 '],
+    ['讲解.mp4', 'video/mp4', '\x00\x00\x00\x18ftypmp42\x00\x00\x00\x00isommp42'],
+    ['片段.webm', 'video/webm', Buffer.from('1a45dfa3874282847765626d', 'hex')],
+    ['语音.mp3', 'audio/mpeg', 'ID3\x04\x00\x00\x00\x00\x00\x00'],
+    ['录音.wav', 'audio/wav', 'RIFF\x24\x00\x00\x00WAVEfmt '],
+    ['口述.ogg', 'audio/ogg', 'OggS\x00\x02'],
+  ]
+  await fs.mkdir(path.join(one, '素材'))
+  for (const [name, mime, bytes] of fixtures) {
+    const relative = '素材/' + name
+    await fs.writeFile(path.join(one, relative), bytes)
+    assert.deepEqual(await library.readAsset(id, relative), { mime, base64: Buffer.from(bytes).toString('base64') })
+    await assert.rejects(library.readAsset(other, relative), /MISSING/)
+  }
+  await fs.writeFile(path.join(two, '图.svg'), '<svg/>')
+  await library.forgetRoot(other)
+  await assert.rejects(library.readAsset(other, '图.svg'), /UNKNOWN_ROOT/)
+  for (const bad of ['../图.svg', '/图.svg', 'd:\\图.svg', 'file:///图.svg', '.cache/图.svg', '素材/.图.svg']) {
+    await assert.rejects(library.readAsset(id, bad), /INVALID_PATH/)
+  }
+  await fs.link(path.join(two, '图.svg'), path.join(one, '引用.svg'))
+  await fs.symlink(two, path.join(one, '链接'), process.platform === 'win32' ? 'junction' : 'dir')
+  await assert.rejects(library.readAsset(id, '引用.svg'), /UNSAFE/)
+  await assert.rejects(library.readAsset(id, '链接/图.svg'), /UNSAFE/)
+  await fs.rename(one, one + '-away')
+  await fs.mkdir(one)
+  await fs.writeFile(path.join(one, '替换.svg'), svg)
+  await assert.rejects(library.readAsset(id, '替换.svg'), /OFFLINE/)
+})
+
+test('asset reads reject unsupported, mislabeled, oversized and active content', async t => {
+  const { library, one, id } = await fixture(t)
+  for (const [name, bytes] of [
+    ['画布.html', '<svg/>'], ['脚本.js', 'alert(1)'], ['错名.png', '<svg/>'],
+    ['文字.svg', '<html><svg/></html>'], ['视频.mp4', '1234ftypnope'],
+    ['脚本.svg', '<svg><script>alert(1)</script></svg>'],
+    ['事件.svg', '<svg onload="alert(1)"/>'],
+    ['外链.svg', '<svg><image href="https://example.invalid/a.png"/></svg>'],
+    ['嵌入.svg', '<svg><foreignObject/></svg>'],
+    ['样式.svg', '<svg><style>@import "https://example.invalid/s.css";</style></svg>'],
+    ['无效.svg', Buffer.from([0xff])],
+  ]) {
+    await fs.writeFile(path.join(one, name), bytes)
+    await assert.rejects(library.readAsset(id, name), /FORMAT|UNSAFE/)
+  }
+  await fs.truncate(path.join(one, '视频.mp4'), 16 * 1024 * 1024 + 1)
+  await assert.rejects(library.readAsset(id, '视频.mp4'), /TOO_LARGE/)
+  // Source editing remains available even when the file is not safe to display.
+  assert.match((await library.read(id, '脚本.svg')).text, /script/)
+})
+
+test('search matches paths, literal tags and long wiki links across registered roots without registering files', async t => {
+  const { library, one, two, options, id, other, base } = await fixture(t)
+  const ref = '[[笔记#LRU|' + '缓存算法'.repeat(60) + ']]'
+  await fs.mkdir(path.join(one, '章节'))
+  await fs.writeFile(path.join(one, '章节', '学习.md'), '前文'.repeat(200) + ref + '\n#操作系统')
+  await fs.writeFile(path.join(two, '学习.md'), '另一个 [[笔记]] 使用 LRU')
+  await fs.writeFile(path.join(one, '程序.py'), 'print("lru")')
+  const opened = await library.read(other, '学习.md')
+  const state = options.readRoots()
+  assert.deepEqual(await library.search('   '), [])
+  for (const query of [null, {}, 'a'.repeat(257)]) await assert.rejects(library.search(query), /INVALID_QUERY/)
+  const results = await library.search('  [[笔记 ')
+  assert.equal(results.length, 2)
+  const local = results.find(r => r.rootId === id)
+  assert.equal(local.rootName, '课程')
+  assert.equal(local.path, '章节/学习.md')
+  assert.ok(local.excerpt.includes(ref))
+  assert.ok(local.excerpt.length < 500)
+  assert.equal(results.find(r => r.rootId === other).documentId, opened.documentId)
+  assert.equal(JSON.stringify(results).includes(base), false)
+  assert.deepEqual((await library.search('#操作系统')).map(r => r.rootId), [id])
+  assert.deepEqual((await library.search('章节/学习')).map(r => r.path), ['章节/学习.md'])
+  assert.equal((await library.search('lru')).length, 3)
+  assert.deepEqual(await library.search('.*'), [])
+  assert.deepEqual(options.readRoots(), state)
+  await library.forgetRoot(other)
+  assert.deepEqual((await library.search('[[笔记')).map(r => r.rootId), [id])
+  await fs.writeFile(path.join(one, '章节', '学习.md'), '#更新')
+  assert.deepEqual(await library.search('[[笔记'), [])
+  assert.equal((await library.search('#更新')).length, 1)
+})
+
+test('search skips hidden, unlinked, invalid text, offline and oversized files and caps results', async t => {
+  const { library, one, two, base, other } = await fixture(t)
+  await fs.writeFile(path.join(base, 'private.md'), '敏感')
+  await fs.link(path.join(base, 'private.md'), path.join(one, 'hard.md'))
+  await fs.symlink(base, path.join(one, '回环'), process.platform === 'win32' ? 'junction' : 'dir')
+  await fs.mkdir(path.join(one, '.private'))
+  await fs.writeFile(path.join(one, '.private', 'secret.md'), '敏感')
+  await fs.writeFile(path.join(one, '.hidden.md'), '敏感')
+  await fs.writeFile(path.join(one, 'large.md'), '敏感')
+  await fs.truncate(path.join(one, 'large.md'), 5 * 1024 * 1024)
+  await fs.writeFile(path.join(one, 'binary.md'), '敏感\0')
+  await fs.writeFile(path.join(one, 'invalid.md'), Buffer.concat([Buffer.from('敏感'), Buffer.from([0xff])]))
+  await fs.writeFile(path.join(one, 'img.png'), '敏感')
+  await fs.writeFile(path.join(two, 'exposed.md'), '唯一可见')
+  assert.deepEqual(await library.search('敏感'), [])
+  await fs.rename(one, one + '-gone')
+  await fs.mkdir(one)
+  await fs.writeFile(path.join(one, 'exposed.md'), '唯一可见')
+  assert.deepEqual((await library.search('唯一可见')).map(r => r.rootId), [other])
+  await Promise.all(Array.from({ length: 101 }, (_, i) => fs.writeFile(path.join(two, i + '.md'), '#作业')))
+  assert.equal((await library.search('#作业')).length, 100)
+})
+
+test('media reads reject a replaced file while the original file is open', async t => {
+  const { one, library, id } = await fixture(t)
+  const folder = path.join(one, '素材')
+  await fs.mkdir(folder)
+  await fs.writeFile(path.join(folder, '图.svg'), '<svg/>')
+  const open = fs.open
+  t.mock.method(fs, 'open', async (...args) => {
+    const handle = await open(...args)
+    const read = handle.read.bind(handle)
+    handle.read = async (...values) => {
+      const chunk = await read(...values)
+      await fs.rename(path.join(folder, '图.svg'), path.join(one, '原件.svg'))
+      await fs.writeFile(path.join(folder, '图.svg'), '<svg/>')
+      return chunk
+    }
+    return handle
+  })
+  await assert.rejects(library.readAsset(id, '素材/图.svg'), /CONFLICT/)
 })

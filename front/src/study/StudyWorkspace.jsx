@@ -10,7 +10,7 @@ import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { loadSampling } from '../stages/ImportPanel'
 import { loadStudyPrefs, saveStudyPrefs, subscribeStudyModelsUpdated, subscribeStudyPrefs } from '../lib/studyPrefs'
 import { requestedCount, runStudyAgent } from './studyAgent'
-import { bindNoteSources, noteMaterial } from '../library/sources.mjs'
+import { bindNoteSources, noteMaterial, sourceRef } from '../library/sources.mjs'
 import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from './studyVideo'
 import { bindVideoSources, localMoment, variantMaterial, videoCitation } from './reviewVideo'
 import ReviewVideoDialog from './ReviewVideoDialog'
@@ -132,6 +132,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const iframe = useRef(null)
   const upload = useRef(null)
   const uploadMode = useRef(null)
+  const noteAttachment = useRef(null)
   const input = useRef(null)
   const latest = useRef(null)
   const request = useRef(null)
@@ -173,8 +174,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const busy = Boolean(progress)
   const links = useMemo(() => extractLinks(draft), [draft])
   const instruction = withoutLinks(draft).trim()
+  const hostedNote = publicDemo && file && noteAttachment.current?.attachment === file ? noteAttachment.current : null
   const generate = publicDemo && (file
-    ? webImportMode === 'material' || (!webImportMode && requestsDocumentQuiz(instruction))
+    ? Boolean(hostedNote) || webImportMode === 'material' || (!webImportMode && requestsDocumentQuiz(instruction))
     : Boolean(instruction))
   const videoFile = isVideoFile(file)
   const watchVideo = Boolean(links.length || videoFile) && (!file || videoFile)
@@ -289,6 +291,21 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         if (message.type === 'public-repair-note' && signedIn && typeof message.setId === 'string' && typeof message.note === 'string') {
           setTurns(items => items.map(turn => turn.result?.id === message.setId ? { ...turn, summary: message.note } : turn))
+        }
+        if (message.type === 'open-note') {
+          const { frameVisible, onOpenNote } = latest.current
+          if (!signedIn || !studyScope || !frameVisible || !onOpenNote) return
+          const ref = message.noteRef
+          const ranges = ref?.ranges
+          if (!Array.isArray(ranges) || ranges.length !== 1 || !Array.isArray(ranges[0]) || ranges[0].length !== 2) return
+          const [start, end] = ranges[0]
+          if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end) return
+          let source
+          try { source = sourceRef(ref) } catch { return }
+          post({ type: 'exit-quiz-focus' })
+          setQuizExpanded(false)
+          onOpenNote({ ...source, ranges: [[start, end]] })
+          return
         }
         // The scoped web importer returns only a receipt. Keep raw materials,
         // model configuration and desktop agent commands inside their boundary.
@@ -478,19 +495,20 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }, [publicDemo, ready, settingsVersion, post])
 
   const consumedTargetNonce = useRef(null)
-  const noteAttachment = useRef(null)
 
-  // The local editor passes an in-memory selection. Never upload on navigation,
+  // The editor passes an in-memory selection. Never upload on navigation,
   // combine it with a prior bank, or re-send a previous note after a tab switch.
   useEffect(() => {
-    if (publicDemo || view !== 'practice' || !studyTarget?.note || busy || unsaved ||
+    if (view !== 'practice' || !studyTarget?.note || busy || unsaved ||
         studyTarget.nonce === consumedTargetNonce.current) return
+    if (publicDemo && (!signedIn || !onOpenNote || !studyScope || studyTarget.studyScope !== studyScope)) return
     consumedTargetNonce.current = studyTarget.nonce
     if ((file || draft.trim()) && !window.confirm('用这份笔记替换当前待发送的资料和练习要求？')) return
-    const { name, text, source } = studyTarget.note
+    const { name, text, source, scope } = studyTarget.note
     const filename = /\.(md|markdown|txt)$/i.test(name) ? name : name + '.txt'
     const attachment = new File([text], filename, { type: 'text/plain' })
-    noteAttachment.current = { attachment, source, text }
+    noteAttachment.current = { attachment, source, text, studyScope, scope }
+    if (publicDemo) setWebImportMode('material')
     setPracticeFrameOpen(false)
     setContext(EMPTY_CONTEXT)
     setSourceIds([])
@@ -499,7 +517,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     setFile(attachment)
     setDraft('仅根据这份笔记出题，并给出解析。')
     setError('')
-  }, [publicDemo, view, studyTarget, busy, unsaved, draft, file])
+  }, [publicDemo, view, studyTarget, busy, unsaved, draft, file, signedIn, studyScope, onOpenNote])
 
   useEffect(() => {
     if (ready && active) {
@@ -538,6 +556,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       setError('单份资料最多 25 MB。')
       return
     }
+    noteAttachment.current = null
     setWebImportMode(mode)
     setFile(incoming)
     setError('')
@@ -602,18 +621,27 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       onSignIn(input.current)
       return
     }
+    if (hostedNote && (!studyScope || hostedNote.studyScope !== studyScope || !onOpenNote)) {
+      setError('笔记所属账号已变化，请重新打开笔记。')
+      return
+    }
     const id = crypto.randomUUID()
     const mode = generate ? 'material' : 'questions'
     const useAi = generate || webImportAi
     void execute(async (signal) => {
       setTurns(items => [...items, { id, message: message || (generate ? '根据资料出题' : '整理原题'), label: file?.name }])
       setProgress(generate ? '正在根据资料出题' : '正在读取和检查原题')
+      // Only the scoped frame receives this binding. The public AI call uses
+      // the same text-only request as a regular handout.
+      const source = hostedNote?.source
       const saved = await callFrame('public-import', {
+        ...(source ? { noteSource: { ...sourceRef(source), ranges: source.ranges } } : {}),
         mode, useAi, file: file || new File([message], '练习主题.txt', { type: 'text/plain' }),
         ...(generate && message ? { instruction: message } : {}),
       }, signal, 180_000)
       const result = { id: saved.setId, title: saved.title, count: saved.count, imported: !generate, warnings: saved.warnings }
       setTurns(items => items.map(turn => turn.id === id ? { ...turn, result, summary: saved.repairNote } : turn))
+      noteAttachment.current = null
       setFile(null)
       setDraft('')
       setWebImportMode(null)
@@ -794,6 +822,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }
 
   const newChat = () => {
+    noteAttachment.current = null
     setDraft('')
     setFile(null)
     setWebImportMode(null)
@@ -957,7 +986,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               onChange={(event) => { addFile(event.target.files?.[0], uploadMode.current); event.target.value = '' }} />
             {file && !busy ? (
               <div className="study-chat__attachment"><IconBook size={15} /><span title={file.name}>{file.name}</span>
-                <button type="button" disabled={busy} aria-label="移除资料" onClick={() => setFile(null)}><IconClose size={14} /></button>
+                {noteAttachment.current?.attachment === file && noteAttachment.current.scope &&
+                  <small>{noteAttachment.current.scope} · {Array.from(noteAttachment.current.text).length} 字</small>}
+                <button type="button" disabled={busy} aria-label="移除资料" onClick={() => { noteAttachment.current = null; setFile(null); setWebImportMode(null) }}><IconClose size={14} /></button>
               </div>
             ) : null}
             {!busy && (selectedTitle || (!file && contextTitle)) ? (
@@ -982,7 +1013,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 <>
                   {file && signedIn ? (
                     <select className="study-chat__tool" aria-label="文件用途" value={generate ? 'material' : 'questions'}
-                      disabled={busy} onChange={event => setWebImportMode(event.target.value)}>
+                      disabled={busy || Boolean(hostedNote)} onChange={event => setWebImportMode(event.target.value)}>
                       <option value="questions">保留原题</option>
                       <option value="material">资料出题</option>
                     </select>
