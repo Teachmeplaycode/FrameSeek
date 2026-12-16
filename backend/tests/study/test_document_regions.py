@@ -276,3 +276,61 @@ def test_model_text_path_uses_local_figure_roles_and_review_state(tmp_path):
         assert q["answerNeedsReview"]
         assert colors[q["figureAssetIds"][0]] == ((0, 128, 0) if q["answer"] == "B" else (255, 0, 0))
         assert colors[q["explanationFigureAssetIds"][0]] == (0, 0, 255)
+
+
+@pytest.mark.parametrize("readback, expected", [
+    (["B. 13"], ["A", "B", "C", "D"]),
+    ([], ["A", "C", "D"]),
+    (["B. 13", "B. 23"], ["A", "C", "D"]),
+    (["D. 13"], ["A", "C", "D"]),
+    (["B."], ["A", "C", "D"]),
+    (["B. 13 Answer: A"], ["A", "C", "D"]),
+])
+def test_only_pixels_in_a_real_gap_can_restore_one_missing_option(monkeypatch, readback, expected):
+    from modules.study.recall import ocr_engine
+    from modules.study.recall.page_regions import Layout, supplement, visual_page
+
+    paper = Image.new("RGB", (800, 1200), "white")
+    paper.paste("black", (88, 249, 160, 271))
+    data = io.BytesIO()
+    paper.save(data, "PNG")
+    calls = []
+    original = _lines("1. 一年有多少个月？", "A. 12", "B. 13", "C. 14", "D. 15", "答案：A")
+    del original[2]
+
+    def scan(png, number):
+        w, h = Image.open(io.BytesIO(png)).size
+        calls.append((w, h))
+        if len(calls) == 1:
+            return original, "vision"
+        assert h < 120 and w < 800 and number == 1
+        return [OcrLine(str(i), v, .65, OcrBox(.03, .22, .11, .45)) for i, v in enumerate(readback)], "vision"
+
+    monkeypatch.setattr(ocr_engine, "recognize_scan", scan)
+    layout = Layout()
+    supplement(layout, data.getvalue(), 1)
+    page, _ = visual_page({"pageNumber": 1, "width": 800, "height": 1200}, "asset", layout, data.getvalue())
+    candidate, = page["candidates"]
+    assert len(calls) == 2 and candidate["reviewState"] == "needs_review"
+    assert [o["label"] for o in candidate["options"]] == expected
+    if len(expected) == 4:
+        assert candidate["options"][1]["text"] == "13"
+        assert any("局部重读" in warning for warning in candidate["warnings"])
+        assert abs(layout.lines[2].box.y - .20) < .02
+
+
+def test_option_retry_ignores_blank_space_and_different_columns(monkeypatch):
+    from modules.study.recall import ocr_engine
+    from modules.study.recall.ocr_repair import recover_option_gaps
+
+    def unexpected(*args):
+        pytest.fail("no eligible gap")
+
+    monkeypatch.setattr(ocr_engine, "recognize_scan", unexpected)
+    image = png("white")
+    left = OcrLine("a", "A. 15", .9, OcrBox(.1, .2, .1, .08))
+    same = OcrLine("c", "C. 45", .9, OcrBox(.1, .44, .1, .08))
+    assert recover_option_gaps([left, same], image, 1) == [left, same]
+    for rect in [OcrBox(.6, .44, .1, .08), OcrBox(.1, .29, .1, .08)]:
+        other = OcrLine("c", "C. 45", .9, rect)
+        assert recover_option_gaps([left, other], b"", 1) == [left, other]

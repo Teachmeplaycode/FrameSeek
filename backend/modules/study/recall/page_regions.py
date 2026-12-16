@@ -7,6 +7,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 
 from .ocr_core import OcrBox, OcrLine, box_to_dict, normalize_box, union_boxes
+from .ocr_repair import recover_option_gaps
 from .payloads import page_payload
 from .pdf_text import PdfExtraction, extract_pdf_text_lines, order_ocr_lines
 from .question_candidates import key_marker
@@ -96,10 +97,10 @@ def supplement(layout: Layout, png: bytes, number: int, report: PdfExtraction | 
         found, engine = recognize_scan(png, number)
     except (RuntimeError, ImportError, ValueError, OSError):
         return
-    merge_detections(layout, found, engine, number, report)
+    merge_detections(layout, found, engine, number, png, report)
 
 
-def merge_detections(layout, found, engine, number, report=None):
+def merge_detections(layout, found, engine, number, png, report=None):
     if not found or len(found) > 1000 or sum(len(line.text) for line in found) > 100_000:
         return
     native = layout.lines
@@ -113,6 +114,8 @@ def merge_detections(layout, found, engine, number, report=None):
         extra.append(replace(line, id=f"p{number}_scan{index}", box=box))
     if extra:
         layout.lines = order_ocr_lines([*native, *extra], report)
+        if not layout.rotation:
+            layout.lines = recover_option_gaps(layout.lines, png, number)
         layout.engine = engine
 
 
@@ -165,6 +168,8 @@ def _regions(page, layout, png, export_prompts):
     image = None
     for candidate, block, anchor in zip(candidates, blocks, anchors, strict=True):
         visual = candidate["visual"]
+        if any("_scan_repair" in line.id for line in block):
+            _review(page, candidate, "已从原页局部重读跳号选项，请核对内容。")
         left, right, bottom = _bounds(anchor, anchors)
         keys = [(line, marker) for line in block if (marker := key_marker(line.text))]
         end = min(bottom, keys[0][0].box.y) if keys else bottom

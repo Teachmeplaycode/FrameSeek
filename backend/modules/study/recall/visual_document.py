@@ -69,6 +69,8 @@ class VisualDocument(PdfExtraction):
                 self.warnings[:] = [w for w in self.warnings if w["page"] != number or
                                     w["kind"] not in {"missing_text", "partial_scan"}]
                 self.warn("ocr", SCAN_REVIEW)
+                if any("_scan_repair" in line.id for line in scanned):
+                    self.warn("ocr_option", "已局部重读跳号选项，请核对内容。")
             elif not layout.warnings:
                 self.warn("missing_text", NO_SCAN)
         if layout.graphics or layout.engine not in {"manual", "pdf_text"}:

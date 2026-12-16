@@ -187,16 +187,17 @@ class OcrJobService:
         }
 
     def read_page(self, rendered, asset_id, layout, *, image_file=False):
+        png = rendered["path"].read_bytes()
         if layout.needs_scan:
             number = rendered["pageNumber"]
             try:
                 engine = self.engine_manager.get()
                 lines = engine.recognize(rendered["path"], rendered["width"], rendered["height"], number)
-                merge_detections(layout, lines, engine.backend, number)
+                merge_detections(layout, lines, engine.backend, number, png)
             except HTTPException:
                 # Preserve the editable original and any good native text on failure.
                 pass
-        page, figures = visual_page(rendered, asset_id, layout, rendered["path"].read_bytes(), image_file=image_file)
+        page, figures = visual_page(rendered, asset_id, layout, png, image_file=image_file)
         return page, asset_payload(rendered, asset_id), figures
 
     def job_payload(self, job: dict[str, Any], after_page: int = 0) -> dict[str, Any]:
