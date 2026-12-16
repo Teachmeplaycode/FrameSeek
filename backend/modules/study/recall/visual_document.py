@@ -73,12 +73,13 @@ class VisualDocument(PdfExtraction):
                     self.warn("ocr_option", "已局部重读跳号选项，请核对内容。")
             elif not layout.warnings:
                 self.warn("missing_text", NO_SCAN)
-        if layout.graphics or layout.engine not in {"manual", "pdf_text"}:
+        illustrated = bool(layout.graphics) or (layout.raster_backed and layout.engine == "pdf_text")
+        if illustrated or layout.engine not in {"manual", "pdf_text"}:
             rendered = {"pageNumber": number, "width": width, "height": height}
             page, assets = visual_page(rendered, "", layout, png, export_prompts=True)
             self.candidates.extend(page["candidates"])
             self.assets.extend(assets)
-            if layout.graphics:
+            if illustrated:
                 if not assets or page.get("unresolvedGraphics"):
                     self.missing += 1
                     if not any(w["kind"] == "missing_figure" for w in layout.warnings):
@@ -128,7 +129,7 @@ def _read_pdf(report, content):
             report.page_starts.append(next_line)
             png = b""
             width, height = int(page.rect.width), int(page.rect.height)
-            if layout.graphics or layout.needs_scan:
+            if layout.graphics or layout.raster_backed or layout.needs_scan:
                 scale = min(PDF_RENDER_SCALE, (MAX_PAGE_PIXELS / max(1, page.rect.get_area())) ** .5,
                             8192 / max(1, page.rect.width, page.rect.height))
                 pixmap = page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), alpha=False)

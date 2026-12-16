@@ -23,6 +23,7 @@ class Layout:
     rotation: int = 0
     warnings: list[dict] = field(default_factory=list)
     engine: str = "manual"
+    raster_backed: bool = False
 
     @property
     def needs_scan(self):
@@ -30,9 +31,11 @@ class Layout:
 
 
 def _graphics(page, lines):
-    """Ignore rules, repeated paints, table cells and full-page scan backgrounds."""
+    """Keep page-sized scans separate from individually assignable illustrations."""
     width, height = page.rect.width, page.rect.height
     seen = set()
+    graphics = []
+    raster_backed = False
     tables = [line.box for line in lines if "|" in line.text and "---" in line.text]
     for kind, (x, y, right, bottom) in page.get_bboxlog():
         if kind not in {"fill-image", "stroke-path", "fill-path"}:
@@ -40,16 +43,18 @@ def _graphics(page, lines):
         if right - x < 12 or bottom - y < 12:
             continue
         box = normalize_box([(x, y), (right, bottom)], width, height)
-        if min(box.width, box.height) < .025 or box.width * box.height > .48:
+        if box.width * box.height > .48:
+            raster_backed |= kind == "fill-image"
+            continue
+        if min(box.width, box.height) < .025 or len(graphics) >= 128:
             continue
         if box.y < .065 and box.height < .075 or box in seen:
             continue
         if kind != "fill-image" and any(_inside(t, box, .015) for t in tables):
             continue
         seen.add(box)
-        yield box
-        if len(seen) >= 128:
-            break
+        graphics.append(box)
+    return graphics, raster_backed
 
 
 def inspect_page(page, number: int, report: PdfExtraction | None = None) -> Layout:
@@ -61,14 +66,14 @@ def inspect_page(page, number: int, report: PdfExtraction | None = None) -> Layo
             page.set_rotation(0)
         lines = extract_pdf_text_lines(page, number, report)
         try:
-            graphics = list(_graphics(page, lines))
+            graphics, raster_backed = _graphics(page, lines)
         except (ValueError, RuntimeError):
             report.warn("ambiguous_layout", "未能读取图形位置，请核对原页。")
-            graphics = []
+            graphics, raster_backed = [], False
     finally:
         if rotation:
             page.set_rotation(rotation)
-    return Layout(lines, graphics, rotation, report.warnings[start:], "pdf_text" if lines else "manual")
+    return Layout(lines, graphics, rotation, report.warnings[start:], "pdf_text" if lines else "manual", raster_backed)
 
 
 def rotate(box, rotation):
@@ -119,11 +124,41 @@ def merge_detections(layout, found, engine, number, png, report=None):
         layout.engine = engine
 
 
-def _asset(image, box):
+def _crop(image, box):
     width, height = image.size
-    crop = image.crop((int(box.x * width), int(box.y * height),
+    return image.crop((int(box.x * width), int(box.y * height),
                        min(width, round((box.x + box.width) * width)),
                        min(height, round((box.y + box.height) * height))))
+
+
+def _raster_separator(image, rotation, left, right, prompt_bottom, key):
+    """Find a short band of paper above a printed answer, within its column."""
+    from PIL import Image
+
+    # A diagram beside a key can start above the key's text rectangle. Limit
+    # the search to two line heights so we can't jump over a tall illustration.
+    start = max(prompt_bottom, key.y - 2 * key.height)
+    if start >= key.y or left >= right:
+        return None
+    band = OcrBox(left, start, right - left, key.y - start)
+    strip = _crop(image, rotate(band, rotation))
+    if rotation:
+        strip = strip.rotate(rotation, expand=True)
+    if min(strip.size) < 2:
+        return None
+    ink = strip.convert("L").point(lambda value: 255 if value < 242 else 0)
+    rows = ink.resize((1, strip.height), Image.Resampling.BOX).tobytes()
+    required = max(2, round(.12 * key.height * strip.height / band.height))
+    run = 0
+    for distance, density in enumerate(reversed(rows), 1):
+        run = run + 1 if density <= 1 else 0  # tolerate isolated specks
+        if run >= required:
+            return key.y - (distance - required / 2) * band.height / strip.height
+    return None
+
+
+def _asset(image, box):
+    crop = _crop(image, box)
     if min(crop.size) < 2:
         return None
     output = io.BytesIO()
@@ -165,6 +200,7 @@ def _regions(page, layout, png, export_prompts):
     blocks = [[lookup[k] for k in c["visual"]["lineIds"]] for c in candidates]
     anchors = [block[0].box for block in blocks]
     assets, used = [], set()
+    unresolved = 0
     image = None
     for candidate, block, anchor in zip(candidates, blocks, anchors, strict=True):
         visual = candidate["visual"]
@@ -184,11 +220,23 @@ def _regions(page, layout, png, export_prompts):
                     and b.y >= anchor.y and b.y + b.height <= bottom]
         above = [b for b in drawings if b.y + b.height <= end]
         below = [b for b in drawings if b.y >= solution]
-        candidate["hasPromptFigure"] = bool(above)
+        # A searchable text overlay removes the need for OCR, not the diagram
+        # pixels. Keep the same per-column limits as on a flattened scan.
+        raster_prompt = layout.raster_backed and layout.engine == "pdf_text" and bool(prompt) and not above
+        if raster_prompt and keys and end == keys[0][0].box.y and not keys[0][1].start():
+            if image is None:
+                image = Image.open(io.BytesIO(png))
+            gap = _raster_separator(image, layout.rotation, left, right,
+                                    max(line.box.y + line.box.height for line in prompt), keys[0][0].box)
+            if gap is None:
+                candidate["hidePreview"] = True
+                _review(page, candidate, "题图与答案之间无清晰分隔，请对照原页重新框选。")
+            else:
+                end = gap
+        candidate["hasPromptFigure"] = bool(above) or raster_prompt
         regions = [line.box for line in prompt] + above
         box = union_boxes(regions) if regions else OcrBox(anchor.x, max(0., anchor.y - .01), .02, .005)
-        if layout.engine != "pdf_text":
-            # On a scan, a drawing may not have a separate image object.
+        if layout.engine != "pdf_text" or raster_prompt:
             box = OcrBox(left, box.y, right-left, max(.002, end-box.y))
         x, top = max(left, box.x), box.y
         if (end < 1 and any(line.box.y + line.box.height >= end for line in prompt)
@@ -203,13 +251,16 @@ def _regions(page, layout, png, export_prompts):
             diagram = union_boxes(above, padding=0)
             if _inside(crop, diagram) and not any(_overlaps(diagram, line.box) for line in prompt):
                 visual["figureBox"] = box_to_dict(rotate(diagram, layout.rotation))
-        if drawings or layout.rotation:
+        if drawings or layout.rotation or raster_prompt:
             _review(page, candidate, "请对照原页核对题图和答案的框选范围。")
         # A flattened scan has no embedded diagram objects. Export the visible
         # question region only if a separate printed key gives us a safe stop.
-        if (export_prompts and layout.engine != "pdf_text" and not above and prompt and keys
-                and not keys[0][1].start() and all(line.box.y < end for line in prompt)):
-            above = [crop]
+        if export_prompts and (layout.engine != "pdf_text" or raster_prompt) and not above:
+            if (prompt and keys and not keys[0][1].start() and not candidate.get("hidePreview")
+                    and all(line.box.y < end for line in prompt)):
+                above = [crop]
+            elif raster_prompt:
+                unresolved += 1
         for field_name, boxes in (("figureAssetIds", above), ("explanationFigureAssetIds", below)):
             if not boxes:
                 continue
@@ -223,8 +274,8 @@ def _regions(page, layout, png, export_prompts):
             if asset := _asset(image, rotate(region, layout.rotation)):
                 assets.append(asset)
                 candidate[field_name] = [asset["id"]]
-    if len(used) < len(layout.graphics):
-        page["unresolvedGraphics"] = len(set(layout.graphics) - used)
+    if unresolved or len(used) < len(layout.graphics):
+        page["unresolvedGraphics"] = unresolved + len(set(layout.graphics) - used)
         for candidate in candidates:
             _review(page, candidate, "部分图形无法确定归属，请对照原页。")
     for line in page["lines"]:
