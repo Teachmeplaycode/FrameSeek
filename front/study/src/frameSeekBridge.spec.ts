@@ -569,3 +569,120 @@ it('does not persist a generation result or respond after the hosted account cha
   await store.retryFailedImports()
   expect(request).toHaveBeenCalledTimes(1)
 })
+
+it('attributes each generated note question by evidence, retains exact text and quarantines missing conditions', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
+  vi.spyOn(identity, 'publicStudyMode').mockReturnValue(true)
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { send, store, result } = await setupBridge()
+  const sections = [' 变量 📚\n\n$x=y$ ', '```py\n    print(1)\n```']
+  const text = sections.join('\n\n')
+  const sources = sections.map((part, index) => ({
+    rootId: 'private-root', documentId: 'private-' + index, revision: 'old-revision', ranges: [[110, 110 + part.length]],
+  }))
+  const dataUrl = 'data:image/png;base64,YQ=='
+  const images = [{ section: 1, dataUrl, path: 'private-file.png' }]
+  const request = vi.spyOn(ai, 'aiRequest').mockResolvedValue({
+    questions: [
+      { ...original, id: 'q-1', stem: '根据下图写出结果。', noteSource: savedNote, materialSection: 1 },
+      { ...original, id: 'q-2', stem: '观察图 1，判断取值。', figureAssetIds: [], materialSection: 0 },
+      { ...original, id: 'q-3', type: 'choice', options: [{ label: 'A', text: '0' }, { label: 'C', text: '1' }],
+        answer: 'C', figureAssetIds: [], materialSection: 1 },
+    ],
+    knowledge: [{ id: 'k-1', title: '变量', summary: '变量', keyPoints: [], terms: [] }],
+    figureAssets: [{ id: 'image-1', dataUrl, mimeType: 'image/png', width: 5, height: 5 }],
+  })
+  const saved = vi.spyOn(db, 'saveImportedStudySet').mockResolvedValue()
+  vi.mocked(store.loadStudySet).mockImplementation(async set => { store.currentSet = set })
+  const file = new File([text], 'private-file.md', { type: 'text/plain' })
+  const message = { type: 'public-import', study_scope: 'account-A', mode: 'material', file, noteSelection: { sources, images } }
+  send({ ...message, requestId: 'multi' })
+  expect(await result('multi')).toMatchObject({ ok: true, count: 3 })
+  expect(request.mock.calls[0][0]).toBe('/organize-notes')
+  expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
+    text, section_lengths: sections.map(t => Array.from(t).length), images: [{ section: 1, dataUrl }],
+  })
+  const [bank, assets] = saved.mock.calls[0]
+  expect(bank.questions.map(row => row.noteSource)).toEqual([1, 0, 1].map(index => ({ ...sources[index], studyScope: 'account-A' })))
+  expect(assets.map(asset => asset.id)).toEqual(['image-1'])
+  expect(bank.sourceAssetId).toBeUndefined()
+  expect(bank.questions[1].answerNeedsReview).toBe(true)
+  expect(bank.questions[2].optionNeedsReview).toBe(true)
+  expect(store.enabledQuestions.map(q => q.id)).toEqual(['q-1'])
+  expect(store.importBatchSettings).toBeNull()
+  send({ ...message, requestId: 'stale', file: new File(['bad'], 'bad.md') })
+  expect(await result('stale')).toMatchObject({ ok: false })
+  expect(request).toHaveBeenCalledTimes(1)
+  expect(saved).toHaveBeenCalledTimes(1)
+})
+
+it('opens a specific saved question, mistake or retry and rejects stale targets', async () => {
+  const { send, store, result } = await setupBridge()
+  store.recentSets = [previous]
+  store.currentSet = previous
+  const retry = vi.spyOn(store, 'practiceMistakes').mockImplementation(() => {})
+  const open = (action: string, questionId = 'b') =>
+    send({ type: 'open-set', setId: previous.id, requestId: action, action, questionId })
+  open('question')
+  expect(await result('question')).toMatchObject({ ok: true })
+  expect(store.focusPreviewQuestionId).toBe('b')
+  open('missing', 'removed')
+  expect(await result('missing')).toMatchObject({ ok: false })
+  open('mistake')
+  expect(await result('mistake')).toMatchObject({ ok: false })
+  open('retry')
+  expect(await result('retry')).toMatchObject({ ok: true })
+  expect(retry).toHaveBeenCalledWith(['b'])
+})
+
+it('previews backups in the original account and saves one independent copy only after acceptance', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { send, result, store } = await setupBridge()
+  const saved = vi.spyOn(db, 'saveImportedStudySet').mockResolvedValue()
+  const bank = { ...previous, questions: [{ ...previous.questions[0], figureAssetIds: [],
+    answerLayout: { components: ['timeline' as const], refs: ['stem' as const] } }] }
+  store.recentSets = [bank]
+  store.currentSet = bank
+  store.answers = { a: '在写的答案' }
+  const file = new File([await serializeStudyBankArchive(bank)], '测试.frameseek.json')
+  const request = (type: string, requestId: string, previewId?: string) =>
+    send({ type, file, requestId, previewId, study_scope: 'account-A' })
+  request('preview-bank', 'preview')
+  const preview = await result('preview')
+  expect(preview).toMatchObject({ ok: true, count: 1, title: '操作系统（副本）' })
+  expect(JSON.stringify(preview)).not.toMatch(/在写|local-root|最近最久/)
+  expect(saved).not.toHaveBeenCalled()
+  request('discard-bank', 'cancel', preview.previewId)
+  expect(await result('cancel')).toMatchObject({ ok: true })
+  request('restore-bank', 'expired', preview.previewId)
+  expect(await result('expired')).toMatchObject({ ok: false })
+  expect(saved).not.toHaveBeenCalled()
+  request('preview-bank', 'again')
+  const { previewId } = await result('again')
+  request('restore-bank', 'accept', previewId)
+  expect(await result('accept')).toMatchObject({ ok: true, setId: previewId, count: 1 })
+  request('restore-bank', 'repeat', previewId)
+  expect(await result('repeat')).toMatchObject({ ok: false })
+  expect(saved).toHaveBeenCalledTimes(1)
+  expect(saved.mock.calls[0][0].id).not.toBe(bank.id)
+  const imported = saved.mock.calls[0][0].questions[0]
+  expect(imported.noteSource).toBeUndefined()
+  expect(imported.answerLayout).toEqual(bank.questions[0].answerLayout)
+  expect(store.currentSet?.id).toBe(bank.id)
+  expect(store.answers).toEqual({ a: '在写的答案' })
+})
+
+it('rejects unauthenticated or invalid backup previews without touching storage', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('scope')
+  const signedIn = vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(false)
+  const { send, result } = await setupBridge()
+  const saved = vi.spyOn(db, 'saveImportedStudySet').mockResolvedValue()
+  const preview = { type: 'preview-bank', study_scope: 'scope', file: new File(['{}'], 'empty.frameseek.json') }
+  send({ ...preview, requestId: 'guest' })
+  expect(await result('guest')).toMatchObject({ ok: false })
+  signedIn.mockReturnValue(true)
+  send({ ...preview, requestId: 'invalid' })
+  expect(await result('invalid')).toMatchObject({ ok: false })
+  expect(saved).not.toHaveBeenCalled()
+})

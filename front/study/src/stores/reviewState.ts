@@ -35,6 +35,7 @@ export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'inte
 export type FileBatchSettings = {
   instruction?: string
   noteSource?: ParsedQuestion['noteSource']
+  noteSelection?: import('../services/importers/noteExercise').NoteSelection
   mode: ImportMode
   useAi: boolean
   textOcr: boolean
@@ -93,6 +94,7 @@ export type ReviewState = {
   knowledgeStats: KnowledgeStat[]
   focusKnowledgeId: string | null
   focusMistakeQuestionId: string | null
+  focusPreviewQuestionId: string | null
   hintUsage: Record<string, number>
   assist: AssistSettings
   assistStatus: AssistStatus | null
@@ -166,6 +168,7 @@ export function createReviewState(): ReviewState {
     knowledgeStats: [],
     focusKnowledgeId: null,
     focusMistakeQuestionId: null,
+    focusPreviewQuestionId: null,
     hintUsage: {},
     assist: readAssistSettings(),
     assistStatus: null,

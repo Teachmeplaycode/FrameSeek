@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { FileCode2, PlayCircle } from 'lucide-react'
 import { renderMarkdown } from '../../lib/markdown'
 import { fmtClock, fmtTime } from '../../lib/format'
+import NoteEmbed from '../embeds/NoteEmbed'
 import { noteMoment } from '../../study/reviewVideo'
 import { resolveNotePath } from '../paths.mjs'
 import { codePath, inlineLinks, isNoteBoard, mediaSpec, readCode } from './markdown.mjs'
@@ -128,6 +129,11 @@ function NoteLink({ link, document, readAsset, readDocument, onFollowLink, onVid
     return <a className="md-link" target="_blank" rel="noreferrer" href={target}>{label}</a>
   }
   const path = resolveNotePath(document.path, target)
+  if (embed && /\.canvas$/i.test(path) && onFollowLink) {
+    return <button type="button" className="note-link" onClick={() => onFollowLink(target, { wiki })}>
+      打开画布 · {label}
+    </button>
+  }
   if (embed && readDocument && codePath(path)) {
     return <SourceFile key={JSON.stringify([document.rootId, path])} rootId={document.rootId}
       path={path} label={label} readDocument={readDocument}/>
@@ -145,7 +151,15 @@ function NoteLink({ link, document, readAsset, readDocument, onFollowLink, onVid
 // Let the shared Markdown renderer handle TeX, tables and citations. Reserve
 // links before table cell parsing, so [[target|label]] stays in one cell.
 export default function NoteContent({ block, ...callbacks }) {
-  if (block.code != null) return <pre className="md-pre" data-lang={block.lang || undefined}><code>{block.code}</code></pre>
+  const excerpt = (label, offset = block.start, end = block.end) => callbacks.onExcerpt &&
+    <button type="button" className="note-excerpt" onClick={() => callbacks.onExcerpt({ offset, end })}>{label}</button>
+  if (block.code != null) {
+    if (block.lang === 'frameseek-canvas' || block.lang === 'frameseek-quiz') {
+      return <NoteEmbed {...callbacks} code={block.code} kind={block.lang.slice(10)} offset={block.start}/>
+    }
+    return <><pre className="md-pre" data-lang={block.lang || undefined}><code>{block.code}</code></pre>
+      {block.code.trim() && excerpt('按代码出题')}</>
+  }
   if (block.literal) return <pre className="md-pre">{block.text}</pre>
   const text = block.heading ? '#'.repeat(block.heading.level) + ' ' + block.heading.title : block.text
   const links = block.formula ? [] : inlineLinks(text)
@@ -164,7 +178,13 @@ export default function NoteContent({ block, ...callbacks }) {
     if (typeof node === 'string') return node.split(token).map((part, i) => {
       if (i % 2 === 0) return part
       const id = Number(part.slice(prefix.length, -1))
-      return <NoteLink key={id} link={links[id]} {...callbacks} />
+      const link = links[id]
+      const path = resolveNotePath(callbacks.document.path, link.target)
+      const label = mediaSpec(path, link.target)?.kind === 'image' ? '按图片出题'
+        : link.embed && codePath(path) ? '按源文件出题' : ''
+      return <React.Fragment key={id}><NoteLink link={link} {...callbacks} />
+        {label && !block.heading && excerpt(label, block.start + link.start, block.start + link.end)}
+      </React.Fragment>
     })
     if (React.isValidElement(node) && node.props.children != null) {
       return React.cloneElement(node, {}, restore(node.props.children))

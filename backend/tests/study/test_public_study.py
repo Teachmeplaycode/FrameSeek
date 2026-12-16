@@ -309,3 +309,34 @@ def test_public_repair_returns_only_valid_requested_ids(api):
     assert response.status_code == 200
     assert response.json() == {"explanations": {"even": correct["note"]}}
     assert len(model.calls) == 2
+
+
+def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(api):
+    client, model = api
+    path = BASE + "/ai/organize-notes"
+    sections = [" 数学 $y=x$ 📔 ", "这里有图"]
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode("ascii")
+    body = {"text": "\n\n".join(sections), "section_lengths": list(map(len, sections)),
+            "images": [{"section": 1, "dataUrl": diagram}], "instruction": "两道题"}
+    assert client.post(path, json=body).status_code == 401
+    _register(client)
+    assert client.post(path, json=body, headers={"X-Study-Scope": "another"}).status_code == 409
+    for bad in ({**body, "rootId": "foreign"}, {**body, "section_lengths": [1]}, {**body, "images": [
+            {"section": 0, "dataUrl": "https://example.org/figure.jpg"}]}, {**body, "images": [
+            {"section": 1, "dataUrl": diagram.replace("image/png", "image/jpeg")}]}):
+        assert client.post(path, json=bad).status_code == 422
+    assert not model.calls
+    model.reply = {"questions": [
+        {"type": "short", "stem": "根据下图判断颜色", "questionFigureEvidenceIds": ["E3"],
+         "evidenceId": "E2", "materialSection": 0, "answer": "白色", "noteSource": "foreign"},
+        {"type": "calculation", "stem": "当 $x=2$ 时 $y$ 是多少？", "answer": "2", "evidenceId": "E1"},
+    ]}
+    response = client.post(path, json=body)
+    assert response.status_code == 200
+    data = response.json()
+    assert [row["materialSection"] for row in data["questions"]] == [1, 0]
+    assert "foreign" not in response.text
+    [asset] = data["figureAssets"]
+    assert asset["dataUrl"] == diagram and data["questions"][0]["figureAssetIds"] == [asset["id"]]
+    assert len(model.calls) == 1 and model.calls[0][-1]["content"][-1]["image_url"]["url"] == diagram
+    assert client.get("/api/health").json()["user"]["questions"]["used"] == 1

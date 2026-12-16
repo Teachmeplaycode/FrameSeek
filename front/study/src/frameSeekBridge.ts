@@ -1,9 +1,11 @@
 import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
-import { getStoredStudySet } from './services/db/indexedDb'
+import { canSync, previewBackup } from './services/db/bankSync'
+import { getStoredStudySet, saveImportedStudySet } from './services/db/indexedDb'
 import { getStudyScope, publicStudySignedIn } from './services/studyIdentity'
 import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { hostedNoteSource, hostedSelection } from './services/importers/noteExercise'
 import { importStudyFile } from './services/importers/fileImporter'
 import { isAnnotatedWordBank } from './services/importers/importedQuestions'
 import { aiRequest } from './services/importers/aiImporter'
@@ -15,6 +17,7 @@ import type { AiSettings, ImportedText, ParsedQuestion, StudySet } from './types
 
 const CHANNEL = 'frameseek-study'
 const PUBLIC_COMMANDS = new Set([
+  'preview-bank', 'restore-bank', 'discard-bank',
   'navigate', 'open-set', 'open-library', 'open-import', 'public-import', 'cancel-public-import', 'set-ai-import',
 ])
 const MATERIAL_LIMIT = 12_000
@@ -241,19 +244,6 @@ function existingQuestionBank(imported: ImportedText): ImportedText | undefined 
   }
 }
 
-function hostedNoteSource(input: unknown, scope: string, file: File): NonNullable<ParsedQuestion['noteSource']> {
-  const source = input as Partial<NonNullable<ParsedQuestion['noteSource']>> | null
-  const opaque = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
-  const { rootId, documentId, revision, ranges } = source ?? {}
-  if (!opaque(rootId) || !opaque(documentId) || !opaque(revision) || source?.studyScope !== undefined ||
-      !/\.(?:md|markdown|txt)$/i.test(file.name) || !Array.isArray(ranges) || !ranges.length || ranges.length > 128 ||
-      !ranges.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger)
-        && pair[0] >= 0 && pair[0] < pair[1])) {
-    throw new Error('笔记引用无效，请重新选择笔记。')
-  }
-  return { rootId, documentId, revision, studyScope: scope, ranges: ranges.map(([start, end]) => [start, end]) }
-}
-
 function postStudyMessage(message: Record<string, unknown>) {
   const scope = getStudyScope()
   if (window.parent === window || scope === undefined) return
@@ -270,6 +260,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const embedded = window.parent !== window
   const initialScope = getStudyScope()
   let publicRequest = ''
+  let preview: Awaited<ReturnType<typeof previewBackup>> | null = null
   const chatRepairs = new Map<string, string>()
   let ready = false
   let disposed = false
@@ -423,6 +414,37 @@ export function useFrameSeekBridge(store: ReviewStore) {
         return
       }
       if (!requestId) return
+      if (['preview-bank', 'restore-bank', 'discard-bank'].includes(message.type)) {
+        try {
+          if (!canSync(scope)) throw new Error('请先登录当前学习空间。')
+          if (message.type === 'preview-bank') {
+            preview = null
+            const parsed = await previewBackup(message.file, store.recentSets)
+            if (disposed || !canSync(scope)) return
+            preview = parsed
+            const { studySet, assets } = preview
+            send({ type: 'open-result', requestId, ok: true, previewId: studySet.id, title: studySet.title,
+              count: studySet.questions.length, images: assets.length, points: studySet.knowledge?.length ?? 0 })
+            return
+          }
+          if (!preview || message.previewId !== preview.studySet.id) throw new Error('题库预览已失效，请重新打开备份。')
+          const { studySet, assets } = preview
+          preview = null
+          if (message.type === 'discard-bank') {
+            send({ type: 'open-result', requestId, ok: true })
+            return
+          }
+          if (store.importing || store.submitting) throw new Error('请等待当前任务结束后再导入。')
+          await saveImportedStudySet(studySet, assets)
+          if (disposed || !canSync(scope)) return
+          store.recentSets = [studySet, ...store.recentSets]
+          void store.loadSetSummaries()
+          send({ type: 'open-result', requestId, ok: true, setId: studySet.id, title: studySet.title, count: studySet.questions.length })
+        } catch (cause) {
+          send({ type: 'open-result', requestId, ok: false, error: cause instanceof Error ? cause.message : '无法读取题库备份。' })
+        }
+        return
+      }
       if (scope && message.type === 'public-import') {
         try {
           const { mode, file } = message
@@ -432,11 +454,13 @@ export function useFrameSeekBridge(store: ReviewStore) {
           if (generating && !publicStudySignedIn()) throw new Error('请先登录帧寻再出题。')
           const useAi = generating || (publicStudySignedIn() && store.aiImportEnabled && message.useAi === true)
           const instruction = generating && typeof message.instruction === 'string' ? message.instruction.trim().slice(0, 500) : ''
-          if (message.noteSource !== undefined && !generating) throw new Error('笔记仅可用于资料出题。')
+          if ((message.noteSource !== undefined || message.noteSelection !== undefined) && !generating) throw new Error('笔记仅可用于资料出题。')
           const noteSource = message.noteSource === undefined ? undefined : hostedNoteSource(message.noteSource, scope, file)
+          const noteSelection = message.noteSelection === undefined ? undefined : hostedSelection(message.noteSelection, scope, file)
+          if (noteSource && noteSelection) throw new Error('笔记来源重复，请重新选择。')
           publicRequest = requestId
           await store.importFiles([file], {
-            mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }),
+            mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }), ...(noteSelection && { noteSelection }),
           })
           const item = store.importBatch[0]
           const set = store.currentSet
@@ -478,17 +502,39 @@ export function useFrameSeekBridge(store: ReviewStore) {
       if (message.type === 'open-set') {
         try {
           const set = store.recentSets.find((item) => item.id === message.setId)
-            ?? (message.allowMissing ? await getStoredStudySet(message.setId) : undefined)
+            ?? await getStoredStudySet(message.setId)
+          if (disposed || getStudyScope() !== scope) return
           if (!set && message.allowMissing) {
             send({ type: 'open-result', requestId, ok: true, missing: true })
             return
           }
           if (!set) throw new Error('找不到这套题库。')
           if (store.importing || store.submitting) throw new Error('请等待当前学习任务结束，再打开题库。')
-          if (store.currentSet?.id !== set.id) await store.loadStudySet(set)
+          const { questionId, action } = message
+          if (questionId && !set.questions.some(row => row.id === questionId)) throw new Error('原题已移除，请重新选择。')
+          if (action === 'retry' && !questionId) throw new Error('请先选择要再练的题目。')
+          if (action === 'retry' && ((store.quizQuestions.length && !store.results.length) ||
+              (savedPractice?.quizQuestions.length && !savedPractice.results.length)) &&
+              !window.confirm('开始单题再练将替换当前未交卷的练习草稿，继续吗？')) throw new Error('已保留当前练习。')
+          if (store.currentSet?.id !== set.id) await store.loadStudySet(set, 'preserve-draft')
+          if (disposed || getStudyScope() !== scope) return
+          if (action === 'retry' && !store.enabledQuestions.some(row => row.id === questionId)) {
+            throw new Error('原题暂不可练习，请先核对题目与答案。')
+          }
+          if (action === 'mistake' && questionId && !store.mistakes.some(row => row.questionId === questionId)) {
+            throw new Error('原错题已移除，请重新选择。')
+          }
           savedPractice = null
           inExternalView = false
-          store.goTo(1)
+          if (action === 'mistake') {
+            store.focusMistakeQuestionId = questionId ?? null
+            store.openStation('mistakes')
+          } else if (action === 'retry') {
+            store.practiceMistakes([questionId])
+          } else {
+            store.focusPreviewQuestionId = questionId ?? null
+            store.goTo(1)
+          }
           send({ type: 'open-result', requestId, ok: true })
         } catch (error) {
           send({ type: 'open-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法打开题库' })
@@ -586,6 +632,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   onUnmounted(() => {
     disposed = true
+    preview = null
     if (publicRequest) store.cancelFileImports()
     controller.abort()
     if (quizSettings.value) delete document.documentElement.dataset.frameseekQuizSettings

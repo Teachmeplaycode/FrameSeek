@@ -1,4 +1,5 @@
 import { getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { importHostedNotes } from '../services/importers/noteExercise'
 import { importPublicFile } from '../services/importers/publicImport'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
@@ -270,7 +271,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource'>) {
+    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource' | 'noteSelection'>) {
       if (!files.length || this.importing || this.submitting) return
       const batchId = createId('import')
       this.importBatch = files.map((file, index) => ({ id: `${batchId}_${index}`, name: file.name, status: 'queued' }))
@@ -280,6 +281,7 @@ export const useReviewStore = defineStore('review', {
         useAi: options?.useAi ?? this.aiImportEnabled,
         instruction: options?.instruction,
         noteSource: options?.noteSource,
+        noteSelection: options?.noteSelection,
         textOcr: this.textOcrEnabled,
         material: { ...this.materialOptions, types: [...this.materialOptions.types] },
       }
@@ -328,8 +330,11 @@ export const useReviewStore = defineStore('review', {
             const isArchive = isBankArchiveFileName(file.name)
             const maxFileBytes = isArchive ? MAX_BANK_ARCHIVE_BYTES : 25 * 1024 * 1024
             if (file.size > maxFileBytes) throw new Error(isArchive ? '题库文件不能超过 50MB' : '文件不能超过 25MB')
-            const { noteSource } = settings
+            const { noteSource, noteSelection } = settings
             const noteIsCurrent = () => Boolean(noteSource?.studyScope && noteSource.studyScope === getStudyScope() && publicStudySignedIn())
+            if (noteSelection && (!publicStudyMode() || settings.mode !== 'material' || multiFile || isArchive)) {
+              throw new Error('请从当前账号的笔记创建练习。')
+            }
             if (noteSource && (!noteIsCurrent() || settings.mode !== 'material' || multiFile || isArchive)) {
               throw new Error('笔记所属账号或出题范围已变化，请重新选择笔记。')
             }
@@ -337,11 +342,13 @@ export const useReviewStore = defineStore('review', {
             if (isArchive) {
               set = await this.persistBankArchive(file, settings.useAi)
             } else if (publicStudyMode()) {
-              const imported = await importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
+              const imported = noteSelection
+                ? await importHostedNotes(file, noteSelection, settings.instruction, signal)
+                : await importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
               signal.throwIfAborted()
               if (noteSource) {
                 if (!noteIsCurrent()) throw new Error('学习账号已切换。')
-                // Public generation has no per-section evidence. Preserve all selected
+                // Older hosts sent no per-section evidence. Preserve all selected
                 // ranges so the learner can choose which passage to reopen.
                 imported.questions = imported.questions?.map(row => ({ ...row, noteSource }))
               }
@@ -349,7 +356,7 @@ export const useReviewStore = defineStore('review', {
               // A note must be reopened through its authorized revision. Do not
               // retain the selected text as another file in the question bank.
               set = await this.persistImportedFile(imported, undefined, {
-                ...(!noteSource && { file }), organize: false, aiReviewDisabled: !repair,
+                ...(!noteSource && !noteSelection && { file }), organize: false, aiReviewDisabled: !repair,
               })
               if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
             } else if (settings.mode === 'questions' && settings.useAi) {
@@ -407,6 +414,11 @@ export const useReviewStore = defineStore('review', {
       } catch (error) {
         this.error = error instanceof Error ? error.message : '打开导入结果失败'
       } finally {
+        // Note retries must return to the host to revalidate revisions.
+        if (settings.noteSelection || settings.noteSource) {
+          this.importBatchFiles = {}
+          this.importBatchSettings = null
+        }
         fileImportController = null
         this.importing = false
         this.importCancelRequested = false

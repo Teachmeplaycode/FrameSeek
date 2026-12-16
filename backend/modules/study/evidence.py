@@ -218,7 +218,10 @@ def material_evidence(title: str, text: str, section_lengths: list[int] | None =
     for section, length in enumerate(section_lengths or [len(text)]):
         end = offset + length
         for start in range(offset, end, 3000):
-            rows.append(Evidence(f"{title} · 第 {len(rows) + 1} 段", text[start:min(start + 3000, end)],
+            label = f"{title} · 第 {len(rows) + 1} 段"
+            if section_lengths is not None:
+                label = f"{title} · 选段 {section + 1} · 第 {(start - offset) // 3000 + 1} 段"
+            rows.append(Evidence(label, text[start:min(start + 3000, end)],
                                  material_section=section if section_lengths is not None else None))
         offset = end + 2
     return rows

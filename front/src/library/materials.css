@@ -1,0 +1,21 @@
+.material-dialog {
+  width: min(580px, 94vw); max-height: 86dvh; border: var(--border-hairline);
+  color: var(--text-primary); background: var(--bg-surface); border-radius: var(--radius-lg);
+  padding: 18px; font: var(--fs-body-sm)/1.6 var(--font-sans); overflow: auto;
+}
+.material-dialog::backdrop { background: #0005; }
+.material-dialog :is(header,footer) { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.material-dialog header strong { font-size: var(--fs-h2); }
+.material-dialog :is(button,input,select) { font: inherit; color: inherit; background: var(--bg-canvas); border: var(--border-hairline); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.material-dialog button { cursor: pointer; }
+.material-dialog button:disabled { opacity: .5; }
+.material-dialog .material-accept { background: var(--accent-active); color: var(--text-on-accent); }
+.material-dialog :is(p,figcaption,footer span) { color: var(--text-secondary); overflow-wrap: anywhere; }
+.material-list { display: grid; gap: 8px; margin: 12px 0; max-height: 52dvh; overflow: auto; }
+.material-list :is(section,label) { overflow-wrap: anywhere; padding: 6px; }
+.material-list label { cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.material-list pre { white-space: pre-wrap; max-height: 24dvh; overflow: auto; padding: 10px; background: var(--bg-canvas); }
+.material-list figure { margin: 0; }
+.material-list img { max-width: 100%; max-height: 32dvh; object-fit: contain; }
+.material-list label input[type=checkbox] { margin: 0; accent-color: var(--accent-active); }
+.material-dialog .material-error { color: var(--text-primary); border-inline-start: 3px solid #d67b32; padding-left: 8px; }

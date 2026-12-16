@@ -1,7 +1,12 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, BookPlus, CodeXml, Columns2, GitBranch, History, PanelLeft, PenLine, RefreshCw, Save, Star } from 'lucide-react'
+import { CloudUpload, Plus, BookOpen, BookPlus, CodeXml, Columns2, GitBranch, History, PanelLeft, PenLine, RefreshCw, Save, Star } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
-import { resolveSource, sourceRef } from './sources.mjs'
+import { resolveSource } from './sources.mjs'
+import { collectMaterials } from './materials.mjs'
+import { MaterialDialog } from './MaterialPreview'
+import { embedTemplates } from './embeds/blocks.mjs'
+import FolderPractice from './FolderPractice'
+import NoteAgent from './agent/NoteAgent'
 import NoteEditor from './editor/NoteEditor'
 import { parseOutline } from './outline/outline'
 import { noteTarget } from './paths.mjs'
@@ -22,7 +27,7 @@ function readingRange(article, range, excerpt, draft) {
   const block = owner?.closest?.('[data-source-start]')
   if (!block || !article.contains(block) || !excerpt.trim()) return null
   // A loaded attachment, formula or action label is not the note's source.
-  const controls = block.querySelectorAll('.note-media, .note-missing, .katex, button, a')
+  const controls = block.querySelectorAll('.note-media, .note-embed, .note-missing, .katex, button, a')
   if (Array.from(controls).some(el => range.intersectsNode(el))) return null
   const offset = Number(block.dataset.sourceStart)
   const raw = draft.slice(offset, Number(block.dataset.sourceEnd))
@@ -39,11 +44,15 @@ function readingRange(article, range, excerpt, draft) {
 
 const message = error => String(error.message || '无法操作文件').replace(/^(?:.*?Error:\s*)?(?:[A-Z_]+ )?/, '')
 
-export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef }) {
+export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef, video, sessions, onOpen, onAsk, onBackup }) {
   const [file, setFile] = useState(null)
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState(null)
   const favorites = useFavorites(api, file)
+  const [folder, setFolder] = useState(null)
+  const [inserting, setInserting] = useState(false)
+  const [mapTarget, setMapTarget] = useState(null)
+  const [frame, setFrame] = useState(null)
   const [citation, setCitation] = useState('')
   const [moment, setMoment] = useState(null)
   const [mode, setMode] = useState('read')
@@ -57,6 +66,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
   const [selection, setSelection] = useState(null)
   const pending = useRef(false)
   const markdown = /\.(?:md|markdown|mdx)$/i.test(file?.path)
+  const canvas = /\.canvas$/i.test(file?.path)
   const dirty = file && draft !== lf(file.text)
   const safeToLeave = () => !dirty || window.confirm('草稿尚未保存。要放弃本次修改吗？')
   const run = async work => {
@@ -88,7 +98,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     if (!safeToLeave()) return
     const next = documentId ? await api.readById(rootId, documentId) : await api.read(rootId, path)
     load(next)
-    setMode(next.text && /\.(md|markdown|mdx)$/i.test(path) ? 'read' : 'edit')
+    setMode(next.text && /\.(md|markdown|mdx|canvas)$/i.test(path) ? 'read' : 'edit')
     if (window.innerWidth < 760) setPanel(false)
   })
   const save = () => run(async () => {
@@ -115,7 +125,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     }
     if (!same) load(next)
     if (heading) locate(heading.offset, heading.headingEnd)
-    else setMode(/\.(?:md|markdown|mdx)$/i.test(next.path) ? 'read' : 'edit')
+    else setMode(/\.(?:md|markdown|mdx|canvas)$/i.test(next.path) ? 'read' : 'edit')
   })
 
   // A frame callback can run before React mounts the textarea after an IPC read.
@@ -134,9 +144,18 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
   const appendCitation = () => run(async () => {
     if (!citation || !file || !markdown || changed) return
     const latest = await api.readById(file.rootId, file.documentId)
-    if (latest.revision !== file.revision) return setChanged(true)
+    if (latest.revision !== file.revision || latest.path !== file.path) return setChanged(true)
     const prefix = draft && !draft.endsWith('\n\n') ? draft + (draft.endsWith('\n') ? '\n' : '\n\n') : draft
-    const text = prefix + citation + '\n'
+    let attachment = ''
+    if (frame) {
+      const name = 'frame-' + crypto.randomUUID() + '.jpg'
+      const path = file.path.slice(0, file.path.lastIndexOf('/') + 1) + name
+      await api.importFile(file.rootId, path, frame)
+      attachment = '\n![视频关键帧](' + name + ')\n'
+      setRefresh(n => n + 1)
+      setFrame(null)
+    }
+    const text = prefix + citation + '\n' + attachment
     setDraft(text)
     setCitation('')
     locate(prefix.length, text.length)
@@ -148,6 +167,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     if ((!target?.noteRef && !target?.citation) || busy || handled.current === target.nonce) return
     handled.current = target.nonce
     setCitation(target.citation || '')
+    setFrame(target.frame || null)
     if (target.citation) {
       // Never load another file over a live draft, even if the suggested note differs.
       setPanel(!file || window.innerWidth >= 760)
@@ -175,6 +195,15 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       }
       const text = lf(doc.text)
       const [start, end] = ref.ranges?.[0] || []
+      if (ref.mapOffset === start && parseOutline(text).nodes.some(n => n.offset === start)) {
+        if (!safeToLeave()) return
+        load(doc)
+        setMapTarget({ offset: start, revision: doc.revision })
+        setMode('map')
+        if (window.innerWidth < 760) setPanel(false)
+        return
+      }
+      if (!text && start === 0 && end === 0 && safeToLeave()) { load(doc); locate(0, 0); return }
       if (!Number.isSafeInteger(start) || !Number.isSafeInteger(end) || start < 0 || start >= end || end > text.length) {
         throw new Error('原文范围已失效，已保留当前笔记。')
       }
@@ -217,7 +246,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       }
       const scope = ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === draft.length
         ? '整篇' : sections ? ranges.length + ' 个章节' : '选区'
-      onPractice({ name: file.path.split('/').pop(), text, scope, source: { ...sourceRef(file), ranges } })
+      onPractice(await collectMaterials(api, [file], { scope, ranges }))
     })
   }
 
@@ -255,7 +284,21 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     onKeyDown={e => {
       if (!history && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
     }}>
-    <LibraryTree api={api} favorites={favorites} current={file} onHide={() => setPanel(false)} safeToLeave={safeToLeave} onOpen={open}
+    {active && folder && <FolderPractice entry={folder} api={api} onPractice={onPractice} onClose={() => setFolder(null)} />}
+    {active && inserting && <MaterialDialog title="插入笔记内容" onCancel={() => setInserting(false)}>
+      <div className="material-list">
+        {embedTemplates.map(item => <button key={item.id} onClick={() => {
+          setDraft(draft + (draft ? '\n\n' : '') + item.create() + '\n')
+          setInserting(false)
+          setMode('live')
+          requestAnimationFrame(() => workspace.current?.querySelector('.lib-reader article')?.lastElementChild?.scrollIntoView({ block: 'nearest' }))
+        }}>{item.label}</button>)}
+      </div>
+    </MaterialDialog>}
+    <LibraryTree api={api} onFolderPractice={entry => {
+      if (changed || dirty) return setError('请先保存修改或重新读入文件，再从文件夹出题。')
+      setFolder(entry)
+    }} favorites={favorites} current={file} onHide={() => setPanel(false)} safeToLeave={safeToLeave} onOpen={open}
       onChange={path => {
         if (path) setFile(old => ({ ...old, path }))
         else { setFile(null); setDraft(''); setChanged(false) }
@@ -264,18 +307,33 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       <div className="lib-bar">
         <button className="lib-icon" title="文件夹" aria-label="切换文件夹" onClick={() => setPanel(!panel)}><PanelLeft size={17}/></button>
         <span className="lib-path" title={file?.path}>{file?.path || (api.hosted ? '网页笔记' : '本地笔记')}{dirty && ' • 未保存'}</span>
+        <button className="lib-icon" title="备份与迁移" aria-label="备份与迁移" disabled={busy}
+          onClick={() => onBackup(markdown && !dirty && !changed
+            ? new File([file.text], file.path.split('/').pop().replace(/\.(mdx|markdown)$/i, '.md'), { type: 'text/markdown' }) : null)}>
+          <CloudUpload size={16}/>
+        </button>
+        <NoteAgent api={api} file={file} video={video} disabled={busy || dirty || changed || !active}
+          onOpen={onOpen} onRetry={onPractice}
+          onPractice={(doc, ranges) => run(async () => onPractice(await collectMaterials(api, [doc], { ranges, scope: '助手选段' })))}
+          onChanged={({ documents }) => {
+            setRefresh(n => n + 1)
+            const updated = documents.find(d => d.rootId === file?.rootId && d.documentId === file.documentId)
+            if (updated && !dirty) load(updated)
+          }} />
         {file && <>
+          {markdown && <button className="lib-icon" aria-label="插入笔记内容" title="插入画布或随堂练习" disabled={busy || changed}
+            onClick={() => setInserting(true)}><Plus size={16}/></button>}
           <button className="lib-icon" title="收藏笔记" aria-label="收藏笔记" aria-pressed={favorites.selected} onClick={() => favorites.toggle()}>
             <Star size={16} fill={favorites.selected ? 'currentColor' : 'none'}/></button>
           {api.history && <button className="lib-icon" aria-label="版本历史" title="版本历史" disabled={busy} onClick={() => setHistory({})}><History size={16}/></button>}
-          {markdown && <div className="lib-modes">{modes.map(([id, label, Icon]) =>
+          {(markdown || canvas) && <div className="lib-modes">{modes.filter(([id]) => markdown || id !== 'map').map(([id, label, Icon]) =>
             <button key={id} title={label} aria-label={label} aria-pressed={mode === id} onClick={() => setMode(id)}>
               <Icon size={15}/><span>{label}</span>
             </button>)}</div>}
           <button className="lib-icon" title="重新读入" aria-label="重新读入" disabled={busy} onClick={() => open(file.rootId, file.path, true)}><RefreshCw size={16}/></button>
           <button className="lib-icon" aria-label="保存文件" title="保存文件" disabled={busy || !dirty || changed} onClick={save}><Save size={17}/></button>
-          <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy}
-            onMouseDown={event => event.preventDefault()} onClick={() => practice()}><BookPlus size={16}/><span>{mode === 'map' ? '整篇出题' : '出题'}</span></button>
+          {!canvas && <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy}
+            onMouseDown={event => event.preventDefault()} onClick={() => practice()}><BookPlus size={16}/><span>{mode === 'map' ? '整篇出题' : '出题'}</span></button>}
         </>}
       </div>
       {changed && <div className="lib-notice" role="alert">{api.hosted ? '其他页面已更新这篇笔记。' : '磁盘上的版本已变化。'}请先复制要保留的草稿，再重新读入。</div>}
@@ -283,20 +341,25 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       {citation && <section className="lib-citation" aria-label="视频引用预览">
         <div className="lib-citation__head">
           <strong>视频引用预览</strong>
-          <button type="button" onClick={() => setCitation('')}>取消</button>
-          <button type="button" className="lib-primary" disabled={!markdown || busy || changed} onClick={appendCitation}>追加到草稿</button>
+          <button type="button" onClick={() => { setCitation(''); setFrame(null) }}>取消</button>
+          <button type="button" className="lib-primary" disabled={!markdown || busy || changed} onClick={appendCitation}>{frame ? '保存图片并追加到草稿' : '追加到草稿'}</button>
         </div>
+        {frame && <img alt="待保存的关键帧" src={'data:image/jpeg;base64,' + frame} style={{ maxHeight: '18vh', maxWidth: '100%' }}/>}
+        {frame && <p>图片将立即保存到所选笔记的同一目录。取消正文编辑不会删除图片。</p>}
         <div>{renderMarkdown(citation, { onVideo: setMoment })}</div>
         <p>{markdown ? '将追加到「' + file.path + '」末尾，保存后写入原文件。' : '请从文件夹中选择一篇 Markdown 笔记。'}</p>
       </section>}
-      {moment && active && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)} />}
+      {moment && active && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)}
+        onAsk={at => { setMoment(null); onAsk(at) }}
+        onCite={(link, image) => { setCitation(link); setFrame(image); setMoment(null) }} />}
       {!file ? <div className="lib-empty"><BookOpen size={34} strokeWidth={1.4}/>
         <h2>打开一篇笔记</h2>{api.hosted
           ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
           : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
       </div> : mode === 'map' && markdown ?
-        <OutlineView key={file.documentId} text={draft} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
-        : <NoteEditor key={file.documentId + ':' + file.revision} document={file} value={draft} mode={markdown ? mode : 'edit'}
+        <OutlineView key={file.documentId} text={draft} file={file} api={api} video={video} sessions={sessions}
+          mapTarget={mapTarget} onVideo={setMoment} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
+        : <NoteEditor key={file.documentId + ':' + file.revision} document={file} value={draft} mode={markdown || canvas ? mode : 'edit'} api={api} onExcerpt={span => practice([span])}
           inputRef={input} onChange={setDraft} readOnly={busy} onSave={save}
           onVideo={setMoment} onFollowLink={follow} readAsset={api.readAsset} readDocument={api.read} />}
       {active && history && file && <VersionDialog api={api} file={file} initial={history} onClose={() => setHistory(null)}

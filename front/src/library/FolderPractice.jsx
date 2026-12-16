@@ -1,0 +1,49 @@
+import React, { useEffect, useState } from 'react'
+import { MaterialDialog } from './MaterialPreview'
+import { directoryFiles, collectMaterials } from './materials.mjs'
+
+export default function FolderPractice({ entry, api, onPractice, onClose }) {
+  const { root, path, name } = entry
+  const [paths, setPaths] = useState(null)
+  const [picked, setPicked] = useState([])
+  const [busy, setBusy] = useState(false)
+  const [error, setError] = useState('')
+  useEffect(() => {
+    let active = true
+    directoryFiles(api, root.id, path).then(files => { if (active) setPaths(files) })
+      .catch(err => { if (active) setError(err.message) })
+    return () => { active = false }
+  }, [root.id, path, api])
+  const confirm = async () => {
+    setBusy(true)
+    setError('')
+    try {
+      const docs = []
+      let length = 0
+      for (const relative of picked) {
+        const file = await api.read(root.id, relative)
+        length += Array.from(file.text).length
+        if (length > (api.hosted ? 16000 : 36000)) throw new Error('资料过长，请分批选择文件。')
+        docs.push(file)
+      }
+      const note = await collectMaterials(api, docs, { name })
+      onClose()
+      onPractice(note)
+    } catch (err) { setError(err.message); setBusy(false) }
+  }
+  return <MaterialDialog title="选择出题文件" onCancel={() => !busy && onClose()}>
+    <p>{root.name}{path && ' / ' + path} · 只读取勾选的文本和引用的插图、源码</p>
+    {paths?.length > 0 && <button disabled={busy} onClick={() => setPicked(paths.filter(p => /\.(?:md|mdx|markdown)$/i.test(p)))}>
+      全选 Markdown
+    </button>}
+    <div className="material-list">
+      {paths?.length === 0 && <p>这个文件夹中没有可出题的文本。</p>}
+      {paths?.map(file => <label key={file}><input type="checkbox" checked={picked.includes(file)} disabled={busy}
+        onChange={e => setPicked(e.target.checked ? [...picked, file] : picked.filter(p => p !== file))}/>{file}</label>)}
+    </div>
+    {error && <p className="material-error" role="alert">{error}</p>}
+    <footer><span>已选 {picked.length} 篇 · 每次最多 128 篇</span>
+      <button disabled={!picked.length || picked.length > 128 || busy} className="material-accept"
+        onClick={confirm}>{busy ? '正在核对…' : '用所选文件出题'}</button></footer>
+  </MaterialDialog>
+}

@@ -4,7 +4,7 @@ import ReviewLearning from '../components/ReviewLearning.vue'
 import { buildLearningAttempt } from '../services/learning/trace'
 import { localStudy } from '../services/learning/recommendations'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
-import { computed, ref, watch } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import QuestionReferenceLink from '../components/QuestionReferenceLink.vue'
@@ -67,6 +67,7 @@ watch(
       status.value = 'open'
     }
     store.focusMistakeQuestionId = null
+    void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
   },
   { immediate: true },
 )
@@ -241,7 +242,7 @@ function resetFilters() {
       </aside>
 
       <div class="mistakes-list">
-        <article v-for="entry in visible" :key="entry.id" class="mistake-card card" :class="{ resolved: entry.resolved }">
+        <article v-for="entry in visible" :key="entry.id" :id="'mistake-' + entry.questionId" class="mistake-card card" :class="{ resolved: entry.resolved }">
           <header class="mistake-card__meta">
             <span class="type-pill">{{ visualQuestionTypeLabel(question(entry)) }}</span>
             <span v-for="id in question(entry).knowledgeIds ?? []" :key="id" class="chip chip--static">{{ titleOf(id) }}</span>
@@ -309,7 +310,7 @@ function resetFilters() {
           />
 
           <footer class="mistake-card__actions">
-            <NoteSourceLink :source="question(entry).noteSource" />
+            <NoteSourceLink :source="question(entry).noteSource" :question-id="entry.questionId" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
             <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}

@@ -100,6 +100,12 @@ def validate(values: dict[str, str], clear: list[str]) -> dict[str, str | None]:
         ):
             raise HTTPException(400, f"{field['label']} 包含不支持的字符或长度过长")
         value = raw.strip()
+        if name.startswith("OBS_") and value:
+            from modules.storage.obs import validate_field
+            try:
+                value = validate_field(name, value)
+            except ValueError as error:
+                raise HTTPException(400, str(error)) from None
         if field["type"] == "secret":
             # Match the on-disk assignment reader before comparing draft and saved credentials.
             value = config.parse_assignment(f"{name}={value}")[1].strip()

@@ -1,0 +1,10 @@
+.sync-panel { display: grid; gap: 14px; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
+.sync-panel section { min-width: 0; }
+.sync-panel label { display: grid; gap: 6px; }
+.sync-panel div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
+.sync-panel div > :is(span,input,strong) { flex: 1; min-width: 10ch; }
+.sync-panel small { display: block; color: var(--text-secondary); }
+.sync-items { overflow: auto; max-height: 28dvh; }
+.sync-items div { padding: 8px 0; border-top: var(--border-hairline); }
+.sync-panel :is(input,select) { max-width: 100%; }
+.sync-panel input[type=file] { width: 100%; }
