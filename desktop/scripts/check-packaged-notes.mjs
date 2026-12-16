@@ -118,7 +118,11 @@ export async function checkPackagedNotes({ executablePath, root, env, screenshot
       page.setDefaultTimeout(15000)
       page.on('pageerror', e => errors.push(e.message))
       await page.waitForURL(/^http:\/\/127\.0\.0\.1:\d+\//, { timeout: 60000 })
-      await page.evaluate(() => localStorage.setItem('zhenxun.guide.v1', '1'))
+      // Both launches use a fresh origin. Dismiss optional setup before it can cover the file picker.
+      await page.evaluate(() => {
+        localStorage.setItem('zhenxun.guide.v1', '1')
+        sessionStorage.setItem('frameseek.envSetupDismissed', '1')
+      })
       await page.reload()
       await expect(page).toHaveTitle(/FrameSeek/)
       const button = name => page.getByRole('button', { name, exact: true })

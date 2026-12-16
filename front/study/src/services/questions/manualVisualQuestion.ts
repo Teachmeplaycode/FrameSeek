@@ -18,7 +18,7 @@ export function createManualVisualQuestion(
     warnings: [],
     enabled: true,
     ignored: false,
-    ocrReviewState: 'confirmed',
+    ocrReviewState: 'needs_review',
     visual: {
       source: 'manual',
       assetId: page.assetId,

@@ -88,7 +88,7 @@ export async function requestLanguageReview(
     answer = working
     image = isMathImage(attachment) ? attachment : undefined
   }
-  if (question.visual && question.visual.source !== 'synthetic_text') {
+  if (question.visual && !question.visual.hidePreview && question.visual.source !== 'synthetic_text') {
     problemImage = await questionImage(question.visual, assetUrl)
   }
   if (exceedsReviewLimit(answer)) {

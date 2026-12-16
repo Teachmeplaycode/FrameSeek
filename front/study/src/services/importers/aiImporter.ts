@@ -77,7 +77,9 @@ export async function waitForAiImport(id: string, onProgress: (job: AiImportJob)
     }
     if (job.status === 'failed' || job.status === 'cancelled') {
       if (readLocal(PENDING_IMPORT_KEY) === id) removeLocal(PENDING_IMPORT_KEY)
-      throw Object.assign(new Error(job.error || '已取消导入'), { terminal: true, canResume: Boolean(job.canResume) })
+      throw Object.assign(new Error(job.error || '已取消导入'), {
+        terminal: true, canResume: Boolean(job.canResume), jobStatus: job.status, errorKind: job.errorKind,
+      })
     }
     await new Promise((resolve) => setTimeout(resolve, 1400))
   }

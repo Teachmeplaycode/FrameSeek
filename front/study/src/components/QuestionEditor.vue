@@ -27,12 +27,14 @@ const props = defineProps<{
   assetUrl?: string
   figureUrls?: Record<string, string>
   passageMissing?: boolean
+  ocrBlock?: string
   aiExplaining?: boolean
   hideRegenerate?: boolean
 }>()
 
 const emit = defineEmits<{
   patch: [id: string, patch: Partial<ParsedQuestion>]
+  confirmOcr: [id: string]
   confirmAnswer: [id: string, useSuggestion?: boolean]
   option: [id: string, optionIndex: number, patch: Partial<QuestionOption>]
   addOption: [id: string]
@@ -77,7 +79,7 @@ const verificationTooltip = computed(() => {
 })
 
 const visualOnly = computed(() => isVisualOnlyQuestion(props.question))
-const hasQuestionCrop = computed(() => props.question.visual && props.question.visual.source !== 'synthetic_text')
+const hasQuestionCrop = computed(() => props.question.visual && !props.question.visual.structured && props.question.visual.source !== 'synthetic_text')
 const allowsOptions = computed(() => ['choice', 'reading', 'passage_cloze'].includes(props.question.type))
 const allowsAliases = computed(() => ['vocabulary', 'passage_cloze', 'translation'].includes(props.question.type) && !isChoiceQuestion(props.question))
 const blankCountBadge = computed(() => {
@@ -159,7 +161,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         >{{ verificationBadgeLabel }}</span>
         <span v-if="question.ocrReviewState === 'needs_review'" class="warning">需确认</span>
         <span v-if="question.ignored" class="warning">已忽略</span>
-        <span v-if="question.warnings.length && !verificationStatus && !referenceOnly" class="warning">{{ question.warnings[0] }}</span>
+        <span v-if="question.warnings.length && visualOnly && !verificationStatus && !referenceOnly" class="warning">{{ question.warnings[0] }}</span>
       </div>
 
       <StudyFilter compact label="题型" :model-value="visualOnly ? 'short' : question.type"
@@ -191,9 +193,13 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
       :visual="question.visual"
       :asset-url="assetUrl"
     />
+    <div v-if="question.ocrReviewState === 'needs_review' && !question.ignored" class="type-review-note">
+      <small class="warning">{{ ocrBlock || '请核对题框内的条件和配图，并确保没有露出答案。确认前不加入练习。' }}</small>
+      <button type="button" class="mini-command" :disabled="!assetUrl || Boolean(ocrBlock)" @click="emit('confirmOcr', question.id)">确认题框</button>
+    </div>
     <QuestionFigures v-if="visualOnly" :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
     <p v-if="visualOnly" class="visual-editor-note">
-      交卷时，视觉模型会结合当前题图和作答评分。可以选择计算题、作图题或证明题以使用对应的作答方式。
+      可按题图作答，也可以选择计算题、作图题或证明题。
     </p>
     <QuestionFigures v-if="visualOnly" :asset-ids="question.explanationFigureAssetIds" :asset-urls="figureUrls" label="解析图" />
 

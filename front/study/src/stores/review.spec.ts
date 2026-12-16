@@ -2,8 +2,9 @@ import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
-import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudySet } from '../services/db/indexedDb'
+import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
 import * as drafts from '../services/quiz/draft'
+import { questionsFromOcrPages } from '../services/importers/ocrVisuals'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
 import { useReviewStore } from './review'
 import { serializeStudyBankArchive } from '../services/db/bankArchive'
@@ -681,6 +682,76 @@ describe('review store recent study sets', () => {
     expect(store.enabledQuestions).toHaveLength(1)
   })
 
+  it('confirms a crop containing literal program output and blocks expansion across the actual key', () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const page = makeOcrPage(1, 'print("Answer: A")', 'p1_q1')
+    page.lines.push({ id: 'key', text: '答案：A', confidence: 1, box: { x: 0.1, y: 0.5, width: 0.5, height: 0.1 } })
+    set.ocr = { enabled: true, mode: 'auto', sourceKind: 'pdf', pages: [page] }
+    set.questions = questionsFromOcrPages([page])
+    store.currentSet = set
+    store.assetUrls = { asset_1: 'blob:original' }
+    const row = store.currentSet.questions[0]
+    expect(store.ocrConfirmationBlock(row)).toBe('')
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions[0]?.stem).toBe('print("Answer: A")')
+    store.updateQuestionVisual(row.id, { ...row.visual!.box, height: 0.6 })
+    expect(store.ocrConfirmationBlock(row)).toContain('答案')
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions).toHaveLength(0)
+  })
+
+  it('requires a new crop when a native text box explicitly omits a referenced figure', () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const page = makeOcrPage(1, '如图所示，求宽度。', 'p1_q1')
+    page.engine = 'pdf_text'
+    Object.assign(page.candidates![0], { engine: 'pdf_text', hasPromptFigure: false, answer: '10', warnings: [] })
+    set.ocr = { enabled: true, mode: 'auto', sourceKind: 'pdf', pages: [page] }
+    set.questions = questionsFromOcrPages([page])
+    store.currentSet = set
+    store.assetUrls = { asset_1: 'blob:original' }
+    const row = store.currentSet.questions[0]
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions).toHaveLength(0)
+    expect(store.ocrConfirmationBlock(row)).toContain('图表')
+    store.updateQuestionVisual(row.id, { ...row.visual!.box, height: 0.5 })
+    store.confirmOcrQuestion(row.id)
+    expect(store.enabledQuestions).toHaveLength(1)
+  })
+
+  it('retains newly scanned pages without OCR text and saves each explanation image once', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    set.questions = []
+    set.ocr = { enabled: true, mode: 'auto', sourceKind: 'pdf', status: 'processing', jobId: 'job',
+      pages: [{ ...makeOcrPage(1, '', ''), engine: 'pending', lines: [], candidates: [] }] }
+    store.currentSet = set
+    store.ocrPolling = true
+    const page = makeOcrPage(1, '第一题', 'first')
+    page.candidates![0].explanationFigureAssetIds = ['solution']
+    const second = { ...page, assetId: 'scan', pageNumber: 2, engine: 'failed' as const, lines: [], candidates: [] }
+    const asset = (id: string) => ({ id, mimeType: 'image/png', width: 100, height: 100, dataUrl: 'data:image/png;base64,AA==' })
+    const reply = { title: '测试', text: '', sourceFile: 'test.pdf', figureAssets: [asset('solution')],
+      ocr: { ...set.ocr, status: 'complete' as const, pages: [page, second], assets: [asset(page.assetId), asset(second.assetId)] } }
+    await store.mergeOcrUpdate(reply)
+    expect(vi.mocked(saveStudyAssets).mock.calls[0][0].map(a => a.id)).toContain('solution')
+    expect(store.currentSet.questions[0].explanationFigureAssetIds).toEqual(['solution'])
+    expect(store.currentSet.questions).toHaveLength(2)
+    expect(store.enabledQuestions).toHaveLength(0)
+    const scan = store.currentSet.questions[1]
+    store.confirmOcrQuestion(scan.id)
+    expect(store.enabledQuestions).toHaveLength(0)
+    store.assetUrls = { scan: 'blob:page-2' }
+    store.confirmOcrQuestion(scan.id)
+    expect(store.enabledQuestions.map(q => q.id)).toEqual([scan.id])
+    await store.mergeOcrUpdate(reply)
+    expect(store.currentSet.questions).toHaveLength(2)
+    expect(store.enabledQuestions.map(q => q.id)).toEqual([scan.id])
+    store.updateQuestionVisual(scan.id, { x: 0, y: 0, width: 1, height: 0.4 })
+    expect(store.enabledQuestions).toHaveLength(0)
+  })
+
   it('adopts browser OCR draft by replacing questions from the same page', async () => {
     const store = useReviewStore()
     const studySet = makeStudySet()
@@ -700,7 +771,8 @@ describe('review store recent study sets', () => {
     await store.adoptBrowserOcrDraft()
 
     expect(store.currentSet.questions).toHaveLength(1)
-    expect(store.currentSet.questions[0].stem).toBe('第 1 页框选题 1')
+    expect(store.currentSet.questions[0].stem).toBe('浏览器重扫题')
+    expect(store.currentSet.questions[0].ocrReviewState).toBe('needs_review')
     expect(store.currentSet.questions[0].raw).toBe('浏览器重扫题')
     expect(store.currentSet.ocr?.pages[0].engine).toBe('browser_onnx')
   })

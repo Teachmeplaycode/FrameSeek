@@ -1,12 +1,91 @@
 from __future__ import annotations
 
 import os
+import sys
+from functools import lru_cache
+from io import BytesIO
 from pathlib import Path
 from typing import Any
 
 from fastapi import HTTPException
 
 from .ocr_core import DESKTOP_DATA_ROOT, OcrLine, normalize_box
+
+
+@lru_cache(maxsize=1)
+def _packaged_rapidocr():
+    # The desktop and cloud wheels ship their model files alongside this class.
+    from rapidocr_onnxruntime import RapidOCR
+
+    return RapidOCR(intra_op_num_threads=3, inter_op_num_threads=1)
+
+
+def _local_engines() -> tuple[str, ...]:
+    preferred = os.environ.get("REVIEW_OCR_ENGINE", "auto").lower()
+    if preferred == "manual":
+        return ()
+    if sys.platform != "darwin":
+        return ("rapidocr",)
+    return ("rapidocr", "vision") if preferred == "rapidocr" else ("vision", "rapidocr")
+
+
+def _vision_lines(png: bytes, number: int) -> list[OcrLine]:
+    import objc
+    import Vision
+    from Foundation import NSData
+
+    with objc.autorelease_pool():
+        request = Vision.VNRecognizeTextRequest.alloc().init()
+        request.setRecognitionLevel_(Vision.VNRequestTextRecognitionLevelAccurate)
+        request.setRecognitionLanguages_(["zh-Hans", "zh-Hant", "en-US"])
+        request.setUsesLanguageCorrection_(False)  # Don't autocorrect formulas or option labels.
+        data = NSData.dataWithBytes_length_(png, len(png))
+        handler = Vision.VNImageRequestHandler.alloc().initWithData_options_(data, None)
+        ok, _ = handler.performRequests_error_([request], None)
+        if not ok:
+            return []
+        lines = []
+        for observation in request.results() or []:
+            choices = observation.topCandidates_(1)
+            text = str(choices[0].string()).strip() if choices else ""
+            if not text:
+                continue
+            # Vision's normalized origin is bottom-left. The editor uses top-left.
+            box = observation.boundingBox()
+            x, y = box.origin.x, 1 - box.origin.y
+            rect = normalize_box([[x, y - box.size.height], [x + box.size.width, y]], 1, 1)
+            lines.append(OcrLine(f"p{number}_l{len(lines) + 1}", text, float(choices[0].confidence()), rect))
+        return lines
+
+
+def _engine_lines(raw: Any, width: int, height: int, number: int) -> list[OcrLine]:
+    return [OcrLine(id=f"p{number}_l{i}", **row)
+            for i, row in enumerate(parse_ocr_result(raw, width, height), 1)]
+
+
+def recognize_scan(png: bytes, number: int) -> tuple[list[OcrLine], str]:
+    """Recognize an in-memory page locally, without starting any model downloader."""
+    try:
+        from PIL import Image
+    except ImportError:
+        return [], "manual"
+    try:
+        with Image.open(BytesIO(png), formats=["PNG"]) as image:
+            width, height = image.size
+            image.verify()
+    except (ValueError, OSError, SyntaxError, Image.DecompressionBombError):
+        return [], "manual"
+    for backend in _local_engines():
+        try:
+            lines = (_vision_lines(png, number) if backend == "vision"
+                     else _engine_lines(_packaged_rapidocr()(png), width, height, number))
+        except Exception:
+            # Missing platform frameworks, bad model installations and unreadable
+            # images all fall back to review. Never expose raw exception contents.
+            continue
+        if lines:
+            return lines, backend
+    return [], "manual"
 
 
 class OcrEngineManager:
@@ -39,32 +118,34 @@ class OcrEngine:
         self.instance: Any = None
         self.device = "gpu:0"
         self.load_errors: list[str] = []
-        preferred = os.environ.get("REVIEW_OCR_ENGINE", "rapidocr").lower()
+        preferred = os.environ.get("REVIEW_OCR_ENGINE", "auto").lower()
         if preferred == "paddle":
             self._load_paddle(device="gpu:0")
             return
-
-        try:
+        for backend in _local_engines():
+            try:
+                if backend == "vision":
+                    import Vision  # noqa: F401
+                else:
+                    self.instance = _packaged_rapidocr()
+                self.backend, self.device = backend, "cpu"
+                return
+            except Exception as error:
+                self.load_errors.append(f"{backend}: {error}")
+        # Keep existing explicitly configured installations. Automatic imports
+        # must not initialise a framework that may download missing weights.
+        if preferred == "rapidocr":
             self._load_rapidocr()
-        except HTTPException:
-            self._load_paddle(device="gpu:0")
+            return
+        raise HTTPException(status_code=503, detail="本机 OCR 不可用，请检查离线识别组件或手动核对页面。")
 
     def recognize(self, image_path: Path, width: int, height: int, page_number: int) -> list[OcrLine]:
         try:
-            raw_result = self._predict(image_path)
+            if self.backend == "vision":
+                return _vision_lines(image_path.read_bytes(), page_number)
+            return _engine_lines(self._predict(image_path), width, height, page_number)
         except Exception as error:
             raise HTTPException(status_code=500, detail=f"OCR failed: {error}") from error
-
-        parsed = parse_ocr_result(raw_result, width, height)
-        return [
-            OcrLine(
-                id=f"p{page_number}_l{index + 1}",
-                text=item["text"],
-                confidence=item["confidence"],
-                box=item["box"],
-            )
-            for index, item in enumerate(parsed)
-        ]
 
     def _load_paddle(self, device: str) -> None:
         try:
@@ -131,9 +212,17 @@ def parse_ocr_result(raw_result: Any, width: int, height: int) -> list[dict[str,
     if parallel_items:
         return parallel_items
 
-    if isinstance(raw_result, tuple) and len(raw_result) >= 1:
-        raw_result = raw_result[0]
-    if isinstance(raw_result, list) and len(raw_result) == 1 and isinstance(raw_result[0], list):
+    # RapidOCR ONNX returns (detections, timings), even for a single
+    # detection. Only unwrap a page, never a detection into its coordinates.
+    if isinstance(raw_result, tuple) and not _is_line(raw_result):
+        if all(_is_line(item) for item in raw_result):
+            raw_result = list(raw_result)
+        else:
+            raw_result = raw_result[0] if raw_result else []
+    if _is_line(raw_result):
+        raw_result = [raw_result]
+    elif (isinstance(raw_result, list) and len(raw_result) == 1
+          and isinstance(raw_result[0], list) and not _is_line(raw_result[0])):
         raw_result = raw_result[0]
 
     for page_result in as_list(raw_result):
@@ -229,12 +318,17 @@ def as_list(value: Any) -> list[Any]:
 
 def is_legacy_paddle_line(value: Any) -> bool:
     return (
-        isinstance(value, list)
+        isinstance(value, (tuple, list))
         and len(value) >= 2
         and isinstance(value[1], (tuple, list))
         and len(value[1]) >= 2
+        and isinstance(value[1][0], str)
     )
 
 
 def is_rapidocr_line(value: Any) -> bool:
     return isinstance(value, (tuple, list)) and len(value) >= 3 and isinstance(value[1], str)
+
+
+def _is_line(value: Any) -> bool:
+    return is_rapidocr_line(value) or is_legacy_paddle_line(value)

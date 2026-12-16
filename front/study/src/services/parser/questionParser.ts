@@ -1,6 +1,6 @@
 import type { ParsedQuestion, QuestionOption, QuestionType } from '../../types'
 import { inspectChoiceLabels, normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
-import { annotatedAnswerMarker, hasAnnotatedSections, parseAnnotatedLines, parseWithFences, specializedPromptType, type FenceCheck } from './annotatedQuestions'
+import { annotatedAnswerMarker, hasAnnotatedSections, letteredOptions, parseAnnotatedLines, parseWithFences, specializedPromptType, type FenceCheck } from './annotatedQuestions'
 
 type Block = {
   title: string
@@ -177,17 +177,10 @@ function makeQuestion(
 }
 
 function parseOptions(lines: string[]): QuestionOption[] {
-  const optionText = lines.join('\n')
-  const compactMatches = Array.from(
-    optionText.matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-Ha-hＡ-Ｈａ-ｈ]\s*[.．、]|$)/g),
-  )
-
-  if (compactMatches.length >= 2) {
-    return splitGluedChoiceOptions(compactMatches
-      .map((match) => ({
-        label: match[1].normalize('NFKC').toUpperCase(),
-        text: cleanMarkdown(match[2]).trim(),
-      }))
+  const compact = letteredOptions(lines, true)
+  if (compact.length >= 2) {
+    return splitGluedChoiceOptions(compact
+      .map(({ label, text }) => ({ label, text: cleanMarkdown(text).trim() }))
       .filter((option) => option.text.length > 0))
   }
 
