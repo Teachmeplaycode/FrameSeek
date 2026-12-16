@@ -72,3 +72,35 @@ test('playback: a kept upload can have its original deleted, after confirming', 
   await expect(page.locator('.evidence-badge')).toHaveText('仅缓存证据')
   expect(mock.requests.some((r) => r.method === 'DELETE' && r.path.endsWith('/source'))).toBe(true)
 })
+
+test('playback: preview the cited time, append it to a draft and reopen the original from the saved note', async ({ page }) => {
+  await page.addInitScript(() => {
+    const file = { rootId: 'r', documentId: 'd', revision: 'v1', path: '观察.md', text: '# 观察' }
+    window.frameSeekDesktop = { library: {
+      listRoots: async () => [{ id: 'r', name: '资料' }],
+      list: async () => [{ kind: 'file', name: file.path, path: file.path, editable: true }],
+      read: async () => ({ ...file }),
+      readById: async () => ({ ...file }),
+      save: async (_, path, text) => {
+        window.savedText = text
+        return Object.assign(file, { text, revision: 'v2' })
+      },
+    } }
+  })
+  await chat(page, mock => { mock.source = { state: 'original', label: '原片' } })
+  await chip(page).click()
+  const button = name => page.getByRole('button', { name, exact: true })
+  await button('将 00:30 记入笔记').click()
+  await expect(page.getByRole('region', { name: '视频引用预览' })).toContainText('00:30')
+  await button('观察.md').click()
+  await button('追加到草稿').click()
+  await expect(page.getByLabel('笔记源码')).toHaveValue(/^# 观察\n\n> 视频 · .*\n> \[回看 00:30\]\(frameseek:\/\/video\/[\w-]+\?ms=30000\)\n$/)
+  expect(await page.evaluate(() => window.savedText)).toBeUndefined()
+  await button('保存文件').click()
+  await expect.poll(() => page.evaluate(() => window.savedText)).toContain('?ms=30000')
+  await button('阅读').click()
+  await button('回看 00:30').click()
+  const dialog = page.getByRole('dialog', { name: '回看视频片段' })
+  await expect(dialog.getByRole('complementary', { name: /从 00:30 播放/ })).toBeVisible()
+  await expect(dialog.getByRole('button', { name: /记入笔记/ })).toHaveCount(0)
+})

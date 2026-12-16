@@ -22,6 +22,8 @@ contextBridge.exposeInMainWorld('frameSeekDesktop', {
     forgetRoot: id => ipcRenderer.invoke('desktop:library:forgetRoot', id),
     list: (id, path) => ipcRenderer.invoke('desktop:library:list', id, path),
     readById: (id, documentId) => ipcRenderer.invoke('desktop:library:readById', id, documentId),
+    readAsset: (id, path) => ipcRenderer.invoke('desktop:library:readAsset', id, path),
+    search: query => ipcRenderer.invoke('desktop:library:search', query),
     read: (id, path) => ipcRenderer.invoke('desktop:library:read', id, path),
     save: (id, path, text, revision) => ipcRenderer.invoke('desktop:library:save', id, path, text, revision),
     create: (id, path, kind) => ipcRenderer.invoke('desktop:library:create', id, path, kind),

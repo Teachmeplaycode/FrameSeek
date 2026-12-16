@@ -1,20 +1,27 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { BookOpen, BookPlus, CodeXml, GitBranch, PanelLeft, RefreshCw, Save } from 'lucide-react'
+import { BookOpen, BookPlus, CodeXml, Columns2, GitBranch, History, PanelLeft, PenLine, RefreshCw, Save, Star } from 'lucide-react'
 import { renderMarkdown } from '../lib/markdown'
 import { resolveSource, sourceRef } from './sources.mjs'
+import NoteEditor from './editor/NoteEditor'
+import { parseOutline } from './outline/outline'
+import { noteTarget } from './paths.mjs'
+import { useFavorites } from './NoteBrowser'
+import VersionDialog from './VersionDialog'
 import LibraryTree from './LibraryTree'
 import ReviewVideoDialog from '../study/ReviewVideoDialog'
 import OutlineView from './outline/OutlineView'
 import '../styles/markdown.css'
 import './library.css'
 
-const modes = [['read', '阅读', BookOpen], ['edit', '源码', CodeXml], ['map', '思维导图', GitBranch]]
+const modes = [['read', '阅读', BookOpen], ['live', '即时编辑', PenLine], ['edit', '源码', CodeXml], ['split', '分栏', Columns2], ['map', '思维导图', GitBranch]]
 const lf = text => text.replace(/\r\n?/g, '\n')
-const message = error => String(error.message || '无法操作文件').replace(/^.*?Error:\s*(?:[A-Z_]+ )?/, '')
+const message = error => String(error.message || '无法操作文件').replace(/^(?:.*?Error:\s*)?(?:[A-Z_]+ )?/, '')
 
-export default function LibraryWorkspace({ active, api, target, onPractice }) {
+export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef }) {
   const [file, setFile] = useState(null)
   const [draft, setDraft] = useState('')
+  const [history, setHistory] = useState(null)
+  const favorites = useFavorites(api, file)
   const [citation, setCitation] = useState('')
   const [moment, setMoment] = useState(null)
   const [mode, setMode] = useState('read')
@@ -24,6 +31,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
   const [busy, setBusy] = useState(false)
   const [refresh, setRefresh] = useState(0)
   const input = useRef()
+  const workspace = useRef()
   const [selection, setSelection] = useState(null)
   const pending = useRef(false)
   const markdown = /\.(?:md|markdown|mdx)$/i.test(file?.path)
@@ -37,6 +45,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     try { await work() }
     catch (err) {
       if (/CONFLICT/.test(err.message)) setChanged(true)
+      if (/STALE_ENTRY/.test(err.message)) setRefresh(n => n + 1)
       setError(message(err))
     } finally {
       pending.current = false
@@ -49,10 +58,13 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     setDraft(lf(snapshot.text))
     setChanged(false)
   }
-  const open = (rootId, path, force = false) => run(async () => {
-    if (!force && file?.rootId === rootId && file.path === path) return
+  const open = (rootId, path, force = false, documentId = null) => run(async () => {
+    if (!force && file?.rootId === rootId && file.path === path && (!documentId || file.documentId === documentId)) {
+      if (window.innerWidth < 760) setPanel(false)
+      return
+    }
     if (!safeToLeave()) return
-    const next = await api.read(rootId, path)
+    const next = documentId ? await api.readById(rootId, documentId) : await api.read(rootId, path)
     load(next)
     setMode(next.text && /\.(md|markdown|mdx)$/i.test(path) ? 'read' : 'edit')
     if (window.innerWidth < 760) setPanel(false)
@@ -65,6 +77,24 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     setMode('edit')
     setSelection({ offset, selectionEnd })
   }
+
+  const follow = (raw, { wiki } = {}) => run(async () => {
+    const target = noteTarget(file.path, raw, wiki)
+    if (!target) throw new Error('链接不在当前笔记目录中。')
+    const same = target.path === file.path
+    if (!same && !safeToLeave()) return
+    const next = same ? file : await api.read(file.rootId, target.path)
+    const text = same ? draft : lf(next.text)
+    let heading
+    if (target.heading) {
+      const candidates = parseOutline(text).nodes.filter(n => n.title === target.heading)
+      if (candidates.length !== 1) throw new Error(candidates.length ? '有多个同名章节，请在目录中选择。' : '没有找到链接中的章节。')
+      heading = candidates[0]
+    }
+    if (!same) load(next)
+    if (heading) locate(heading.offset, heading.headingEnd)
+    else setMode(/\.(?:md|markdown|mdx)$/i.test(next.path) ? 'read' : 'edit')
+  })
 
   // A frame callback can run before React mounts the textarea after an IPC read.
   // Apply each new request once, against the committed value, never on keystrokes.
@@ -105,6 +135,14 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       const ref = target.noteRef
       const doc = await api.readById(ref.rootId, ref.documentId)
       const result = resolveSource(ref, [doc])
+      if (result.status === 'changed' && api.history && !target.citation) {
+        if (!safeToLeave()) return
+        load(doc)
+        setMode('read')
+        setPanel(window.innerWidth >= 760)
+        setHistory(ref)
+        return
+      }
       if (result.status === 'changed') throw new Error('笔记已有新版本，旧题所用段落可能已变化。请从文件树打开新版核对。')
       if (result.status !== 'exact') throw new Error('找不到对应版本，已保留当前笔记。')
       if (target.citation) {
@@ -127,30 +165,53 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
 
   const practice = sections => {
     const el = input.current
-    const text = sections ? sections.map(node => node.text).join('\n\n')
-      : el && el.selectionStart !== el.selectionEnd ? draft.slice(el.selectionStart, el.selectionEnd) : draft
+    const offset = Number(el?.dataset.offset || 0)
+    const selection = !sections && window.getSelection()
+    const selected = el && el.selectionStart !== el.selectionEnd
+    let ranges = sections ? sections.map(({ offset, end }) => [offset, end])
+      : selected ? [[offset + el.selectionStart, offset + el.selectionEnd]] : [[0, draft.length]]
+    if (selection && !selection.isCollapsed && selection.rangeCount) {
+      const range = selection.getRangeAt(0)
+      const article = workspace.current.querySelector('.lib-reader article')
+      // A rendered excerpt may not match raw Markdown (links, formulas, etc.).
+      // Never silently expand it into a whole-document request.
+      if (article && range.intersectsNode(article) && !el?.contains(range.startContainer)) {
+        const excerpt = selection.toString()
+        const start = draft.indexOf(excerpt)
+        if (!article.contains(range.commonAncestorContainer) || !excerpt.trim() || start < 0 || draft.lastIndexOf(excerpt) !== start) {
+          return setError('选区含重复文字或排版标记，请在源码中选取原文，或用思维导图选择章节。')
+        }
+        ranges = [[start, start + excerpt.length]]
+      }
+    }
+    const text = ranges.map(([start, end]) => draft.slice(start, end)).join('\n\n')
     if (dirty || changed) return setError('请先保存修改或重新读入文件，再按当前版本出题。')
     if (!text.trim()) return setError('请先选择有内容的章节。')
     if (sections?.length > 128) return setError('每次最多选择 128 个章节，请分批出题。')
-    if (text.length > 36000) return setError('资料超过 36,000 字，请在源码或导图中选取部分内容。')
-    const ranges = sections ? sections.map(({ offset, end }) => [offset, end])
-      : el && el.selectionStart !== el.selectionEnd ? [[el.selectionStart, el.selectionEnd]] : [[0, draft.length]]
+    const limit = api.hosted ? 16000 : 36000
+    if (text.length > limit) return setError('资料超过 ' + limit.toLocaleString() + ' 字，请在源码或导图中选取部分内容。')
     run(async () => {
       const latest = await api.readById(file.rootId, file.documentId)
       if (latest.revision !== file.revision) {
         setChanged(true)
         return
       }
-      onPractice({ name: file.path.split('/').pop(), text, source: { ...sourceRef(file), ranges } })
+      const scope = ranges.length === 1 && ranges[0][0] === 0 && ranges[0][1] === draft.length
+        ? '整篇' : sections ? ranges.length + ' 个章节' : '选区'
+      onPractice({ name: file.path.split('/').pop(), text, scope, source: { ...sourceRef(file), ranges } })
     })
   }
 
-  useEffect(() => {
+  useLayoutEffect(() => {
     if (!dirty) return
+    if (unsavedRef) unsavedRef.current = true
     const warn = e => { e.preventDefault(); e.returnValue = true }
     window.addEventListener('beforeunload', warn)
-    return () => window.removeEventListener('beforeunload', warn)
-  }, [dirty])
+    return () => {
+      if (unsavedRef) unsavedRef.current = false
+      window.removeEventListener('beforeunload', warn)
+    }
+  }, [dirty, unsavedRef])
 
   useEffect(() => {
     if (!active) return
@@ -171,11 +232,11 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     return () => { live = false; window.removeEventListener('focus', check) }
   }, [active, file, api])
 
-  return <section aria-label="本地笔记" className="lib-workspace" hidden={!active} data-panel={panel}
+  return <section ref={workspace} aria-label={api.hosted ? '网页笔记' : '本地笔记'} className="lib-workspace" hidden={!active} data-panel={panel}
     onKeyDown={e => {
-      if ((e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
+      if (!history && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
     }}>
-    <LibraryTree api={api} current={file} onHide={() => setPanel(false)} safeToLeave={safeToLeave} onOpen={open}
+    <LibraryTree api={api} favorites={favorites} current={file} onHide={() => setPanel(false)} safeToLeave={safeToLeave} onOpen={open}
       onChange={path => {
         if (path) setFile(old => ({ ...old, path }))
         else { setFile(null); setDraft(''); setChanged(false) }
@@ -183,18 +244,22 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
     <div className="lib-main">
       <div className="lib-bar">
         <button className="lib-icon" title="文件夹" aria-label="切换文件夹" onClick={() => setPanel(!panel)}><PanelLeft size={17}/></button>
-        <span className="lib-path" title={file?.path}>{file?.path || '本地笔记'}{dirty && ' • 未保存'}</span>
+        <span className="lib-path" title={file?.path}>{file?.path || (api.hosted ? '网页笔记' : '本地笔记')}{dirty && ' • 未保存'}</span>
         {file && <>
+          <button className="lib-icon" title="收藏笔记" aria-label="收藏笔记" aria-pressed={favorites.selected} onClick={() => favorites.toggle()}>
+            <Star size={16} fill={favorites.selected ? 'currentColor' : 'none'}/></button>
+          {api.history && <button className="lib-icon" aria-label="版本历史" title="版本历史" disabled={busy} onClick={() => setHistory({})}><History size={16}/></button>}
           {markdown && <div className="lib-modes">{modes.map(([id, label, Icon]) =>
             <button key={id} title={label} aria-label={label} aria-pressed={mode === id} onClick={() => setMode(id)}>
               <Icon size={15}/><span>{label}</span>
             </button>)}</div>}
           <button className="lib-icon" title="重新读入" aria-label="重新读入" disabled={busy} onClick={() => open(file.rootId, file.path, true)}><RefreshCw size={16}/></button>
           <button className="lib-icon" aria-label="保存文件" title="保存文件" disabled={busy || !dirty || changed} onClick={save}><Save size={17}/></button>
-          <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy} onClick={() => practice()}><BookPlus size={16}/>{mode === 'map' ? '整篇出题' : '出题'}</button>
+          <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy}
+            onMouseDown={event => event.preventDefault()} onClick={() => practice()}><BookPlus size={16}/><span>{mode === 'map' ? '整篇出题' : '出题'}</span></button>
         </>}
       </div>
-      {changed && <div className="lib-notice" role="alert">磁盘上的版本已变化。请先复制要保留的草稿，再重新读入。</div>}
+      {changed && <div className="lib-notice" role="alert">{api.hosted ? '其他页面已更新这篇笔记。' : '磁盘上的版本已变化。'}请先复制要保留的草稿，再重新读入。</div>}
       {error && <div className="lib-notice" role="alert">{error}<button onClick={() => setError('')}>关闭</button></div>}
       {citation && <section className="lib-citation" aria-label="视频引用预览">
         <div className="lib-citation__head">
@@ -207,12 +272,21 @@ export default function LibraryWorkspace({ active, api, target, onPractice }) {
       </section>}
       {moment && active && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)} />}
       {!file ? <div className="lib-empty"><BookOpen size={34} strokeWidth={1.4}/>
-        <h2>打开一篇笔记</h2><p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>
+        <h2>打开一篇笔记</h2>{api.hosted
+          ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
+          : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
       </div> : mode === 'map' && markdown ?
         <OutlineView key={file.documentId} text={draft} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
-        : mode === 'read' && markdown ? <div className="lib-reader"><article>{renderMarkdown(draft, { onVideo: setMoment })}</article></div>
-        : <textarea className="lib-source" aria-label="笔记源码" ref={input} spellCheck={false}
-          value={draft} readOnly={busy} onChange={e => setDraft(e.target.value)} />}
+        : <NoteEditor key={file.documentId + ':' + file.revision} document={file} value={draft} mode={markdown ? mode : 'edit'}
+          inputRef={input} onChange={setDraft} readOnly={busy} onSave={save}
+          onVideo={setMoment} onFollowLink={follow} readAsset={api.readAsset} readDocument={api.read} />}
+      {active && history && file && <VersionDialog api={api} file={file} initial={history} onClose={() => setHistory(null)}
+        onRestore={value => {
+          if (!safeToLeave()) return
+          setDraft(value)
+          setMode('edit')
+          setHistory(null)
+        }} />}
     </div>
   </section>
 }

@@ -241,6 +241,19 @@ function existingQuestionBank(imported: ImportedText): ImportedText | undefined 
   }
 }
 
+function hostedNoteSource(input: unknown, scope: string, file: File): NonNullable<ParsedQuestion['noteSource']> {
+  const source = input as Partial<NonNullable<ParsedQuestion['noteSource']>> | null
+  const opaque = (value: unknown): value is string => typeof value === 'string' && /^[\w-]{1,128}$/.test(value)
+  const { rootId, documentId, revision, ranges } = source ?? {}
+  if (!opaque(rootId) || !opaque(documentId) || !opaque(revision) || source?.studyScope !== undefined ||
+      !/\.(?:md|markdown|txt)$/i.test(file.name) || !Array.isArray(ranges) || !ranges.length || ranges.length > 128 ||
+      !ranges.every(pair => Array.isArray(pair) && pair.length === 2 && pair.every(Number.isSafeInteger)
+        && pair[0] >= 0 && pair[0] < pair[1])) {
+    throw new Error('笔记引用无效，请重新选择笔记。')
+  }
+  return { rootId, documentId, revision, studyScope: scope, ranges: ranges.map(([start, end]) => [start, end]) }
+}
+
 function postStudyMessage(message: Record<string, unknown>) {
   const scope = getStudyScope()
   if (window.parent === window || scope === undefined) return
@@ -419,8 +432,12 @@ export function useFrameSeekBridge(store: ReviewStore) {
           if (generating && !publicStudySignedIn()) throw new Error('请先登录帧寻再出题。')
           const useAi = generating || (publicStudySignedIn() && store.aiImportEnabled && message.useAi === true)
           const instruction = generating && typeof message.instruction === 'string' ? message.instruction.trim().slice(0, 500) : ''
+          if (message.noteSource !== undefined && !generating) throw new Error('笔记仅可用于资料出题。')
+          const noteSource = message.noteSource === undefined ? undefined : hostedNoteSource(message.noteSource, scope, file)
           publicRequest = requestId
-          await store.importFiles([file], { mode, useAi, ...(instruction ? { instruction } : {}) })
+          await store.importFiles([file], {
+            mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }),
+          })
           const item = store.importBatch[0]
           const set = store.currentSet
           if (item?.status !== 'complete' || !set || item.studySetId !== set.id) {

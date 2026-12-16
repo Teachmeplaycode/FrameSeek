@@ -19,3 +19,5 @@
   position: absolute; left: 50%; top: 42%; transform: translate(-50%, -50%); padding: 4px 12px; border-radius: var(--radius-pill);
   background: rgba(0, 0, 0, 0.6); color: #FFFFFF; font-size: var(--fs-caption); pointer-events: none;
 }
+.source-player__footer { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4); }
+.source-player__footer .btn { margin-left: auto; font-size: var(--fs-caption); min-height: 32px; }

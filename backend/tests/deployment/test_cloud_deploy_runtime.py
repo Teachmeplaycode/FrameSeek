@@ -21,7 +21,8 @@ def test_actual_bundle_includes_loadable_runtime_rules_but_no_private_files(tmp_
         names = archive.getnames()
         assert "gongjing/backend/modules/antifraud/rules.json" in names
         # the runtime files the old allowlist of file types missed (2026-11-30): the build failed without the first
-        for need in ("front/scripts/prepare-ocr-assets.mjs", "backend/modules/math_render/vendor/katex.min.js",
+        for need in ("deploy/huawei/notes_smoke.py", "backend/modules/library/storage.py",
+                     "front/src/library/editor/NoteEditor.jsx", "front/scripts/prepare-ocr-assets.mjs", "backend/modules/math_render/vendor/katex.min.js",
                      "backend/modules/math_render/vendor/fonts/KaTeX_Main-Regular.woff2",
                      "backend/modules/knowledge/blender_nodes.json", "front/public/brand/guide/idle.webp",
                      "front/public/ocr/LICENSE-PaddleOCR.txt"):

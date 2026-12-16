@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IconClose } from './Icons'
+import { playbackCitation } from '../study/reviewVideo'
 import { mediaUrl } from '../api/client'
 import '../styles/source-player.css'
 
@@ -9,7 +10,7 @@ const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Ma
 // The original video, opened at a cited moment ("回看原片"). request: { time, key } from a clicked
 // time; a new key seeks again even to the same time. onFallback(time): the original couldn't be
 // played, show the cached frames instead.
-export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback, onPlaying }) {
+export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback, onPlaying, videoTitle, onCite }) {
   const ref = useRef(null)
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true) // fetching from the platform: the first seconds after import share the line
@@ -30,6 +31,7 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
   }, [request])
 
   if (!request) return null
+  const citation = onCite && playbackCitation(jobId, request.time, videoTitle)
   return (
     <aside className="source-player" aria-label={`${label}，从 ${clock(request.time)} 播放`}>
       <header className="source-player__head">
@@ -61,7 +63,12 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
           {loading ? <span className="source-player__loading" role="status">正在加载原片…</span> : null}
         </div>
       )}
-      <p className="source-player__note caption muted">{label} · 从引用时间前 {LEAD} 秒开始播放</p>
+      <div className="source-player__footer">
+        <p className="source-player__note caption muted">{label} · 从引用时间前 {LEAD} 秒开始播放</p>
+        {citation && <button type="button" className="btn btn--ghost" onClick={() => onCite(citation)}>
+          将 {clock(request.time)} 记入笔记
+        </button>}
+      </div>
     </aside>
   )
 }
