@@ -179,6 +179,12 @@ it.each([
   ['输出“解析：示例”', true], ['阅读‘【答案】B’', true], ['print("he said \\"Answer: A\\"")', true],
   ['print("Answer: A") Answer: B', false], ["print('答案：A') 解析：见下图", false],
   ['Answer: "A"', false], ['答案：“A”', false], ["Don't guess. Answer: It's red.", false],
+  ['1. Choose the correct answer:', true], ['Select all correct answers:', true], ['Write your answer:', true],
+  ['Select the most appropriate answer:', true], ['Choose the best answer', true],
+  ['Choose the correct answer: A.', false], ['请选择正确答案：B', false],
+  ['请选择正确答案：', true], ['请选出正确的答案：', true], ['根据图示写出答案：', true],
+  ['Choose the correct answer: A. 2 B. 4', true], ['请选择正确答案：A. 2 B. 4 正确答案：B', false],
+  ['Choose the correct answer: A. 2 B. 4 Answer: B', false], ['Correct answer: A', false], ['正确答案：B', false],
   ['1. How many? Answer: 42', false], ['1. 三加二？答案：5', false], ['答案是否唯一？', true], ['Answering a question', true], ['解答以下问题', true], ['解析几何的定义是什么？', true],
   ['【标准答案】A', false], ['答案：A', false], ['解析: 见图', false], ['Answer & Explanation', false], ['Solution: A', false],
 ])('distinguishes labels from prose in %s', (text, allowed) => {

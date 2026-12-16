@@ -16,6 +16,15 @@ _KEY = (r"(?:[【\[]\s*)?(?:(?P<answer>(?:参考|正确|标准)?答案|答|answe
         r"(?:\s*[】\]]\s*[:：]?|\s*[:：]|\s*$|(?=\s*[A-H√×对错]\s*$))\s*")
 KEY_LINE = re.compile(r"^\s*" + _KEY, re.I)
 INLINE_KEY = re.compile(r"(?<![a-zA-Z])" + _KEY, re.I)
+# Mirror maskPromptReferences in the web crop and Word figure checks. Only
+# protect instructions ending in a heading, a blank or the first option.
+_ANSWER_INSTRUCTION = re.compile(
+    r"(?:\b(?:choose|select|pick|mark|circle|write|give|enter|state|provide)\s+"
+    r"(?:(?:the|your|an?|one|all)\s+)?"
+    r"(?:(?:correct|incorrect|best|right|wrong|final|(?:most\s+)?appropriate)\s+)?answers?"
+    r"|(?:选择|选出|圈出|找出|写出|给出|填写|填入)\s*(?:(?:你的|您的|正确的?|错误的?|最佳的?)\s*)?答案)"
+    r"(?=\s*(?:$|[:：]\s*(?:$|_{2,}|A\s*[.)）、．。]\s*\S)))", re.I,
+)
 _LITERALS = re.compile(
     r'(?<!\\)"(?:\\.|[^"\\])*"'
     r"|(?<![a-zA-Z0-9\\])[furbFURB]{0,2}'(?:\\.|[^'\\])*'"
@@ -179,7 +188,8 @@ def key_marker(line: str):
     """A bare heading may start a line, but prose ending in 'answer' is not a key."""
     if match := KEY_LINE.match(line):
         return match
-    return next((m for m in INLINE_KEY.finditer(_mask_literals(line)) if re.search(r"[:：】\]]", m[0])), None)
+    masked = _ANSWER_INSTRUCTION.sub(lambda m: "\ufffc" * len(m[0]), _mask_literals(line))
+    return next((m for m in INLINE_KEY.finditer(masked) if re.search(r"[:：】\]]", m[0])), None)
 
 
 def _split_parts(lines: list[str]):

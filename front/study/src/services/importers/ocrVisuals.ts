@@ -1,4 +1,4 @@
-import { maskQuotedLiterals } from '../parser/quotedLiterals'
+import { maskPromptReferences } from '../parser/quotedLiterals'
 import type { ImportedOcrAsset, OcrBox, OcrLine, OcrPage, ParsedQuestion, QuestionVisual, StudyAsset } from '../../types'
 import { promptNeedsImage } from './conditionReference'
 import { hasCompleteChoiceOptions, repairQuestionStructure, canConfirmQuestionAnswer } from '../questions/questionTypes'
@@ -54,7 +54,7 @@ export function cropConflict(visual: QuestionVisual, page: OcrPage, others: Ques
   if (others.some(other => other.assetId === page.assetId && containsCenter(visual.box, other.box))) {
     return '题框包含其他题目，请调整范围。'
   }
-  if (page.lines.some(line => containsCenter(visual.box, line.box) && answerLine.test(maskQuotedLiterals(line.text)))) {
+  if (page.lines.some(line => containsCenter(visual.box, line.box) && answerLine.test(maskPromptReferences(line.text)))) {
     return '题框可能包含答案或解析，请调整范围。'
   }
   return ''

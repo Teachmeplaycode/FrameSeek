@@ -267,6 +267,42 @@ def test_keep_key_and_option_labels_in_code_literals(literal):
     assert (opts, answer, explanation, count) == ([], "X", literal, 1)
 
 
+@pytest.mark.parametrize("prompt", [
+    "Choose the correct answer:", "Select all correct answers:", "Write your answer:",
+    "Select the most appropriate answer:", "Choose the best answer:",
+    "请选择正确答案：", "请选出正确的答案：", "根据图示写出答案：",
+])
+def test_prompt_instructions_do_not_start_the_key(prompt):
+    assert qc.key_marker("1. " + prompt) is None
+    for rows in (["1. " + prompt, "A. 2", "B. 4", "Answer: B"],
+                 ["1. " + prompt + " A. 2  B. 4 正确答案：B"]):
+        stem, options, answer, explanation, count = qc._split_parts(rows)
+        assert stem == prompt
+        assert [o["text"] for o in options] == ["2", "4"]
+        assert (answer, explanation, count) == ("B", "", 1)
+
+
+@pytest.mark.parametrize("line", [
+    "Correct answer: A", "Choose the correct answer: A.", "请选择正确答案：B",
+    "1. What is two plus two? Answer: 4", "1. 计算结果？正确答案：4",
+])
+def test_ambiguous_inline_values_are_still_treated_as_keys(line):
+    assert qc.key_marker(line)["answer"]
+
+
+def test_prompt_instruction_keeps_the_crop_above_the_real_key():
+    with fitz.open() as pdf:
+        page = pdf.new_page()
+        for i, line in enumerate(["1. Choose the correct answer:", "A. 2", "B. 4", "Answer: B"]):
+            page.insert_text((45, 80 + 40 * i), line)
+        page, = json.loads(docs._render(pdf.tobytes(), ".pdf"))["ocr"]["pages"]
+    q, = page["candidates"]
+    assert not q.get("hidePreview") and len(q["visual"]["lineIds"]) == 3
+    assert q["answer"] == "B" and len(q["options"]) == 2
+    box = q["visual"]["box"]
+    assert 160 < (box["y"] + box["height"]) * 842 < 185
+
+
 def test_apostrophes_do_not_hide_real_answer_lines():
     assert qc.key_marker("What's the result? Answer: don't know")["answer"] == "Answer"
     assert qc.key_marker("【答案】“A”")["answer"] == "答案"

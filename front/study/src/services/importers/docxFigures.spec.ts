@@ -34,6 +34,14 @@ describe('bindDocxFigures', () => {
     expect(bound.questions[0]).toMatchObject({ figureAssetIds: ['prompt'], explanationFigureAssetIds: ['key'] })
   })
 
+  it('keeps a figure after a choice instruction with the prompt', () => {
+    const questions = parseQuestions('1. Choose the correct answer:\nA. 2\nB. 4\nAnswer: B')
+    const html = '<p>1. Choose the correct answer:<img src="data:,prompt"></p>' +
+      '<p>A. 2</p><p>B. 4</p><p>Answer: B<img src="data:,key"></p>'
+    const bound = bindDocxFigures(html, assetIds('prompt', 'key'), questions)
+    expect(bound.questions[0]).toMatchObject({ figureAssetIds: ['prompt'], explanationFigureAssetIds: ['key'] })
+  })
+
   it('retains option figures and keeps a repeated stem in the answer appendix unassigned', () => {
     const questions = parseQuestions('1. 请选择正确的结构示意图。\nA. 栈\nB. 队列\n答案：A')
     const html = `
