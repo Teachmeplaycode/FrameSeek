@@ -120,14 +120,14 @@ def _representative(rows, title, hint):
     return Excerpt(rows[first].start, rows[last].end, " ".join(r.text for r in rows[first:last+1]), best.kind)
 
 
-def _preview(job, shard, rows, chapters, last):
+def _preview(job, shard, rows, chapters, missing, last):
     a, b = shard.core_start, job.video.duration if last else shard.core_end
     local = [r for r in rows if a <= r.start < b]
     frames = [s for s in job.in_time_order() if a <= s.time < b and s.status == "ok"
               and job.frame_path(s.index).is_file()]
     pictures = [{"src": f"/api/link-jobs/{job.id}/frames/{s.index}.jpg", "time": s.time}
                 for s in (frames if len(frames) <= 2 else [frames[0], frames[-1]])]
-    gaps = list(_gaps(local, a, b))
+    gaps = [(max(a, x), min(b, y)) for x, y in missing if x < b and y > a]
     sections = [c for c in chapters if a <= c[0] < b]
     if not sections:
         step = (b - a) / 3
@@ -149,7 +149,9 @@ def _preview(job, shard, rows, chapters, last):
         ranges = "、".join(f"{clock(x)}–{clock(y)}" for x, y in gaps[:5])
         more = f"等 {len(gaps)} 处" if len(gaps) > 5 else ""
         lines.append(f"- 转写与画面文字缺口 {ranges}{more}，内容待核实。")
-    return "\n".join(lines), pictures, len(gaps), len(local)
+    elif not local:
+        lines.append("- 本分片没有独立起始的文字记录，内容待核实。")
+    return "\n".join(lines), pictures, bool(local)
 
 
 async def overview(job, duration):
@@ -175,12 +177,15 @@ async def overview(job, duration):
     chapters = _chapters(record, duration)
     shards = plan_shards(job, duration, chapters=chapters)
     rows = await asyncio.to_thread(_timed_rows, job, duration)
+    # Apply the threshold once over the whole timeline. Each overlapping
+    # preview shows its own portion, and the final count stays deduplicated.
+    missing = list(_gaps(rows, 0, duration))
     yield {"type": "progress.update", "step": "按播放时间核对各分片的转写和画面文字", "percent": 20}
-    results = await asyncio.gather(*(asyncio.to_thread(_preview, job, s, rows, chapters, s.index == s.total)
+    results = await asyncio.gather(*(asyncio.to_thread(_preview, job, s, rows, chapters, missing, s.index == s.total)
                                      for s in shards))
     answer = []
     show = stream_cot_enabled()
-    for s, (body, frames, _, _) in zip(shards, results):
+    for s, (body, frames, _) in zip(shards, results):
         span = f"{clock(s.core_start)}–{clock(s.core_end)}"
         if show:
             key = f"swarm_{s.index}"
@@ -188,13 +193,12 @@ async def overview(job, duration):
                    "title": f"分片 {s.index}/{s.total} 预览 · {span}", "delta": body}
             yield {"type": "assistant.observation.completed", "id": key, "status": "done", "frames": frames}
         answer.append(f"**{span}**\n\n{body}")
-    gaps = sum(x[2] for x in results)
-    covered = sum(bool(x[3]) for x in results)
+    covered = sum(has_text for _, _, has_text in results)
     heading = f"按播放顺序摘录，{len(shards)} 个分片中有 {covered} 个读到转写或画面文字。"
     if chapters and rows:
         label = "临时目录" if record.get("provisional") or record.get("needs_retry") else "章节目录"
         heading += f"{label}仅供导航，引用可点击回看。"
-    if gaps:
+    if missing or covered < len(shards):
         heading += " 当前材料不完整，未推断缺失内容。"
         if missing_material(job):
             heading += " 请在材料就绪后重试总结。"
@@ -203,4 +207,4 @@ async def overview(job, duration):
            "steps": len(shards), "elapsed_ms": round((time.perf_counter()-started) * 1000),
            "usage": {"known_prompt": 0, "known_completion": 0, "prompt": 0, "completion": 0,
                      "cached": 0, "complete": True},
-           "summary": f"蜂群分片摘录 · {covered}/{len(shards)} 片有文字 · {gaps} 处缺口 · 本地处理"}
+           "summary": f"蜂群分片摘录 · {covered}/{len(shards)} 片有文字 · {len(missing)} 处缺口（≥5 分钟） · 本地处理"}

@@ -96,6 +96,21 @@ def test_waits_past_first_frames_then_reloads_chapters_and_captions(video, monke
     assert any("等待" in e.get("step", "") for e in events)
 
 
+def test_gap_across_shard_boundary_is_not_hidden_by_two_shorter_halves(video):
+    # 131:48 is the first boundary. Neither half of this 419-second gap
+    # would reach the five-minute threshold if measured per shard.
+    video.transcript.segments = [
+        Segment(t, t + 1, "原文") for t in range(0, int(DURATION), 60)
+        if not 7740 <= t < 8100
+    ]
+    events, text = overview(video)
+    assert "当前材料不完整" in text
+    previews = [e["delta"] for e in events if e["type"] == "assistant.observation.delta"]
+    assert "128:01–131:48" in previews[0]
+    assert "131:48–135:00" in previews[1]
+    assert "1 处缺口" in events[-1]["summary"]
+
+
 def test_timeout_gives_only_frame_links_and_explicit_gaps(video, monkeypatch):
     video.transcript.status = "running"
     video.slots[0].status = "ok"
