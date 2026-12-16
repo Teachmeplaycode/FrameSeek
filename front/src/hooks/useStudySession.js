@@ -34,7 +34,7 @@ export function resumeStudyView() {
   return ['knowledge', 'practice', 'mistakes'].includes(frameSeekStudyView) ? frameSeekStudyView : null
 }
 
-export default function useStudySession(member, view, mounted) {
+export default function useStudySession(member, view, mounted, switchMember) {
   useEffect(() => {
     if (!member || !mounted) return
     let check = 0
@@ -44,7 +44,7 @@ export default function useStudySession(member, view, mounted) {
       if (current !== check || !health?.public) return
       if (studyScope(health) !== member.studyScope || Boolean(health.user) !== Boolean(member.user)
           || health.user?.name !== member.user?.name) {
-        reloadForMemberChange(view, false)
+        switchMember(view, false)
       }
     }
     const channel = memberChannel()
@@ -62,5 +62,5 @@ export default function useStudySession(member, view, mounted) {
       window.removeEventListener('pageshow', visible)
       document.removeEventListener('visibilitychange', visible)
     }
-  }, [member, view, mounted])
+  }, [member, view, mounted, switchMember])
 }

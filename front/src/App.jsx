@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, lazy, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { flushSync } from 'react-dom'
 import gsap from 'gsap'
 import TimelineTray from './components/TimelineTray'
 import BackButton from './components/BackButton'
@@ -17,6 +18,7 @@ import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
 import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
+import { hostedLibrary } from './library/hosted'
 import { workspaceDestinations } from './lib/workspaceNav'
 import useWorkspaceNavigation, {
   DOCKED_SIDEBAR,
@@ -160,7 +162,15 @@ export default function App() {
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
   const [visionEnabled, setVisionEnabled] = useState(true)
-  useStudySession(member, studyView, studyMounted)
+  const [libraryOpened, setLibraryOpened] = useState(false)
+  const unsavedNote = useRef(false)
+  const [sessionEnded, setSessionEnded] = useState(false)
+  const switchMember = useCallback((view, announce) => {
+    // A canceled navigation must never expose the old account's in-memory draft.
+    flushSync(() => setSessionEnded(true))
+    reloadForMemberChange(view, announce)
+  }, [])
+  useStudySession(member, studyView, studyMounted || libraryOpened || studyView === 'library', switchMember)
   useEffect(() => {
     getHealth().then((health) => {
       setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
@@ -169,7 +179,7 @@ export default function App() {
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
       if (health?.public) {
-        setMember({ user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health) })
+        setMember({ user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true })
         if (resume) setStudyView(resume)
       }
       let seen = false
@@ -736,9 +746,18 @@ export default function App() {
       </Suspense>
     </TimelineTray>
   ) : null
+  const hosted = useMemo(() => hostedLibrary(member, () => switchMember(null, false)), [member, switchMember])
+  const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : window.frameSeekDesktop?.library
+  const openNote = library ? (noteRef, citation) => navigateWorkspace('library', {
+    target: { view: 'library', noteRef, citation, nonce: crypto.randomUUID() },
+  }) : undefined
   const sourcePlayer = video?.jobId && player ? (
     <Suspense fallback={null}>
       <SourcePlayer jobId={video.jobId} request={player} label={source.label} onClose={() => setPlayer(null)}
+        videoTitle={video.title} onCite={library ? citation => {
+          setPlayer(null)
+          openNote(null, citation)
+        } : undefined}
         onFallback={(time) => {
           setWorkbenchOpen(false)
           seekTimeline(time)
@@ -823,9 +842,7 @@ export default function App() {
 
   const mobileProcessing = mobile && meta && ['uploading', 'analyzing', 'ready'].includes(stage)
   const desktopTitle = chatLobby ? '对话' : video?.title
-  const library = healthStatus === 'ready' && !publicDemo ? window.frameSeekDesktop?.library : null
   const destinations = workspaceDestinations(Boolean(library))
-  const [libraryOpened, setLibraryOpened] = useState(false)
   useEffect(() => {
     if (studyView === 'library') setLibraryOpened(true)
   }, [studyView])
@@ -866,6 +883,9 @@ export default function App() {
     }
   }
 
+  if (sessionEnded) return <button type="button" className="btn" onClick={() => window.location.reload()}>
+    账号已切换，重新加载
+  </button>
   return (
     <div className="workspace-shell">
     <WorkspaceRail
@@ -1093,7 +1113,10 @@ export default function App() {
               })
               setProfileOpen(false)
             }}
-            onSignOut={() => signOut().finally(() => reloadForMemberChange(studyView))} />
+            onSignOut={() => {
+              if (unsavedNote.current && !window.confirm('当前笔记有未保存的修改，仍要退出登录吗？')) return
+              signOut().finally(() => switchMember(studyView))
+            }} />
         </Suspense>
       ) : null}
       {guideDialog ? (
@@ -1121,7 +1144,7 @@ export default function App() {
       {memberDialog ? (
         <Suspense fallback={null}>
           <MemberDialog mode={memberDialog.mode} reason={memberDialog.reason} entranceOrigin={memberDialog.entranceOrigin} oauth={member?.oauth || []}
-            onDone={() => reloadForMemberChange(studyView)} onClose={() => setMemberDialog(null)} />
+            onDone={() => switchMember(studyView)} onClose={() => setMemberDialog(null)} />
         </Suspense>
       ) : null}
       <HistoryDrawer
@@ -1138,9 +1161,9 @@ export default function App() {
     </div>
     {library && (libraryOpened || studyView === 'library') ? (
       <Suspense fallback={null}>
-        <LibraryWorkspace api={library} target={studyTarget} active={studyView === 'library'}
+        <LibraryWorkspace key={library.scope || 'local'} api={library} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
           onPractice={note => navigateWorkspace('practice', {
-            target: { view: 'practice', note, nonce: crypto.randomUUID() },
+            target: { view: 'practice', note, studyScope: member?.studyScope, nonce: crypto.randomUUID() },
           })} />
       </Suspense>
     ) : null}
@@ -1156,9 +1179,7 @@ export default function App() {
             entranceOrigin: captureWindowOrigin(control),
           })}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
-          onOpenNote={library ? (noteRef, citation) => navigateWorkspace('library', {
-            target: { view: 'library', noteRef, citation, nonce: crypto.randomUUID() },
-          }) : undefined}
+          onOpenNote={openNote}
           onOpenPractice={() => navigateWorkspace('practice')}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
           settingsVersion={settingsVersion} />

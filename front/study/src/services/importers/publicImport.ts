@@ -64,10 +64,12 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
     const text = imported.text.trim()
     if (!text) throw new Error('未提取到文字，请使用带文字的文档。')
     if (text.length > 16000) throw new Error('AI 单次最多处理 16000 字，请拆分材料后重试。')
-    const { questions } = await aiRequest<{ questions: ParsedQuestion[] }>('/organize', {
+    const { questions: generated } = await aiRequest<{ questions: ParsedQuestion[] }>('/organize', {
       method: 'POST', headers: { 'Content-Type': 'application/json' }, signal, body: JSON.stringify({ mode, text, instruction: mode === 'material' ? instruction : undefined }),
     })
     signal?.throwIfAborted()
+    // Navigation identifiers are minted locally, never supplied by a model.
+    const questions = generated.map(({ noteSource: _binding, sourceVideoId: _video, ...row }) => row)
     if (mode === 'material') return notice({ ...imported, questions }, '练习由 AI 根据提取的文字生成，请核对参考答案。')
     return reconcilePublicBank(imported, questions)
   } catch (error) {

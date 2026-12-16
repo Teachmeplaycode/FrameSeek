@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { bindVideoSources, localMoment, noteMoment, reviewPlayback, variantMaterial, videoCitation } from '../src/study/reviewVideo.js'
+import { bindVideoSources, localMoment, noteMoment, playbackCitation, reviewPlayback, variantMaterial, videoCitation } from '../src/study/reviewVideo.js'
 
 const hit = { source: 'library', video_id: 'job-1', seconds: 50.125, title: 'LRU 页面置换', evidence_type: 'speech',
   platform: 'local', url: '', evidence: '命中后移到队尾' }
@@ -62,4 +62,12 @@ test('fresh practice uses local teaching material only for known topics', () => 
     assert.ok(variantMaterial(topic).text.includes(topic))
   }
   for (const topic of ['constructor', '__proto__', 'private answer', undefined]) assert.equal(variantMaterial(topic), null)
+})
+
+test('playback notes preserve the answer timestamp and treat the title as literal text', () => {
+  const citation = playbackCitation('clip-7', 1892.014, '观察`\n# 新标题')
+  assert.equal(citation, '> 视频 · `观察ˋ # 新标题`\n> [回看 31:32](frameseek://video/clip-7?ms=1892014)')
+  for (const args of [['../clip', 1], ['clip', NaN], ['clip', -1], ['clip', Infinity]]) {
+    assert.equal(playbackCitation(...args), null)
+  }
 })

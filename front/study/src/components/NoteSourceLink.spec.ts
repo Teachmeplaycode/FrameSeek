@@ -42,3 +42,33 @@ it('opens a single excerpt directly, and stops after an account change', async (
 it('hides local controls in an account-scoped frame', () => {
   expect(setup('web').wrapper.text()).toBe('')
 })
+
+it('opens only the chosen hosted passage for its original signed-in account', async () => {
+  const signedIn = vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { wrapper, postMessage, access } = setup('account-A')
+  await wrapper.setProps({ source: { ...citation, studyScope: 'account-B', ranges } })
+  expect(wrapper.find('select').exists()).toBe(false)
+  await wrapper.setProps({ source: { ...citation, studyScope: 'account-A', ranges } })
+  const menu = wrapper.get('select')
+  await menu.setValue('原文第 2 段')
+  expect(postMessage).toHaveBeenCalledWith({
+    channel: 'frameseek-study', type: 'open-note', study_scope: 'account-A',
+    noteRef: { ...citation, ranges: [[10, 20]] },
+  }, window.location.origin)
+  signedIn.mockReturnValue(false)
+  await menu.setValue('原文第 1 段')
+  signedIn.mockReturnValue(true)
+  access.mockReturnValue('account-B')
+  await menu.setValue('原文第 1 段')
+  expect(postMessage).toHaveBeenCalledTimes(1)
+})
+
+it('hides hosted references on desktop or in a signed-out frame', async () => {
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(false)
+  for (const scope of ['', 'account-A']) {
+    const { wrapper } = setup(scope)
+    await wrapper.setProps({ source: { ...citation, studyScope: 'account-A', ranges } })
+    expect(wrapper.find('select').exists()).toBe(false)
+    wrapper.unmount()
+  }
+})

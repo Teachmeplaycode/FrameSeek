@@ -1,0 +1,46 @@
+.note-editor, .note-preview { display: flex; min-height: 0; min-width: 0; flex: 1; }
+.note-preview { position: relative; }
+.note-editor .lib-reader, .note-editor .lib-source { min-width: 0; }
+.note-editor[data-mode=split] > .lib-source { border-inline-end: var(--border-hairline); }
+.note-editor[data-mode=split] :is(.lib-source, .lib-reader) { padding: 32px; }
+.note-paragraph { position: relative; scroll-margin-top: 38px; }
+.note-paragraph + .note-paragraph { margin-top: var(--sp-12); }
+.note-paragraph[data-level="2"] { margin-top: 1.65em; }
+.note-paragraph[data-editable] { cursor: text; }
+.note-paragraph[data-editable]:hover { background: var(--bg-surface-alt); }
+.note-preview :is(.note-link,.note-media button,.note-activate,.note-current > button,.note-empty,.note-toc button,.note-toc summary) {
+  display: inline-flex; align-items: center; gap: var(--sp-6); cursor: pointer;
+  background: transparent; border: 0; padding: 0; border-radius: var(--radius-md);
+}
+.note-preview .note-link { display: inline; overflow-wrap: anywhere; color: var(--mark-replay); text-decoration: underline; text-underline-offset: 3px; }
+.note-media { display: inline-block; max-width: 100%; vertical-align: middle; }
+.note-media :is(img,video,audio) { display: block; max-width: 100%; max-height: 62vh; border-radius: var(--radius-md); }
+.note-preview .note-media button,.note-preview .note-empty { padding: 6px 12px; background: var(--bg-canvas); }
+.note-preview .note-media button:hover,.note-preview .note-empty:hover { background: var(--bg-surface-alt); }
+.note-media > span, .note-missing { color: var(--text-secondary); font-size: var(--fs-body-sm); }
+.note-preview :is(.note-activate,.note-current > button,.note-toc summary) {
+  width: 28px; height: 28px; justify-content: center; color: var(--text-secondary); background: var(--bg-surface);
+}
+.note-toc { position: absolute; top: 8px; right: 16px; z-index: 2; line-height: 1.4; }
+.note-toc summary { list-style: none; border: var(--border-hairline); }
+.note-toc summary::-webkit-details-marker { display: none; }
+.note-toc nav {
+  position: absolute; right: 0; top: 34px; width: min(280px, 75vw); max-height: 50vh;
+  display: grid; overflow: auto; padding: 6px; border-radius: var(--radius-lg);
+  background: var(--bg-surface); border: var(--border-hairline); box-shadow: 0 6px 24px #0001;
+}
+.note-toc nav button { padding: 8px 10px; padding-inline-start: calc(10px + (var(--level) - 1) * 12px); text-align: left; overflow-wrap: anywhere; }
+.note-preview :is(.note-toc summary,.note-toc button,.note-activate,.note-current > button):hover { background: var(--bg-canvas); }
+.note-preview .note-activate { position: absolute; left: -30px; top: 0; opacity: 0; }
+.note-paragraph:hover > .note-activate, .note-preview .note-activate:focus-visible { opacity: 1; }
+.note-editor[data-mode=live] .lib-reader { padding-left: max(36px, 4vw); }
+.note-current { position: relative; border: var(--border-hairline); border-radius: var(--radius-md); }
+.note-current > button { position: absolute; right: 5px; top: 6px; }
+.note-current .lib-source { display: block; width: 100%; min-height: 48px; max-height: 52vh; padding: 10px 38px 10px 12px; border-radius: inherit; }
+.note-inline-preview { padding: 10px 12px; border-top: var(--border-hairline); }
+@media (max-width: 850px) {
+  .note-editor[data-mode=split] { flex-direction: column; }
+  .note-editor[data-mode=split] > .lib-source { border-inline-end: 0; border-bottom: var(--border-hairline); }
+}
+.note-source-file > .md-pre { display: block; margin-block: var(--sp-8); max-height: 55vh; overflow: auto; }
+.note-source-file > span { display: block; }
