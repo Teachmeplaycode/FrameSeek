@@ -327,6 +327,7 @@ def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(
         assert client.post(path, json=bad).status_code == 422
     assert not model.calls
     model.reply = {"questions": [
+        {"type": "short", "stem": "观察题图，背景是什么颜色？", "evidenceId": "E3", "answer": "白色"},
         {"type": "short", "stem": "根据下图判断颜色", "questionFigureEvidenceIds": ["E3"],
          "evidenceId": "E2", "materialSection": 0, "answer": "白色", "noteSource": "foreign"},
         {"type": "calculation", "stem": "当 $x=2$ 时 $y$ 是多少？", "answer": "2", "evidenceId": "E1"},

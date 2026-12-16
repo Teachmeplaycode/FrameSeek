@@ -98,6 +98,8 @@ def test_note_writer_uses_original_pixels_and_only_same_section_figures(monkeypa
             prompts.append(messages)
             yield json.dumps({"questions": [
                 {**question("E2"), "stem": "另一章不允许使用该图", "questionFigureEvidenceIds": ["E3"]},
+                {**question("E1"), "stem": "观察题图，背景是什么颜色？"},
+                {**question("E3"), "stem": "根据下图判断颜色", "explanationFigureEvidenceIds": ["E3"]},
                 {**question("E1"), "stem": "根据下图判断颜色", "questionFigureEvidenceIds": ["E3"]},
                 {**question("E2"), "stem": "独立问题", "explanationFigureEvidenceIds": ["E3"]},
             ]})
@@ -123,6 +125,19 @@ def test_note_writer_uses_original_pixels_and_only_same_section_figures(monkeypa
     first, second = body["questions"]
     assert first["materialSection"] == 0 and first["figureAssetIds"] == [asset["id"]]
     assert second["materialSection"] == 1 and "explanationFigureAssetIds" not in second
+
+
+@pytest.mark.parametrize("wording", [
+    {"passage": "如图所示，这是某次运行后的队列。"},
+    {"options": [{"label": "A", "text": "下图中的队列"}, {"label": "B", "text": "空队列"}]},
+])
+def test_text_only_note_rejects_missing_question_figure_in_passage_or_option(wording):
+    refs = {"E1": Evidence("选段 1", "队列具有先进先出的特点。", material_section=0)}
+    row = {**question("E1"), "type": "reading", "passage": "阅读队列示例。", "answer": "A",
+           "options": [{"label": "A", "text": "队列"}, {"label": "B", "text": "栈"}], **wording}
+    with pytest.raises(router.HTTPException) as error:
+        router.parse_answer(json.dumps({"questions": [row]}), refs, 1, set())
+    assert error.value.status_code == 422
 
 
 def test_unsupported_note_images_are_never_silently_discarded(client):

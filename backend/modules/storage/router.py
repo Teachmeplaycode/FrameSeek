@@ -96,7 +96,7 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
         try:
             return _binary(item, cloud.download(owner, item), "obs")
         except StorageError as error:
-            if error.status != 503:  # Never silently replace failed integrity checks.
+            if error.status not in (404, 503):  # Only verified owner copies can outlive stale cloud objects.
                 raise
     return _binary(item, local.download(owner, item), "local")
 

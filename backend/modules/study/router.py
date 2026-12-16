@@ -254,8 +254,10 @@ class StudyFigures:
         source = self.refs[clean(row.get("evidenceId"), 12)]
         question_refs = strings(row.get("questionFigureEvidenceIds"), MAX_QUESTION_FRAMES + 1, 12)
         if not question_refs:
+            if not source.video_id and source.material_section is None:
+                return True  # Plain imports have no separate figure bindings.
             wording = [question["stem"], question.get("passage", ""), *(option["text"] for option in question["options"])]
-            return not (source.video_id and any(REQUIRES_STUDY_FIGURE.search(text) for text in wording))
+            return not any(REQUIRES_STUDY_FIGURE.search(text) for text in wording)
         question_sources = self.explicit_sources(question_refs, source)
         if len(question_refs) != len(question_sources) or len(question_refs) > MAX_QUESTION_FRAMES:
             return False

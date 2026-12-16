@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import BackupBank from '../components/BackupBank.vue'
 import NoteSourceLink from '../components/NoteSourceLink.vue'
 import ReviewLearning from '../components/ReviewLearning.vue'
 import { buildLearningAttempt } from '../services/learning/trace'
@@ -48,6 +49,8 @@ const visible = computed(() => byStatus.value.filter((entry) => {
   return true
 }))
 const enabledIds = computed(() => new Set(store.enabledQuestions.map((question) => question.id)))
+const backupError = ref('')
+const backupIds = computed(() => visible.value.map(entry => entry.questionId).filter(id => enabledIds.value.has(id)))
 const practiceIds = computed(() => visible.value.filter((entry) => !entry.resolved && enabledIds.value.has(entry.questionId)).map((entry) => entry.questionId))
 const openCount = computed(() => entries.value.filter((entry) => !entry.resolved).length)
 const resolvedCount = computed(() => entries.value.length - openCount.value)
@@ -185,11 +188,13 @@ function resetFilters() {
         <p class="muted">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握 · 连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
       </div>
       <div class="page-head__actions">
+        <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
         <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
           <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
         </button>
       </div>
     </header>
+    <p v-if="backupError" class="banner banner--error" role="alert">{{ backupError }}</p>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
 
     <div class="mistakes-layout">

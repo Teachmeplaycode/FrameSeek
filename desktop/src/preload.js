@@ -22,6 +22,7 @@ contextBridge.exposeInMainWorld('frameSeekDesktop', {
     forgetRoot: id => ipcRenderer.invoke('desktop:library:forgetRoot', id),
     list: (id, path) => ipcRenderer.invoke('desktop:library:list', id, path),
     readById: (id, documentId, revision) => ipcRenderer.invoke('desktop:library:readById', id, documentId, revision),
+    activateDraft: (id, doc, rev) => ipcRenderer.invoke('desktop:library:activateDraft', id, doc, rev),
     history: (id, doc) => ipcRenderer.invoke('desktop:library:history', id, doc),
     checkpoint: (id, doc, rev) => ipcRenderer.invoke('desktop:library:checkpoint', id, doc, rev),
     importFile: (id, path, data) => ipcRenderer.invoke('desktop:library:importFile', id, path, data),

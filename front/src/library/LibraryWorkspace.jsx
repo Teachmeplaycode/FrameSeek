@@ -50,6 +50,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
   const [history, setHistory] = useState(null)
   const favorites = useFavorites(api, file)
   const [folder, setFolder] = useState(null)
+  const [insertRevision, setInsertRevision] = useState(0)
   const [inserting, setInserting] = useState(false)
   const [mapTarget, setMapTarget] = useState(null)
   const [frame, setFrame] = useState(null)
@@ -101,6 +102,15 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     setMode(next.text && /\.(md|markdown|mdx|canvas)$/i.test(path) ? 'read' : 'edit')
     if (window.innerWidth < 760) setPanel(false)
   })
+  useEffect(() => {
+    if (!file || !api.activateDraft) return
+    let live = true
+    api.activateDraft(file.rootId, file.documentId, file.revision).catch(err => {
+      if (live && /CONFLICT/.test(err.message)) setChanged(true)
+    })
+    return () => { live = false }
+  }, [file, api])
+
   const save = () => run(async () => {
     if (!dirty || changed) return
     load(await api.save(file.rootId, file.path, draft, file.revision))
@@ -289,6 +299,8 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       <div className="material-list">
         {embedTemplates.map(item => <button key={item.id} onClick={() => {
           setDraft(draft + (draft ? '\n\n' : '') + item.create() + '\n')
+          // Finish any active paragraph before appending a separate block.
+          setInsertRevision(n => n + 1)
           setInserting(false)
           setMode('live')
           requestAnimationFrame(() => workspace.current?.querySelector('.lib-reader article')?.lastElementChild?.scrollIntoView({ block: 'nearest' }))
@@ -359,7 +371,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       </div> : mode === 'map' && markdown ?
         <OutlineView key={file.documentId} text={draft} file={file} api={api} video={video} sessions={sessions}
           mapTarget={mapTarget} onVideo={setMoment} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
-        : <NoteEditor key={file.documentId + ':' + file.revision} document={file} value={draft} mode={markdown || canvas ? mode : 'edit'} api={api} onExcerpt={span => practice([span])}
+        : <NoteEditor key={file.documentId + ':' + file.revision + ':' + insertRevision} document={file} value={draft} mode={markdown || canvas ? mode : 'edit'} api={api} onExcerpt={span => practice([span])}
           inputRef={input} onChange={setDraft} readOnly={busy} onSave={save}
           onVideo={setMoment} onFollowLink={follow} readAsset={api.readAsset} readDocument={api.read} />}
       {active && history && file && <VersionDialog api={api} file={file} initial={history} onClose={() => setHistory(null)}

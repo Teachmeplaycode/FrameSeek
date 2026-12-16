@@ -635,6 +635,79 @@ it('opens a specific saved question, mistake or retry and rejects stale targets'
   expect(retry).toHaveBeenCalledWith(['b'])
 })
 
+async function activeQuizBridge() {
+  const bridge = await setupBridge()
+  const { store } = bridge
+  const active = { ...previous, id: 'in-progress', title: '另一套练习' }
+  store.currentSet = active
+  store.recentSets = [active, previous]
+  store.quizQuestions = active.questions.map(q => ({ ...q, sourceType: q.type }))
+  store.answers = { a: '保留手写过程', b: '未交卷的答案' }
+  store.answerWorkspaces = { a: { sketch: 'drawing', scratchTool: 'drawing' } }
+  store.activeQuestionIndex = 1
+  store.slideIndex = store.unlockedIndex = 3
+  const load = vi.mocked(store.loadStudySet).mockImplementation(async set => {
+    store.currentSet = set
+    store.quizQuestions = []
+    store.answers = {}
+    store.answerWorkspaces = {}
+    store.activeQuestionIndex = 0
+    store.slideIndex = store.unlockedIndex = 1
+  })
+  const confirm = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const saved = vi.spyOn(db, 'saveStudySet').mockResolvedValue()
+  return { ...bridge, active, load, confirm, saved }
+}
+
+it.each(['question', 'mistake', 'retry'])('keeps the active quiz intact on cancelling a cross-bank %s', async action => {
+  const { send, result, store, active, load, confirm, saved } = await activeQuizBridge()
+  send({ type: 'open-set', setId: previous.id, action, questionId: 'b', requestId: 'switch' })
+  expect(await result('switch')).toMatchObject({ ok: true, cancelled: true })
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(confirm).toHaveBeenCalledWith(expect.stringContaining('未交卷'))
+  expect(load).not.toHaveBeenCalled()
+  expect(saved).not.toHaveBeenCalled()
+  expect(store.currentSet?.id).toBe(active.id)
+  expect(store.slideIndex).toBe(3)
+  expect(store.activeQuestionIndex).toBe(1)
+  expect(store.quizQuestions).toHaveLength(2)
+  expect(store.answers.b).toBe('未交卷的答案')
+  expect(store.answerWorkspaces.a.sketch).toBe('drawing')
+})
+
+it('can return to a suspended quiz after cancelling a jump from an external view', async () => {
+  const { send, result, store, active, load, confirm, saved } = await activeQuizBridge()
+  send({ type: 'navigate', view: 'mistakes', studySetId: previous.id, questionId: 'b' })
+  await vi.waitFor(() => expect(store.currentSet?.id).toBe(previous.id))
+  expect(store.quizQuestions).toHaveLength(0)
+  send({ type: 'open-set', setId: previous.id, action: 'question', questionId: 'b', requestId: 'switch' })
+  expect(await result('switch')).toMatchObject({ ok: true, cancelled: true })
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(load).toHaveBeenCalledTimes(1)
+  expect(saved).not.toHaveBeenCalled()
+  send({ type: 'navigate', view: 'practice' })
+  await vi.waitFor(() => expect(store.currentSet?.id).toBe(active.id))
+  expect(store.activeQuestionIndex).toBe(1)
+  expect(store.answers.b).toBe('未交卷的答案')
+  expect(store.answerWorkspaces.a.sketch).toBe('drawing')
+})
+
+it('allows same-bank inspection and only switches banks after confirmation', async () => {
+  const { send, result, store, active, load, confirm } = await activeQuizBridge()
+  send({ type: 'open-set', setId: active.id, action: 'question', questionId: 'a', requestId: 'same' })
+  expect(await result('same')).toMatchObject({ ok: true })
+  expect(confirm).not.toHaveBeenCalled()
+  expect(load).not.toHaveBeenCalled()
+  expect(store.answers.b).toBe('未交卷的答案')
+  confirm.mockReturnValue(true)
+  send({ type: 'open-set', setId: previous.id, action: 'question', questionId: 'b', requestId: 'accepted' })
+  expect(await result('accepted')).toMatchObject({ ok: true })
+  expect(confirm).toHaveBeenCalledOnce()
+  expect(load).toHaveBeenCalledWith(previous, 'preserve-draft')
+  expect(store.currentSet?.id).toBe(previous.id)
+  expect(store.focusPreviewQuestionId).toBe('b')
+})
+
 it('previews backups in the original account and saves one independent copy only after acceptance', async () => {
   vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
   vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)

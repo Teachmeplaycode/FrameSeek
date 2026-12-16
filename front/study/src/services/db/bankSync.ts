@@ -1,4 +1,5 @@
 import type { StudySet } from '../../types'
+import { mistakeBank } from './mistakeBank'
 import { listStudyAssets } from './indexedDb'
 import { getStudyScope, publicStudySignedIn } from '../studyIdentity'
 import { MAX_BANK_ARCHIVE_BYTES, parseStudyBankArchive, sanitizeExportFileName, serializeStudyBankArchive } from './bankArchive'
@@ -10,11 +11,13 @@ export function canSync(scope: string | undefined) {
 
 // Only a user-initiated export can create a package for the host's confirmation dialog.
 // No network request happens here. Reuse the local export's privacy and size checks.
-export async function backupBank(set: StudySet, scope: string | undefined) {
+export async function backupBank(set: StudySet, scope: string | undefined, mistakeIds?: string[]) {
   if (!canSync(scope) || window.parent === window) throw new Error('无法确认当前学习空间。')
-  const json = await serializeStudyBankArchive(set, await listStudyAssets(set.id))
+  const originals = await listStudyAssets(set.id)
+  const { bank, assets } = mistakeIds === undefined ? { bank: set, assets: originals } : await mistakeBank(set, mistakeIds, originals)
+  const json = await serializeStudyBankArchive(bank, assets)
   if (!canSync(scope)) throw new Error('学习账号已切换，请重新选择题库。')
-  const file = new File([json], sanitizeExportFileName(set.title), { type: 'application/json' })
+  const file = new File([json], sanitizeExportFileName(bank.title), { type: 'application/json' })
   window.parent.postMessage({
     channel: 'frameseek-study', type: 'backup-bank', file, ...(scope && { study_scope: scope }),
   }, window.location.origin)

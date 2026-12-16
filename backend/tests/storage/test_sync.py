@@ -208,6 +208,11 @@ def test_cloud_failure_local_fallback_and_corrupt_object(client, remote):
     remote.offline = False
     remote.objects[next(iter(remote.objects))] = b"corrupt"
     _request(client, "download", ref, 502)
+    token = _request(client, "share", {**ref, "expires": 600})["token"]
+    remote.objects.clear()  # Bucket lifecycle expired an object.
+    recovered = _request(client, "download", ref)
+    assert recovered.content == NOTE and recovered.headers["X-Storage-Mode"] == "local"
+    _request(client, "shared", {"token": token}, 404)
 
 
 def test_member_isolation_and_explicit_limited_sharing(client, remote, monkeypatch):

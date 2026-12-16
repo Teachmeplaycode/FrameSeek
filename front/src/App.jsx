@@ -1191,9 +1191,11 @@ export default function App() {
     ) : null}
     {showKnowledge && <Suspense fallback={null}>
       <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
-        onPractice={async (documents, title) => {
+        onPractice={async (documents, title, signal) => {
           const { collectMaterials } = await import('./library/materials.mjs')
-          preparePractice(await collectMaterials(library, documents, { name: title }))
+          const note = await collectMaterials(library, documents, { name: title, signal })
+          signal.throwIfAborted()
+          preparePractice(note)
         }}
         onOpenBank={(setId, questionId, mistake) => setId
           ? openPractice({ setId, questionId, action: mistake ? 'mistake' : 'question' })

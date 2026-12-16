@@ -7,6 +7,52 @@ import { MockApi } from './mock-api.js'
 
 const { createLibrary } = createRequire(import.meta.url)('../../desktop/src/library.js')
 
+for (const [action, change] of [['关联概念', '撤权'], ['关联概念', '改版'], ['用笔记出题', '改版']]) {
+  test(`课程${action}时切出窗口，${change}后不沿用旧选择`, async ({ page }) => {
+    const errors = []
+    page.on('pageerror', error => errors.push(error.message))
+    await page.addInitScript(() => {
+      localStorage.setItem('zhenxun.guide.v1', '1')
+      localStorage.setItem('frameseek.knowledge.v1', JSON.stringify([{
+        id: 'course', name: '操作系统', documents: [{ rootId: 'root', documentId: 'doc' }],
+      }]))
+      window.frameSeekDesktop = { library: {
+        listRoots: async () => window.revoked ? [] : [{ id: 'root', name: '笔记' }],
+        readById: async (rootId, documentId) => ({
+          rootId, documentId, path: window.renamed ? '新名称.md' : '内存.md', revision: window.revised ? 'v2' : 'v1',
+          text: '# FIFO\n\n' + (window.revised ? '新版本' : '原版本') + '\n\n# LRU',
+        }),
+      } }
+    })
+    await new MockApi(page).install()
+    await page.goto('/')
+    const button = name => page.getByRole('button', { name, exact: true })
+    await button('个人知识库').click()
+    await button(action).click()
+    const dialog = page.getByRole('dialog', { name: action })
+    await expect(dialog).toBeVisible()
+    if (action === '用笔记出题') await dialog.getByRole('checkbox').check()
+    await page.evaluate(() => {
+      window.renamed = true
+      window.dispatchEvent(new Event('focus'))
+    })
+    await expect(page.locator('.kw')).toContainText('新名称.md')
+    await expect(dialog).toBeVisible()
+    if (action === '用笔记出题') await expect(dialog.getByRole('checkbox')).toBeChecked()
+    await page.evaluate(change => {
+      window.revoked = change === '撤权'
+      window.revised = change === '改版'
+      window.dispatchEvent(new Event('focus'))
+    }, change)
+    await expect(dialog).toBeHidden()
+    expect(errors).toEqual([])
+    await expect(page.getByRole('alert')).toHaveText('课程资料已变化，请重新选择。')
+    await expect(page.locator('.kw')).toContainText(change === '撤权' ? '部分笔记已移除或未授权' : '新版本')
+    expect(await page.evaluate(() => JSON.parse(localStorage.getItem('frameseek.knowledge.v1'))[0].links ?? [])).toEqual([])
+    await expect(page.locator('.kw')).not.toContainText('原版本')
+  })
+}
+
 test('从目录建课、跨课引用、视频定位、笔记回跳与撤权', async ({ page }) => {
   const base = await mkdtemp(path.join(tmpdir(), 'fs-knowledge-'))
   const root = path.join(base, '操作系统')

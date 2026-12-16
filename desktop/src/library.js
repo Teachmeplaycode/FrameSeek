@@ -319,6 +319,12 @@ function createLibrary({ historyDir, readRoots, storeRoots, pickDirectories, con
       return describe(root, relative, old, documentId)
     },
 
+    async activateDraft(id, documentId, expected) {
+      const { relative, version } = await current(id, documentId)
+      check(expected === version, 'CONFLICT 笔记已变化，请重新打开')
+      return { rootId: id, path: relative, revision: version }
+    },
+
     async history(id, documentId) {
       const { version, stat, bytes } = await current(id, documentId)
       const versions = await history.list(id, documentId)

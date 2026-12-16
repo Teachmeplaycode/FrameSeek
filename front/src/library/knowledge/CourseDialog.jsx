@@ -64,6 +64,10 @@ export default function CourseDialog({ action, course, api, roots, banks, sessio
     return () => { pending.current?.abort(); el.close() }
   }, [])
 
+  const cancel = () => {
+    pending.current?.abort()
+    onClose()
+  }
   const submit = async e => {
     e.preventDefault()
     const { signal } = pending.current = new AbortController()
@@ -103,7 +107,7 @@ export default function CourseDialog({ action, course, api, roots, banks, sessio
       signal.throwIfAborted()
       if (action === 'practice') {
         if (!picked.length) throw new Error('请选择用于出题的笔记。')
-        await onPractice(picked.map(i => documents[i]), course.name)
+        await onPractice(picked.map(i => documents[i]), course.name, signal)
         if (!signal.aborted) onClose()
       } else onSave(next)
     } catch (err) {
@@ -117,9 +121,9 @@ export default function CourseDialog({ action, course, api, roots, banks, sessio
     id: i, title: (roots.findIndex(r => r.id === doc.rootId) + 1) + '. ' + roots.find(r => r.id === doc.rootId)?.name + ' / ' + doc.path,
   }] : [])
     : banks.filter(b => !course?.banks.some(item => item.id === b.id))
-  return <dialog ref={dialog} className="kw-dialog" aria-label={labels[action]} onCancel={onClose}>
+  return <dialog ref={dialog} className="kw-dialog" aria-label={labels[action]} onCancel={cancel}>
     <form onSubmit={submit}>
-      <header><strong>{labels[action]}</strong><button type="button" aria-label="关闭" onClick={onClose}><X size={16}/></button></header>
+      <header><strong>{labels[action]}</strong><button type="button" aria-label="关闭" onClick={cancel}><X size={16}/></button></header>
       <fieldset disabled={busy}>
         {['create', 'rename', 'folder'].includes(action) && <label>课程名称
           <input autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} />
@@ -152,7 +156,7 @@ export default function CourseDialog({ action, course, api, roots, banks, sessio
         {action === 'practice' && <small>仅使用所选笔记的已保存版本，发送前可以在练习页核对。</small>}
       </fieldset>
       {error && <p role="alert">{error}</p>}
-      <footer><button type="button" onClick={onClose}>取消</button>
+      <footer><button type="button" onClick={cancel}>取消</button>
         <button className="kw-primary" disabled={busy}>{busy ? '处理中…' : action === 'remove' ? '确认删除' : action === 'practice' ? '前往练习' : '确定'}</button>
       </footer>
     </form>

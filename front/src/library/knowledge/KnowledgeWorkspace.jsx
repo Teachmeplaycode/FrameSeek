@@ -83,6 +83,7 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
   const [nodeId, setNodeId] = useState('')
   const [query, setQuery] = useState('')
   const [action, setAction] = useState('')
+  const [selectionKey, setSelectionKey] = useState('')
   const [moment, setMoment] = useState(null)
   const [materials, setMaterials] = useState(false)
   const [version, setVersion] = useState(0)
@@ -132,6 +133,22 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
   const graph = useMemo(() => course && buildGraph(course, data.documents, data.banks, sessions, data.roots), [course, data, sessions])
   const nodes = graph ? [...graph.nodes.values()].filter(n => (n.title + ' ' + n.origin).toLowerCase().includes(query.trim().toLowerCase())) : []
   const node = nodes.find(n => n.id === nodeId) || nodes[0]
+  // Focus refreshes can replace the selected node or the documents behind
+  // checked indices. Keep the dialog only if its original choices still match.
+  const choices = kind => JSON.stringify([course?.id, kind === 'link'
+    ? [node?.id, graph && [...graph.nodes.keys()]]
+    : data.documents.map(doc => doc && [doc.rootId, doc.documentId, doc.revision])])
+  const openSelection = kind => {
+    setSelectionKey(choices(kind))
+    setAction(kind)
+  }
+  const stale = (action === 'link' || action === 'practice') && selectionKey !== choices(action)
+  useEffect(() => {
+    if (stale) {
+      setAction('')
+      setError(previous => previous || '课程资料已变化，请重新选择。')
+    }
+  }, [stale])
   const changeCourse = id => {
     setQuery('')
     setNodeId('')
@@ -139,6 +156,7 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
     setCourseId(id)
   }
   const save = (next, reversible = false) => {
+    if (action === 'link' && busy) throw new Error('正在核对课程来源，请稍后再试。')
     const courses = !next ? data.courses.filter(c => c.id !== course.id) : next.id !== course?.id
       ? [...data.courses, next] : data.courses.map(c => c.id === next.id ? next : c)
     const saved = saveCatalog(api, data, courses)
@@ -171,7 +189,7 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
       <button disabled={!active} onClick={() => setAction('folder')}><FolderPlus size={16} />从目录建立</button>
       {course && <>
         <button disabled={!active} onClick={() => setAction('add')}><Plus size={16} />添加资料</button>
-        {onPractice && <button className="kw-primary" disabled={!active || !data.documents.some(Boolean)} onClick={() => setAction('practice')}>
+        {onPractice && <button className="kw-primary" disabled={!active || !data.documents.some(Boolean)} onClick={() => openSelection('practice')}>
           <ListChecks size={16} />用笔记出题
         </button>}
       </>}
@@ -211,19 +229,19 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
             <button onClick={() => attempt(() => save({ ...course, links: course.links.filter(l => !graph.stale.includes(l)) }, true))}>清理失效关联</button>
           </div>}
           {materials ? <References data={data} course={course} sessions={sessions} onRemove={remove} onPlay={setMoment} /> :
-            node ? <Concept graph={graph} node={node} onSelect={id => { setNodeId(id); setQuery('') }} onLink={() => setAction('link')}
+            node ? <Concept graph={graph} node={node} onSelect={id => { setNodeId(id); setQuery('') }} onLink={() => openSelection('link')}
               onUnlink={edge => remove('links', course.links.indexOf(edge))} onOpenNote={onOpenNote} onOpenBank={onOpenBank} onPlay={setMoment} /> :
               <div className="kw-empty"><h2>{query ? '没有找到匹配的概念' : '还没有概念'}</h2>
                 <p>{query ? '换个关键词试试。' : '添加笔记、视频或题库，按来源查看概念和练习。'}</p>
               </div>}
         </div>
       </div>}
-    {action && <CourseDialog action={action} course={course} api={api} roots={data.roots} banks={data.banks} sessions={sessions}
+    {action && !stale && <CourseDialog action={action} course={course} api={api} roots={data.roots} banks={data.banks} sessions={sessions}
       documents={data.documents} graph={graph} node={node} onSave={save} onClose={() => setAction('')}
-      onPractice={async (picked, title) => {
-        const current = await loadNotes(api, picked, await api.listRoots())
+      onPractice={async (picked, title, signal) => {
+        const current = await loadNotes(api, picked, await api.listRoots(), signal)
         if (current.some((doc, i) => doc?.revision !== picked[i].revision)) throw new Error('笔记已变化，请刷新后重新选择。')
-        await onPractice(current, title)
+        await onPractice(current, title, signal)
       }} />}
     {moment && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)} />}
   </section>

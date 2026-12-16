@@ -513,9 +513,22 @@ export function useFrameSeekBridge(store: ReviewStore) {
           const { questionId, action } = message
           if (questionId && !set.questions.some(row => row.id === questionId)) throw new Error('原题已移除，请重新选择。')
           if (action === 'retry' && !questionId) throw new Error('请先选择要再练的题目。')
-          if (action === 'retry' && ((store.quizQuestions.length && !store.results.length) ||
-              (savedPractice?.quizQuestions.length && !savedPractice.results.length)) &&
-              !window.confirm('开始单题再练将替换当前未交卷的练习草稿，继续吗？')) throw new Error('已保留当前练习。')
+          // loadStudySet('preserve-draft') still resets the in-memory quiz.
+          // A search or the mistake station may also have parked it in savedPractice.
+          const replacing = action === 'retry' || store.currentSet?.id !== set.id
+          const losesLive = replacing && store.quizQuestions.length && !store.results.length
+          const losesParked = savedPractice?.quizQuestions.length && !savedPractice.results.length &&
+            (replacing || savedPractice.setId !== store.currentSet?.id)
+          if (losesLive || losesParked) {
+            const operation = action === 'retry' ? '开始单题再练' : '切换题库'
+            if (!window.confirm(operation + '将替换未交卷的练习。取消可继续原来的作答，确定继续吗？')) {
+              // Reopen the practice frame without loading, writing or discarding
+              // anything. Its normal navigate('practice') restores a parked quiz.
+              send({ type: 'open-result', requestId, ok: true, cancelled: true })
+              return
+            }
+            if (disposed || getStudyScope() !== scope) return
+          }
           if (store.currentSet?.id !== set.id) await store.loadStudySet(set, 'preserve-draft')
           if (disposed || getStudyScope() !== scope) return
           if (action === 'retry' && !store.enabledQuestions.some(row => row.id === questionId)) {

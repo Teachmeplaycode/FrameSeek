@@ -37,7 +37,8 @@ async function checked(api, file) {
 
 // Every section corresponds to a contiguous source range. A referenced code
 // file gets its own reference, never a fictitious range inside its parent.
-export async function collectMaterials(api, documents, { name, scope, ranges, render = renderImage } = {}) {
+export async function collectMaterials(api, documents, { name, scope, ranges, render = renderImage, signal } = {}) {
+  signal?.throwIfAborted()
   if (!documents.length || documents.length > 128 || (ranges && documents.length !== 1)) {
     throw new Error('请选择 1 至 128 篇笔记。')
   }
@@ -54,6 +55,7 @@ export async function collectMaterials(api, documents, { name, scope, ranges, re
   }
   for (const snapshot of documents) {
     const file = await checked(api, snapshot)
+    signal?.throwIfAborted()
     const draft = lf(file.text)
     const links = /\.(?:md|mdx|markdown)$/i.test(file.path) ? noteLinks(draft) : []
     for (const [start, end] of ranges ?? [[0, draft.length]]) {
@@ -68,6 +70,7 @@ export async function collectMaterials(api, documents, { name, scope, ranges, re
         if (!path) continue
         if (link.embed && codePath(path)) {
           const doc = await api.read(file.rootId, path)
+          signal?.throwIfAborted()
           if (doc.rootId !== file.rootId || doc.path !== path) throw new Error(stale)
           const text = lf(doc.text)
           add(doc, text, [0, text.length]).linked = true
@@ -77,10 +80,12 @@ export async function collectMaterials(api, documents, { name, scope, ranges, re
         if (spec?.kind !== 'image') continue
         if (++count > 8) throw new Error('最多选择 8 张插图。')
         const asset = await api.readAsset(file.rootId, path)
+        signal?.throwIfAborted()
         if (asset.path !== path || asset.mime !== spec.mime || !asset.assetId || !asset.revision) {
           throw new Error('无法核对插图版本，请重新选择。')
         }
         const dataUrl = await render(asset)
+        signal?.throwIfAborted()
         const size = Math.ceil(dataUrl.split(',')[1].length * .75)
         bytes += size
         if (size > MAX_PICTURE || bytes > 3 * MAX_PICTURE) throw new Error('图片过大，单张限 2 MiB，合计限 6 MiB。')
@@ -117,9 +122,10 @@ export async function validateMaterials(api, note) {
 
 // Enumerate names first. Do not read the text of every file merely to
 // populate a picker, especially when a desktop grant points at a repository.
-export async function directoryFiles(api, rootId, path) {
+export async function directoryFiles(api, rootId, path, signal) {
   const queue = [path], files = []
   for (const dir of queue) {
+    signal?.throwIfAborted()
     for (const item of await api.list(rootId, dir)) {
       if (item.kind === 'directory') queue.push(item.path)
       else if (item.editable) files.push(item.path)

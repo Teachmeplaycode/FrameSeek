@@ -31,6 +31,12 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
     return () => video.removeEventListener('loadedmetadata', go)
   }, [request])
 
+  const ask = () => {
+    const video = ref.current
+    // Before the cited frame is ready, currentTime may still be zero or the previous seek.
+    const time = video?.readyState >= 2 && !video.seeking ? video.currentTime : request.time
+    onAsk({ jobId, time })
+  }
   const capture = () => {
     const video = ref.current
     try {
@@ -86,8 +92,7 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
       <div className="source-player__footer">
         <p className="source-player__note caption muted">{label} · 从引用时间前 {LEAD} 秒开始播放</p>
         {captureError && <span role="alert">{captureError}</span>}
-        {onAsk && <button type="button" className="btn btn--ghost"
-          onClick={() => onAsk({ jobId, time: ref.current?.currentTime ?? request.time })}>问这个片段</button>}
+        {onAsk && <button type="button" className="btn btn--ghost" onClick={ask}>问这个片段</button>}
         {citation && !failed && <button type="button" className="btn btn--ghost" disabled={loading} onClick={capture}>截帧到笔记</button>}
         {citation && !onAsk && <button type="button" className="btn btn--ghost" onClick={() => onCite(citation)}>
           将 {clock(request.time)} 记入笔记
