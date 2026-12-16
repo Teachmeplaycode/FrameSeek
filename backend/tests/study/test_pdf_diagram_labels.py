@@ -18,7 +18,7 @@ def _charts(rotation=0, *, labels=True):
         for n, x in enumerate((30, 330), 1):
             page.insert_text((x, 52), f"{n}. Which side is longer?")
             page.insert_text((x, 82), "Look at the chart.")
-            ink = (1, 0, 0) if n == 1 else (0, .5, 0)
+            ink = (1, 0, 0) if n == 1 else (0, 1, 0)
             page.draw_polyline([(x + 75, 110), (x + 75, 190), (x + 185, 190)],
                                color=None, fill=ink, closePath=True)
             if labels:
@@ -48,7 +48,7 @@ def _edges(image, rotation, color):
     im = image.rotate(rotation, expand=True)
     palette = {rgb for _, rgb in im.getcolors(100000)}
     assert (0, 0, 0) not in palette  # stem, option and printed answer
-    assert palette & {(255, 0, 0), (0, 127, 0), (0, 0, 255)} == {color}
+    assert palette & {(255, 0, 0), (0, 255, 0), (0, 0, 255)} == {color}
     w, h = im.size
     if color == (0, 0, 255):
         assert any(rgb == color for _, rgb in im.crop((0, .88*h, w, h)).getcolors(100000))
@@ -68,7 +68,7 @@ def test_prompt_and_solution_keep_vector_labels_and_exclude_text(rotation):
     doc = read_visual_document(data)
     assert doc.column_pages == [1] and len(doc.assets) == 4
     assets = {a["id"]: a for a in [*result["figureAssets"], *doc.assets]}
-    for q, local, color in zip(page["candidates"], doc.candidates, [(255, 0, 0), (0, 127, 0)], strict=True):
+    for q, local, color in zip(page["candidates"], doc.candidates, [(255, 0, 0), (0, 255, 0)], strict=True):
         assert q["answer"] == "A" and [o["text"] for o in q["options"]] == ["AB", "AC"]
         _edges(_image(original, q["visual"]["figureBox"]), rotation, color)
         _edges(_image(assets[local["figureAssetIds"][0]]), rotation, color)

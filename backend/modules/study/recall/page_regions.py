@@ -228,15 +228,15 @@ def _review(page, candidate, warning):
 
 def _diagram_labels(drawings, lines, left, right, top, bottom):
     """Find detached vertex names, dimensions and ticks within the same role."""
+    labels = set()
     if not drawings:
-        return []
-    labels = []
+        return labels
     for line in lines:
         text, box = line.text.strip(), line.box
         if (box.x < left or box.x + box.width > right or box.y < top or box.y + box.height > bottom
                 or not text or key_marker(text) or OPTION_RE.match(text)
                 or text.endswith((".", "。", "?", "？", "!", "！", ":", "："))
-                or len(text) > 32 or len(text.split()) > 4 and any(c.isalpha() for c in text)):
+                or len(text) > 32 or (len(text.split()) > 4 and any(c.isalpha() for c in text))):
             continue
         # Measure against the original shapes, never a growing label union:
         # a row of ticks must not reach out to the next paragraph or column.
@@ -249,7 +249,7 @@ def _diagram_labels(drawings, lines, left, right, top, bottom):
             if dy and not shape.x - margin <= box.x + box.width / 2 <= shape.x + shape.width + margin:
                 continue
             if dx + dy <= margin:
-                labels.append(box)
+                labels.add(box)
                 break
     return labels
 
