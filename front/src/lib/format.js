@@ -1,4 +1,5 @@
-export const CLOCK_STAMP = /(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?)/
+// Match the backend's CLOCK_BASE so [画面 527:08] seeks to 527 minutes, not 27.
+export const CLOCK_STAMP = /(?<!\d)(\d{1,4}:\d{2}(?::\d{2})?(?:\.\d{1,3})?)/
 export const toSeconds = (stamp) => stamp.split(':').reduce((acc, n) => acc * 60 + Number(n), 0)
 export const fmtTime = (s, decimals = 1) => {
   if (s == null || Number.isNaN(s)) return '--:--.-'

@@ -24,7 +24,7 @@ from collections.abc import AsyncGenerator
 from contextlib import aclosing
 
 from ..frames import FrameJob
-from .state import EvidenceRecord, MemoryNode, ToolBudget, VideoAgentState
+from .state import CLOCK_BASE, EvidenceRecord, MemoryNode, ToolBudget, VideoAgentState
 from .tools import parse_time
 
 __all__ = [
@@ -39,7 +39,7 @@ __all__ = [
     "with_evidence",
 ]
 
-STAMP = r"\d{1,2}:\d{2}(?::\d{2})?(?:\.\d{1,3})?"
+STAMP = CLOCK_BASE + r"(?:\.\d{1,3})?"
 MARKER = re.compile(rf"\[(?:(画面文字|画面|原声|资料|知识|推断)(?:\s*([^\[\]]*))?|({STAMP}))\]")
 SPAN = re.compile(rf"({STAMP})(?:\s*[-–—~至到]\s*({STAMP}))?")
 URL = re.compile(r"https?://[^\s<>()（）\[\]，。；、\"'“”]+")
