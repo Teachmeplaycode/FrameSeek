@@ -83,6 +83,20 @@ async function sendEvents(page, events, { close = false, channel = 'importFeed' 
   }, { events, close, channel })
 }
 
+test('a background import keeps the swarm preference when starting its overview', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('composer.switches', JSON.stringify({ swarm: true })))
+  const { input } = await openImport(page)
+  await input.press('Enter')
+  await expectHandoff(page)
+  await page.getByRole('button', { name: '首页', exact: true }).click()
+  await expect(page.locator('.import-control__link')).toBeVisible()
+  await page.evaluate(() => window.releaseImport())
+  await expect.poll(() => page.evaluate(() => window.importAnswers.length)).toBe(1)
+  expect(await page.evaluate(() => window.importAnswers[0])).toMatchObject({
+    video_id: 'job1', swarm: true, papers: false, web: false,
+  })
+})
+
 test('real import starts under the homepage, crosses the pixel wipe, and keeps streaming in chat', async ({ page }) => {
   const { input, title, events } = await openImport(page)
   await input.evaluate(element => {

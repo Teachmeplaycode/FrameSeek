@@ -23,7 +23,7 @@ from modules.decide import questions as dq
 from modules.blender import recipe
 from modules.tutorials import stuck
 
-from . import commands, experience, intent, locate, progressive, response_plan, skills
+from . import commands, experience, intent, locate, long_overview, progressive, response_plan, skills
 
 from ..frames import images as picture_sets
 from modules.config.settings import DEFAULT_AGENT_MODE, settings, settings_int
@@ -664,6 +664,13 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
     whole_video = not (frames or images or ranges or pictures)
     needs_research = bool(RESEARCH_RE.search(question) or OUTSIDE_RE.search(question))
     summary = whole_video and response_plan.is_summary(question) and not RESEARCH_RE.search(question)
+    if (mode == "swarm" and whole_video and long_overview.applies(job.video.duration or 0, question, command)):
+        from .swarm_run import swarm_min_duration
+        if job.video.duration >= swarm_min_duration():
+            async with aclosing(long_overview.overview(job, job.video.duration)) as overview:
+                async for event in overview:
+                    yield event
+            return
     route = None
     if (
         mode in ("sequential", "two_stage", "swarm")

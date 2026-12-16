@@ -197,9 +197,9 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
 .chat-shell[data-desktop] .bubble--assistant { font-size: 15.5px; line-height: 1.75; }
 .chat-shell[data-desktop] .md-h--1,
 .chat-shell[data-desktop] .md-h--2 {
-  display: flex;
-  align-items: baseline;
-  gap: var(--sp-10);
+  /* Keep inline citations, bold text and the words between them in one text flow. */
+  position: relative;
+  padding-inline-start: calc(14px + var(--sp-10));
   margin-top: var(--sp-24);
   font-size: 19px;
   font-weight: 650;
@@ -208,13 +208,14 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
 }
 .chat-shell[data-desktop] :is(.md-h--1, .md-h--2)::before {
   content: '';
-  flex: none;
-  width: 9px;
-  height: 9px;
-  translate: 0 -0.1em;
-  border-radius: 2px;
-  background: var(--accent-active);
-  box-shadow: 0 0 0 1.5px var(--text-primary);
+  position: absolute;
+  inset-inline-start: 0;
+  top: calc(0.7em - 7px);
+  width: 14px;
+  height: 14px;
+  background: var(--text-primary);
+  --glyph-at: 35.43% 49.62%;
+  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
 }
 .chat-shell[data-desktop] .md-h--3 { margin-top: var(--sp-16); font-size: 16px; font-weight: 650; }
 
@@ -376,18 +377,6 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
 .chat-shell[data-desktop] .step-glyph.is-working { background: var(--text-primary); box-shadow: none; }
 @media (prefers-reduced-motion: no-preference) {
   .chat-shell[data-desktop] .step-glyph.is-working { animation: glyph-spin 1.6s linear infinite; }
-}
-
-/* Headings carry the spark instead of a coloured square. */
-.chat-shell[data-desktop] :is(.md-h--1, .md-h--2)::before {
-  width: 14px;
-  height: 14px;
-  translate: 0 0.05em;
-  border-radius: 0;
-  background: var(--text-primary);
-  box-shadow: none;
-  --glyph-at: 35.43% 49.62%;
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
 }
 
 /* Empty conversation: the homepage rule over the question, motif glyphs on the start cards. */

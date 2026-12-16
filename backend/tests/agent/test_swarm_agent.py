@@ -12,7 +12,8 @@ import numpy as np
 from modules.tutorials import steps
 from modules.agent.evidence import with_evidence
 from modules.agent.run import run_agent
-from modules.agent.swarm_run import SwarmBoard, plan_shards, resolve_swarm_concurrency
+from modules.agent.state import VideoAgentState, normalize_observation_fingerprint
+from modules.agent.swarm_run import ShardSpec, SwarmBoard, plan_shards, resolve_swarm_concurrency
 from modules.frames import FrameJob, GrabResult, cuts
 from modules.frames import replay as slowmo
 from modules.frames.job import use_sequential_sampling
@@ -80,6 +81,29 @@ def collect(gen):
     async def _go():
         return [ev async for ev in gen]
     return asyncio.run(_go())
+
+
+def test_long_clock_signals_and_observations_keep_their_actual_window():
+    board = SwarmBoard("long", 31633.8)
+    shard = ShardSpec(4, 4, 23722.5, 31633.8, 23725, 31633.8)
+    state = VideoAgentState("long", 31633.8)
+    digest = ("[全局线索 395:25] 出现字幕\n[边界复核 395:25-395:26.5] 核对转场\n"
+              "[画面文字 527:08] 片尾文字")
+    assert board.merge_shard(shard, state, digest) == "[画面文字 527:08] 片尾文字"
+    assert board.anchors == [(4, 23725, "出现字幕")]
+    assert board.conflicts == [(4, 23725, 23726.5, "核对转场")]
+    node, = board.state.memory_chain
+    assert node.start_sec == node.end_sec == 31628
+    assert normalize_observation_fingerprint("[画面 395:25–527:08] 片尾文字") == "片尾文字"
+
+
+def test_shard_preview_keeps_list_breaks_without_leaking_option_verdicts():
+    board = SwarmBoard("swarm", 240)
+    shard = ShardSpec(1, 2, 0, 122.5, 0, 120)
+    digest = "- [原声 00:02] 介绍。\n- [画面 01:01] 展示。\n- 答案：B"
+    clean = board.merge_shard(shard, VideoAgentState("swarm", 240), digest)
+    assert clean == board.shard_notes[1] == "- [原声 00:02] 介绍。\n- [画面 01:01] 展示。"
+    assert len(board.state.memory_chain) == 2
 
 
 def test_swarm_sampling_order_and_ollama_memory_guard(tmp_path: Path, monkeypatch):

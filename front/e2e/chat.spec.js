@@ -1,7 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { fileURLToPath } from 'node:url'
 import { COMMANDS } from '../src/lib/commands.js'
-import { MockApi, replayAnswer, researchAnswer, openSettings } from './mock-api.js'
+import { MockApi, replayAnswer, researchAnswer, openSettings, video } from './mock-api.js'
 
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
 
@@ -511,6 +511,62 @@ test('active viewing preserves observations, fallback frames and fractional cita
   await expect(image).toHaveAttribute('src', crop)
   await expect.poll(() => image.evaluate((node) => node.naturalWidth)).toBeGreaterThan(0)
   if (process.env.VIDEO_READING_QA_DIR) await page.screenshot({ path: `${process.env.VIDEO_READING_QA_DIR}/active-crop-zoom.png` })
+})
+
+test('swarm previews wrap multi-citation headings and seek three-digit minutes', async ({ page }) => {
+  const source = video({ title: '长视频分片演示', duration: 527 * 60 + 13.8 })
+  // Old previews flattened Markdown into one long heading. Keep these readable on replay.
+  const parts = [
+    ['1/4', '# 片头概述 [画面 02:03] 介绍人物与时代背景，**人物关系**随后展开 [原声 67:57] 讲述不同人物的经历。'],
+    ['3/4', '- [原声 263:36] 分段介绍人物关系。\n- [画面 264:05] 需要结合完整上下文阅读。'],
+    ['4/4', '## 最后一段 [画面 395:25] 画面下方显示旁白字幕 [原声 460:00] **人物关系与事件背景** [画面 520:00] 还有更多人物出场 [画面文字 527:08] 片尾字幕出现。'],
+  ]
+  await page.addInitScript(() => localStorage.setItem('zhenxun.cites.v1', '1'))
+  const mock = await start(page, api => api.runs.push([
+    ...parts.flatMap(([n, delta]) => [
+      { type: 'assistant.observation.delta', id: n, title: `分片 ${n} 预览`, delta },
+      { type: 'assistant.observation.completed', id: n, status: 'done', evidence: {
+        items: delta.match(/\[.+?\]/g).map(marker => ({ marker, ok: true })),
+      } },
+    ]),
+    { type: 'assistant.message.delta', delta: '以上为分段预览，片尾见 527:08。' },
+    { type: 'run.completed', elapsed_ms: 2000 },
+  ]))
+  await page.route('**/api/link-jobs', route => route.fulfill({ json: mock.snapshot('job1', { v: source }) }))
+  mock.jobEvents = mock.jobEvents.bind(mock, source)
+  await enterChat(page)
+  await ask(page, '按时间顺序分段观看视频')
+  const answer = lastAnswer(page)
+  await expect(answer.locator('.msg-footer')).toBeVisible()
+  const cards = answer.locator('.answer-observation')
+  await expect(cards).toHaveCount(3)
+  for (const width of [1440, 390]) {
+    await page.setViewportSize({ width, height: 960 })
+    if (width === 390) {
+      await expect(page.locator('.chat-shell')).not.toHaveAttribute('data-desktop')
+      await page.keyboard.press('Escape')
+      await expect(page.locator('.bench__backdrop')).toHaveCount(0)
+    }
+    await expect(cards.last()).toContainText('片尾字幕出现')
+    if (process.env.VIDEO_READING_QA_DIR) {
+      await answer.screenshot({ path: `${process.env.VIDEO_READING_QA_DIR}/swarm-${width}.png`, animations: 'disabled' })
+    }
+    const overflow = await cards.evaluateAll(nodes => nodes.map(card => card.scrollWidth - card.clientWidth))
+    expect.soft(Math.max(...overflow)).toBeLessThanOrEqual(1)
+    const lines = await cards.locator('strong').evaluateAll(nodes => nodes.map(node => {
+      const range = document.createRange()
+      range.selectNodeContents(node)
+      return range.getClientRects().length
+    }))
+    if (process.env.VIDEO_READING_QA_DIR) console.log('Shard preview layout', width, { overflow, lines })
+    expect(lines).toHaveLength(2)
+    expect.soft(Math.max(...lines)).toBeLessThanOrEqual(2)
+  }
+  await page.setViewportSize({ width: 1440, height: 960 })
+  await expect(page.locator('.chat-shell')).toHaveAttribute('data-desktop')
+  await cards.last().getByRole('button', { name: '画面文字 527:08' }).click()
+  await expect(page.locator('.tl-sheet.is-seeking')).toHaveAttribute('data-i', '7')
+  await expect(answer.getByRole('button', { name: '527:08', exact: true })).toBeVisible()
 })
 
 test('completed sequential findings show and restore their own frames without empty or duplicate previews', async ({ page }) => {
