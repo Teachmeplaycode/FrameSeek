@@ -81,7 +81,11 @@ function Reader({ value, onChange, inputRef, live, readOnly, identity, ...props 
           disabled={readOnly} onClick={() => edit({ start: 0, end: value.length }, 0)}>开始写笔记</button>}
         {(active && !blocks.length ? [{ start: 0 }] : blocks).map((block, i) => {
           const editing = active?.index === i
+          // Boundaries in the frozen layout refer to the pre-edit draft.
+          const shift = active && i > active.index ? value.length - source.length : 0
           return <div className="note-paragraph" key={block.start} data-heading={block.heading?.offset}
+            data-source-start={editing ? undefined : block.start + shift}
+            data-source-end={editing ? undefined : block.end + shift}
             role={block.heading && !editing ? 'heading' : undefined}
             aria-level={!editing ? block.heading?.level : undefined} data-level={block.heading?.level}
             data-editable={live && !readOnly && !editing || undefined}
@@ -102,7 +106,10 @@ function Reader({ value, onChange, inputRef, live, readOnly, identity, ...props 
                 }}/>
               <button type="button" aria-label="完成本段" title="完成本段" onClick={finish}><Check size={16}/></button>
               {part.trim() && <div className="note-inline-preview" aria-label="本段预览">
-                {noteBlocks(part).blocks.map(item => <NoteContent key={item.start} block={item} {...props}/>)}
+                {noteBlocks(part).blocks.map(item => <div key={item.start}
+                  data-source-start={start + item.start} data-source-end={start + item.end}>
+                  <NoteContent block={item} {...props}/>
+                </div>)}
               </div>}
             </div> : <>
               {live && !readOnly && <button type="button" className="note-activate" aria-label={'编辑第 ' + (i + 1) + ' 段'}

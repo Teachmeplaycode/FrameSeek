@@ -15,6 +15,28 @@ import './library.css'
 
 const modes = [['read', '阅读', BookOpen], ['live', '即时编辑', PenLine], ['edit', '源码', CodeXml], ['split', '分栏', Columns2], ['map', '思维导图', GitBranch]]
 const lf = text => text.replace(/\r\n?/g, '\n')
+
+function readingRange(article, range, excerpt, draft) {
+  const node = range.commonAncestorContainer
+  const owner = node.nodeType === Node.TEXT_NODE ? node.parentElement : node
+  const block = owner?.closest?.('[data-source-start]')
+  if (!block || !article.contains(block) || !excerpt.trim()) return null
+  // A loaded attachment, formula or action label is not the note's source.
+  const controls = block.querySelectorAll('.note-media, .note-missing, .katex, button, a')
+  if (Array.from(controls).some(el => range.intersectsNode(el))) return null
+  const offset = Number(block.dataset.sourceStart)
+  const raw = draft.slice(offset, Number(block.dataset.sourceEnd))
+  const visible = block.textContent
+  const at = raw.indexOf(excerpt)
+  if (at < 0 || at !== raw.lastIndexOf(excerpt) || !visible.includes(excerpt) ||
+      visible.indexOf(excerpt) !== visible.lastIndexOf(excerpt)) return null
+  // Formatting can turn two different source spans into identical visible text.
+  // Never bind a selection to a match in another paragraph or to hidden markup.
+  if (raw !== visible && (node.nodeType !== Node.TEXT_NODE || !raw.includes(node.data) ||
+      draft.indexOf(excerpt) !== draft.lastIndexOf(excerpt))) return null
+  return [offset + at, offset + at + excerpt.length]
+}
+
 const message = error => String(error.message || '无法操作文件').replace(/^(?:.*?Error:\s*)?(?:[A-Z_]+ )?/, '')
 
 export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef }) {
@@ -176,12 +198,9 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       // A rendered excerpt may not match raw Markdown (links, formulas, etc.).
       // Never silently expand it into a whole-document request.
       if (article && range.intersectsNode(article) && !el?.contains(range.startContainer)) {
-        const excerpt = selection.toString()
-        const start = draft.indexOf(excerpt)
-        if (!article.contains(range.commonAncestorContainer) || !excerpt.trim() || start < 0 || draft.lastIndexOf(excerpt) !== start) {
-          return setError('选区含重复文字或排版标记，请在源码中选取原文，或用思维导图选择章节。')
-        }
-        ranges = [[start, start + excerpt.length]]
+        const span = readingRange(article, range, selection.toString(), draft)
+        if (!span) return setError('选区含重复文字或排版标记，请在源码中选取原文，或用思维导图选择章节。')
+        ranges = [span]
       }
     }
     const text = ranges.map(([start, end]) => draft.slice(start, end)).join('\n\n')
