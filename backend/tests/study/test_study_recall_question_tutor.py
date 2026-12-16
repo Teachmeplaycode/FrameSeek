@@ -227,10 +227,11 @@ def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypat
 
 
 @pytest.mark.parametrize("local", [True, False])
-def test_figure_model_never_receives_answer_or_solution_images(local):
+@pytest.mark.parametrize("kind", ["", "true_false"])
+def test_figure_model_never_receives_answer_or_solution_images(local, kind):
     image = "data:image/png;base64,aW1hZ2U="
     solution = "data:image/png;base64,c29sdXRpb24="
-    data = answer_assist.FigureExplanation(stem="根据图中两个数求和。", answer="secret-key-in-fixture", images=[
+    data = answer_assist.FigureExplanation(type=kind, stem="根据图中两个数求和。", answer="secret-key-in-fixture", images=[
         {"label": "题干附图", "dataUrl": image}, {"label": "解析附图", "dataUrl": solution},
     ])
     messages = answer_assist.figure_messages(data, ollama=local)
@@ -242,7 +243,33 @@ def test_figure_model_never_receives_answer_or_solution_images(local):
     else:
         assert user["content"][1:] == [{"type": "image_url", "image_url": {"url": image}}]
         text = user["content"][0]["text"]
-    assert json.loads(text) == {"stem": data.stem, "options": [], "passage": ""}
+    expected = {"stem": data.stem, "options": [], "passage": ""}
+    if kind:
+        expected["type"] = kind
+    assert json.loads(text) == expected
+
+
+@pytest.mark.parametrize("verdict,aliases,opposite", [
+    ("√", ["√", "True", "T", "对", "正确", "（ＴＲＵＥ）。"], "×"),
+    ("×", ["×", "false", "F", "错", "错误", "【Ｆ】"], "√"),
+])
+def test_figure_verdict_aliases_only_apply_to_true_false(verdict, aliases, opposite):
+    result = {"observations": "图中有两行两列", "selfSufficient": True, "missingConditions": [],
+              "solvedAnswer": verdict, "explanation": "根据图中行列数判断。"}
+    data = answer_assist.FigureExplanation(type="true_false", stem="图中有四格。", answer=verdict,
+                                           images=[{"dataUrl": "data:image/png;base64,aW1hZ2U="}])
+    verify = answer_assist.checked_figure_explanation
+    for alias in aliases:
+        saved = data.model_copy(update={"answer": alias})
+        assert verify(json.dumps(result), saved) == result["explanation"]
+        assert verify(json.dumps({**result, "solvedAnswer": alias}), data) == result["explanation"]
+        assert verify(json.dumps({**result, "solvedAnswer": opposite}), saved) == ""
+    for invalid in ("不正确", "T/F", "无法判断", "√×"):
+        assert verify(json.dumps({**result, "solvedAnswer": invalid}), data.model_copy(update={"answer": invalid})) == ""
+    for kind in ("", "short", "calculation", "choice"):
+        options = ["F. 4", "G. 5"] if kind == "choice" else []
+        other = data.model_copy(update={"type": kind, "answer": aliases[2], "options": options})
+        assert verify(json.dumps(result), other) == ""
 
 
 @pytest.mark.parametrize("update", [

@@ -331,6 +331,19 @@ def test_public_figure_solves_blindly_and_charges_once_per_attempt(api):
     assert client.get("/api/health").json()["user"]["questions"]["used"] == len(model.calls) == 3
 
 
+def test_public_figure_checks_the_verdict_only_after_solving(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/assist/explain-figure"
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode("ascii")
+    data = {"type": "true_false", "stem": "图中标记的两个数相等。", "images": [{"dataUrl": image}]}
+    model.reply = {"observations": "23，14", "selfSufficient": True, "missingConditions": [],
+                   "solvedAnswer": "×", "explanation": "23 不等于 14。"}
+    assert client.post(path, json={**data, "answer": "False"}).json() == {"explanation": "23 不等于 14。"}
+    assert client.post(path, json={**data, "answer": "正确"}).json() == {"explanation": ""}
+    assert model.calls[0] == model.calls[1]
+
+
 def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(api):
     client, model = api
     path = BASE + "/ai/organize-notes"

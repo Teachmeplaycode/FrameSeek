@@ -20,6 +20,23 @@ function fill(set: StudySet, current?: string, signal = new AbortController().si
 }
 afterEach(() => vi.unstubAllGlobals())
 describe('explanation queue', () => {
+  it('sends the saved question type and only prompt images for illustrated verdicts', async () => {
+    const q: ParsedQuestion = { ...row('judge'), type: 'true_false', stem: '图中有四格。', options: [],
+      answer: 'True', figureAssetIds: ['figure'], explanationFigureAssetIds: ['solution'] }
+    const figure = 'data:image/png;base64,aW1hZ2U='
+    const solution = 'data:image/png;base64,c29sdXRpb24='
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ explanation: '两行两列。' }))
+    vi.stubGlobal('fetch', fetch)
+    const [task] = await explainBatch('set', [q], { figure, solution })
+    expect(task.status).toBe('complete')
+    expect(fetch).toHaveBeenCalledOnce()
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toContain('/assist/explain-figure')
+    expect(JSON.parse(String(init.body))).toMatchObject({
+      type: 'true_false', answer: 'True', images: [{ label: '题干附图', dataUrl: figure }],
+    })
+  })
+
   it('uses prompt tables when explaining answers without leaking solution-only evidence into practice', async () => {
     const table = '甲班 | 乙班\n--- | ---\n10 | 20'
     const stem = '根据下表，求总人数。'

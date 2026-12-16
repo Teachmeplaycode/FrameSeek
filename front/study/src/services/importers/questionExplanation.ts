@@ -135,7 +135,7 @@ async function explainFigure(q: ParsedQuestion, urls: Urls, signal: AbortSignal)
   if (!images.length || images.length !== expected.size) throw new Error('题图不完整或无法读取')
   const response = await studyFetch('/api/assist/explain-figure', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
-    body: JSON.stringify({ stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
+    body: JSON.stringify({ type: q.type, stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
       options: q.options.map(o => o.label + '. ' + o.text) }),
   })
   if (!response.ok) throw new Error('视觉模型不可用或未配置')

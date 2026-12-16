@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import json
 import re
+import unicodedata
 from typing import Literal
 
 import httpx
@@ -345,6 +346,7 @@ async def ask_tutor(data: TutorInput):
 
 
 class FigureExplanation(BaseModel):
+    type: str = Field(default="", max_length=32)
     stem: str = Field(min_length=1, max_length=8000)
     options: list[str] = Field(default_factory=list, max_length=12)
     passage: str = Field(default="", max_length=12000)
@@ -367,7 +369,10 @@ def figure_messages(data: FigureExplanation, *, ollama=False):
     images = validated_tutor_images([item for item in data.images if not re.search("解析|答案|解答|参考图|作答", item.label)])
     if not images:
         raise HTTPException(422, "请提供原题图")
-    text = data.model_dump_json(include={"stem", "options", "passage"})
+    fields = {"stem", "options", "passage"}
+    if data.type == "true_false":
+        fields.add("type")
+    text = data.model_dump_json(include=fields)
     if ollama:
         user = {"role": "user", "content": text, "images": [i.dataUrl.split(",", 1)[1] for i in images]}
     else:
@@ -377,10 +382,18 @@ def figure_messages(data: FigureExplanation, *, ollama=False):
     return [{"role": "system", "content": FIGURE_SOLVE}, user]
 
 
-def _figure_answer(text: str, choice: bool) -> str:
+def _figure_answer(text: str, data: FigureExplanation) -> str:
+    if data.type == "true_false":
+        # Match canConfirmQuestionAnswer only for verdicts. F can also be a choice label.
+        verdict = re.sub(r"""[“”‘’"'。、,.!?;:\s()\[\]{}【】]""", "", unicodedata.normalize("NFKC", text)).upper()
+        if verdict in {"√", "TRUE", "T", "对", "正确"}:
+            return "√"
+        if verdict in {"×", "FALSE", "F", "错", "错误"}:
+            return "×"
+        return ""
     # Deliberately conservative. Never equate 1.5 with 15, x with X or + with -.
     value = text.strip().removesuffix("。").strip()
-    if choice and re.fullmatch(r"[A-Ha-h](?:[\s,，、]*[A-Ha-h])*", value):
+    if data.options and re.fullmatch(r"[A-Ha-h](?:[\s,，、]*[A-Ha-h])*", value):
         return re.sub(r"[\s,，、]", "", value).upper()
     for left, right in (("$$", "$$"), ("$", "$"), (r"\(", r"\)"), (r"\[", r"\]")):
         if value.startswith(left) and value.endswith(right):
@@ -400,8 +413,8 @@ def checked_figure_explanation(raw: str, data: FigureExplanation) -> str:
     seen, solved, explanation = (value.get(key) for key in ("observations", "solvedAnswer", "explanation"))
     if not all(isinstance(field, str) and field.strip() for field in (seen, solved, explanation)):
         return ""
-    key = _figure_answer(data.answer, bool(data.options))
-    if not key or key != _figure_answer(solved, bool(data.options)):
+    key = _figure_answer(data.answer, data)
+    if not key or key != _figure_answer(solved, data):
         return ""
     return explanation.strip()[:3000]
 
