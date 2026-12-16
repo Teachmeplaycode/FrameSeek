@@ -14,6 +14,7 @@ from .pdf_layout import Box, Line as _Line, reading_order
 from .pdf_math import Rule, fraction_bar, restore_fraction, restore_indices
 
 MIN_TEXT_LAYER_CHARS = 80
+INVALID_GLYPH = re.compile(r"[\ufffd\ue000-\uf8ff]")
 _MATH = re.compile(r"[∫∬∮∑∏√∛∂∇∞⎛⎝⎡⎣]|[\u2070-\u209f²³¹]")
 
 
@@ -356,7 +357,7 @@ def _inspect_page(page: Any, text: str, lines: list[_Line], report: PdfExtractio
     if not text.strip():
         report.warn("missing_text", "本页没有可读取的文字层，可能是扫描页、插图或空白页。")
         return False
-    if re.search(r"[\ufffd\ue000-\uf8ff]", text):
+    if INVALID_GLYPH.search(text):
         report.warn("invalid_glyphs", "文字层包含缺字或自定义字符，请对照原页核对。")
     try:
         risk = _image_risk(page, lines)

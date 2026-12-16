@@ -83,6 +83,53 @@ def _lines(*texts):
     return [OcrLine(str(i), t, 1, OcrBox(.05, .10 + .05 * i, .36, .03)) for i, t in enumerate(texts)]
 
 
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_ocr_replaces_corrupt_text_but_not_healthy_rows(rotation):
+    from modules.study.recall.page_regions import Layout, merge_detections, rotate, visual_page
+
+    original = _lines("1. Wh\ufffdt color is this?", "A. Red", "B. Green", "Answer: \ue05a")
+    layout = Layout(lines=original, rotation=rotation, engine="pdf_text",
+                    warnings=[{"kind": "invalid_glyphs", "message": "核对原页"}])
+    detections = [OcrLine("x", text, .85, rotate(line.box, rotation)) for line, text in zip(
+        original, ["1. What color is this?", "A. Blue", "B. Gray", "Answer: B"], strict=True)]
+    merge_detections(layout, detections, "vision", 3, b"")
+    assert layout.engine == "vision" and len(layout.lines) == 4
+    assert layout.lines[1:3] == original[1:3]
+    assert layout.lines[0].id == "p3_scan0" and layout.lines[-1].confidence == .85
+    page, _ = visual_page({"pageNumber": 3, "width": 600, "height": 800}, "asset", layout, b"")
+    q, = page["candidates"]
+    assert q["stem"] == "What color is this?" and q["answer"] == "B"
+    assert q["reviewState"] == "needs_review" and len(q["visual"]["lineIds"]) == 3
+
+
+@pytest.mark.parametrize("readings", [
+    [("Answer: \ufffd", 1)], [("B", .9)], [("Answer: A", .1)],
+    [("Answer: A", .9), ("Answer: B", .9)],
+])
+def test_ocr_does_not_replace_ambiguous_or_unreadable_keys(readings):
+    from modules.study.recall.page_regions import Layout, merge_detections
+
+    native = _lines("1. Which one?", "Answer: \ufffd")
+    layout = Layout(lines=native, engine="pdf_text")
+    detected = [OcrLine("x", text, conf, native[-1].box) for text, conf in readings]
+    merge_detections(layout, detected, "rapidocr", 2, b"")
+    assert layout.lines == native and layout.engine == "pdf_text"
+
+
+@pytest.mark.parametrize("original,fragment", [
+    ("12. Which sh\ufffdpe?", "Which shape?"),
+    ("12. Which sh\ufffdpe?", "13. Which shape?"),
+    ("B. Gr\ue01fen", "D. Green"),
+])
+def test_glyph_repair_requires_a_matching_boundary(original, fragment):
+    from modules.study.recall.page_regions import Layout, merge_detections
+
+    native = _lines(original)
+    layout = Layout(lines=native, engine="pdf_text")
+    merge_detections(layout, [OcrLine("x", fragment, .95, native[0].box)], "vision", 1, b"")
+    assert layout.lines == native and layout.engine == "pdf_text"
+
+
 def test_multiline_inline_and_gap_diagnostics():
     rows = qc.build_question_candidates(_lines(
         "1. 下列程序的输出是？", "一个变量初始为 1", "A. 10 C. 30", "答案：B", "解析：缺标号。",

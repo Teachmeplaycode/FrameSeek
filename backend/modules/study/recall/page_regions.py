@@ -9,8 +9,8 @@ from dataclasses import dataclass, field, replace
 from .ocr_core import OcrBox, OcrLine, box_to_dict, normalize_box, union_boxes
 from .ocr_repair import recover_option_gaps
 from .payloads import page_payload
-from .pdf_text import PdfExtraction, extract_pdf_text_lines, order_ocr_lines
-from .question_candidates import key_marker
+from .pdf_text import INVALID_GLYPH, PdfExtraction, extract_pdf_text_lines, order_ocr_lines
+from .question_candidates import OPTION_RE, QUESTION_ANCHOR_RE, key_marker
 
 SCAN_REVIEW = "扫描识别可能漏字或缺图，请对照原页核对。"
 NO_SCAN = "未能识别扫描内容，已保留原页供核对。"
@@ -95,7 +95,7 @@ def _overlaps(a, b):
 
 
 def supplement(layout: Layout, png: bytes, number: int, report: PdfExtraction | None = None):
-    """Keep the original searchable layer wherever it overlaps scan detections."""
+    """Keep usable native text. A damaged line may have a legible raster copy."""
     from .ocr_engine import recognize_scan
 
     try:
@@ -105,20 +105,54 @@ def supplement(layout: Layout, png: bytes, number: int, report: PdfExtraction | 
     merge_detections(layout, found, engine, number, png, report)
 
 
+def _can_restore(source, reading):
+    """Never trade a damaged line for a fragment that loses its printed boundary."""
+    if reading.confidence < .25 or INVALID_GLYPH.search(reading.text):
+        return False
+    a, b = source.box, reading.box
+    if min(a.x + a.width, b.x + b.width) - max(a.x, b.x) < .55 * a.width:
+        return False
+
+    def label(match):
+        return match[1].strip(")）、．。.（(").casefold()
+
+    for pattern in (QUESTION_ANCHOR_RE, OPTION_RE):
+        if original := pattern.match(source.text):
+            parsed = pattern.match(reading.text)
+            if not parsed or label(original) != label(parsed):
+                return False
+    if marker := key_marker(source.text):
+        recovered = key_marker(reading.text)
+        if not recovered or marker.lastgroup != recovered.lastgroup:
+            return False
+    return True
+
+
 def merge_detections(layout, found, engine, number, png, report=None):
     if not found or len(found) > 1000 or sum(len(line.text) for line in found) > 100_000:
         return
     native = layout.lines
+    damaged = {i: [] for i, line in enumerate(native) if INVALID_GLYPH.search(line.text)}
     extra = []
     for index, line in enumerate(found):
         box = rotate(line.box, -layout.rotation)
         # A low-confidence line may be the next question or the key. Removing it
         # merges questions and can expose solutions. Review instead of dropping.
-        if not line.text.strip() or any(_overlaps(box, t.box) for t in native):
+        if not line.text.strip():
             continue
-        extra.append(replace(line, id=f"p{number}_scan{index}", box=box))
-    if extra:
-        layout.lines = order_ocr_lines([*native, *extra], report)
+        hits = (i for i, t in enumerate(native) if _overlaps(box, t.box))
+        first = next(hits, None)
+        reading = replace(line, id=f"p{number}_scan{index}", box=box)
+        if first is None:
+            extra.append(reading)
+        elif first in damaged and next(hits, None) is None:
+            damaged[first].append(reading)
+    # Only trust unambiguous one-to-one pairs. Retain the page warning for review.
+    restored = {i: rows[0] for i, rows in damaged.items()
+                if len(rows) == 1 and _can_restore(native[i], rows[0])}
+    if extra or restored:
+        rows = [restored.get(i, line) for i, line in enumerate(native)]
+        layout.lines = order_ocr_lines([*rows, *extra], report)
         if not layout.rotation:
             layout.lines = recover_option_gaps(layout.lines, png, number)
         layout.engine = engine
@@ -192,6 +226,34 @@ def _review(page, candidate, warning):
             candidate["warnings"].append(warning)
 
 
+def _diagram_labels(drawings, lines, left, right, top, bottom):
+    """Find detached vertex names, dimensions and ticks within the same role."""
+    if not drawings:
+        return []
+    labels = []
+    for line in lines:
+        text, box = line.text.strip(), line.box
+        if (box.x < left or box.x + box.width > right or box.y < top or box.y + box.height > bottom
+                or not text or key_marker(text) or OPTION_RE.match(text)
+                or text.endswith((".", "。", "?", "？", "!", "！", ":", "："))
+                or len(text) > 32 or len(text.split()) > 4 and any(c.isalpha() for c in text)):
+            continue
+        # Measure against the original shapes, never a growing label union:
+        # a row of ticks must not reach out to the next paragraph or column.
+        margin = min(.04, 1.8 * box.height)
+        for shape in drawings:
+            dx = max(box.x - shape.x - shape.width, shape.x - box.x - box.width, 0)
+            dy = max(box.y - shape.y - shape.height, shape.y - box.y - box.height, 0)
+            # Above/below the chart, an unrelated sentence can brush a
+            # corner. Require the label's midpoint to align with the chart.
+            if dy and not shape.x - margin <= box.x + box.width / 2 <= shape.x + shape.width + margin:
+                continue
+            if dx + dy <= margin:
+                labels.append(box)
+                break
+    return labels
+
+
 def _regions(page, layout, png, export_prompts):
     from PIL import Image
 
@@ -220,6 +282,9 @@ def _regions(page, layout, png, export_prompts):
                     and b.y >= anchor.y and b.y + b.height <= bottom]
         above = [b for b in drawings if b.y + b.height <= end]
         below = [b for b in drawings if b.y >= solution]
+        labels = _diagram_labels(above, prompt[1:], left, right, anchor.y, end)
+        above.extend(labels)
+        below.extend(_diagram_labels(below, block, left, right, solution, bottom))
         # A searchable text overlay removes the need for OCR, not the diagram
         # pixels. Keep the same per-column limits as on a flattened scan.
         raster_prompt = layout.raster_backed and layout.engine == "pdf_text" and bool(prompt) and not above
@@ -249,7 +314,8 @@ def _regions(page, layout, png, export_prompts):
             # Keep the entire source box editable. When the illustration stands
             # alone, the answer screen only needs that illustration beside the text.
             diagram = union_boxes(above, padding=0)
-            if _inside(crop, diagram) and not any(_overlaps(diagram, line.box) for line in prompt):
+            if _inside(crop, diagram) and not any(
+                    _overlaps(diagram, line.box) and line.box not in labels for line in prompt):
                 visual["figureBox"] = box_to_dict(rotate(diagram, layout.rotation))
         if drawings or layout.rotation or raster_prompt:
             _review(page, candidate, "请对照原页核对题图和答案的框选范围。")
