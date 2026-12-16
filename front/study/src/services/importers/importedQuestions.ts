@@ -32,7 +32,7 @@ export function buildQuestionsFromImport(
       }
       question[field] = [...mapped]
     }
-    return imported.knowledge?.length ? question : inspectImportedRow(question, lostFigure)
+    return imported.knowledge?.length && !question.noteSource ? question : inspectImportedRow(question, lostFigure)
   })
 }
 

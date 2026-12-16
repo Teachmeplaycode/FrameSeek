@@ -31,7 +31,7 @@ function NameDialog({ action, onClose, onSubmit }) {
   </dialog>
 }
 
-export default function LibraryTree({ api, current, onOpen, onHide, onChange, safeToLeave, run, refresh, busy, favorites }) {
+export default function LibraryTree({ onFolderPractice, api, current, onOpen, onHide, onChange, safeToLeave, run, refresh, busy, favorites }) {
   const [roots, setRoots] = useState([])
   const [open, setOpen] = useState(new Set())
   const [entries, setEntries] = useState({})
@@ -124,6 +124,7 @@ export default function LibraryTree({ api, current, onOpen, onHide, onChange, sa
   }
   const choose = (type, entry) => {
     setMenu(null)
+    if (type === 'practice') return onFolderPractice(entry)
     if (type === 'import') {
       destination.current = entry
       return upload.current.click()
@@ -147,9 +148,9 @@ export default function LibraryTree({ api, current, onOpen, onHide, onChange, sa
     const rows = entries[key]
     const selected = current?.rootId === root.id && current?.path === path
     const Icon = dir ? (expanded ? FolderOpen : Folder) : editable ? FileText : File
-    const actions = [...(dir ? ['file','directory'] : []), ...(path ? ['move'] : []),
+    const actions = [...(dir ? ['file','directory','practice'] : []), ...(path ? ['move'] : []),
       ...(!dir ? ['copy'] : []), api.hosted ? (dir ? 'import' : 'export') : 'reveal', path ? 'trash' : 'forget']
-    const labels = { ...prompts, reveal: '在系统中显示', import: '导入文件', export: '下载文件',
+    const labels = { ...prompts, practice: '从文件夹出题', reveal: '在系统中显示', import: '导入文件', export: '下载文件',
       trash: api.hosted ? '永久删除' : '移到回收站', forget: api.hosted ? '删除整个目录' : '移除入口，保留原文件' }
     return <li key={key}>
       <div className="lib-row" data-selected={selected || undefined} style={{ paddingLeft: 6 + 14 * depth }}

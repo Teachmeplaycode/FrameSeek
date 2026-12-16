@@ -1,3 +1,4 @@
+import BackupExport from '../../storage/BackupExport'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { applyNoteRevision, discardNoteDraft, generateNotes, getNotes, getSteps, notesExportUrl, notesImageUrl, restoreNoteRevision } from '../../api/client'
 import PreviewDialog from '../PreviewDialog'
@@ -154,6 +155,7 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       <div className="notes-tab__actions">
         <button type="button" className="btn btn--dark notes-tab__primary" onClick={openEditor}>打开笔记编辑器</button>
         <div className="notes-tab__exports">
+          <BackupExport url={notesExportUrl(jobId)}>备份笔记</BackupExport>
           <button type="button" className="btn btn--ghost" onClick={(event) => openPreview('current', event.currentTarget)}>预览导出</button>
           <button type="button" className="btn btn--ghost"
             onClick={(event) => setImagePreview({ src: notesImageUrl(jobId), entranceOrigin: captureWindowOrigin(event.currentTarget) })}>存为长图</button>
@@ -231,7 +233,7 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
     </details>
     {exportDialog ? <ExportDialog sessionId={jobId} messages={messages} entranceOrigin={exportDialog.entranceOrigin} onClose={() => setExportDialog(null)} /> : null}
     {imagePreview ? <PreviewDialog title="笔记长图" src={imagePreview.src} entranceOrigin={imagePreview.entranceOrigin} image onClose={() => setImagePreview(null)}>
-      <button type="button" className="btn btn--ghost" onClick={() => setImagePreview(null)}>关闭</button><a className="btn btn--dark" href={imagePreview.src} download="笔记.png">下载长图</a>
+      <button type="button" className="btn btn--ghost" onClick={() => setImagePreview(null)}>关闭</button><BackupExport url={imagePreview.src} name="笔记.png">备份长图</BackupExport><a className="btn btn--dark" href={imagePreview.src} download="笔记.png">下载长图</a>
     </PreviewDialog> : null}
     {preview ? <PreviewDialog className="notes-revision-preview" title={previewingDraft ? '笔记修订预览' : '笔记导出预览'} src={previewUrl}
       entranceOrigin={preview.entranceOrigin} onClose={() => setPreview(null)}>

@@ -110,7 +110,7 @@ export async function fetchOcrUpdate(jobId: string, afterPage: number, signal?: 
   return requestOcr(`/api/ocr/jobs/${encodeURIComponent(jobId)}?afterPage=${afterPage}`, { signal }, 'OCR 轮询失败')
 }
 
-function readTextFile(file: File): Promise<string> {
+export function readTextFile(file: File): Promise<string> {
   return new Promise((resolve, reject) => {
     const reader = new FileReader()
     reader.onload = () => resolve(String(reader.result ?? ''))

@@ -1,0 +1,73 @@
+.kw {
+  display: flex; flex-direction: column; min-width: 0; height: 100%; overflow: hidden;
+  background: var(--bg-surface); color: var(--text-primary); font: var(--fs-body-sm)/1.55 var(--font-sans);
+}
+.kw :is(button, input, select) {
+  font: inherit; color: inherit; background: transparent; border: 0; border-radius: var(--radius-md);
+  padding: 7px 10px; min-width: 0; -webkit-app-region: no-drag;
+}
+.kw :is(input:not([type=checkbox]), select) { background: var(--bg-surface); border: var(--border-hairline); }
+.kw button { cursor: pointer; display: inline-flex; gap: 6px; align-items: center; justify-content: center; min-height: 34px; }
+.kw button:hover, .kw button[aria-pressed=true] { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.kw button:disabled { opacity: .5; cursor: default; }
+.kw button.kw-primary { background: var(--accent-active); color: var(--text-on-accent); }
+.kw svg { flex: none; }
+.kw small, .kw p { color: var(--text-secondary); }
+.kw small { font-size: var(--fs-caption); }
+.kw :is(h1, h2, h3, p) { margin: 0; }
+.kw h1 { font-size: var(--fs-h2); margin-right: auto; }
+.kw h2 { font-size: 22px; margin-block: 12px; }
+.kw h3 { font-size: 15px; margin-block: 26px 10px; }
+.kw-bar, .kw-toolbar, .kw-row, .kw-item, .kw-dialog :is(header,footer), .kw-switch {
+  display: flex; align-items: center; gap: 6px; flex-wrap: wrap;
+}
+.kw-bar, .kw-toolbar, .kw-message { padding: 10px clamp(12px, 2vw, 28px); }
+.kw-bar { -webkit-app-region: drag; min-height: 58px; }
+html[data-desktop='win32'] .kw-bar { padding-right: 148px; }
+.kw-toolbar { border-bottom: var(--border-hairline); }
+.kw-toolbar select { flex: 1; min-width: 110px; max-width: 360px; font-weight: 600; }
+.kw-toolbar .kw-primary, .kw-row button { margin-left: auto; }
+.kw-message { background: var(--bg-canvas); }
+.kw-empty { margin: auto; padding: 60px 24px; text-align: center; }
+.kw-empty p { margin: 10px 0; }
+.kw-main { display: grid; grid-template-columns: clamp(210px, 22vw, 320px) minmax(0, 1fr); min-height: 0; flex: 1; }
+.kw-main aside {
+  min-height: 0; background: var(--bg-canvas); border-right: var(--border-hairline);
+  display: flex; flex-direction: column; gap: 10px; padding: 16px 12px;
+}
+.kw-switch { padding: 3px; border: var(--border-hairline); background: var(--bg-surface); border-radius: var(--radius-lg); }
+.kw-switch button { flex: 1; }
+.kw-list, .kw-content { overflow: auto; }
+.kw-list button { justify-content: space-between; width: 100%; text-align: left; }
+.kw-list span, .kw-list span small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }
+.kw-list span { min-width: 0; }
+.kw-list > button > small { flex: none; }
+.kw-detail { max-width: 850px; margin: auto; padding: clamp(18px, 3vw, 52px); overflow-wrap: anywhere; }
+.kw-row progress { accent-color: var(--accent-active); max-width: 40%; height: 6px; }
+.kw-item { padding: 7px 0; border-bottom: var(--border-hairline); }
+.kw-item > :is(button, span):first-of-type { margin-right: auto; }
+.kw-item > span + button { margin-right: 0 !important; }
+.kw-item > :is(span, small) { min-width: 0; }
+.kw-item > small { max-width: 40%; }
+.kw button.kw-source { display: grid; gap: 6px; justify-content: stretch; width: 100%; text-align: left; padding: 14px; border: var(--border-hairline); margin-bottom: 10px; }
+.kw-source small { display: flex; align-items: center; gap: 6px; }
+.kw-dialog {
+  margin: auto; padding: 22px; width: min(470px, 92vw); max-height: 90vh; overflow: auto; overflow-wrap: anywhere;
+  border: var(--border-hairline); background: var(--bg-surface); color: var(--text-primary); border-radius: var(--radius-lg);
+}
+.kw-dialog::backdrop { background: #0005; }
+.kw-dialog :is(form, fieldset, label) { display: grid; gap: 12px; min-width: 0; margin: 0; padding: 0; border: 0; }
+.kw-dialog header { justify-content: space-between; }
+.kw-dialog footer { justify-content: flex-end; }
+.kw-dialog .kw-pick { display: grid; gap: 6px; max-height: 26vh; overflow: auto; padding: 8px; background: var(--bg-canvas); border-radius: var(--radius-md); }
+.kw-dialog .kw-pick :is(button, label) { display: flex; align-items: center; justify-content: start; padding: 6px; cursor: pointer; }
+.kw-dialog input[type=checkbox] { flex: none; }
+@media (max-width: 780px) {
+  .kw-main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
+  .kw-main aside { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 6px; gap: 6px; }
+  .kw-list { display: flex; grid-column: 1 / -1; }
+  .kw-list button { width: auto; max-width: 180px; flex-shrink: 0; }
+  .kw :is(button, input, select) { padding: 5px 7px; }
+  .kw :is(.kw-toolbar, .kw-bar) { padding-block: 5px; }
+  .kw-toolbar select { max-width: calc(100% - 80px); }
+}

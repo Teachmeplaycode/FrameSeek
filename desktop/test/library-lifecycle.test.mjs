@@ -46,6 +46,7 @@ test('backend loss allows only a previously verified draft save in the same docu
   let backend = origin
   protectLibraryWindow(win, {})
   registerLibraryIpc({
+    historyDir: path.join(dir, '.history'),
     ipcMain: { handle: (name, fn) => { handlers[name] = fn } },
     getWindow: () => win,
     getBackendUrl: () => backend,
@@ -56,8 +57,16 @@ test('backend loss allows only a previously verified draft save in the same docu
   const invoke = (op, ...args) => handlers['desktop:library:' + op]({ sender, senderFrame: sender.mainFrame }, ...args)
   const [{ id }] = await invoke('pickRoots')
   await invoke('create', id, 'draft.md')
-  const draft = await invoke('read', id, 'draft.md')
+  const original = await invoke('read', id, 'draft.md')
+  const draft = await invoke('save', id, 'draft.md', 'saved', original.revision)
+  await invoke('activateDraft', id, draft.documentId, draft.revision)
+  await assert.rejects(invoke('activateDraft', id, draft.documentId, original.revision), /CONFLICT/)
+  await invoke('readById', id, draft.documentId, original.revision)
+  await invoke('create', id, 'other.md')
+  const other = await invoke('read', id, 'other.md')
+  await invoke('readById', id, other.documentId)
   backend = null
+  await assert.rejects(invoke('save', id, 'other.md', 'invalid', other.revision), /FORBIDDEN/)
   await assert.rejects(invoke('read', id, 'draft.md'), /FORBIDDEN/)
   await assert.rejects(invoke('save', id, 'other.md', 'other', draft.revision), /FORBIDDEN/)
   await assert.rejects(invoke('save', id, 'draft.md', 'bad', 'unknown'), /FORBIDDEN/)
@@ -74,6 +83,7 @@ test('backend loss allows only a previously verified draft save in the same docu
 test('the desktop quit handler only stops the backend after windows agree to unload', async () => {
   const app = new EventEmitter()
   const calls = []
+  app.getPath = () => '/mock'
   app.requestSingleInstanceLock = () => true
   app.whenReady = () => new Promise(() => {})
   app.exit = () => calls.push('exit')

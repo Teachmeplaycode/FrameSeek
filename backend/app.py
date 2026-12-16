@@ -30,6 +30,8 @@ from modules.runtime import concurrency, environment, readiness, log
 from modules.media import clip, playback
 from modules.accounts import members, spend, visitors
 from modules.library.router import create_router as create_library_router
+from modules.storage.router import create_router as create_storage_router
+from modules.learning.note_agent import create_router as create_note_agent_router
 from modules.blender import recipe, recipe_revise, recipe_script
 from modules.tutorials import compare, compare_check, steps, steps_pipeline, steps_review, stuck
 from modules.blender import check as blender_check
@@ -613,6 +615,8 @@ public_study = PublicStudy(member_service, lambda: visitors.secret(DATA_ROOT),
                            lambda: get_task_llm("quiz"), lambda: vision_enabled())
 app.include_router(create_library_router(lambda: DATA_ROOT / "library" / "library.sqlite3",
                                          lambda: member_service, public_study.scope))
+app.include_router(create_storage_router(lambda: DATA_ROOT / "sync", lambda: member_service, public_study.scope))
+app.include_router(create_note_agent_router(lambda: get_task_llm("chat"), lambda: member_service, public_study.scope))
 app.mount("/api/study/recall", recall_app(DATA_ROOT, public_app=public_study))
 chapter_service = ChapterService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"), cutting, lambda job: find_cuts(job))
 app.include_router(chapter_service.router)

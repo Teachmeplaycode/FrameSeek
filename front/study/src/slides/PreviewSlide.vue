@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
+import BackupBank from '../components/BackupBank.vue'
 import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import OcrPageInspector from '../components/OcrPageInspector.vue'
@@ -296,6 +297,12 @@ function selectQuestion(question: ParsedQuestion | string, scroll = false) {
   }
 }
 
+watch(() => store.focusPreviewQuestionId, id => {
+  if (!id) return
+  store.focusPreviewQuestionId = null
+  void showSourceQuestion(id)
+}, { immediate: true })
+
 function stepVisible(delta: number) {
   if (!visibleQuestions.value.length) return
   const base = selectedVisibleIndex.value >= 0 ? selectedVisibleIndex.value : 0
@@ -401,6 +408,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <button type="button" class="btn-outline" :disabled="!questions.length && !store.hasKnowledge" title="导出完整题库包 (.frameseek.json)" @click="exportCurrentBank">
           <Download :size="16" /> 导出题库
         </button>
+        <BackupBank v-if="store.currentSet" :set="store.currentSet" :disabled="store.importing || store.submitting || (!questions.length && !store.hasKnowledge)" @error="aiActionNote = $event" />
         <div class="menu-wrap">
           <button type="button" class="btn-outline" :aria-expanded="showSettings" @click="showSettings = !showSettings"><SlidersHorizontal :size="16" /> 批量</button>
           <div v-if="showSettings" class="menu card">

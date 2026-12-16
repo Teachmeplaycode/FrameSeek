@@ -1,0 +1,33 @@
+.note-embed {
+  display: grid; gap: 10px; padding: 14px; border-radius: var(--radius-lg); color: var(--text-primary);
+  border: var(--border-hairline); font: var(--fs-body-sm)/1.6 var(--font-sans); background: var(--bg-surface);
+  grid-template-columns: minmax(0, 1fr); cursor: default; overflow-wrap: anywhere;
+}
+.note-embed .ne-row, .note-embed label { display: flex; align-items: center; gap: 6px; }
+.note-embed .ne-row > :first-child { margin-right: auto; }
+.note-embed small { color: var(--text-secondary); }
+.note-embed label { background: var(--bg-canvas); padding: 8px; border-radius: var(--radius-md); }
+.note-embed :is(button,textarea,input[type=text]), .note-excerpt {
+  background: var(--bg-canvas); color: inherit; border: var(--border-hairline); padding: 5px 10px;
+  font: inherit; border-radius: var(--radius-md); min-width: 0;
+}
+.note-embed input[type=text] { flex: 1; }
+.note-embed button, .note-excerpt { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; justify-self: start; }
+.note-embed button:disabled { cursor: default; opacity: .45; }
+.note-embed button.ne-primary { background: var(--accent-active); color: var(--text-on-accent); }
+.note-embed .ne-scroll { overflow: auto; max-height: 460px; }
+.ne-board {
+  position: relative; min-width: 100%; background-color: var(--bg-canvas);
+  background-image: radial-gradient(color-mix(in srgb, currentColor 14%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.ne-board svg { color: var(--accent-active); }
+.ne-card {
+  position: absolute; background: var(--bg-surface); border: var(--border-hairline); border-radius: var(--radius-md);
+  display: flex; flex-direction: column; overflow: auto;
+}
+.ne-card .ne-row { padding: 4px; }
+.ne-card button { padding: 4px; background: transparent; border: 0; font-size: var(--fs-caption); }
+.ne-card button.ne-drag { touch-action: none; cursor: grab; }
+.ne-card textarea { flex: 1; resize: none; background: transparent; border: 0; }
+.note-excerpt { margin-top: 6px; font-size: var(--fs-caption); }

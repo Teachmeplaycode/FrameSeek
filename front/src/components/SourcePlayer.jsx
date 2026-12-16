@@ -10,8 +10,9 @@ const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(Ma
 // The original video, opened at a cited moment ("回看原片"). request: { time, key } from a clicked
 // time; a new key seeks again even to the same time. onFallback(time): the original couldn't be
 // played, show the cached frames instead.
-export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback, onPlaying, videoTitle, onCite }) {
+export default function SourcePlayer({ jobId, request, label = '原片', onClose, onFallback, onPlaying, videoTitle, onCite, onAsk }) {
   const ref = useRef(null)
+  const [captureError, setCaptureError] = useState('')
   const [failed, setFailed] = useState(false)
   const [loading, setLoading] = useState(true) // fetching from the platform: the first seconds after import share the line
   const [now, setNow] = useState(request?.time ?? 0)
@@ -30,6 +31,31 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
     return () => video.removeEventListener('loadedmetadata', go)
   }, [request])
 
+  const ask = () => {
+    const video = ref.current
+    // Before the cited frame is ready, currentTime may still be zero or the previous seek.
+    const time = video?.readyState >= 2 && !video.seeking ? video.currentTime : request.time
+    onAsk({ jobId, time })
+  }
+  const capture = () => {
+    const video = ref.current
+    try {
+      if (!video?.videoWidth || !video.videoHeight || video.seeking || video.readyState < 2) {
+        return setCaptureError('请等当前画面加载后再截取。')
+      }
+      video.pause()
+      const citation = playbackCitation(jobId, video.currentTime, videoTitle)
+      if (!citation) return setCaptureError('当前时间不可引用。')
+      const image = document.createElement('canvas')
+      const scale = Math.min(1, 1920 / Math.max(video.videoWidth, video.videoHeight))
+      image.width = Math.round(video.videoWidth * scale)
+      image.height = Math.round(video.videoHeight * scale)
+      image.getContext('2d').drawImage(video, 0, 0, image.width, image.height)
+      const jpeg = image.toDataURL('image/jpeg', .9).split(',')[1]
+      if (!jpeg) throw new Error()
+      onCite(citation, jpeg)
+    } catch { setCaptureError('无法读取这个视频画面，可改用时间引用。') }
+  }
   if (!request) return null
   const citation = onCite && playbackCitation(jobId, request.time, videoTitle)
   return (
@@ -65,7 +91,10 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
       )}
       <div className="source-player__footer">
         <p className="source-player__note caption muted">{label} · 从引用时间前 {LEAD} 秒开始播放</p>
-        {citation && <button type="button" className="btn btn--ghost" onClick={() => onCite(citation)}>
+        {captureError && <span role="alert">{captureError}</span>}
+        {onAsk && <button type="button" className="btn btn--ghost" onClick={ask}>问这个片段</button>}
+        {citation && !failed && <button type="button" className="btn btn--ghost" disabled={loading} onClick={capture}>截帧到笔记</button>}
+        {citation && !onAsk && <button type="button" className="btn btn--ghost" onClick={() => onCite(citation)}>
           将 {clock(request.time)} 记入笔记
         </button>}
       </div>

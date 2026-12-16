@@ -271,3 +271,33 @@ def test_only_static_svg_can_be_imported_saved_or_used_as_media(library):
     assert export["mime"] == "text/plain" and export["base64"] == encoded(code)
     with pytest.raises(LibraryError, match="FORMAT"):
         library("copy", rid, "code.txt", "拒绝.svg", _guard(library, rid, "code.txt"))
+
+
+def test_shared_reference_example(library):
+    from pathlib import Path
+    import json
+
+    fixture = Path(__file__).resolve().parents[3] / "docs/development/note-reference-example.json"
+    data = json.loads(fixture.read_text(encoding="utf-8"))
+    library("pickRoots", data["folder"])
+    a, b = (root["id"] for root in library("pickRoots", data["folder"]))
+    for root in [a, b]:
+        for key, text in [("path", "text"), ("asset", "svg")]:
+            library("importFile", root, data[key], encoded(data[text].encode()))
+    doc = library("read", a, data["path"])
+    pic = library("readAsset", a, data["asset"])
+    assert doc["documentId"] != library("read", b, data["path"])["documentId"]
+    assert pic["assetId"] != library("readAsset", b, data["asset"])["assetId"]
+    assert pic["path"] == data["asset"]
+    library("save", a, data["path"], data["next"], doc["revision"])
+    library("move", a, data["path"], data["moved"], _guard(library, a, data["path"]))
+    assert library("readById", a, doc["documentId"], doc["revision"]) == {**doc, "path": data["moved"]}
+    with pytest.raises(LibraryError, match="MISSING"):
+        library("readById", b, doc["documentId"], doc["revision"])
+    with pytest.raises(LibraryError, match="CONFLICT"):
+        library("save", a, data["moved"], data["text"], doc["revision"])
+    image = library("read", a, data["asset"])
+    library("save", a, data["asset"], data["svg"].replace("10", "9"), image["revision"])
+    updated = library("readAsset", a, data["asset"])
+    assert updated["assetId"] == pic["assetId"]
+    assert updated["revision"] != pic["revision"]

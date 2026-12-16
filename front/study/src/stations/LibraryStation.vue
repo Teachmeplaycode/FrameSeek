@@ -2,6 +2,7 @@
 import { publicStudyMode } from '../services/studyIdentity'
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowDownWideNarrow, BookOpen, BrainCircuit, ChartNoAxesCombined, Download, FileJson, ListFilter, List, Network, Search, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
+import BackupBank from '../components/BackupBank.vue'
 import ImportNotices from '../components/ImportNotices.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import { isPracticeQuestion } from '../services/questions/questionTypes'
@@ -243,6 +244,7 @@ async function submitEdit() {
             <button v-if="set.knowledge?.length" type="button" class="btn-ghost" :disabled="locked" title="背诵" @click="openBank(set, 'recite')"><BrainCircuit :size="16" aria-hidden="true" /><small aria-hidden="true">背诵</small><span>背诵</span></button>
             <button v-if="set.questions.length" type="button" class="btn-ghost" :disabled="locked || !enabled" title="练习" @click="openBank(set, 'practice')"><Swords :size="16" aria-hidden="true" /><small aria-hidden="true">练习</small><span>练习</span></button>
             <div class="library-bank__manage">
+              <BackupBank :set="set" :disabled="locked" @error="openError = $event" />
               <button type="button" class="icon-btn icon-btn--flat" aria-label="导出题库" title="导出题库 (.frameseek.json)" :disabled="locked || (set.inspectedDocument && set.aiOrganization?.status !== 'complete')" @click="exportBank(set)"><Download :size="16" aria-hidden="true" /></button>
               <button type="button" class="icon-btn icon-btn--flat" aria-label="重命名" title="重命名" :disabled="locked" @click="openEdit('rename', set, $event)"><SquarePen :size="16" aria-hidden="true" /></button>
               <button type="button" class="icon-btn icon-btn--flat" aria-label="删除题库" title="删除题库" :disabled="locked" @click="openEdit('delete', set, $event)"><Trash2 :size="16" aria-hidden="true" /></button>

@@ -80,3 +80,19 @@ test('a move keeps the anchor, while similarly titled or duplicate sections cann
   assert.equal(resolveSource(ref, [{ ...moved, sections: [...file.sections, ...file.sections] }]).status, 'ambiguous')
   assert.equal(resolveSource(ref, [{ ...moved, revision: 'v2', sections: [] }]).status, 'changed')
 })
+
+test('shared contract example distinguishes renamed, duplicate and replaced records', async () => {
+  const { readFile } = await import('node:fs/promises')
+  const example = JSON.parse(await readFile(new URL('../../docs/development/note-reference-example.json', import.meta.url)))
+  const doc = { rootId: '1', documentId: '2', revision: '3', path: example.path }
+  const ref = sourceRef(doc)
+  const moved = { ...doc, path: example.moved }
+  assert.equal(resolveSource(ref, [doc]).status, 'exact')
+  assert.equal(resolveSource(ref, [moved]).status, 'exact')
+  assert.equal(resolveSource(ref, [{ ...doc, revision: '4' }]).status, 'changed')
+  assert.equal(resolveSource(ref, [{ ...doc, documentId: '9' }]).status, 'missing')
+  assert.equal(resolveSource(ref, [doc, moved]).status, 'ambiguous')
+  const offset = example.text.indexOf(example.excerpt)
+  const ranges = [[offset, offset + example.excerpt.length]]
+  assert.deepEqual(noteMaterial('课程', example.excerpt, { ...ref, ranges }).section_lengths, [Array.from(example.excerpt).length])
+})

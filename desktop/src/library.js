@@ -7,6 +7,7 @@ const { constants } = require('node:fs')
 const path = require('node:path')
 const { randomUUID, createHash } = require('node:crypto')
 
+const { createHistory } = require('./library-history')
 const { assetSignature } = require('./library-assets')
 
 const MAX_TEXT = 4 * 1024 * 1024
@@ -119,7 +120,9 @@ async function snapshot(root, relative, asset = false) {
     if (asset) {
       const [mime, matches] = signature
       check(matches(bytes, bytes.toString('latin1', 0, 256)), 'FORMAT 附件格式有误或不支持安全预览')
-      return { mime, base64: bytes.toString('base64') }
+      const key = identity(stat)
+      const assetId = root.assetIds?.[root.documents[key]] || revision(root.id, key)
+      return { mime, base64: bytes.toString('base64'), assetId, path: relative, revision: revision(assetId, bytes) }
     }
     check(!bytes.includes(0), 'FORMAT 文件不是可编辑文本')
     return { file, stat, bytes, key: identity(stat) }
@@ -215,7 +218,19 @@ async function replace(file, bytes, mode, beforeRename) {
   }
 }
 
-function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, trashItem, revealItem }) {
+function createLibrary({ historyDir, readRoots, storeRoots, pickDirectories, confirmTrash, trashItem, revealItem }) {
+  const history = createHistory(historyDir)
+
+  async function current(id, documentId) {
+    const root = rootFor(id)
+    const missing = 'MISSING 笔记已移动或失效，请先在文件夹中重新打开'
+    check(typeof documentId === 'string' && Object.hasOwn(root.paths || {}, documentId), missing)
+    const relative = root.paths[documentId]
+    const { key, bytes, stat } = await snapshot(root, relative)
+    check(root.documents[key] === documentId, missing)
+    return { root, relative, bytes, stat, version: revision(documentId, bytes) }
+  }
+
   function roots() {
     return readRoots() || []
   }
@@ -256,8 +271,9 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       return listRoots()
     },
 
-    forgetRoot(id) {
+    async forgetRoot(id) {
       rootFor(id)
+      await history.clear(id)
       storeRoots(roots().filter(r => r.id !== id))
       return listRoots()
     },
@@ -295,14 +311,43 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       return result
     },
 
-    async readById(id, documentId) {
-      const root = rootFor(id)
-      const missing = 'MISSING 笔记已移动或失效，请先在文件夹中重新打开'
-      check(typeof documentId === 'string' && Object.hasOwn(root.paths || {}, documentId), missing)
-      const relative = root.paths[documentId]
-      const { key, bytes } = await snapshot(root, relative)
-      check(root.documents[key] === documentId, missing)
-      return describe(root, relative, bytes, documentId)
+    async readById(id, documentId, requested) {
+      const { root, relative, version, bytes } = await current(id, documentId)
+      if (requested == null || requested === version) return describe(root, relative, bytes, documentId)
+      const old = await history.read(id, documentId, requested)
+      check(old && revision(documentId, old) === requested, 'MISSING 找不到对应版本')
+      return describe(root, relative, old, documentId)
+    },
+
+    async activateDraft(id, documentId, expected) {
+      const { relative, version } = await current(id, documentId)
+      check(expected === version, 'CONFLICT 笔记已变化，请重新打开')
+      return { rootId: id, path: relative, revision: version }
+    },
+
+    async history(id, documentId) {
+      const { version, stat, bytes } = await current(id, documentId)
+      const versions = await history.list(id, documentId)
+      return [{ revision: version, updatedAt: Number(stat.mtimeMs), size: bytes.length },
+        ...versions.filter(item => item.revision !== version)]
+    },
+
+    async checkpoint(id, documentId, expected) {
+      const { version, bytes } = await current(id, documentId)
+      check(expected === version, 'CONFLICT 出题资料已更新，请重新选择')
+      await history.remember(id, documentId, version, bytes)
+    },
+
+    async importFile(id, relative, encoded) {
+      const { file } = await locate(rootFor(id), relative, { create: true })
+      const signature = assetSignature(relative)
+      check(signature && ['image/png', 'image/jpeg'].includes(signature[0]) &&
+        typeof encoded === 'string' && encoded.length <= 12 * 1024 * 1024, 'FORMAT 仅支持 PNG 或 JPEG 关键帧')
+      const bytes = Buffer.from(encoded, 'base64')
+      check(bytes.length <= 8 * 1024 * 1024 && bytes.toString('base64') === encoded &&
+        signature[1](bytes, bytes.toString('latin1', 0, 256)), 'FORMAT 关键帧格式或大小不正确')
+      await fs.writeFile(file, bytes, { flag: 'wx', mode: 0o600 })
+      return entry(relative, false)
     },
 
     async save(id, relative, text, expected) {
@@ -320,10 +365,17 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       const next = Buffer.from((bytes.subarray(0, 3).equals(Buffer.from([239, 187, 191])) ? '\ufeff' : '') + text)
       check(next.length <= MAX_TEXT, 'TOO_LARGE 文本超过 4 MiB')
       await fs.access(file, constants.W_OK)
+      await history.remember(id, documentId, expected, bytes)
       await replace(file, next, Number(stat.mode & 0o777n), async () => {
         const current = await snapshot(root, relative)
         check(current.key === key && current.bytes.equals(bytes), conflict)
       })
+      // Atomic text saves create a new inode. Keep a saved SVG's asset
+      // identity while unrelated same-name replacements still get a new ID.
+      if (assetSignature(relative)) {
+        root.assetIds ??= {}
+        root.assetIds[documentId] ??= revision(root.id, key)
+      }
       delete root.documents[key]
       root.documents[identity(await fs.lstat(file, { bigint: true }))] = documentId
       store(root)
@@ -340,12 +392,18 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       return entry(relative, kind === 'directory')
     },
 
-    async move(id, from, to) {
+    async move(id, from, to, expected) {
       const root = rootFor(id)
       const source = await locate(root, from)
       const target = await locate(root, to, { create: true })
       check(!source.stat.isFile() || !TEXT.test(from) || TEXT.test(to),
         'FORMAT 请保留可编辑的文本扩展名')
+      if (expected !== undefined) {
+        const { key, bytes } = await snapshot(root, from)
+        const documentId = root.documents[key]
+        check(key === identity(source.stat) && documentId && expected === revision(documentId, bytes),
+          'CONFLICT 移动前文件已变更，请重新预览')
+      }
       await fs.rename(source.file, target.file)
       for (const [docId, original] of Object.entries(root.paths || {})) {
         if (original === from || original.startsWith(from + '/')) root.paths[docId] = to + original.slice(from.length)
@@ -370,6 +428,16 @@ function createLibrary({ readRoots, storeRoots, pickDirectories, confirmTrash, t
       const current = await locate(root, relative)
       check(identity(source.stat) === identity(current.stat), 'CONFLICT 文件已变更，请刷新')
       await trashItem(source.file)
+      for (const [docId, original] of Object.entries(root.paths || {})) {
+        if (original !== relative && !original.startsWith(relative + '/')) continue
+        await history.clear(id, docId)
+        delete root.paths[docId]
+        if (root.assetIds) delete root.assetIds[docId]
+        for (const [key, value] of Object.entries(root.documents)) {
+          if (value === docId) delete root.documents[key]
+        }
+      }
+      store(root)
       return true
     },
 

@@ -43,6 +43,9 @@ const SculptureCanvas = lazy(() => import('./components/SculptureCanvas'))
 const loadChatStage = () => import('./stages/ChatStage')
 const ChatStage = lazy(loadChatStage)
 const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
+const KnowledgeWorkspace = lazy(() => import('./library/knowledge/KnowledgeWorkspace'))
+const SyncDialog = lazy(() => import('./storage/SyncDialog'))
+const MaterialPreview = lazy(() => import('./library/MaterialPreview'))
 const LibraryWorkspace = lazy(() => import('./library/LibraryWorkspace'))
 const StudyWorkspace = lazy(() => import('./study/StudyWorkspace'))
 const SettingsPage = lazy(() => import('./components/SettingsPage'))
@@ -162,6 +165,9 @@ export default function App() {
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
   const [visionEnabled, setVisionEnabled] = useState(true)
+  const [backup, setBackup] = useState(null)
+  const openBackup = file => setBackup({ file, scope: member?.studyScope })
+  const [pendingNote, setPendingNote] = useState(null)
   const [libraryOpened, setLibraryOpened] = useState(false)
   const unsavedNote = useRef(false)
   const [sessionEnded, setSessionEnded] = useState(false)
@@ -479,13 +485,18 @@ export default function App() {
   }
 
   // A source has its own timeline, while the conversation keeps its messages and attachments.
-  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false } = {}) => {
+  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false, askClip = false } = {}) => {
     setHistoryOpen(false)
     setSidebarDrawerOpen(false)
     sessionRequestRef.current?.abort()
     const switching = inConversation || chatLobby
     if (!withinConversation && id === conversationId && switching && at == null) return
+    const frameQuestion = (jobId, duration) => {
+      if (!askClip || id !== jobId || at == null || !(at >= 0 && at < duration)) return
+      setClip({ start: Math.max(0, at - 3), end: Math.min(duration, at + 7) })
+    }
     if (id && id === video?.jobId) {
+      frameQuestion(id, meta?.duration ?? video.duration)
       if (stage === 'ready') enterChat()
       if (switching && at != null) {
         if (meta?.kind === 'images') focusPicture(at)
@@ -557,6 +568,7 @@ export default function App() {
       setSelected([]); setExtraFrames([]); setHiddenExtras(new Set()); setCited([]); setClip(null); setActiveChapter(null); setHoverChapter(null); setPictureFocus(null)
       setImportError('')
       setStage(job.video.kind === 'images' ? 'pictures' : 'chat')
+      frameQuestion(job.job_id, job.video.duration)
       if (at != null) {
         if (job.video.kind === 'images') focusPicture(at)
         else seekTimeline(at)
@@ -748,15 +760,23 @@ export default function App() {
   ) : null
   const hosted = useMemo(() => hostedLibrary(member, () => switchMember(null, false)), [member, switchMember])
   const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : window.frameSeekDesktop?.library
-  const openNote = library ? (noteRef, citation) => navigateWorkspace('library', {
-    target: { view: 'library', noteRef, citation, nonce: crypto.randomUUID() },
+  const showKnowledge = library && studyView === 'knowledge' && !studyTarget?.legacyKnowledge && !studyTarget?.studySetId
+  const openPractice = note => navigateWorkspace('practice', {
+    target: { view: 'practice', note, studyScope: member?.studyScope, nonce: crypto.randomUUID() },
+  })
+  const preparePractice = note => {
+    if (note.sections?.some(s => s.images?.length || s.linked)) setPendingNote({ note, library })
+    else openPractice(note)
+  }
+  const openNote = library ? (noteRef, citation, frame) => navigateWorkspace('library', {
+    target: { view: 'library', noteRef, citation, frame, nonce: crypto.randomUUID() },
   }) : undefined
   const sourcePlayer = video?.jobId && player ? (
     <Suspense fallback={null}>
       <SourcePlayer jobId={video.jobId} request={player} label={source.label} onClose={() => setPlayer(null)}
-        videoTitle={video.title} onCite={library ? citation => {
+        videoTitle={video.title} onCite={library ? (citation, frame) => {
           setPlayer(null)
-          openNote(null, citation)
+          openNote(null, citation, frame)
         } : undefined}
         onFallback={(time) => {
           setWorkbenchOpen(false)
@@ -1162,15 +1182,33 @@ export default function App() {
     {library && (libraryOpened || studyView === 'library') ? (
       <Suspense fallback={null}>
         <LibraryWorkspace key={library.scope || 'local'} api={library} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
-          onPractice={note => navigateWorkspace('practice', {
-            target: { view: 'practice', note, studyScope: member?.studyScope, nonce: crypto.randomUUID() },
-          })} />
+          video={video} sessions={sessions} onOpen={openNote} onBackup={openBackup} onPractice={preparePractice}
+          onAsk={({ jobId, time }) => {
+            setStudyView(null)
+            void openSession(jobId, time, false, { direct: true, askClip: true })
+          }} />
       </Suspense>
     ) : null}
+    {showKnowledge && <Suspense fallback={null}>
+      <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
+        onPractice={async (documents, title, signal) => {
+          const { collectMaterials } = await import('./library/materials.mjs')
+          const note = await collectMaterials(library, documents, { name: title, signal })
+          signal.throwIfAborted()
+          preparePractice(note)
+        }}
+        onOpenBank={(setId, questionId, mistake) => setId
+          ? openPractice({ setId, questionId, action: mistake ? 'mistake' : 'question' })
+          : navigateWorkspace('knowledge', { target: { view: 'knowledge', legacyKnowledge: true, nonce: crypto.randomUUID() } })} />
+    </Suspense>}
+    {pendingNote && pendingNote.library === library && <Suspense fallback={null}>
+      <MaterialPreview note={pendingNote.note} onCancel={() => setPendingNote(null)}
+        onAccept={() => { openPractice(pendingNote.note); setPendingNote(null) }} />
+    </Suspense>}
     {studyMounted ? (
       <Suspense fallback={null}>
         <StudyWorkspace key={member ? JSON.stringify([member.studyScope, member.user?.name, Boolean(member.user)]) : healthStatus}
-          view={workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
+          view={showKnowledge ? 'home' : workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
           sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start}
           healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
           onSignIn={(control) => setMemberDialog({
@@ -1179,6 +1217,8 @@ export default function App() {
             entranceOrigin: captureWindowOrigin(control),
           })}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
+          onBackupBank={openBackup}
+          onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}
           onOpenNote={openNote}
           onOpenPractice={() => navigateWorkspace('practice')}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
@@ -1188,7 +1228,7 @@ export default function App() {
     {settingsTab ? (
       <Suspense fallback={null}>
         <SettingsPage
-          tab={settingsTab}
+          tab={settingsTab} onBackup={openBackup}
           onTabChange={changeSettingsTab}
           accountFocus={settingsFocus}
           entranceOrigin={settingsEntranceOrigin}
@@ -1202,6 +1242,15 @@ export default function App() {
         />
       </Suspense>
     ) : null}
+    {backup && backup.scope === member?.studyScope && <Suspense fallback={null}>
+      <SyncDialog initial={backup.file} publicDemo={publicDemo} scope={member?.studyScope}
+        onClose={() => setBackup(null)}
+        onImport={importBank => {
+          setBackup(null)
+          if (settingsTab) closeSettings()
+          navigateWorkspace('practice', { target: { view: 'practice', importBank, studyScope: member?.studyScope, nonce: crypto.randomUUID() } })
+        }} />
+    </Suspense>}
     {paletteOpen ? (
       <Suspense fallback={null}>
         <CommandPalette
