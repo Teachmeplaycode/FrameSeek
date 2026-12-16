@@ -38,8 +38,9 @@ function trustedPage(event, win, backendUrl) {
   }
 }
 
-function registerLibraryIpc({ ipcMain, dialog, shell, getWindow, getBackendUrl, readDesktopConfig, writeDesktopConfig }) {
+function registerLibraryIpc({ historyDir, ipcMain, dialog, shell, getWindow, getBackendUrl, readDesktopConfig, writeDesktopConfig }) {
   const library = createLibrary({
+    historyDir,
     readRoots: () => readDesktopConfig().libraryRoots,
     storeRoots: libraryRoots => writeDesktopConfig({ libraryRoots }),
     async pickDirectories() {

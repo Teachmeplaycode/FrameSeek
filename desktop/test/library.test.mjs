@@ -33,6 +33,7 @@ async function fixture(t) {
   await fs.mkdir(two, { recursive: true })
   let saved = []
   const options = {
+    historyDir: path.join(base, '.history'),
     readRoots: () => structuredClone(saved),
     storeRoots: next => { saved = structuredClone(next) },
     pickDirectories: async () => [one, one, two],
@@ -276,7 +277,12 @@ test('media reads stay under the requested root and only return matching media b
   for (const [name, mime, bytes] of fixtures) {
     const relative = '素材/' + name
     await fs.writeFile(path.join(one, relative), bytes)
-    assert.deepEqual(await library.readAsset(id, relative), { mime, base64: Buffer.from(bytes).toString('base64') })
+    const asset = await library.readAsset(id, relative)
+    assert.equal(asset.path, relative)
+    assert.equal(asset.mime, mime)
+    assert.equal(asset.base64, Buffer.from(bytes).toString('base64'))
+    assert.match(asset.assetId, /^[a-f0-9]{64}$/)
+    assert.match(asset.revision, /^[a-f0-9]{64}$/)
     await assert.rejects(library.readAsset(other, relative), /MISSING/)
   }
   await fs.writeFile(path.join(two, '图.svg'), '<svg/>')
@@ -389,4 +395,75 @@ test('media reads reject a replaced file while the original file is open', async
     return handle
   })
   await assert.rejects(library.readAsset(id, '素材/图.svg'), /CONFLICT/)
+})
+
+test('historical excerpts survive a restart and move, never a replacement or a revoked grant', async t => {
+  const { one, options, library, id, other } = await fixture(t)
+  await fs.writeFile(path.join(one, '书.md'), '\ufeff甲\r\n# LRU')
+  const old = await library.read(id, '书.md')
+  const key = old.documentId
+  await library.checkpoint(id, key, old.revision)
+  await fs.writeFile(path.join(one, '书.md'), '乙')
+  await assert.rejects(library.checkpoint(id, key, old.revision), /CONFLICT/)
+  await assert.rejects(library.move(id, old.path, '新版.md', old.revision), /CONFLICT/)
+  const edit = await library.readById(id, key)
+  const now = await library.save(id, old.path, '丙', edit.revision)
+  await library.move(id, old.path, '新版.md', now.revision)
+  const restarted = createLibrary(options)
+  const items = await restarted.history(id, key)
+  assert.equal(items[0].revision, now.revision)
+  assert.deepEqual(new Set(items.map(v => v.revision)), new Set([now.revision, old.revision, edit.revision]))
+  assert.deepEqual(await restarted.readById(id, key, old.revision), { ...old, path: '新版.md' })
+  await assert.rejects(restarted.readById(id, key, '../escape'), /MISSING/)
+  await assert.rejects(restarted.readById(other, key, old.revision), /MISSING/)
+  await fs.rename(path.join(one, '新版.md'), path.join(one, '原件.md'))
+  await fs.writeFile(path.join(one, '新版.md'), '丙')
+  await assert.rejects(restarted.readById(id, key, old.revision), /MISSING/)
+  await assert.rejects(restarted.history(id, key), /MISSING/)
+  assert.equal((await restarted.read(id, '原件.md')).documentId, key)
+  await restarted.forgetRoot(id)
+  await assert.rejects(restarted.history(id, key), /UNKNOWN_ROOT/)
+  await assert.rejects(fs.stat(path.join(options.historyDir, id)), /ENOENT/)
+})
+
+test('keyframes are new images only and their identity survives a move', async t => {
+  const { one, library, id } = await fixture(t)
+  const base64 = Buffer.from('ffd8ffe000', 'hex').toString('base64')
+  await library.importFile(id, '帧.jpg', base64)
+  const asset = await library.readAsset(id, '帧.jpg')
+  await assert.rejects(library.importFile(id, '帧.jpg', base64), /EXISTS/)
+  await assert.rejects(library.importFile(id, '脚本.js', base64), /FORMAT/)
+  await assert.rejects(library.importFile(id, '图.png', base64), /FORMAT/)
+  await assert.rejects(library.importFile(id, '../图.jpg', base64), /INVALID_PATH/)
+  await library.move(id, '帧.jpg', '画面.jpg')
+  assert.deepEqual(await library.readAsset(id, '画面.jpg'), { ...asset, path: '画面.jpg' })
+  await fs.appendFile(path.join(one, '画面.jpg'), 'x')
+  const edited = await library.readAsset(id, '画面.jpg')
+  assert.equal(edited.assetId, asset.assetId)
+  assert.notEqual(edited.revision, asset.revision)
+})
+
+test('shared reference example keeps original text, relative paths and independent asset versions', async t => {
+  const { one, two, id, other, library } = await fixture(t)
+  const data = JSON.parse(await fs.readFile(new URL('../../docs/development/note-reference-example.json', import.meta.url)))
+  assert.equal(path.basename(one), data.folder)
+  for (const dir of [one, two]) {
+    await fs.writeFile(path.join(dir, data.path), data.text)
+    await fs.writeFile(path.join(dir, data.asset), data.svg)
+  }
+  const doc = await library.read(id, data.path)
+  const pic = await library.readAsset(id, data.asset)
+  assert.notEqual(doc.documentId, (await library.read(other, data.path)).documentId)
+  assert.notEqual(pic.assetId, (await library.readAsset(other, data.asset)).assetId)
+  assert.equal(pic.path, data.asset)
+  await library.save(id, data.path, data.next, doc.revision)
+  await library.move(id, data.path, data.moved)
+  assert.deepEqual(await library.readById(id, doc.documentId, doc.revision), { ...doc, path: data.moved })
+  await assert.rejects(library.readById(other, doc.documentId, doc.revision), /MISSING/)
+  await assert.rejects(library.save(id, data.moved, data.text, doc.revision), /CONFLICT/)
+  const image = await library.read(id, data.asset)
+  await library.save(id, data.asset, data.svg.replace('10', '9'), image.revision)
+  const updated = await library.readAsset(id, data.asset)
+  assert.equal(updated.assetId, pic.assetId)
+  assert.notEqual(updated.revision, pic.revision)
 })

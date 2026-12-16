@@ -74,6 +74,7 @@ test('backend loss allows only a previously verified draft save in the same docu
 test('the desktop quit handler only stops the backend after windows agree to unload', async () => {
   const app = new EventEmitter()
   const calls = []
+  app.getPath = () => '/mock'
   app.requestSingleInstanceLock = () => true
   app.whenReady = () => new Promise(() => {})
   app.exit = () => calls.push('exit')

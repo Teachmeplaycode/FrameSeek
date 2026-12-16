@@ -502,6 +502,7 @@ function createWindow() {
 }
 
 registerLibraryIpc({
+  historyDir: path.join(app.getPath('userData'), '.library-history'),
   ipcMain, dialog, shell, readDesktopConfig, writeDesktopConfig,
   getWindow: () => mainWindow,
   getBackendUrl: () => backendProc && !backendExited ? backendUrl : null,
