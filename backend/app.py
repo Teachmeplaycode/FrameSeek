@@ -33,9 +33,11 @@ from modules.blender import recipe, recipe_revise, recipe_script
 from modules.tutorials import compare, compare_check, steps, steps_pipeline, steps_review, stuck
 from modules.blender import check as blender_check
 from modules.chapters.router import ChapterService
+from modules.learning.router import create_router as create_learning_router
 from modules.study.chat_quiz import quiz_path, run_chat_quiz
 from modules.study.model_settings import model_options, resolve_model
 from modules.study.recall_mount import recall_app
+from modules.study.public import PublicStudy
 from modules.study.router import create_router as create_study_router
 from modules.composer.suggest import SuggestService
 from modules.composer.complete import CompleteService
@@ -107,6 +109,7 @@ async def lifespan(_: FastAPI):
     if archive.root() is not None:  # databases and secrets into the bucket, daily (modules/store/backup.py)
         tasks.add(asyncio.create_task(backup.daily(DATA_ROOT)))
     yield
+    await public_study.shutdown()
     await agent_runs.shutdown()
     for task in tasks:
         task.cancel()
@@ -163,6 +166,8 @@ async def visitor(request: Request, call_next):
         visitors.current.reset(token)
         settings_overlay.reset(tokens[0])
         settings_vault.reset(tokens[1])
+    if request.url.path.endswith("/api/health") or "/api/study/recall/" in request.url.path:
+        response.headers["Cache-Control"] = "private, no-store"
     signed_in = any(c.startswith(f"{visitors.COOKIE}=") for c in response.headers.getlist("set-cookie"))
     if fresh and not signed_in:  # signing in or out sets the id itself
         response.set_cookie(visitors.COOKIE, visitors.sign(who, key), max_age=visitors.MAX_AGE, path=visitors.cookie_path(),
@@ -556,7 +561,9 @@ async def health(request: Request, deep: int = 0):
     payload = {"ok": True, "version": VERSION, "platforms": platforms, "ffmpeg": bool(shutil.which("ffmpeg")),
                "model": model, "vision": vision_enabled(),
                "public": visitors.enabled(), **(member_service.status() if visitors.enabled() else {})}
-    if not visitors.enabled():
+    if visitors.enabled():
+        payload["study_scope"] = public_study.scope()
+    else:
         env = all_settings()
         payload["routing"] = routing_summary(env)
         payload["agent_mode"] = video_agent_mode(env)
@@ -572,6 +579,7 @@ async def work_in_flight(request: Request):
     imports = sum(1 for job in jobs.values() if job.running or any(
         getattr(getattr(job, part, None), "status", "") == "running" for part in ("transcript", "screentext")))
     background = len(steps_building | reviewing | stuck_building) + len(getattr(chapter_service, "running", ()))
+    background += public_study.active
     return {"busy": bool(imports or answering or background), "imports": imports, "answers": len(answering),
             "background": background}
 
@@ -581,6 +589,9 @@ member_service = members.Members(lambda: DATA_ROOT / "members.sqlite3", lambda: 
                                  lambda old, new: store.reassign(old, new))
 app.include_router(member_service.router)
 app.include_router(environment.create_router(), dependencies=[Depends(local_config.local_only)])
+app.include_router(create_learning_router(
+    lambda job_id: own_job(job_id), get_store=lambda: store, get_data_dir=lambda: DATA_DIR,
+))
 app.include_router(create_study_router(
     get_job=own_job, conversation_id=lambda job_id: store.conversation_id(job_id),
     children=lambda root_id: store.children(root_id), messages=lambda root_id: store.conversation_messages(root_id),
@@ -596,7 +607,9 @@ def study_models():
     return JSONResponse(model_options(DATA_ROOT, all_settings()), headers={"Cache-Control": "no-store"})
 
 
-app.mount("/api/study/recall", recall_app(DATA_ROOT))
+public_study = PublicStudy(member_service, lambda: visitors.secret(DATA_ROOT),
+                           lambda: get_task_llm("quiz"), lambda: vision_enabled())
+app.mount("/api/study/recall", recall_app(DATA_ROOT, public_app=public_study))
 chapter_service = ChapterService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"), cutting, lambda job: find_cuts(job))
 app.include_router(chapter_service.router)
 suggest_service = SuggestService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"))

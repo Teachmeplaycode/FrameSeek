@@ -2,7 +2,45 @@ import { describe, expect, it } from 'vitest'
 import type { StudyAsset, StudySet } from '../../types'
 import { BANK_ARCHIVE_FORMAT, isBankArchiveFileName, parseStudyBankArchive, sanitizeExportFileName, serializeStudyBankArchive } from './bankArchive'
 
+function localBank(): StudySet {
+  return {
+    id: 'local-bank', title: '协议练习', sourceFile: '练习.md', createdAt: 1, updatedAt: 1,
+    questions: ['q1', 'q2'].map((id) => ({
+      id, type: 'short', options: [], confidence: 1, warnings: [], enabled: true,
+      stem: '请说明 noteSource 和 sourceVideoId 的区别。',
+      raw: '示例链接 frameseek://video/example?ms=50000',
+      answer: '分别指向笔记和视频。',
+      reference: { title: '协议说明', url: 'https://example.com/docs' },
+      noteSource: { rootId: 'private-root', documentId: 'private-note', revision: 'private-rev', ranges: [[3, 6]] },
+      sourceVideoId: 'private-video',
+    })),
+  }
+}
+
 describe('study bank JSON archive export & import', () => {
+  it('omits local links on every exported question without modifying the original bank or user text', async () => {
+    const original = localBank()
+    const json = await serializeStudyBankArchive(original)
+    expect(original).toEqual(localBank())
+    expect(json).not.toMatch(/private-(root|note|rev|video)/)
+    const { studySet } = JSON.parse(json)
+    expect(studySet.questions).toEqual(original.questions.map(({ noteSource: _note, sourceVideoId: _video, ...question }) => question))
+  })
+
+  it('ignores local links in older archives while preserving public references and authored text', () => {
+    const original = localBank()
+    const { studySet } = parseStudyBankArchive(JSON.stringify({
+      format: BANK_ARCHIVE_FORMAT, version: 1, exportedAt: 1, studySet: original, assets: [],
+    }))
+    expect(studySet.questions).toHaveLength(2)
+    for (const question of studySet.questions) {
+      expect(question).not.toHaveProperty('noteSource')
+      expect(question).not.toHaveProperty('sourceVideoId')
+      const { raw, stem, answer, reference } = original.questions[0]
+      expect(question).toMatchObject({ raw, stem, answer, reference })
+    }
+  })
+
   it('round-trips questions, GFM tables, knowledge points, and figure assets with fresh IDs', async () => {
     const pngBytes = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10])
     const originalAsset: StudyAsset = {

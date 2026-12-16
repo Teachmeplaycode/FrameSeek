@@ -44,8 +44,9 @@ def test_inspect_offline_preserves_source_reports_original_lines_and_no_answer_t
     assert result.returncode == 0, result.stderr
     assert result.stdout == run_cli(path, "--json").stdout
     assert path.read_bytes() == original
-    assert "后进先出" not in result.stdout and "选一个字" not in result.stdout
     report = json.loads(result.stdout)
+    decoded = json.dumps(report, ensure_ascii=False)
+    assert "后进先出" not in decoded and "选一个字" not in decoded
     assert report["lines"] == 11 and report["sections"] == 2
     assert report["estimatedBatches"] == 1 and "questionCount" not in report
     assert report["repairCandidates"] == [

@@ -152,6 +152,9 @@ jobs:
           npm run test:unit
           npm run test:study
           npm --prefix ../desktop test
+      - name: Check offline question bank fixtures against the study parser
+        working-directory: backend
+        run: python3 -m modules.study.cli eval evals/bank --json
       - name: Build
         run: npm run build
       - name: Check bundle budget
@@ -226,7 +229,7 @@ jobs:
       - name: Install locked dependencies including Windows ASR and OCR
         run: |
           Push-Location backend
-          uv sync --frozen --python 3.12 --extra cloud
+          uv sync --frozen --python 3.12 --extra cloud --extra study
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           Pop-Location
           Push-Location front
@@ -243,7 +246,7 @@ jobs:
           Push-Location backend
           .venv/Scripts/python.exe -c "import faster_whisper, rapidocr_onnxruntime, cv2; print('Windows ASR/OCR/native imports OK')"
           if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
-          .venv/Scripts/python.exe -m pytest -q -ra tests/server/test_settings_api.py tests/server/test_settings_acceptance.py tests/accounts/test_accounts.py tests/deployment/test_launcher.py tests/recognition/test_transcript.py tests/agent/test_zoom_attachment_order.py tests/agent/test_prelook_attachment_edges.py
+          .venv/Scripts/python.exe -m pytest -q -ra tests/server/test_settings_api.py tests/server/test_settings_acceptance.py tests/accounts/test_accounts.py tests/deployment/test_launcher.py tests/recognition/test_transcript.py tests/agent/test_zoom_attachment_order.py tests/agent/test_prelook_attachment_edges.py tests/study/test_bank_offline.py tests/study/test_desktop_ocr.py tests/runtime/test_mcp_stdio.py::test_real_stdio_negotiation_and_only_read_only_tool
           exit $LASTEXITCODE
       - name: Start real local services and upload a Unicode-path video
         run: |

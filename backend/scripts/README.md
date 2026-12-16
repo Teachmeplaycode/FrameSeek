@@ -7,6 +7,7 @@
 python backend/scripts eval_recognition --help
 
 # backend/
+uv run python -m scripts benchmark_recognition --help
 uv run python -m scripts log_stats --days 1
 ```
 
@@ -24,6 +25,7 @@ uv run python -m scripts log_stats --days 1
 | 教程步骤卡 | `step_eval.py` | `python -m scripts step_eval` | [evaluation/step_eval.py](evaluation/step_eval.py) |
 | 教程术语与纠错 | `context_terms_eval.py` | `python -m scripts context_terms_eval` | [evaluation/context_terms_eval.py](evaluation/context_terms_eval.py) |
 | 离线转写与画面文字评分 | `eval_recognition.py` | `python -m scripts eval_recognition` | [evaluation/eval_recognition.py](evaluation/eval_recognition.py) |
+| 本地 CPU 识别基线 | `benchmark_recognition.py` | `python -m scripts benchmark_recognition` | [evaluation/benchmark_recognition.py](evaluation/benchmark_recognition.py) |
 | 离线试题核验基准 | `eval_study_verification.py` | `python -m scripts eval_study_verification` | [evaluation/eval_study_verification.py](evaluation/eval_study_verification.py) |
 | VG-GUI-Bench 下一步操作 | `vg_gui_bench.py` | `python -m scripts vg_gui_bench` | [evaluation/vg_gui_bench.py](evaluation/vg_gui_bench.py) |
 | 视频动作基准与报告 | `bench.py` | `python -m scripts bench` | [motionbench/bench.py](motionbench/bench.py) |
@@ -37,7 +39,7 @@ uv run python -m scripts log_stats --days 1
 
 ## 恢复旧版入口
 
-外部任务仍依赖旧文件名时，可在仓库根目录执行一次 `python backend/scripts --install-legacy`，或进入 `backend/` 执行 `python -m scripts --install-legacy`。这会在当前检出的 `backend/scripts/` 下创建表中 16 个转发文件，恢复旧版文件路径、`python -m scripts.名称` 和 `from scripts import 名称`。新旧导入指向同一个模块，修改实现只需编辑所属分组内的文件。
+外部任务仍依赖旧文件名时，可在仓库根目录执行一次 `python backend/scripts --install-legacy`，或进入 `backend/` 执行 `python -m scripts --install-legacy`。这会在当前检出的 `backend/scripts/` 下创建表中 17 个转发文件，恢复旧版文件路径、`python -m scripts.名称` 和 `from scripts import 名称`。新旧导入指向同一个模块，修改实现只需编辑所属分组内的文件。
 
 常规命令不会创建转发文件。安装时先检查全部目标，遇到同名目录、符号链接或内容不同的文件会停止并报告冲突。重复执行只补齐缺失入口。转发文件仅供本地兼容，迁移完外部任务后可以移除这些生成文件。
 

@@ -6,7 +6,7 @@ from typing import Any
 
 from fastapi import HTTPException
 
-from .ocr_core import OcrLine, normalize_box
+from .ocr_core import DESKTOP_DATA_ROOT, OcrLine, normalize_box
 
 
 class OcrEngineManager:
@@ -100,6 +100,11 @@ class OcrEngine:
         except Exception as error:
             self.load_errors.append(f"RapidOCR: {error}")
             details = " | ".join(self.load_errors[-3:])
+            if DESKTOP_DATA_ROOT is not None:
+                raise HTTPException(
+                    status_code=503,
+                    detail="桌面 OCR 引擎不可用，请检查 RapidOCR 或 PaddleOCR 依赖。仍可导入有文字层的 PDF。",
+                ) from error
             raise HTTPException(
                 status_code=503,
                 detail=(

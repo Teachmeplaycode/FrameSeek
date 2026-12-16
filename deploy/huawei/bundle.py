@@ -30,12 +30,19 @@ def wanted(path: str) -> bool:
     return not PRIVATE_PARTS.intersection(p.parts[:-1])
 
 
+def portable_owner(member: tarfile.TarInfo) -> tarfile.TarInfo:
+    """Keep file modes but omit host identity. The sandbox may only map UID and GID 0."""
+    member.uid = member.gid = 0
+    member.uname = member.gname = ""
+    return member
+
+
 def build_bundle(root: Path, output: Path) -> int:
     files = [p for p in tracked(root) if wanted(p) and (root / p).is_file() and not (root / p).is_symlink()]
     output.parent.mkdir(parents=True, exist_ok=True)
     with tarfile.open(output, "w:gz") as archive:
         for path in files:
-            archive.add(root / path, arcname="gongjing/" + path, recursive=False)
+            archive.add(root / path, arcname="gongjing/" + path, recursive=False, filter=portable_owner)
     return len(files)
 
 

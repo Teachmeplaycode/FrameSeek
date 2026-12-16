@@ -88,8 +88,44 @@ def test_the_server_address_comes_from_a_repository_variable():
 
 
 def test_env_example_lists_every_setting_the_panel_shows():
-    shown = set(re.findall(r'"name": "([A-Z][A-Z0-9_]+)"',
-                           (ROOT / "backend" / "modules" / "config" / "settings.py").read_text()))
-    listed = set(re.findall(r"^([A-Z][A-Z0-9_]*)=",
-                            (ROOT / "backend" / ".env.example").read_text(), flags=re.M))
-    assert not shown - listed, f"missing from backend/.env.example: {shown - listed}"
+    from modules.config.settings import SECRET_FIELDS, SETTINGS_FIELDS, read_env_file
+
+    shown = {key for key, field in SETTINGS_FIELDS.items() if not field.get("internal")}
+    template = ROOT / "backend" / ".env.example"
+    text = template.read_text()
+    names = re.findall(r"^(?:# )?([A-Z][A-Z0-9_]*)=", text, flags=re.M)
+    listed = read_env_file(template)
+    assert len(names) == len(set(names)), "duplicate setting in backend/.env.example"
+    assert not shown - set(names), f"missing from backend/.env.example: {shown - set(names)}"
+    # OCR selects a platform default only when the key is absent. An empty assignment is an override.
+    assert shown - listed.keys() == {"OCR_BACKEND"}
+    assert "# OCR_BACKEND=rapidocr" in text.splitlines()
+    dynamic = {"ACTIVE_EARLY_STOP_MIN_DURATION", "LLM_FIRST_TOKEN_TIMEOUT", "LLM_MAX_IMAGES",
+               "STAGE2_GLOBAL_FRAMES", "SWARM_SHARDS", "SWARM_CONCURRENCY"}
+    for name in (SECRET_FIELDS & shown) | dynamic:
+        assert not listed[name].strip(), f"{name} must stay blank in backend/.env.example"
+    for name in shown - dynamic - {"OCR_BACKEND"}:
+        field = SETTINGS_FIELDS[name]
+        if "default" in field:
+            assert listed[name] == field["default"], f"{name} differs from the panel default"
+
+
+def test_copying_env_example_preserves_runtime_defaults(monkeypatch):
+    from types import SimpleNamespace
+
+    from modules.llm import LLMConfig
+    from modules.screentext import ocr
+    from modules.config.settings import read_env_file, video_agent_mode
+
+    template = read_env_file(ROOT / "backend" / ".env.example")
+    assert video_agent_mode(template) == video_agent_mode({})
+    for provider in ("openai", "ollama"):
+        config = {"LLM_PROVIDER": provider, "LLM_API_KEY": "synthetic"}
+        assert LLMConfig.from_env({**template, **config}).first_token_timeout == LLMConfig.from_env(config).first_token_timeout
+
+    for platform in ("darwin", "linux"):
+        monkeypatch.setattr(ocr, "sys", SimpleNamespace(platform=platform))
+        monkeypatch.setattr(ocr, "settings", lambda: {})
+        default_engine = ocr.backend_name()
+        monkeypatch.setattr(ocr, "settings", lambda: template)
+        assert ocr.backend_name() == default_engine

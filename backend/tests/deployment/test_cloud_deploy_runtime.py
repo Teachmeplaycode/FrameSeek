@@ -4,6 +4,7 @@ import json
 import os
 from pathlib import Path
 import shutil
+import stat
 import subprocess
 import sys
 import tarfile
@@ -45,8 +46,17 @@ def test_every_tracked_runtime_file_goes_in(tmp_path):
     bundle.build_bundle(ROOT, output)
     with tarfile.open(output) as archive:
         names = {n.removeprefix("gongjing/") for n in archive.getnames()}
-    runtime = {p for p in bundle.tracked(ROOT) if not p.startswith(bundle.SKIP_DIRS)}
-    assert runtime - names == set()
+        for member in archive.getmembers():
+            assert member.uid == member.gid == 0
+            assert not member.uname and not member.gname
+            source = ROOT / member.name.removeprefix("gongjing/")
+            assert member.mode == stat.S_IMODE(source.stat().st_mode)
+    # This checkout ships the public template only. Private environment overrides stay local.
+    tracked = {p for p in bundle.tracked(ROOT) if not p.startswith(bundle.SKIP_DIRS)}
+    assert "backend/.env.example" in tracked
+    assert names == tracked
+    assert {p for p in names if Path(p).name.startswith(".env")} == {"backend/.env.example"}
+    assert not any(bundle.wanted("backend/" + name) for name in (".env", ".env.accounts", ".env.production"))
     assert not bundle.wanted("backend/.env.local") and not bundle.wanted("backend/data/x.sqlite3")
     assert not bundle.wanted("front/node_modules/a.js") and bundle.wanted("front/scripts/prepare-ocr-assets.mjs")
 

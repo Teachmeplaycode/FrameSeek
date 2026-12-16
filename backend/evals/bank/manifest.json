@@ -1,0 +1,28 @@
+[
+  {"file": "scheduling.md", "questions": [
+    {"type":"short","review":false,"answer":"A","tables":[[["作业","到达","服务"],["A","0","4"],["B","2","1"]]]},
+    {"type":"blank","review":false,"blankAnswers":[["后进先出"],["先进先出"]]},
+    {"type":"blank","review":true,"answer":"就绪"}
+  ]},
+  {"file": "calculus.md", "questions": [
+    {"type":"calculation","review":false,"formulas":["$2^3$", "$8$"]},
+    {"type":"calculation","review":false,"formulas":["\\(f(x)=x^2\\)", "\\(2x\\)"]},
+    {"type":"calculation","review":true,"stemIncludes":"$x+1"},
+    {"type":"calculation","review":false,"answer":"3","tables":[[["项","数"],["甲","1"],["乙","2"]]]}
+  ]},
+  {"file": "structures.txt", "questions": [
+    {"type":"choice","review":false,"answer":"B","options":[["A","push"],["B","pop"],["C","top"]]},
+    {"type":"choice","review":false,"answer":"B","options":[["A","栈"],["B","队列"]]}
+  ]},
+  {"file": "language.md", "questions": [
+    {"type":"translation","review":false,"answer":"操作系统"},
+    {"type":"vocabulary","review":false,"answer":"queue"},
+    {"type":"short","review":false,"stemIncludes":"# 1. $not_math","answer":"hello"}
+  ]},
+  {"file": "physics.md", "questions": [
+    {"type":"blank","review":false,"formulas":["$3$", "$2$"],"blankAnswers":[["6"],["3"]]},
+    {"type":"choice","review":false,"answer":"B","options":[["A","米"],["B","牛顿"],["C","千克"]]},
+    {"type":"choice","review":true,"stemIncludes":"部分条件"},
+    {"type":"calculation","review":false,"formulas":["$2$"],"tables":[[["力","大小","方向"],["第一项","5","向右"],["第二项","3","向左"]]]}
+  ]}
+]

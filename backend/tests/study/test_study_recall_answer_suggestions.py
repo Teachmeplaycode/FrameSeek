@@ -340,3 +340,51 @@ def test_import_preserves_an_explicit_ai_explanation_source_only_for_present_exp
     assert generated["explanationSource"] == "ai"
     assert generated["answerSource"] == "source"
     assert "explanationSource" not in empty
+
+
+def test_ordinal_choice_preserves_order_in_source_and_explanation_requests(suggestion_api):
+    row = {**question("ordered", "大的是①____，小的是②____。"), "type": "choice", "answer": "①b  ②Ａ"}
+    repeated = {**row, "id": "repeated", "answer": "①：B；②B。"}
+    source = normalize_question_row({**row, "answerSource": "source"}, 0, False, False)
+    assert source["answer"] == row["answer"] and source["answerSource"] == "source"
+    assert not source.get("answerNeedsReview")
+    requests = []
+
+    def upstream(request):
+        system, user = json.loads(request.content)["messages"]
+        assert "逐空" in system["content"]
+        requests.extend(json.loads(user["content"][0]["text"]))
+        return httpx.Response(200, json={"choices": [{
+            "message": {"content": json.dumps({"explanations": [
+                {"id": "ordered", "explanation": "①取较大值，②取较小值。"},
+                {"id": "wrong", "explanation": "不应被收录。"},
+            ]}, ensure_ascii=False)}, "finish_reason": "stop",
+        }]})
+
+    with suggestion_api(upstream) as client:
+        response = client.post("/api/ai/answers/explain/batch", json={"questions": [
+            row, repeated, {**row, "id": "wrong", "answer": "②B①A"},
+            {**row, "id": "skipped", "answer": "①B③A"},
+            {**row, "id": "bad-stem", "stem": "②____，①____。"},
+            {**row, "id": "unmarked", "stem": "选出正确答案。"},
+            {**row, "id": "extra", "answer": "①AB ②B"},
+            {**row, "id": "out-of-range", "answer": "①A ②C"},
+            {**row, "id": "language", "type": "reading"},
+            {**row, "id": "flat", "answer": "AB"},
+            {**row, "id": "short", "answer": "①A"},
+            {**row, "id": "compact", "stem": "大的是①，小的是②。", "answer": "BA"},
+            {**row, "id": "labels", "options": [{"label": "A", "text": "1"}, {"label": "C", "text": "3"}],
+             "answer": "①C ②A"},
+        ]})
+    assert response.status_code == 200
+    assert requests == [row, repeated]
+    assert response.json() == {"explanations": {"ordered": "①取较大值，②取较小值。"}}
+
+
+def test_ordinal_choice_rejects_flattened_keys_but_accepts_statement_lists():
+    row = {**question("q", "较大①____，较小②____。"), "type": "choice", "answerSource": "source"}
+    for invalid in ["①B②C", "①A①B", "AB", "②A①B", "①B ②"]:
+        invalid_row = normalize_question_row({**row, "answer": invalid}, 0, False, False)
+        assert invalid_row["answer"] == "" and invalid_row["answerNeedsReview"]
+    normal = normalize_question_row({**row, "stem": "以下说法正确的有①甲、②乙。", "answer": "BA"}, 0, False, False)
+    assert normal["answer"] == "BA" and normal["answerSource"] == "source"

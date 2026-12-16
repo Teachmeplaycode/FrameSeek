@@ -23,11 +23,10 @@ test('readSettingsTab parses valid settings hashes and maps legacy quiz tab to r
 })
 
 test('resolveWorkspaceView prioritizes studyView then chat states then home', () => {
-  assert.equal(resolveWorkspaceView({ studyView: 'study', desktopApp: false, inConversation: false, chatLobby: false }), 'study')
-  assert.equal(resolveWorkspaceView({ studyView: null, desktopApp: true, inConversation: false, chatLobby: false }), 'chat')
-  assert.equal(resolveWorkspaceView({ studyView: null, desktopApp: false, inConversation: true, chatLobby: false }), 'chat')
-  assert.equal(resolveWorkspaceView({ studyView: null, desktopApp: false, inConversation: false, chatLobby: true }), 'chat')
-  assert.equal(resolveWorkspaceView({ studyView: null, desktopApp: false, inConversation: false, chatLobby: false }), 'home')
+  assert.equal(resolveWorkspaceView({ studyView: 'study', inConversation: false, chatLobby: false }), 'study')
+  assert.equal(resolveWorkspaceView({ studyView: null, inConversation: true, chatLobby: false }), 'chat')
+  assert.equal(resolveWorkspaceView({ studyView: null, inConversation: false, chatLobby: true }), 'chat')
+  assert.equal(resolveWorkspaceView({ studyView: null, inConversation: false, chatLobby: false }), 'home')
 })
 
 test('workspace navigation exports media query breakpoints', () => {

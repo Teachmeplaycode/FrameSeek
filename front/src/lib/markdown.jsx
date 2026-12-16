@@ -1,6 +1,7 @@
 import React from 'react'
 import { MathFormula } from '../components/MathText'
-import { CLOCK_STAMP, toSeconds } from './format.js'
+import { CLOCK_STAMP, toSeconds, fmtClock } from './format.js'
+import { noteMoment } from '../study/reviewVideo'
 import { splitMath } from './math'
 
 // A small Markdown subset rendered straight to React elements (never HTML strings): paragraphs,
@@ -20,6 +21,7 @@ const INLINE = new RegExp(
     // 7, 8 a typed citation (backend modules/agent/evidence.py): [画面 01:19] [原声 01:13-01:24]
     // [画面文字 01:26] [资料 https://…] [知识] [推断]. It starts at its "[", before any time or link inside it.
     '\\[(画面文字|画面|原声|资料|知识|推断)([^\\[\\]\\n]*)\\]',
+    '\\[回看 \\d+:\\d{2}\\]\\((frameseek://video/[\\w-]{1,96}\\?ms=\\d{1,16})\\)', // 9 app-local clip
   ].join('|'),
   'g',
 )
@@ -67,6 +69,13 @@ function inlinePlain(text, ctx, keyBase) {
       const url = m[4].replace(/[.,;:]+$/, '')
       out.push(<a key={key} className="md-link" href={url} target="_blank" rel="noreferrer" title={url}>{shortUrl(url)}</a>)
       if (url.length < m[4].length) out.push(m[4].slice(url.length))
+    } else if (m[9] != null) {
+      const moment = noteMoment(m[9])
+      if (moment && ctx.onVideo) {
+        out.push(<button key={key} type="button" className="lib-video-link" onClick={() => ctx.onVideo(moment)}>
+          回看 {fmtClock(moment.time)}
+        </button>)
+      } else out.push(m[0])
     } else if (m[7] != null) {
       out.push(<Evidence key={key} kind={m[7]} rest={m[8].trim()} marker={m[0]} ctx={ctx} />)
     } else if (m[6] != null) {
@@ -198,8 +207,8 @@ function blocks(text) {
 }
 
 /** Render `text`; `tail` (e.g. a streaming cursor) is placed at the end of the last block. */
-export function renderMarkdown(text, { onTime = null, duration = null, tail = null, pictures = false, seekTitle = '', checked = null } = {}) {
-  const ctx = { onTime, duration, pictures, seekTitle, checked, math: new Map() }
+export function renderMarkdown(text, { onTime = null, onVideo = null, duration = null, tail = null, pictures = false, seekTitle = '', checked = null } = {}) {
+  const ctx = { onTime, onVideo, duration, pictures, seekTitle, checked, math: new Map() }
   const list = blocks(text || '')
   return list.map((b, i) => {
     const end = i === list.length - 1 ? tail : null

@@ -32,6 +32,7 @@ class Stream:
     label: str
     height: int = 0
     expires_at: float | None = None
+    audio_duration: float | None = None  # Known duration of the selected audio track, in seconds.
 
     def expired(self, margin: float = 60) -> bool:
         return self.expires_at is not None and time.time() > self.expires_at - margin

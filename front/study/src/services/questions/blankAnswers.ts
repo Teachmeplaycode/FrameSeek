@@ -19,6 +19,29 @@ function splitAliasGroup(part: string): string[] {
   return aliases.length ? aliases : [cleaned]
 }
 
+const slotMarker = /第\s*([\d０-９零〇一二三四五六七八九十百]+)\s*空\s*[:：]?/
+export const namedBlankKey = new RegExp('^\\s*' + slotMarker.source)
+
+function slotIndex(label: string) {
+  if (/^[\d０-９]+$/.test(label)) return Number(label.normalize('NFKC'))
+  const digits = '零一二三四五六七八九'
+  if (label.length === 1 && label !== '十') return digits.indexOf(label)
+  const tens = label.match(/^([一二三四五六七八九]?)十([一二三四五六七八九]?)$/)
+  return tens ? 10 * digits.indexOf(tens[1] || '一') + digits.indexOf(tens[2] || '零') : NaN
+}
+
+/** Word exports can list slots out of order. Never allocate by an untrusted slot number. */
+export function readNamedBlankKeys(answer: string) {
+  if (!namedBlankKey.test(answer)) return
+  const marks = [...answer.matchAll(new RegExp(slotMarker.source, 'g'))]
+  const entries = marks.map((match, i) => ({
+    slot: slotIndex(match[1]),
+    value: answer.slice(match.index! + match[0].length, marks[i + 1]?.index).trim().replace(/[；;、,，]+$/, '').trim(),
+  })).sort((a, b) => a.slot - b.slot)
+  const valid = entries.every(({ slot, value }, i) => slot === i + 1 && value)
+  return { valid, values: entries.map(entry => entry.value), groups: entries.map(entry => splitAliasGroup(entry.value)) }
+}
+
 function tidyBlankMarkers(text: string): string {
   return text
     .replace(/[ \t]*(_{2,})[ \t]*/g, ' $1 ')
@@ -27,15 +50,45 @@ function tidyBlankMarkers(text: string): string {
     .trim()
 }
 
+const CIRCLED = '①②③④⑤⑥⑦⑧⑨⑩'
+const ordinalList = (text: string) => text.match(/[①-⑩]/gu)?.join('') ?? ''
+
+// A later sentence may explain the same numbered slots in any order.
+function matchingOrdinals(stemLabels: string, labels: string) {
+  return !!labels && labels === CIRCLED.slice(0, labels.length) && stemLabels.startsWith(labels)
+    && [...stemLabels.slice(labels.length)].every(label => labels.includes(label))
+}
+
+/** A number inside a ruled area denotes one answer, even when Word splits the underline on both sides. */
+function alignCircledBlanks(stem: string, answer: string) {
+  const labels = ordinalList(answer)
+  if (!matchingOrdinals(ordinalList(stem), labels) ||
+    !/^\s*①/u.test(answer)) return stem
+  // Require a physical gap next to each ordinal. An enumeration of facts is not an answer form.
+  let seen = 0
+  const candidate = stem.replace(/(_{2,}[ \t]*)?([①-⑩])([ \t]*_{2,})?/gu,
+    (whole, left, label, right, index: number) => {
+      if (++seen > labels.length) return whole
+      if (!left && !right && !/[ \t\u3000]/.test(stem[index + 1] ?? '')
+        && !/(?:[ \u00a0]{2}|[\t\u3000])$/.test(stem.slice(0, index))) return whole
+      return label + '______'
+    })
+  if (candidate.match(/[①-⑩]_{2,}/gu)?.length !== labels.length ||
+    candidate.match(/_{2,}/g)?.length !== labels.length) return stem
+  return tidyBlankMarkers(candidate)
+}
+
 /** Normalize space-gap, Unicode underscore, and empty-parenthesis blanks in a fill-in-the-blank stem to visible ______ markers. */
 export function normalizeBlankStem(stem: string, answer = ''): string {
-  let normalized = stem
+  const source = stem.replace(/(?<=[。！？!?])[ \t\u00a0\u3000]+(?=\n|$)/g, '')
+  let normalized = source
     .replace(UNICODE_BLANK_RE, '______')
     .replace(EMPTY_PAREN_BLANK_RE, '______')
     .replace(INLINE_SPACE_BLANK_RE, ' ______ ')
     .replace(LINE_END_SPACE_BLANK_RE, ' ______')
     .replace(LINE_EDGE_SPACE_BLANK_RE, ' ______ ')
 
+  normalized = alignCircledBlanks(normalized, answer)
   const changed = normalized !== stem
   if (changed && /_{2,}/.test(normalized)) {
     normalized = tidyBlankMarkers(normalized)
@@ -73,6 +126,12 @@ function hasUnbalancedBrackets(parts: string[]): boolean {
 export function splitBlankAnswerGroups(answer: string, slotCount = 0): string[][] | undefined {
   const trimmed = answer.trim()
   if (!trimmed) return undefined
+  if (slotCount === 1 && /^\d+(?:\s*[、，,]\s*\d+)+$/.test(trimmed)) return undefined
+  const labels = ordinalList(trimmed)
+  if (labels.length >= 2 && labels === CIRCLED.slice(0, labels.length) && trimmed.startsWith('①')) {
+    const ordered = trimmed.split(/[①-⑩]/u).slice(1).map(part => splitAliasGroup(part.replace(/^\s*[:：.]\s*/u, '')))
+    if (ordered.every(group => group.length > 0)) return ordered
+  }
 
   // 1) Explicit numbered blank markers: (1)...(2)... / ①...②... / 1. ... 2. ... / 第一空：...第二空：...
   const markerMatches = [...trimmed.matchAll(NUMBERED_ANSWER_SPLIT_RE)]
@@ -165,10 +224,16 @@ export function inspectBlankAnswer(question: BlankInput) {
   if (question.type !== 'blank' || isVisualOnlyQuestion(question)) return
   const stem = normalizeBlankStem(question.stem, question.answer)
   const slots = stem.match(/_{2,}/g)?.length ?? 0
-  const groups = resolveGroups(question, slots)
+  const named = readNamedBlankKeys(question.answer)
+  const groups = named?.groups ?? resolveGroups(question, slots)
   const empty = groups.some((group) => !group.some((alias) => alias.trim()))
   const mismatch = slots > 0 && groups.length > 0 && slots !== groups.length
-  const warning = empty ? REVIEW_PREFIX + '有空位缺少答案，请按顺序补齐。'
+  const labels = ordinalList(question.answer)
+  const stemLabels = ordinalList(stem)
+  const misnumbered = named?.valid === false || (labels.length >= 2 && stemLabels.length > 0 &&
+    !matchingOrdinals(stemLabels, labels))
+  const warning = misnumbered ? REVIEW_PREFIX + '题干与答案的空位编号不一致，请核对原文。'
+    : empty ? REVIEW_PREFIX + '有空位缺少答案，请按顺序补齐。'
     : mismatch ? REVIEW_PREFIX + `题干有 ${slots} 个空，答案有 ${groups.length} 组。请按空位顺序用分号分隔答案。` : ''
   return { stem, slots, groups, inputCount: slots || groups.length || 1, warning, gradable: groups.length > 0 && !warning }
 }

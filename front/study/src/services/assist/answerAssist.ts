@@ -1,4 +1,5 @@
-import { recallApiUrl } from '../recallApi'
+import { publicStudyMode } from '../studyIdentity'
+import { studyFetch } from '../studyFetch'
 import type { AssistMode, ParsedQuestion, QuizQuestion } from '../../types'
 import { readLocal, writeLocal } from '../db/browserStorage'
 
@@ -10,7 +11,7 @@ export type AssistSettings = {
   autoComplete: boolean
 }
 
-export type AssistReason = 'ok' | 'api-key-missing' | 'model-missing' | 'ollama-down' | 'backend-outdated' | 'backend-down'
+export type AssistReason = 'unavailable' | 'ok' | 'api-key-missing' | 'model-missing' | 'ollama-down' | 'backend-outdated' | 'backend-down'
 
 export type AssistStatus = {
   available: boolean
@@ -28,9 +29,9 @@ export type AssistStatus = {
 export function readAssistSettings(): AssistSettings {
   try {
     const saved = JSON.parse(readLocal(SETTINGS_KEY) ?? 'null') as Partial<AssistSettings> | null
-    return { enabled: Boolean(saved?.enabled), autoComplete: saved?.autoComplete ?? true }
+    return { enabled: Boolean(saved?.enabled), autoComplete: !publicStudyMode() && (saved?.autoComplete ?? true) }
   } catch {
-    return { enabled: false, autoComplete: true }
+    return { enabled: false, autoComplete: !publicStudyMode() }
   }
 }
 
@@ -42,7 +43,7 @@ export async function fetchAssistStatus(): Promise<AssistStatus> {
   const empty = { available: false, models: [], defaultModel: '', url: '' }
   let response: Response
   try {
-    response = await fetch(recallApiUrl('/api/assist/status'))
+    response = await studyFetch('/api/assist/status')
   } catch {
     return { ...empty, reason: 'backend-down' }
   }
@@ -56,8 +57,10 @@ export async function fetchAssistStatus(): Promise<AssistStatus> {
 
 export function assistStatusText(status: AssistStatus | null): string {
   if (!status) return '正在检查辅助模型…'
+  if (publicStudyMode()) return status.available ? '帧寻 AI · 每次请求消耗 1 次提问额度' : status.error || 'AI 服务暂不可用'
   const cloud = status.apiProvider === 'deepseek' ? 'DeepSeek' : '云端 API'
   switch (status.reason) {
+    case 'unavailable': return status.error || 'AI 服务暂不可用'
     case 'ok': return status.provider === 'api'
       ? `${status.fallback ? '本地未就绪，当前使用 ' : ''}${cloud} · ${status.defaultModel}`
       : `已连接 Ollama · ${status.defaultModel}`
@@ -86,7 +89,7 @@ export async function requestAssist(request: AssistRequest): Promise<string> {
   const type = question ? (question.type === 'cloze' ? 'cloze' : question.type) : 'knowledge'
   const cloze = question && 'cloze' in question ? question.cloze : undefined
   const reference = request.reference ?? (cloze ? cloze.blanks.map((blank) => blank.answer).join('；') : question?.answer) ?? ''
-  const response = await fetch(recallApiUrl('/api/assist/hint'), {
+  const response = await studyFetch('/api/assist/hint', {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     signal: request.signal,

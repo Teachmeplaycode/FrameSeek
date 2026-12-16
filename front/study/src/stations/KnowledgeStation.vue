@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { publicStudyMode } from '../services/studyIdentity'
 import { computed, ref, watch } from 'vue'
 import { BrainCircuit, ChevronDown, ExternalLink, Globe, Layers, Loader2, Swords, X } from 'lucide-vue-next'
 import KnowledgeGraph from '../components/KnowledgeGraph.vue'
@@ -214,7 +215,7 @@ function select(id: string | null) {
         </div>
       </div>
 
-      <section class="web-check">
+      <section v-if="!publicStudyMode()" class="web-check">
         <div class="web-check__head">
           <p class="section-label"><Globe :size="13" /> 联网查证</p>
           <button v-if="webReady" type="button" class="btn-ghost btn-sm" :disabled="checking" @click="runCheck">

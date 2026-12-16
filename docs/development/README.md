@@ -1,7 +1,5 @@
 # 帧寻开发与测试
 
-[后端代码目录](../../backend/README.md#新增-python-代码) · [工具命令及旧路径迁移](../../backend/scripts/README.md)
-
 [项目首页](../../README.md) · [本机使用](../WINDOWS_LOCAL.md) · [人和 AI 的协作记录](ai-collaboration.md) · [后端接口与配置](../../backend/README.md)
 
 ## 从使用场景找代码
@@ -58,7 +56,7 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/frameseek-dev ./dev.sh
 
 ## 用真实内容评测
 
-以下脚本在 `backend/` 下运行。链接检查需要网络，模型评测可能产生调用费用。测试真实链接前请确认有权使用相关素材。
+以下命令在 `backend/` 下运行。可用 `uv run python -m scripts --help` 查看[所有工具与迁移对照](../../backend/scripts/README.md)。链接检查需要网络，模型评测可能产生调用费用。测试真实链接前请确认有权使用相关素材。
 
 | 命令 | 核对内容 |
 | --- | --- |

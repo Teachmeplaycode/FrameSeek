@@ -82,7 +82,7 @@ async function jumpToWrong() {
     </p>
     <div v-else-if="reviewFailed" class="banner">
       部分题目的 AI 判题未完成。
-      <button class="btn-outline btn-sm" type="button" :disabled="store.submitting" @click="store.openReview()">重试 AI 判题</button>
+      <button class="btn-outline btn-sm" type="button" :disabled="store.submitting" @click="store.openReview(true)">重试 AI 判题</button>
     </div>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     <div class="result-top">
@@ -126,7 +126,7 @@ async function jumpToWrong() {
     <div ref="resultList" class="result-list-v2">
       <ResultReview
         v-for="(result, index) in displayedResults"
-        :key="result.question.id"
+        :key="store.attemptId + ':' + result.question.id"
         :result="result"
         :index="index"
         :show-answer="store.showStandardAnswers"

@@ -241,9 +241,18 @@ PROCESS_ONLY = {
     "SAMPLE_SESSIONS": "Operator-selected public sample sessions.",
     "VISITOR_SECRET": "Signing secret for public visitor sessions.",
 }
+# The CLI must find Electron's userData directory and port before it has a settings file.
+# Permit these host hints only in the desktop discovery module.
+DESKTOP_PROCESS_ONLY = {
+    "APPDATA": "Windows roaming application data root.",
+    "XDG_CONFIG_HOME": "Linux user configuration root.",
+    "FRAMESEEK_PORT": "Desktop process port, overridden by an explicit CLI --port.",
+}
 # Bundled Recall keeps private settings in its own SQLite database, independent
 # of FrameSeek's layers. These are narrowly scoped process defaults for Recall.
 RECALL_PROCESS_ONLY = {
+    "FRAMESEEK_DESKTOP": "Electron launcher selects a per-user OCR storage tree before the app is mounted.",
+    "SYSTEMROOT": "Windows needs SystemRoot to load native DLLs in isolated public document workers.",
     "LOCALAPPDATA": "Operating-system location for the optional Ollama installation.",
     "OLLAMA_MODELS": "Operating-system location of the Ollama model directory.",
     "REVIEW_RUNTIME_ROOT": "Operator-selected Recall runtime storage root.",
@@ -280,6 +289,9 @@ def test_direct_environment_reads_are_explicitly_allowed():
                 continue
             if isinstance(key, ast.Constant) and key.value in PROCESS_ONLY:
                 continue
+            if (relative == "modules/agent_runtime/desktop.py" and isinstance(key, ast.Constant)
+                    and key.value in DESKTOP_PROCESS_ONLY):
+                continue
             if (relative.startswith("modules/study/recall/") and isinstance(key, ast.Constant)
                     and key.value in RECALL_PROCESS_ONLY):
                 continue
@@ -287,3 +299,23 @@ def test_direct_environment_reads_are_explicitly_allowed():
                 continue
             unexpected.append(f"{relative}:{node.lineno}: {ast.unparse(node)}")
     assert not unexpected, "Use layered settings or document a process-only exception:\n" + "\n".join(unexpected)
+
+
+@pytest.mark.parametrize(("platform", "variable"), [("win32", "APPDATA"), ("linux", "XDG_CONFIG_HOME")])
+def test_desktop_discovery_uses_the_platform_config_root(tmp_path, monkeypatch, platform, variable):
+    from modules.agent_runtime import desktop
+
+    monkeypatch.setattr(desktop, "sys", SimpleNamespace(platform=platform))
+    root = tmp_path / "profile"
+    monkeypatch.setenv(variable, str(root))
+    profile = root / "帧寻 FrameSeek"
+    assert desktop.desktop_dir() == profile
+    assert not root.exists()
+
+    profile.mkdir(parents=True)
+    (profile / "desktop-config.json").write_text('{"preferredPort":41912}', encoding="utf-8")
+    monkeypatch.delenv("FRAMESEEK_PORT", raising=False)
+    assert desktop.port_for(None, None) == (41912, "desktop")
+    monkeypatch.setenv("FRAMESEEK_PORT", "43811")
+    assert desktop.port_for(None, None) == (43811, "environment")
+    assert desktop.port_for("42513", None) == (42513, "argument")

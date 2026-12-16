@@ -17,13 +17,16 @@ def records(folder):
     return [json.loads(line) for path in folder.glob("*.jsonl") for line in path.read_text().splitlines()]
 
 
-def test_events_are_json_lines_with_a_console_summary(tmp_path, capsys):
+def test_events_are_json_lines_with_a_console_summary(tmp_path, capsys, monkeypatch):
     old = tmp_path / "2020-01-01.jsonl"
     old.write_text("{}\n")
     import os
     os.utime(old, (0, 0))
     log.setup(tmp_path)
     assert not old.exists()  # older than KEEP_DAYS
+    # A real clock may still be just below the next millisecond after a
+    # rounded timestamp has been written. Exercise this exact CI boundary.
+    monkeypatch.setattr(log.time, "time", lambda: 1797321551.147941)
     log.event("answer", status="done", elapsed_ms=12300, prompt_tokens=35000, completion_tokens=800,
               tools=[{"name": "audience.danmaku", "ms": 40, "ok": True, "count": 3}])
     try:
@@ -31,7 +34,8 @@ def test_events_are_json_lines_with_a_console_summary(tmp_path, capsys):
     except ValueError as exc:
         log.error("link.frames", exc, job_id="j1")
     rows = records(tmp_path)
-    assert rows[0]["event"] == "answer" and rows[0]["prompt_tokens"] == 35000 and rows[0]["ts"] <= time.time()
+    assert rows[0]["event"] == "answer" and rows[0]["prompt_tokens"] == 35000
+    assert rows[0]["ts"] == 1797321551.148
     assert rows[1] == rows[1] | {"event": "error", "where": "link.frames", "type": "ValueError", "message": "坏了", "job_id": "j1"}
     assert "raise ValueError" in rows[1]["trace"]
     err = capsys.readouterr().err

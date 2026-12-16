@@ -12,6 +12,8 @@ from dataclasses import dataclass
 from urllib.parse import unquote
 from xml.etree import ElementTree
 
+from . import omml
+
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
 PARAGRAPHS = f".//{{{WORD_NS}}}body//{{{WORD_NS}}}p"
@@ -108,13 +110,30 @@ def _iter_paragraph_tokens(paragraph):
             prev_was_blank = False
             yield ("text", run_text)
 
+    def run_parts(node):
+        # A nested Office Math expression owns its text. Do not also emit its m:t leaves.
+        for part in node:
+            if part.tag == omml.OMATH_TAG or part.tag.endswith(("}blip", "}imagedata")) or not len(part):
+                yield part
+            else:
+                yield from run_parts(part)
+
     def walk(node):
         nonlocal prev_was_blank
+        if node.tag == omml.OMATH_TAG:
+            prev_was_blank = False
+            latex = omml.render_omml(node)
+            if latex:
+                yield ("text", latex)
+            return
         if node.tag.endswith("}r"):
             underlined = _run_is_underlined(node)
             run_text_parts = []
-            for child in node.iter():
-                if child.tag.endswith("}t"):
+            for child in run_parts(node):
+                if child.tag == omml.OMATH_TAG:
+                    yield from flush_run_text(run_text_parts, underlined)
+                    yield from walk(child)
+                elif child.tag.endswith("}t"):
                     run_text_parts.append(child.text or "")
                 elif child.tag.endswith("}tab"):
                     run_text_parts.append("\t")
@@ -274,7 +293,7 @@ def _read_asset(archive, path, remaining):
     }, len(data)
 
 
-def extract_docx_figures(content):
+def extract_docx_figures(content, *, mark_missing=False):
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
             blocks = list(_iter_body_blocks(_document(archive)))
@@ -300,6 +319,7 @@ def extract_docx_figures(content):
                         previous_number = candidate
                         in_solution = False
                 reference = REFERENCE_START.search(text)
+                marker = reference.start() + len(reference[0]) - len(reference[0].lstrip()) if reference else None
                 fragments = []
                 offset = 0
                 for tok_kind, value in _iter_paragraph_tokens(paragraph):
@@ -316,10 +336,13 @@ def extract_docx_figures(content):
                     asset = assets_by_path[path]
                     if not asset:
                         missing += 1
+                        if mark_missing:
+                            fragments.append("【原图未读取】")
                         continue
                     seen += 1
                     ref = f"F{seen:03}"
-                    if answer_section or in_solution or (reference and offset >= reference.start()):
+                    # offset counts preceding text. An equal offset places this image before the marker.
+                    if answer_section or in_solution or (marker is not None and offset > marker):
                         fragments.append(f"〔DOCX 参考图 {ref}〕")
                         explanation_refs[ref] = asset["id"]
                     else:

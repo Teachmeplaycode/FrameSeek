@@ -14,7 +14,7 @@ BACKEND = Path(__file__).resolve().parents[2]
 SCRIPTS = BACKEND / "scripts"
 # Only these historical names need a flat wrapper. New tools live in a group.
 LEGACY = """
-    ablate bench blender_catalog calibrate check_links
+    ablate bench benchmark_recognition blender_catalog calibrate check_links
     context_terms_eval eval eval_recognition eval_study_verification experience
     factcheck_draft factcheck_eval intent_eval log_stats step_eval vg_gui_bench
 """.split()
@@ -126,7 +126,7 @@ def test_legacy_install_refuses_conflicts_before_writing(clean_scripts, kind):
 
 
 def test_paths_and_cross_tool_imports():
-    from scripts.evaluation import eval_recognition, eval_study_verification
+    from scripts.evaluation import benchmark_recognition, eval_recognition, eval_study_verification
     from scripts.evaluation import eval as qa
     from scripts.motionbench import bench
     from scripts.operations import check_links
@@ -137,6 +137,7 @@ def test_paths_and_cross_tool_imports():
     assert eval_study_verification.EVAL_DATASET_PATH.is_file()
     assert bench.Backend is qa.Backend
     assert factcheck_draft.qa is qa
+    assert benchmark_recognition.scoring is eval_recognition
 
 
 def test_help_is_discoverable_without_backend_dependencies():
@@ -178,7 +179,7 @@ def test_valid_relative_paths_and_report_bytes(tmp_path, legacy_scripts):
 
 
 def test_legacy_module_launch_and_blender_delimiter(legacy_scripts):
-    for args in [("-m", "scripts.eval_recognition", "--help"),
+    for args in [("-m", "scripts.benchmark_recognition", "--help"),
                  ("scripts/blender_catalog.py", "--", "--help"),
                  ("-m", "scripts", "eval_study_verification", "--help")]:
         result = invoke(*args, cwd=legacy_scripts.parent)

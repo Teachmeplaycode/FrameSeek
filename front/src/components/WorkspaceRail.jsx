@@ -5,18 +5,10 @@ import { THEME_LABEL } from '../lib/theme'
 import { formatShortcut } from '../lib/platform'
 import '../styles/workspace-rail.css'
 
-const DESTINATIONS = [
-  { id: 'home', label: '首页', glyph: 'compass' },
-  { id: 'chat', label: '对话', glyph: 'twirl' },
-  { id: 'knowledge', label: '个人知识库', shortLabel: '知识库', glyph: 'clover' },
-  { id: 'practice', label: '学习练习', shortLabel: '练习', glyph: 'burst' },
-  { id: 'mistakes', label: '错题本', glyph: 'swirl' },
-]
-
 export default function WorkspaceRail({
   active,
   onNavigate,
-  hideHome = false,
+  destinations,
   settingsOpen = false,
   onOpenSettings,
   themeChoice = 'system',
@@ -24,7 +16,6 @@ export default function WorkspaceRail({
   onOpenDocs,
   onOpenSearch,
 }) {
-  const destinations = hideHome ? DESTINATIONS.filter((item) => item.id !== 'home') : DESTINATIONS
   const [indicator, setIndicator] = useState({ top: 0, height: 50 })
   const [ready, setReady] = useState(false)
   const navRef = useRef(null)
@@ -55,7 +46,7 @@ export default function WorkspaceRail({
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [active])
+  }, [active, destinations])
 
   const themeLabel = `主题：${THEME_LABEL[themeChoice] || '跟随系统'}`
   const activeKnown = destinations.some((item) => item.id === active)

@@ -1,4 +1,4 @@
-import { recallApiUrl } from '../recallApi'
+import { studyFetch } from '../studyFetch'
 import type { AiImportJob, AiSettings, ImportedText, ImportMode, ParsedQuestion, QuestionType } from '../../types'
 import { readLocal, removeLocal, writeLocal } from '../db/browserStorage'
 
@@ -12,7 +12,7 @@ export function isRetryableOrganizationTransport(error: unknown): boolean {
 }
 
 export async function aiRequest<T>(path: string, init?: RequestInit): Promise<T> {
-  const response = await fetch(recallApiUrl(`/api/ai${path}`), init)
+  const response = await studyFetch(`/api/ai${path}`, init)
   const payload = await response.json().catch(() => null)
   if (!response.ok) {
     throw Object.assign(new Error(typeof payload?.detail === 'string' ? payload.detail : 'AI 服务暂时不可用，请确认后端已启动'), { status: response.status })
@@ -26,6 +26,16 @@ export function getAiSettings(): Promise<AiSettings> {
 
 export type MaterialOptions = { perPoint: number; types: QuestionType[]; search: boolean }
 
+/** Use identical extracted bytes for an initial job and any subsequent resume. Keep the original in IndexedDB. */
+export async function aiImportFile(file: File, signal?: AbortSignal) {
+  if (!/\.doc$/i.test(file.name)) return file
+  const { readLegacyDoc } = await import('./legacyDoc')
+  const { text } = await readLegacyDoc(file, signal)
+  const upload = new File([text], file.name.replace(/\.doc$/i, '.txt'), { type: 'text/plain' })
+  if (upload.size > 25 * 1024 * 1024) throw new Error('DOC 提取文字超过 25MB，请拆分文件。')
+  return upload
+}
+
 export async function startAiImport(
   file: File,
   mode: ImportMode = 'questions',
@@ -34,14 +44,17 @@ export async function startAiImport(
 ): Promise<AiImportJob> {
   if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
   const body = new FormData()
-  body.append('file', file)
+  body.append('file', await aiImportFile(file, background?.signal))
   body.append('mode', mode)
   if (options) {
     body.append('perPoint', String(options.perPoint))
     body.append('types', options.types.join(','))
   }
   if (mode === 'material') body.append('search', String(options?.search ?? false))
-  if (background) body.append('request_id', background.requestId)
+  if (background) {
+    body.append('request_id', background.requestId)
+    body.append('background_explanations', 'true')
+  }
   if (background?.inspectWordLayout) body.append('source_layout', 'annotated-docx')
   const job = await aiRequest<AiImportJob>('/imports', { method: 'POST', body, signal: background?.signal })
   if (!background) writeLocal(PENDING_IMPORT_KEY, job.id)
@@ -64,7 +77,7 @@ export async function waitForAiImport(id: string, onProgress: (job: AiImportJob)
     }
     if (job.status === 'failed' || job.status === 'cancelled') {
       if (readLocal(PENDING_IMPORT_KEY) === id) removeLocal(PENDING_IMPORT_KEY)
-      throw Object.assign(new Error(job.error || '已取消导入'), { terminal: true })
+      throw Object.assign(new Error(job.error || '已取消导入'), { terminal: true, canResume: Boolean(job.canResume) })
     }
     await new Promise((resolve) => setTimeout(resolve, 1400))
   }

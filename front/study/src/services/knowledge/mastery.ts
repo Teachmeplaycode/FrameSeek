@@ -4,7 +4,12 @@ import { retrievability } from './recall'
 const DAY = 86_400_000
 
 export function questionEvidence(stat: QuestionReviewStat): number {
-  const accuracy = (stat.correctCount + 0.5 * stat.reviewCount) / Math.max(1, stat.attempts)
+  // Repeating a short drill contributes at most one extra sample. Keep the
+  // original question's score, attempts and mistake resolution untouched.
+  const drill = stat.followUp
+  const extra = drill?.retries ? drill.passed / drill.retries : null
+  const accuracy = (stat.correctCount + 0.5 * stat.reviewCount + (extra ?? 0))
+    / Math.max(1, stat.attempts + Number(extra !== null))
   return 0.6 * stat.lastScore + 0.4 * accuracy
 }
 

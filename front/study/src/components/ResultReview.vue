@@ -1,9 +1,11 @@
 <script setup lang="ts">
+import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref } from 'vue'
 import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { canSelfAssessResult, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
@@ -12,6 +14,10 @@ import QuestionFigures from './QuestionFigures.vue'
 import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
+import NoteSourceLink from './NoteSourceLink.vue'
+import ReviewLearning from './ReviewLearning.vue'
+import { buildLearningAttempt } from '../services/learning/trace'
+import { localStudy } from '../services/learning/recommendations'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
@@ -39,6 +45,8 @@ const canRequestAi = computed(() => {
   return canRequestLanguageReview(props.result)
 })
 const tutorOpen = ref(false)
+const learning = computed(() => props.showAnswer && localStudy() && !props.assessmentPending
+  ? buildLearningAttempt(props.result) : null)
 const tutorMessages = ref<TutorMessage[]>([])
 const mergedAssetUrls = computed(() => {
   const visualId = props.result.question.visual?.assetId
@@ -65,6 +73,7 @@ const gradePending = computed(() => props.assessmentPending && props.result.stat
 const ruleBasedScore = computed(() => usesRuleBasedScore(props.result))
 const modelReference = computed(() => languageReview.value?.referenceAnswer.trim() ?? '')
 const expectedAnswer = computed(() => props.result.expectedAnswer.trim() ? props.result.expectedAnswer : modelReference.value)
+const ordered = computed(() => orderedChoice(props.result.question))
 const usesModelReference = computed(() => Boolean(modelReference.value && modelReference.value === expectedAnswer.value.trim()
   && !props.result.question.answer.trim() && !props.result.question.blankAnswers?.length))
 const alternateReference = computed(() =>
@@ -142,10 +151,12 @@ function answerLabels(value: string | string[]): string[] {
 }
 
 function isUserOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.userAnswer).includes(label.toUpperCase())
 }
 
 function isExpectedOption(label: string): boolean {
+  if (ordered.value) return false
   return answerLabels(props.result.expectedAnswer).includes(label.toUpperCase())
 }
 </script>
@@ -219,8 +230,9 @@ function isExpectedOption(label: string): boolean {
     <div class="compare-grid">
       <section>
         <span><XCircle :size="14" /> 你的答案</span>
-        <MathAnswerView v-if="mathType || visualOnly" :type="mathType ?? undefined" :value="props.result.userAnswer" />
+        <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
         <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>
@@ -264,6 +276,8 @@ function isExpectedOption(label: string): boolean {
         </li>
       </ol>
     </section>
+    <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" />
+    <ReviewLearning v-if="learning" :key="JSON.stringify(learning)" :question="result.question" :attempt="learning" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">

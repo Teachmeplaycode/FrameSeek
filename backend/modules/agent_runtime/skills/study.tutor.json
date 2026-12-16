@@ -1,0 +1,8 @@
+{
+  "id": "study.tutor",
+  "description": "结合当前题干和作答阶段答疑",
+  "scenes": ["study"],
+  "tools": ["bank.inspect", "web.search"],
+  "completion": "说明可核对的依据和仍缺少的条件，遵守当前作答阶段的答案可见性。",
+  "keywords": []
+}

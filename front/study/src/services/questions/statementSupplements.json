@@ -1,0 +1,11 @@
+[
+  {
+    "title": "Yet Another Black Cell Problem",
+    "original": "https://codeforces.com/problemset/problem/2272/C",
+    "source": { "title": "洛谷 CF2272C", "url": "https://www.luogu.com.cn/problem/CF2272C" },
+    "stem": "CF2272C · Yet Another Black Cell Problem\n\n在编号 0 到 10⁹ 的白色格子中，给定 n 个必须涂黑的位置。你还可以自选最多 x 个额外位置涂黑，除此以外的格子必须保持白色。\n\n每次选两个不同的位置 i、j，要求 1 ≤ |i − j| ≤ k，把它们都涂黑。已经涂黑的格子可以重复选择。操作次数不限。求能完成目标的最小整数 k。\n\n输入格式\n第一行是测试组数 t（1 ≤ t ≤ 10⁴）。每组占两行，第一行给出 n 和 x（2 ≤ n ≤ 2 × 10⁵，0 ≤ x ≤ n），第二行给出 n 个严格递增的整数 aᵢ（0 ≤ aᵢ ≤ 10⁹），代表必涂位置。所有组的 n 之和不超过 2 × 10⁵。\n\n输出格式\n每组输出一行，写出最小的 k。",
+    "samples": [
+      { "input": "4\n2 0\n1 3\n2 1\n1 3\n3 1\n2 5 7\n10 2\n0 6 8 10 13 14 16 19 25 31", "expected": "2\n1\n2\n3", "public": true }
+    ]
+  }
+]

@@ -1,5 +1,6 @@
 import type { StudySet } from '../../types'
 import { restoreDocxChoiceQuestion } from '../importers/docxChoiceRecovery'
+import { explanationVersion, invalidateGenerated } from '../importers/questionExplanation'
 import { applyQuestionExplanation } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 
@@ -13,17 +14,32 @@ export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
     return
   }
   const byId = new Map(stored.questions.map((question) => [question.id, question]))
+  if (stored.aiOrganization?.recoveredIds?.length && current.aiOrganization?.status !== 'complete') {
+    const existing = new Set(current.questions.map(q => q.id))
+    for (const id of stored.aiOrganization.recoveredIds) {
+      const added = byId.get(id)
+      if (added && !existing.has(id)) current.questions.push(added)
+    }
+  }
   const assigned = new Set(current.questions.flatMap(questionFigureIds))
   for (const question of current.questions) {
     const saved = byId.get(question.id)
     if (!saved || question.type !== saved.type || question.stem !== saved.stem || question.ignored) continue
+    if (saved.answerLayout && !question.answerLayout) question.answerLayout = saved.answerLayout
     for (const field of questionFigureFields) {
       const figures = (saved[field] ?? []).filter((id) => !assigned.has(id))
       if (!figures.length) continue
       question[field] = [...(question[field] ?? []), ...figures]
       for (const id of figures) assigned.add(id)
     }
-    applyQuestionExplanation(question, saved)
+    if (!question.explanationEdited) {
+      invalidateGenerated(question)
+      applyQuestionExplanation(question, saved)
+      if (saved.explanationTask && saved.explanationTask.version === explanationVersion(question) &&
+        (!question.explanation?.trim() || saved.explanationTask.status === 'complete')) {
+        question.explanationTask = saved.explanationTask
+      }
+    }
     if (!question.answer.trim() && saved.answerNeedsReview && saved.suggestedAnswer &&
       question.passage === saved.passage && JSON.stringify(question.options) === JSON.stringify(saved.options) &&
       (!question.suggestedAnswer || (question.suggestedAnswer === saved.suggestedAnswer && !question.answerRepairNote))) {
@@ -41,7 +57,7 @@ export function applyOrganizationExplanations(current: StudySet, stored: StudySe
   const byId = new Map(stored.questions.map((question) => [question.id, question]))
   for (const question of current.questions) {
     const saved = byId.get(question.id)
-    if (saved) applyQuestionExplanation(question, saved)
+    if (saved && !question.explanationEdited) applyQuestionExplanation(question, saved)
   }
 }
 

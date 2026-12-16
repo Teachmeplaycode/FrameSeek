@@ -1,7 +1,11 @@
+import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
 import { getStoredStudySet } from './services/db/indexedDb'
+import { getStudyScope, publicStudySignedIn } from './services/studyIdentity'
+import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { importStudyFile } from './services/importers/fileImporter'
+import { isAnnotatedWordBank } from './services/importers/importedQuestions'
 import { aiRequest } from './services/importers/aiImporter'
 import { attachOcrVisuals } from './services/importers/ocrVisuals'
 import { annotatedAnswerMarker, hasAnnotatedSections, specializedPromptType } from './services/parser/annotatedQuestions'
@@ -10,6 +14,9 @@ import type { useReviewStore } from './stores/review'
 import type { AiSettings, ImportedText, ParsedQuestion, StudySet } from './types'
 
 const CHANNEL = 'frameseek-study'
+const PUBLIC_COMMANDS = new Set([
+  'navigate', 'open-set', 'open-library', 'open-import', 'public-import', 'cancel-public-import', 'set-ai-import',
+])
 const MATERIAL_LIMIT = 12_000
 const UPLOAD_TEXT_LIMIT = 36_000
 const UPLOAD_TITLE_LIMIT = 180
@@ -37,6 +44,7 @@ type PracticeSnapshot = {
   quizQuestions: ReviewStore['quizQuestions']
   activeQuestionIndex: number
   answers: ReviewStore['answers']
+  answerWorkspaces: ReviewStore['answerWorkspaces']
   instantChecks: ReviewStore['instantChecks']
   results: ReviewStore['results']
   latestAttempt: ReviewStore['latestAttempt']
@@ -58,6 +66,7 @@ function capturePracticeSnapshot(store: ReviewStore): PracticeSnapshot {
     quizQuestions: [...store.quizQuestions],
     activeQuestionIndex: store.activeQuestionIndex,
     answers: { ...store.answers },
+    answerWorkspaces: { ...store.answerWorkspaces },
     instantChecks: { ...store.instantChecks },
     results: [...store.results],
     latestAttempt: store.latestAttempt,
@@ -74,6 +83,7 @@ function restorePracticeSnapshot(store: ReviewStore, snapshot: PracticeSnapshot)
   store.quizQuestions = [...snapshot.quizQuestions]
   store.activeQuestionIndex = snapshot.activeQuestionIndex
   store.answers = { ...snapshot.answers }
+  store.answerWorkspaces = { ...snapshot.answerWorkspaces }
   store.instantChecks = { ...snapshot.instantChecks }
   store.results = [...snapshot.results]
   store.latestAttempt = snapshot.latestAttempt
@@ -134,21 +144,57 @@ async function navigate(store: ReviewStore, view: StudyView, studySetId?: string
   }
 }
 
-function isQuizPayload(payload: unknown): payload is ImportedText {
+function isQuizPayload(payload: unknown): payload is ImportedText & { questions: ParsedQuestion[] } {
   if (!payload || typeof payload !== 'object') return false
   const candidate = payload as Partial<ImportedText>
   return typeof candidate.title === 'string' && typeof candidate.sourceFile === 'string'
     && Array.isArray(candidate.questions) && candidate.questions.length > 0
 }
 
+// The host forwards the revision snapshot to the question service. Directory and
+// document IDs, revisions and selected ranges belong only to the local library.
+function withoutNoteSource({ noteSource: _local, sourceVideoId: _video, ...question }: ParsedQuestion) {
+  return question
+}
+
+// The wire format is JSON. Reordering object keys must not break a citation,
+// while a change to any value (including the order of options) must invalidate it.
+function questionSnapshot(question: ParsedQuestion) {
+  return JSON.stringify(withoutNoteSource(question), (_, value) =>
+    value && typeof value === 'object' && !Array.isArray(value)
+      ? Object.fromEntries(Object.keys(value).sort().map(key => [key, value[key]]))
+      : value)
+}
+
+function uniqueQuestions(rows: ParsedQuestion[]) {
+  const byId = new Map<string, ParsedQuestion | null>()
+  for (const row of rows) byId.set(row.id, byId.has(row.id) ? null : row)
+  return byId
+}
+
+function restoreNoteSources(incoming: ParsedQuestion[], previous: ParsedQuestion[]) {
+  // The service keeps IDs only for unchanged questions. New and rewritten rows
+  // use fresh IDs and can have their own material reference supplied by the host.
+  const originals = uniqueQuestions(previous)
+  const current = uniqueQuestions(incoming)
+  return incoming.map(row => {
+    if (!row.id || !current.get(row.id)) return withoutNoteSource(row)
+    if (!originals.has(row.id)) return row
+    const original = originals.get(row.id)
+    if (!original || questionSnapshot(row) !== questionSnapshot(original)) return withoutNoteSource(row)
+    return original
+  })
+}
+
 function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
   if (question.sourceSection && question.stem.trim()) return true
   if (hasSection && question.figureAssetIds?.length && /^\d{1,3}$/.test(question.raw.trim()) && /（题目见原图）$/.test(question.stem)) return true
-  const [firstLine = '', ...lines] = question.raw.trim().split('\n')
+  const prose = withoutFencedCode(question.raw)
+  const [firstLine = '', ...lines] = prose.trim().split('\n')
   const stem = firstLine.replace(NUMBERED_STEM, '').trim() || question.stem
   const numbered = NUMBERED_STEM.test(firstLine)
   const prompt = QUESTION_PROMPT.test(stem) || Boolean(specializedPromptType(stem))
-  const labels = new Set(Array.from(question.raw.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
+  const labels = new Set(Array.from(prose.matchAll(/(?:^|\s)([A-H])\s*[.．、)]/gi), (match) => match[1].toUpperCase()))
   const options = new Set(question.options.filter((option) => option.text.trim()).map((option) => option.label.trim().toUpperCase())
     .filter((label) => labels.has(label)))
   const hasOptions = options.has('A') && options.has('B')
@@ -160,7 +206,7 @@ function isStructuredQuestion(question: ParsedQuestion, hasSection: boolean) {
 
 function existingQuestionBank(imported: ImportedText): ImportedText | undefined {
   if (imported.questions?.length && !imported.figureAssets?.length) return imported
-  const hasSection = imported.text.split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
+  const hasSection = withoutFencedCode(imported.text).split('\n').some((line) => QUESTION_SECTION.test(line.trim()))
     || hasAnnotatedSections(imported.text)
   if (imported.questions?.length && imported.figureAssets?.length) {
     const questions = imported.questions.filter((question) => isStructuredQuestion(question, hasSection))
@@ -195,8 +241,23 @@ function existingQuestionBank(imported: ImportedText): ImportedText | undefined 
   }
 }
 
+function postStudyMessage(message: Record<string, unknown>) {
+  const scope = getStudyScope()
+  if (window.parent === window || scope === undefined) return
+  window.parent.postMessage({ channel: CHANNEL, ...message, ...(scope && { study_scope: scope }) }, window.location.origin)
+}
+
+export function requestStudyLogin() {
+  if (!getStudyScope()) return
+  if (window.parent !== window) postStudyMessage({ type: 'request-login' })
+  else window.location.assign(`${frameSeekBase()}/?login=study`)
+}
+
 export function useFrameSeekBridge(store: ReviewStore) {
   const embedded = window.parent !== window
+  const initialScope = getStudyScope()
+  let publicRequest = ''
+  const chatRepairs = new Map<string, string>()
   let ready = false
   let disposed = false
   let queue = Promise.resolve()
@@ -206,8 +267,11 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const quizSettings = shallowRef<QuizSettings | null>(null)
 
   const send = (message: Record<string, unknown>) => {
-    if (embedded && !disposed) window.parent.postMessage({ channel: CHANNEL, ...message }, window.location.origin)
+    if (!disposed && getStudyScope() === initialScope) postStudyMessage(message)
   }
+
+  const quizExpanded = shallowRef(false)
+  watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
 
   const finishQuizSettings = (preferences?: QuizPreferences) => {
     if (!quizSettings.value) return
@@ -232,14 +296,15 @@ export function useFrameSeekBridge(store: ReviewStore) {
       const quiz = localBank ? existingQuestionBank(imported) : undefined
       const raw = imported.text.trim()
       const text = raw.slice(0, UPLOAD_TEXT_LIMIT).trimEnd()
-      if (!text && !quiz) throw new Error('没有读取到文字或题目，请上传带文字的 PDF、DOCX、Markdown 或 TXT。')
+      if (!text && !quiz) throw new Error('没有读取到文字或题目，请上传带文字的 PDF、DOC、DOCX、Markdown 或 TXT。')
       const title = (imported.title.trim() || '学习资料').slice(0, UPLOAD_TITLE_LIMIT)
       // Give the classifier a view of the whole source, including answer sections at the end.
       const inspectionText = raw.length <= 6000 ? raw : [
         raw.slice(0, 2000), raw.slice(Math.floor(raw.length / 2) - 1000, Math.floor(raw.length / 2) + 1000), raw.slice(-2000),
       ].join('\n…\n')
       send({ type: 'material-result', requestId, ok: true, material: { title, text },
-        ...(!combine && !localBank ? { inspectionText } : {}), ...(quiz ? { quiz } : {}) })
+        ...(!combine && !localBank ? (isAnnotatedWordBank(imported) ? { annotatedBank: true } : { inspectionText }) : {}),
+        ...(quiz ? { quiz } : {}) })
     } catch (error) {
       send({ type: 'material-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法读取学习资料' })
     }
@@ -247,9 +312,26 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   const receive = (event: MessageEvent) => {
     if (!ready || event.origin !== window.location.origin || event.source !== window.parent || event.data?.channel !== CHANNEL) return
+    const scope = getStudyScope()
+    if (scope === undefined || scope !== initialScope || event.data.study_scope !== (scope || undefined)) return
     const message = event.data
+    if (message.type === 'exit-quiz-focus') {
+      quizExpanded.value = false
+      return
+    }
     if (message.type === 'theme') {
       if (message.theme === 'light' || message.theme === 'dark') document.documentElement.dataset.frameseekTheme = message.theme
+      return
+    }
+    // Web imports stay in this account's frame. Never pass raw bank text back to
+    // the parent or accept desktop agent operations and model configuration.
+    if (scope && !PUBLIC_COMMANDS.has(message.type)) return
+    if (scope && message.type === 'set-ai-import') {
+      if (publicStudySignedIn() && typeof message.enabled === 'boolean') store.aiImportEnabled = message.enabled
+      return
+    }
+    if (scope && message.type === 'cancel-public-import') {
+      if (publicRequest && publicRequest === message.requestId) store.cancelFileImports()
       return
     }
     if (message.type === 'host-settings-updated') {
@@ -286,7 +368,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
       return
     }
     queue = queue.then(async () => {
-      if (disposed) return
+      if (disposed || getStudyScope() !== scope) return
       if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
         if (message.view === 'practice') {
           if (inExternalView) {
@@ -328,21 +410,51 @@ export function useFrameSeekBridge(store: ReviewStore) {
         return
       }
       if (!requestId) return
+      if (scope && message.type === 'public-import') {
+        try {
+          const { mode, file } = message
+          if (!(file instanceof File) || (mode !== 'questions' && mode !== 'material')) throw new Error('请重新选择学习资料。')
+          if (store.importing || store.submitting) throw new Error('请等待当前任务完成后再导入。')
+          const generating = mode === 'material'
+          if (generating && !publicStudySignedIn()) throw new Error('请先登录帧寻再出题。')
+          const useAi = generating || (publicStudySignedIn() && store.aiImportEnabled && message.useAi === true)
+          const instruction = generating && typeof message.instruction === 'string' ? message.instruction.trim().slice(0, 500) : ''
+          publicRequest = requestId
+          await store.importFiles([file], { mode, useAi, ...(instruction ? { instruction } : {}) })
+          const item = store.importBatch[0]
+          const set = store.currentSet
+          if (item?.status !== 'complete' || !set || item.studySetId !== set.id) {
+            throw new Error(item?.error || store.error || (item?.status === 'cancelled' ? '已取消导入。' : '导入失败，请重试。'))
+          }
+          savedPractice = null
+          inExternalView = false
+          const repairNote = store.publicRepairNotes[set.id] || ''
+          if (useAi && !generating) chatRepairs.set(set.id, repairNote)
+          send({ type: 'public-import-result', requestId, ok: true, setId: set.id, title: set.title,
+            count: set.questions.length, ...(repairNote && { repairNote }), warnings: [...(item.importWarnings ?? [])] })
+        } catch (error) {
+          send({ type: 'public-import-result', requestId, ok: false, error: error instanceof Error ? error.message : '导入失败，请重试。' })
+        } finally {
+          publicRequest = ''
+        }
+        return
+      }
       if (message.type === 'revision-source') {
         try {
           const set = await getStoredStudySet(message.setId)
           if (!set?.questions.length) throw new Error('上一套题库已移除，请选择资料后重新出题。')
           send({ type: 'revision-result', requestId, ok: true,
-            bank: { title: set.title, questions: set.questions, knowledge: set.knowledge ?? [] } })
+            bank: { title: set.title, questions: set.questions.map(withoutNoteSource), knowledge: set.knowledge ?? [] } })
         } catch (error) {
           send({ type: 'revision-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法读取上一套题库' })
         }
         return
       }
-      if (message.type === 'open-import') {
+      if (message.type === 'open-import' || message.type === 'open-library') {
         savedPractice = null
         inExternalView = false
-        store.openStation('import')
+        if (scope && message.type === 'open-import') store.importMode = 'questions'
+        store.openStation(message.type === 'open-library' ? 'library' : 'import')
         send({ type: 'open-result', requestId, ok: true })
         return
       }
@@ -387,9 +499,12 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const source = message.source instanceof File && message.source.name === message.payload.sourceFile
           ? { file: message.source, organize: false, aiReviewDisabled: !store.aiImportEnabled }
           : undefined
-        const set = await store.persistImportedFile(
-          { ...message.payload, text: message.payload.text || '' }, `video_${persistId}`, source, message.previousSetId,
-        )
+        const previous = message.previousSetId ? await getStoredStudySet(message.previousSetId) : undefined
+        if (disposed || getStudyScope() !== scope) return
+        const { questions } = message.payload
+        const imported = { ...message.payload, text: message.payload.text || '',
+          questions: previous ? restoreNoteSources(questions, previous.questions) : questions }
+        const set = await store.persistImportedFile(imported, `video_${persistId}`, source, message.previousSetId)
         await store.loadStudySet(set)
         savedPractice = null
         inExternalView = false
@@ -404,14 +519,28 @@ export function useFrameSeekBridge(store: ReviewStore) {
   }
 
   watch(() => store.recentSets.map((set) => ({
-    setId: set.id, status: set.aiOrganization?.status, count: set.questions.length,
+    setId: set.id, status: set.aiOrganization?.status ?? (set.questions.length ? 'complete' : undefined), count: set.questions.length,
   })).filter((set) => set.status && set.setId.startsWith('set_video_')), (banks) => {
-    if (ready && banks.length) send({ type: 'bank-status', banks })
+    if (!initialScope && ready && banks.length) send({ type: 'bank-status', banks })
   })
 
   watch(() => store.currentSet, (set) => {
-    if (ready) send({ type: 'material', material: currentMaterial(set) })
+    if (!initialScope && ready) send({ type: 'material', material: currentMaterial(set) })
   })
+
+  watch(() => store.aiImportEnabled, enabled => {
+    if (initialScope && ready) send({ type: 'ai-import-changed', aiImportEnabled: enabled })
+  })
+
+  if (initialScope) watch(() => store.publicRepairNotes, notes => {
+    if (!ready || !publicStudySignedIn()) return
+    for (const [setId, previous] of chatRepairs) {
+      const note = notes[setId] || ''
+      if (note === previous) continue
+      chatRepairs.set(setId, note)
+      send({ type: 'public-repair-note', setId, note })
+    }
+  }, { deep: true })
 
   watch(() => store.settingsOpen, (open) => {
     if (!open) {
@@ -434,18 +563,20 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (!embedded || disposed) return
     ready = true
     window.addEventListener('message', receive)
-    send({ type: 'ready' })
-    send({ type: 'material', material: currentMaterial(store.currentSet) })
+    send({ type: 'ready', ...(initialScope ? { aiImportEnabled: store.aiImportEnabled } : {}) })
+    if (!initialScope) send({ type: 'material', material: currentMaterial(store.currentSet) })
   })
 
   onUnmounted(() => {
     disposed = true
+    if (publicRequest) store.cancelFileImports()
     controller.abort()
     if (quizSettings.value) delete document.documentElement.dataset.frameseekQuizSettings
     window.removeEventListener('message', receive)
   })
 
   return {
+    quizExpanded,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),

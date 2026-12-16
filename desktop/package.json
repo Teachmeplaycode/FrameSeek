@@ -1,20 +1,22 @@
 {
   "name": "frameseek-desktop",
   "productName": "帧寻 FrameSeek",
-  "version": "0.1.1",
+  "version": "0.2.2",
   "author": "FrameSeek Contributors",
   "description": "帧寻 FrameSeek 桌面端 — 视频教程图文分析、知识笔记与刷题工作台",
   "main": "src/main.js",
   "private": true,
   "scripts": {
-    "dev": "electron .",
-    "test": "node --test test/runtime.test.mjs",
+    "dev": "node scripts/check-electron.cjs && electron .",
+    "test": "node --test test/check-electron.test.mjs test/runtime.test.mjs test/bank-parser.test.mjs test/library.test.mjs test/library-lifecycle.test.mjs",
     "icons": "node scripts/generate-icons.mjs",
     "prepare:alcedo": "node scripts/prepare-alcedo.mjs",
     "prepare:web": "npm --prefix ../front run build",
-    "pack": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --dir",
-    "dist:mac": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --mac dmg zip",
-    "dist:win": "npm run icons && npm run prepare:alcedo && npm run prepare:web && electron-builder --win nsis zip"
+    "prepare:bank-parser": "node scripts/prepare-bank-parser.mjs",
+    "prepare:resources": "npm run icons && npm run prepare:alcedo && npm run prepare:web && npm run prepare:bank-parser",
+    "pack": "npm run prepare:resources && electron-builder --dir",
+    "dist:mac": "npm run prepare:resources && electron-builder --mac dmg zip",
+    "dist:win": "npm run prepare:resources && electron-builder --win nsis zip"
   },
   "devDependencies": {
     "electron": "^35.1.5",
@@ -42,7 +44,8 @@
         "to": "bin",
         "filter": [
           "alcedo",
-          "alcedo.exe"
+          "alcedo.exe",
+          "bank-parser.mjs"
         ]
       },
       {
@@ -110,6 +113,12 @@
             "x64"
           ]
         }
+      ],
+      "extraResources": [
+        {
+          "from": "build/windows-python",
+          "to": "python"
+        }
       ]
     },
     "nsis": {
@@ -121,6 +130,7 @@
       "deleteAppDataOnUninstall": false,
       "runAfterFinish": true,
       "shortcutName": "帧寻 FrameSeek"
-    }
+    },
+    "beforePack": "./scripts/prepare-windows-python.mjs"
   }
 }

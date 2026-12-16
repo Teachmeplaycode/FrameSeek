@@ -856,8 +856,8 @@ def test_code_question_normalizes_programming_metadata_and_drops_invalid_tests(s
             },
             {
                 "type": "code",
-                "stem": "用 C++ 输出数组最大值下标。",
-                "answer": "int main() { return 0; }",
+                "stem": "用 C++ 实现 argmax(nums)，参数为非空整数数组，返回首个最大值的下标。",
+                "answer": "int argmax(vector<int> nums) { return max_element(nums.begin(), nums.end()) - nums.begin(); }",
                 "evidenceId": "E1",
                 "knowledgeIds": ["k1"],
                 "programming": {"language": "javascript", "tests": []},
@@ -894,7 +894,7 @@ def test_domain_question_variants_inject_guidance_and_normalize_to_native_types(
         "questions": [
             {
                 "type": variant,
-                "stem": f"测试变体输出 {variant}",
+                "stem": "修复函数 double(x) 使其返回整数 x 的两倍：def double(x): return x" if base_type == "code" else f"测试变体输出 {variant}",
                 "answer": "参考作答内容",
                 "evidenceId": "E1",
                 "knowledgeIds": ["k1"],
@@ -902,7 +902,7 @@ def test_domain_question_variants_inject_guidance_and_normalize_to_native_types(
             },
             {
                 "type": base_type,
-                "stem": f"测试基础映射输出 {base_type}",
+                "stem": "修复函数 square(x) 使其返回整数 x 的平方：def square(x): return x" if base_type == "code" else f"测试基础映射输出 {base_type}",
                 "answer": "标准作答内容",
                 "evidenceId": "E1",
                 "knowledgeIds": ["k1"],
@@ -948,3 +948,18 @@ def test_question_agent_composition_allows_keeping_matching_variant_base_type():
     req_bad = SimpleNamespace(previous_bank=bank, question_count=2, instruction="", question_types=["en_to_zh"])
     with pytest.raises(ValueError, match="不在允许范围"):
         composition(["keep:2", "revise:1"], req_bad)
+
+
+@pytest.mark.parametrize('fixture,extra,expected', [
+    ('setup', {}, 'session-1'),
+    ('setup', {'material': {'text': '另一份资料'}}, None),
+    ('conversation_setup', {}, None),  # selected conversation includes children
+])
+def test_stream_only_marks_a_single_unmixed_video_as_current(request, fixture, extra, expected, monkeypatch):
+    client, model, *_ = request.getfixturevalue(fixture)
+    sequence(monkeypatch, model, [{"tool": "write_questions"}, generated(1)])
+    kind, bank = stream_events(client.post("/api/study/questions/stream", json={
+        "session_id": "session-1", "question_count": 1, **extra,
+    }))[-1]
+    assert kind == 'result'
+    assert bank.get('sourceVideoId') == expected

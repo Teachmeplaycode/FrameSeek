@@ -1,5 +1,6 @@
 'use strict'
 
+const { protectLibraryWindow, registerLibraryIpc } = require('./library-ipc')
 const { spawn } = require('node:child_process')
 const fs = require('node:fs')
 const path = require('node:path')
@@ -245,11 +246,16 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
     backendUrl = `http://127.0.0.1:${port}`
     const env = buildBackendEnv({ paths, port })
+    if (app.isPackaged) env.APP_VERSION = 'v' + app.getVersion()
     sendStatus({ message: '正在启动帧寻本地后端服务…', detail: '', error: false })
 
     backendExited = false
     const stderrTail = []
-    const args = ['-m', 'uvicorn', 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
+    const bundled = python === paths.bundledPython
+    // Keep system Python settings and user packages out of the bundled runtime.
+    const flags = bundled ? ['-I', '-B', '-X', 'utf8', '-u'] : []
+    if (bundled) appendLog('[backend] bundled Python 3.12\n')
+    const args = [...flags, '-m', 'uvicorn', 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
     const proc = spawn(python, args, { cwd: paths.backendDir, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     backendProc = proc
 
@@ -265,6 +271,10 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
     proc.stdout.on('data', capture)
     proc.stderr.on('data', capture)
+    proc.once('error', (error) => {
+      backendExited = true
+      appendLog(`[backend error] ${error.message}\n`)
+    })
     proc.on('exit', (code, signal) => {
       backendExited = true
       appendLog(`[backend exit] code=${code} signal=${signal}\n`)
@@ -454,6 +464,7 @@ function createWindow() {
     },
   })
 
+  protectLibraryWindow(mainWindow, dialog)
   if (bounds.maximized) mainWindow.maximize()
 
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
@@ -489,6 +500,12 @@ function createWindow() {
 
   mainWindow.loadFile(path.join(__dirname, 'splash.html'))
 }
+
+registerLibraryIpc({
+  ipcMain, dialog, shell, readDesktopConfig, writeDesktopConfig,
+  getWindow: () => mainWindow,
+  getBackendUrl: () => backendProc && !backendExited ? backendUrl : null,
+})
 
 ipcMain.handle('desktop:retry-boot', async () => {
   await bootBackend({ allowAutoInstallUv: true })
@@ -556,7 +573,9 @@ if (!singleInstance) {
     await bootBackend()
   })
 
-  app.on('before-quit', (event) => {
+  // Stop Python only after the windows have accepted beforeunload. Calling
+  // app.exit() from before-quit would discard unsaved drafts on Cmd+Q.
+  app.on('will-quit', (event) => {
     if (quitting) return
     quitting = true
     event.preventDefault()

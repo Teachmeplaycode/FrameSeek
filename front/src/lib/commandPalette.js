@@ -1,3 +1,4 @@
+import { workspaceDestinations } from './workspaceNav.js'
 import { fmtTime } from './format.js'
 
 const GROUP_ORDER = {
@@ -29,7 +30,6 @@ function tokenize(query) {
 }
 
 function scoreItem(item, tokens) {
-  if (!tokens.length) return 100
   const title = normalize(item.title)
   const subtitle = normalize(item.subtitle)
   const keywords = normalize(item.keywords)
@@ -54,7 +54,7 @@ export function buildCommandItems({
   activeSessionId = null,
   themeLabel = '跟随系统',
   publicDemo = false,
-  hideHome = false,
+  destinations = workspaceDestinations(),
 } = {}) {
   const folderById = new Map(folders.map((folder) => [folder.id, folder.name]))
   const items = []
@@ -94,19 +94,12 @@ export function buildCommandItems({
     })
   })
 
-  const destinations = [
-    ...(hideHome ? [] : [{ id: 'home', title: '首页', subtitle: '导入新视频或链接', keywords: 'home import 导入 新建' }]),
-    { id: 'chat', title: '对话', subtitle: '进入视频分析与对话工作区', keywords: 'chat conversation 对话 视频' },
-    { id: 'knowledge', title: '个人知识库', subtitle: '浏览笔记与知识卡片', keywords: 'knowledge notes 知识库 笔记' },
-    { id: 'practice', title: '学习练习', subtitle: '按章节与知识点刷题巩固', keywords: 'practice quiz 练习 刷题 测验' },
-    { id: 'mistakes', title: '错题本', subtitle: '复习薄弱知识点与错题解析', keywords: 'mistakes review 错题本 错题 复习' },
-  ]
   destinations.forEach((dest) => {
     items.push({
       id: `dest:${dest.id}`,
       group: 'destination',
-      title: dest.title,
-      subtitle: dest.subtitle,
+      title: dest.label,
+      subtitle: publicDemo && dest.id === 'practice' ? '导入题库，在当前浏览器练习' : dest.subtitle,
       meta: '',
       keywords: dest.keywords,
       payload: { type: 'navigate', target: dest.id },
@@ -120,19 +113,19 @@ export function buildCommandItems({
       title: '新建分析任务',
       subtitle: '清空当前对话，导入新视频或图片',
       meta: '',
-      keywords: 'new reset 新建 重置 导入',
+      keywords: 'new reset 新建 新会话 重置 导入',
       payload: { type: 'new-chat' },
     },
     {
       id: 'action:settings',
       group: 'action',
       title: '设置',
-      subtitle: publicDemo ? '查看账号、连接与出题偏好' : '配置模型路由、密钥、账号与环境',
+      subtitle: publicDemo ? '查看平台账号和界面设置' : '配置模型路由、密钥、账号与环境',
       meta: '',
       keywords: 'settings config model api 设置 模型 路由',
-      payload: { type: 'settings', tab: publicDemo ? 'account' : 'model' },
+      payload: { type: 'settings', tab: publicDemo ? 'accounts' : 'model' },
     },
-    {
+    ...(publicDemo ? [] : [{
       id: 'action:quiz-settings',
       group: 'action',
       title: '用途分配与出题设置',
@@ -140,7 +133,7 @@ export function buildCommandItems({
       meta: '',
       keywords: 'quiz study routing 出题 题型 用途分配 功能分流 练习设置',
       payload: { type: 'settings', tab: 'routing' },
-    },
+    }]),
     {
       id: 'action:theme',
       group: 'action',
@@ -166,18 +159,23 @@ export function buildCommandItems({
 
 export function filterCommandItems(items, query = '', { limit = 40 } = {}) {
   const tokens = tokenize(query)
+  if (!tokens.length) {
+    // A long history must not push workspace shortcuts out of the empty palette.
+    const pinned = item => item.group === 'destination' || item.group === 'action'
+    const shortcuts = items.filter(pinned).slice(0, limit)
+    const recent = items.filter(item => !pinned(item)).slice(0, limit - shortcuts.length)
+    return [...recent, ...shortcuts]
+  }
   const scored = []
   items.forEach((item, index) => {
     const score = scoreItem(item, tokens)
     if (score >= 0) scored.push({ item, score, index })
   })
-  if (tokens.length) {
-    scored.sort((a, b) => (
-      b.score - a.score
-      || (GROUP_ORDER[a.item.group] ?? 9) - (GROUP_ORDER[b.item.group] ?? 9)
-      || a.index - b.index
-    ))
-  }
+  scored.sort((a, b) => (
+    b.score - a.score
+    || (GROUP_ORDER[a.item.group] ?? 9) - (GROUP_ORDER[b.item.group] ?? 9)
+    || a.index - b.index
+  ))
   return scored.slice(0, limit).map((entry) => entry.item)
 }
 

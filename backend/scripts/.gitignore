@@ -1,6 +1,7 @@
 # Only the optional wrappers produced by --install-legacy.
 /ablate.py
 /bench.py
+/benchmark_recognition.py
 /blender_catalog.py
 /calibrate.py
 /check_links.py

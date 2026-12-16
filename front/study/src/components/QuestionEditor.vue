@@ -1,16 +1,20 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { Check, Combine, EyeOff, Loader2, Pencil, Plus, RefreshCw, RotateCcw, Scissors, Sparkles, Trash2 } from 'lucide-vue-next'
 import type { ParsedQuestion, QuestionOption } from '../types'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { inspectBlankAnswer } from '../services/questions/blankAnswers'
 import { canConfirmQuestionAnswer, canConfirmSuggestedAnswer } from '../services/questions/questionTypes'
 import { isMathQuestionType } from '../services/questions/mathResponse'
+import { hasPendingWordMath } from '../services/questions/formulaValidation'
+import { hasRichMarkdownBlocks } from '../services/questions/richTextBlocks'
 import { hasStudyMath } from '../services/questions/mathText'
 import MathText from './MathText.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
+import { isCodeReferenceOnly } from '../services/questions/codeStatement'
+import CodeStatementRepair from './CodeStatementRepair.vue'
 import CodeTestEditor from './CodeTestEditor.vue'
 import StudyFilter from './StudyFilter.vue'
 import { answerLanguageOptions, imageQuestionTypeOptions, questionTypeOptions } from './studyOptions'
@@ -24,6 +28,7 @@ const props = defineProps<{
   figureUrls?: Record<string, string>
   passageMissing?: boolean
   aiExplaining?: boolean
+  hideRegenerate?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -39,8 +44,13 @@ const emit = defineEmits<{
   aiRegenerate: [autoSubmit?: boolean]
 }>()
 
+const referenceOnly = computed(() => isCodeReferenceOnly(props.question))
+// A partial edit to an existing statement must not unmount the focused editor.
+const showRecovery = ref(referenceOnly.value)
+watch(() => props.question, q => { showRecovery.value = isCodeReferenceOnly(q) })
+const pendingWordMath = computed(() => hasPendingWordMath(props.question))
 const verificationStatus = computed(() => props.question.verification?.status)
-const originKind = computed(() => props.question.originKind || (props.question.sourceTag ? 'authoritative' : undefined))
+const originKind = computed(() => props.question.originKind || (props.question.sourceTag && !['手动补录题面', '本地原文'].includes(props.question.sourceTag) ? 'authoritative' : undefined))
 const sourceOriginLabel = computed(() => {
   if (props.question.sourceTag) return props.question.sourceTag
   if (props.question.originKind === 'authoritative') return '权威题源'
@@ -77,22 +87,22 @@ const blankCountBadge = computed(() => {
 const aliases = computed(() => props.question.blankAnswers?.map((group) => group.join(' | ')).join('\n') ?? '')
 const explanationLabel = computed(() => isMathQuestionType(props.question.type) ? '解析与评分要点' : '解析')
 const isMathQuestion = computed(() => isMathQuestionType(props.question.type))
-const showStemPreview = computed(() => hasStudyMath(props.question.stem, false, isMathQuestion.value))
-const showAnswerPreview = computed(() => hasStudyMath(props.question.answer, props.question.type === 'calculation', isMathQuestion.value))
-const showExplanationPreview = computed(() => hasStudyMath(props.question.explanation, false, isMathQuestion.value))
-
-function showOptionPreview(text: string): boolean {
-  return hasStudyMath(text, false, isMathQuestion.value)
+function needsPreview(text: string | undefined, mathOnly = false): boolean {
+  return Boolean(text && (hasRichMarkdownBlocks(text) || hasStudyMath(text, mathOnly, isMathQuestion.value)))
 }
 
+const showStemPreview = computed(() => needsPreview(props.question.stem))
+const showAnswerPreview = computed(() => needsPreview(props.question.answer, props.question.type === 'calculation'))
+const showExplanationPreview = computed(() => needsPreview(props.question.explanation))
+
 const editing = ref(false)
-const hasAnyFormula = computed(() =>
+const hasPreview = computed(() =>
   showStemPreview.value
   || showAnswerPreview.value
   || showExplanationPreview.value
-  || props.question.options.some((option) => showOptionPreview(option.text)),
+  || props.question.options.some((option) => needsPreview(option.text)),
 )
-const renderedMode = computed(() => hasAnyFormula.value && !editing.value)
+const renderedMode = computed(() => hasPreview.value && !editing.value)
 
 function patchText(field: 'stem' | 'passage' | 'answer' | 'explanation', event: Event) {
   const value = (event.target as HTMLTextAreaElement).value
@@ -132,40 +142,42 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         <span v-if="blankCountBadge" class="muted" aria-label="填空数量">已识别 {{ blankCountBadge }}</span>
         <span v-if="question.visual" class="page-meta">第 {{ question.visual.pageNumber }} 页</span>
         <span v-if="question.visual?.engine" class="engine-meta">{{ question.visual.engine }}</span>
-        <span class="confidence">{{ Math.round(question.confidence * 100) }}%</span>
+        <span v-if="referenceOnly" class="verification-badge verification-badge--needs_review">题面待补齐</span>
+        <span v-else-if="pendingWordMath" class="verification-badge verification-badge--needs_review">公式待核对</span>
+        <span v-else class="confidence">{{ Math.round(question.confidence * 100) }}%</span>
         <span
-          v-if="sourceOriginLabel"
+          v-if="sourceOriginLabel && !referenceOnly"
           class="source-origin-badge"
           :class="originKind ? `source-origin-badge--${originKind}` : ''"
           :title="question.sourceLicense ? `许可协议：${question.sourceLicense}` : sourceOriginLabel"
         >{{ sourceOriginLabel }}</span>
         <span
-          v-if="verificationBadgeLabel"
+          v-if="verificationBadgeLabel && !pendingWordMath && !referenceOnly"
           class="verification-badge"
           :class="`verification-badge--${verificationStatus}`"
           :title="verificationTooltip"
         >{{ verificationBadgeLabel }}</span>
         <span v-if="question.ocrReviewState === 'needs_review'" class="warning">需确认</span>
         <span v-if="question.ignored" class="warning">已忽略</span>
-        <span v-if="question.warnings.length && !verificationStatus" class="warning">{{ question.warnings[0] }}</span>
+        <span v-if="question.warnings.length && !verificationStatus && !referenceOnly" class="warning">{{ question.warnings[0] }}</span>
       </div>
 
       <StudyFilter compact label="题型" :model-value="visualOnly ? 'short' : question.type"
         :options="hasQuestionCrop ? imageQuestionTypeOptions : questionTypeOptions" @update:model-value="type => emit('patch', question.id, { type })" />
     </header>
 
-    <div v-if="question.warnings.length && !visualOnly" class="verification-callout" role="note" aria-label="题目校验提示">
+    <div v-if="question.warnings.length && !visualOnly && !referenceOnly" class="verification-callout" role="note" aria-label="题目校验提示">
       <div class="verification-callout__body">
-        <strong>{{ verificationStatus === 'needs_review' ? '自动复核发现以下疑点，建议确认或重出：' : '校验提示：' }}</strong>
+        <strong>{{ verificationStatus === 'needs_review' && !hideRegenerate ? '自动复核发现以下疑点，建议确认或重出：' : '校验提示：' }}</strong>
         <ul class="verification-callout__list">
           <li v-for="(item, warnIdx) in question.warnings" :key="`${question.id}-warn-${warnIdx}`">{{ item }}</li>
         </ul>
       </div>
-      <button type="button" class="mini-command verification-callout__action" @click="emit('aiRegenerate', true)">
+      <button v-if="!hideRegenerate" type="button" class="mini-command verification-callout__action" @click="emit('aiRegenerate', true)">
         <RefreshCw :size="13" /> 一键重出此题
       </button>
     </div>
-    <div v-else-if="verificationStatus === 'auto_fixed' && question.verification?.initialIssues?.length && !visualOnly" class="verification-autofix-note">
+    <div v-else-if="!referenceOnly && verificationStatus === 'auto_fixed' && question.verification?.initialIssues?.length && !visualOnly" class="verification-autofix-note">
       <span>初检发现并已自动修正：{{ question.verification.initialIssues.join('；') }}</span>
     </div>
 
@@ -185,6 +197,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
     </p>
     <QuestionFigures v-if="visualOnly" :asset-ids="question.explanationFigureAssetIds" :asset-urls="figureUrls" label="解析图" />
 
+    <CodeStatementRepair v-else-if="referenceOnly && showRecovery" :question="question" />
     <template v-else>
       <p v-if="passageMissing" class="warning">阅读原文缺失或过短，暂不进入练习。补全英文原文或改正题型后即可练习。</p>
       <label v-if="question.type === 'reading'" class="field">
@@ -237,7 +250,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
                 <Trash2 :size="15" />
               </button>
             </label>
-            <div v-if="showOptionPreview(option.text)" class="math-field-preview math-field-preview--option" :aria-label="`选项 ${option.label || optionIndex + 1} 公式预览`">
+            <div v-if="needsPreview(option.text)" class="math-field-preview math-field-preview--option" :aria-label="`选项 ${option.label || optionIndex + 1} 公式预览`">
               <MathText :text="option.text" :infer="isMathQuestion" />
             </div>
           </div>
@@ -288,7 +301,10 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
           <label :for="`explanation-${question.id}`">
             <span>{{ explanationLabel }}</span>
             <small v-if="question.explanationSource === 'ai'"> · AI 生成</small>
+            <small v-else-if="question.explanationEdited && question.explanation?.trim()"> · 手动编辑</small>
+            <small v-else-if="question.explanation?.trim() && question.answerSource === 'source'"> · 原文</small>
             <small v-else-if="question.answerSource === 'ai'"> · AI 生成答案</small>
+            <small v-if="!question.explanation?.trim() && question.explanationTask?.reason"> · {{ question.explanationTask.reason }}</small>
           </label>
           <div v-if="renderedMode" class="math-field-rendered" aria-label="解析公式视图">
             <MathText :text="question.explanation || '（暂无）'" :infer="isMathQuestion" />
@@ -307,13 +323,13 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
     </template>
 
     <footer>
-      <template v-if="!visualOnly">
+      <template v-if="!visualOnly && !referenceOnly">
         <button type="button" class="mini-command" :disabled="aiExplaining" @click="emit('aiExplain')">
           <Loader2 v-if="aiExplaining" :size="14" class="spin" />
           <Sparkles v-else :size="14" />
           {{ aiExplaining ? '生成解析中…' : 'AI 补解析' }}
         </button>
-        <button type="button" class="mini-command" @click="emit('aiRegenerate', false)">
+        <button v-if="!hideRegenerate" type="button" class="mini-command" @click="emit('aiRegenerate', false)">
           <RefreshCw :size="14" /> 让 AI 重出
         </button>
         <button type="button" class="mini-command" @click="emit('split', question.id)">
@@ -328,7 +344,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         <EyeOff v-else :size="14" />
         {{ question.ignored ? '恢复题目' : '忽略题目' }}
       </button>
-      <button v-if="!visualOnly && hasAnyFormula" type="button" class="mini-command editor-toggle-btn" @click="editing = !editing">
+      <button v-if="!visualOnly && hasPreview" type="button" class="mini-command editor-toggle-btn" @click="editing = !editing">
         <Check v-if="editing" :size="14" />
         <Pencil v-else :size="14" />
         {{ editing ? '完成编辑' : '编辑' }}

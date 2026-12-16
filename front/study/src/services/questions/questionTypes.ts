@@ -2,6 +2,8 @@ import { READING_WRITING_QUESTION_TYPES, type ImportMode, type ParsedQuestion, t
 import { normalizeAnswer } from '../grading/normalize'
 import { isChoiceQuestion, isVisualOnlyQuestion } from './visualQuestion'
 import { normalizeRichQuestionText } from './richTextBlocks'
+import { isCodeReferenceOnly } from './codeStatement'
+import { inspectOrderedChoice, orderedChoice } from './orderedChoice'
 import { inspectBlankAnswer, isExplicitBlankSuggestion, withBlankReview } from './blankAnswers'
 
 export { countBlankSlots, normalizeBlankStem, resolveBlankAnswers, splitBlankAnswerGroups } from './blankAnswers'
@@ -35,11 +37,16 @@ export function needsReadingPassage(question: ParsedQuestion, origin?: ImportMod
 }
 
 export function isPracticeQuestion(question: ParsedQuestion, origin?: ImportMode): boolean {
-  return question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
+  const ordered = orderedChoice(question)
+  return !isCodeReferenceOnly(question) && question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
+    && (!ordered || Boolean(ordered.labels))
     && !inspectBlankAnswer(question)?.warning && !needsReadingPassage(question, origin)
 }
 
 export function canConfirmQuestionAnswer(question: ParsedQuestion): boolean {
+  if (isCodeReferenceOnly(question)) return false
+  const ordered = orderedChoice(question)
+  if (ordered) return Boolean(ordered.labels)
   const answer = normalizeAnswer(question.answer).toUpperCase()
   if (isChoiceQuestion(question)) {
     return hasCompleteChoiceOptions(question.options) && /^[A-H]+$/.test(answer)
@@ -50,6 +57,22 @@ export function canConfirmQuestionAnswer(question: ParsedQuestion): boolean {
   if (blank) return blank.gradable
   if (question.type === 'true_false') return /^(?:√|×|TRUE|FALSE|T|F|对|错|正确|错误)$/.test(answer)
   return Boolean(question.answer.trim())
+}
+
+/** A gap is evidence of a possible omission. Never infer a fixed number of choices. */
+export function hasChoiceLabelGap(options: QuestionOption[]): boolean {
+  const labels = new Set(options.map(option => option.label.trim().toUpperCase()))
+  return [...labels].some(label => /^[B-H]$/.test(label) && !labels.has(String.fromCharCode(label.charCodeAt(0) - 1)))
+}
+
+/** Only quarantine new imports. Opening a saved attempt must not invalidate a confirmed layout. */
+export function inspectChoiceLabels(question: ParsedQuestion): ParsedQuestion {
+  if (!isChoiceQuestion(question) || question.optionNeedsReview || question.verification?.manuallyConfirmed ||
+    !hasChoiceLabelGap(question.options)) return question
+  const issue = '选项标号不连续，请核对原件，已保留现有选项。'
+  return { ...question, optionNeedsReview: true, answerNeedsReview: true,
+    verification: { ...question.verification, status: 'needs_review', issues: [...new Set([...(question.verification?.issues ?? []), issue])] },
+    warnings: [...new Set([issue, ...question.warnings])] }
 }
 
 export function hasCompleteChoiceOptions(options: QuestionOption[]): boolean {
@@ -106,6 +129,7 @@ export function repairQuestionStructure<T extends ParsedQuestion>(question: T): 
       updated = { ...updated, stem: richStem, answer: richAnswer, explanation: richExplanation }
     }
   }
+  if (updated.type === 'choice') return inspectOrderedChoice(updated)
   const blank = inspectBlankAnswer(updated)
   if (blank) {
     if (blank.stem !== updated.stem) updated = { ...updated, stem: blank.stem }

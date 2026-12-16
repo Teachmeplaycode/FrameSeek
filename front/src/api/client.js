@@ -474,7 +474,7 @@ export function exportSessionUrl(id, { format = 'md', ids = null } = {}) {
 
 /** { ok, platforms, model, public }: `public` is the web demo, where each browser sees only its own
  * sessions and platform logins are closed. */
-export const getHealth = () => linkRequest('/api/health')
+export const getHealth = () => linkRequest('/api/health', { cache: 'no-store' })
 
 // ---- Web demo: accounts and daily allowances (backend modules/accounts/members.py) ---------------
 const postJson = (path, body) => linkRequest(path, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) })

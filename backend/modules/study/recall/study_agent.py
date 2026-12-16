@@ -13,6 +13,9 @@ from typing import Awaitable, Callable, Optional
 
 import httpx
 
+from ..answer_layout import ANSWER_LAYOUT_GUIDANCE
+from ..code_statement import CODE_GUIDANCE, complete_code_statement, is_short_listing
+from ..question_types import normalize_programming
 from .ai_import import IMPORT_QUESTION_TYPE_NAMES, ModelOutputError, normalize_batch
 from .exercise_search import exercise_text_key, extract_exercises
 from .web_check import build_query
@@ -64,14 +67,14 @@ QUESTION_PROMPT = """你是出题 Agent。用户消息里的知识点是唯一�
 没有足够依据按选中题型出题时，可以少出或返回空数组。不要换用其他题型凑数。
 每题必须有 knowledgeIds，填入它考查的知识点编号（如 ["k2"]），可以跨多个知识点出综合题。
 answerSource 一律为 ai，sourceLabel 写知识点标题。题干不得泄露答案。写作题的作答语言由资料和具体任务决定，不从界面语言推断。
-只返回 JSON 对象 {"questions":[...],"hasMore":false}，字段为 type, stem, options, answer, explanation, answerSource, sourceLabel, blankAnswers, knowledgeIds, warnings。写作题有明确作答语言时填写 answerLanguage（en 或 zh）。"""
+只返回 JSON 对象 {"questions":[...],"hasMore":false}，字段为 type, stem, options, answer, explanation, answerSource, sourceLabel, blankAnswers, knowledgeIds, warnings。写作题有明确作答语言时填写 answerLanguage（en 或 zh）。""" + ANSWER_LAYOUT_GUIDANCE
 
 QUESTION_FORMATS = {
     "choice": "给 4 个选项，干扰项要合理。answer 为正确选项字母，多选按 AB 形式填写。",
     "true_false": "answer 仅为 √ 或 ×。",
     "blank": "用 ______ 表示空位，blankAnswers 为按空位排序的同义答案数组。",
     "short": "answer 给出参考要点，explanation 说明评分要点。",
-    "code": "明确要求编写或补全代码，说明编程语言（python 或 cpp）及输入输出或功能要求。answer 给出完整参考代码，explanation 说明实现要点与复杂度，可选附 programming 字段。",
+    "code": CODE_GUIDANCE,
     "calculation": "给足已知条件、数值、单位和假设，明确要求计算或求解的结果。answer 给出完整计算步骤与结果，explanation 给出关键步骤的评分要点。options 与 blankAnswers 均为空。",
     "drawing": "明确要求绘制作答图形，题干包含作图需要的全部条件，不引用未提供的图。answer 用文字描述参考图的关键节点、连线方向、坐标或标签，explanation 给出作图得分点。options 与 blankAnswers 均为空。",
     "proof": "清楚写出假设、定义和待证命题，要求证明资料支持的结论。answer 给出从假设到结论的完整论证，explanation 给出关键推理和评分要点。options 与 blankAnswers 均为空。",
@@ -357,12 +360,23 @@ def parse_generated_questions(raw: str, refs: dict[str, str], allowed: set[str],
             question = normalize_batch(json.dumps({"questions": [item], "hasMore": False}), generated=True)["questions"][0]
         except (ValueError, TypeError, KeyError, AttributeError):
             continue
+        if question["type"] == "short" and is_short_listing(question["stem"]):
+            continue
+        if question["type"] == "code":
+            programming = normalize_programming(item.get("programming"))
+            if not question["answer"] or not complete_code_statement(question["stem"], programming):
+                continue
+            if programming:
+                question["programming"] = programming
+            question.update(originKind="ai_generated", sourceTag="AI 生成", answerSource="ai")
         ids = list(dict.fromkeys(refs[ref] for ref in question.pop("knowledgeRefs", []) if ref in refs))
         if ids:
             question["knowledgeIds"] = ids
             if accept is None or accept(question):
                 accepted.append(question)
     if items and not accepted:
+        if allowed == {"code"}:
+            raise ValueError("请检查编程题知识点、完整参考答案、输入输出格式及公开样例，或给出含参数和返回要求的函数任务")
         raise ValueError(f"这组题目没有符合要求的题。type 只能是 {', '.join(sorted(allowed))}，请核对关联知识点、作答语言和范文语言")
     return accepted, len(items) - len(accepted)
 
@@ -447,7 +461,8 @@ async def generate_questions(chat: Chat, points: list[dict], per_point: int, typ
             search_failures += failures
             if sources:
                 try:
-                    sourced = await extract_exercises(chat, refs, payload, sources, batch_formats, allowed_set, min(6, count),
+                    source_formats = batch_formats.replace(CODE_GUIDANCE, "仅摘录题面完整且自足的原题，不补写样例。")
+                    sourced = await extract_exercises(chat, refs, payload, sources, source_formats, allowed_set, min(6, count),
                                                       accept=lambda question: accept(question, sourced=True))
                 except ModelOutputError:
                     search_failures += 1

@@ -99,7 +99,7 @@ def test_tutor_guided_mode_uses_non_spoiler_prompt_and_forwards_recent_history(t
     assert "绝对不要直接说出标准答案" in msgs[0]["content"]
     ctx_text = msgs[1]["content"]
     assert "\n标准答案：" not in ctx_text
-    assert "内部参考答案（严禁直接说出或剧透）：D" in ctx_text
+    assert "内部参考答案" not in ctx_text
     # system + context + ack + 10 recent turns + latest question = 14
     assert len(msgs) == 14
     assert msgs[3]["content"] == "turn-2"
@@ -202,3 +202,91 @@ def test_cloud_app_serves_html_entrypoints_without_store(tmp_path):
     assert "no-store" in c.get("/study/").headers.get("cache-control", "")
     assert "no-store" in c.get("/study/index.html").headers.get("cache-control", "")
     assert "no-store" not in c.get("/study/app.js").headers.get("cache-control", "")
+
+
+def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypatch):
+    from modules.study.recall import interactive_models
+    client, store = tutor_client
+    data = {"stem": "按下图选出正确值", "answer": "B", "options": ["A. 3", "B. 4"], "passage": "阅读材料",
+            "images": [{"label": "题图", "dataUrl": "data:image/jpeg;base64,SGVsbG8="}]}
+    route = "/api/assist/explain-figure"
+    assert client.post(route, json={**data, "images": []}).status_code == 422
+    assert client.post(route, json=data).status_code == 400
+
+    async def fake(selected, payload, timeout):
+        assert selected["model"] == "mock-vision"
+        parts = payload["messages"][1]["content"]
+        assert parts[1]["image_url"]["url"] == data["images"][0]["dataUrl"]
+        assert all(item in parts[0]["text"] for item in ("阅读材料", "B. 4", '"answer": "B"'))
+        return '{"explanation":"由图中两行各两列可知共有四格。"}'
+    monkeypatch.setattr(interactive_models, "cloud_text", fake)
+    store.save({"visionReviewer": "api", "visionReviewApiModel": "mock-vision"})
+    assert client.post(route, json=data).json()["explanation"].endswith("四格。")
+
+
+@pytest.mark.parametrize("mode,enabled,system,question,expect", [
+    ("local", True, True, "请查证 FIFO 的原理", "local"),
+    ("auto", True, True, "第一步如何推导", "local"),
+    ("verify", False, True, "请查证", "network_disabled"),
+    ("verify", True, False, "请查证", "network_disabled"),
+    ("auto", True, True, "能不能联网查证一下", "sources"),
+    ("verify", True, True, "请讲讲这个概念", "sources"),
+    ("verify", True, True, "请查一下原件，是不是缺图", "source_required"),
+])
+def test_verification_minimizes_search_data(tutor_client, monkeypatch, mode, enabled, system, question, expect):
+    from modules.agent import web, tools
+
+    client, store = tutor_client
+    store.save({"webSearch": enabled})
+    monkeypatch.setattr(tools, "web_enabled", lambda: system)
+    queries = []
+
+    async def search(query, **kw):
+        queries.append(query)
+        return [web.SearchResult("标准答案选B", "https://example.org/key", "FIFO 答案"),
+                web.SearchResult("FIFO", "https://example.org/intro", "FIFO 是队列的先入先出规则。"),
+                web.SearchResult("无关", "https://example.org/other", "无关资料")]
+    monkeypatch.setattr(web, "search", search)
+
+    async def fake(settings, role, local_generate, cloud_payload, *, cloud_timeout):
+        payload = json.dumps(cloud_payload, ensure_ascii=False)
+        assert all(word not in payload for word in ["保密参考", "解析隐私", "答案选B", "内部解析"])
+        assert ("先入先出规则" in payload) == (expect == "sources")
+        return "先按顺序观察队列。", "api", "test"
+    monkeypatch.setattr(answer_assist, "interactive_text", fake)
+    res = client.post("/api/assist/ask", json={
+        "searchMode": mode, "question": question, "stem": "FIFO 页面置换。学号123456",
+        "reference": "保密参考", "userAnswer": "作答", "context": "内部解析", "explanation": "解析隐私",
+    }).json()
+    assert res["evidence"]["status"] == expect
+    if expect == "sources":
+        assert queries == ["FIFO 页面置换 原理 官方文档"]
+        assert res["evidence"]["sources"] == [{"url": "https://example.org/intro", "title": "example.org"}]
+        assert res["skill"] == "study.verify"
+    else:
+        assert not queries
+
+
+@pytest.mark.parametrize("outcome", ["empty_result", "timeout", "unavailable", "no_public_topic"])
+def test_no_evidence_never_claims_verification(tutor_client, monkeypatch, outcome):
+    from modules.agent import web, tools
+    client, store = tutor_client
+    store.save({"webSearch": True})
+    monkeypatch.setattr(tools, "web_enabled", lambda: True)
+
+    async def search(query, **kw):
+        if outcome == "unavailable":
+            raise web.WebError("provider failed")
+        if outcome == "timeout":
+            raise TimeoutError
+        return []
+
+    async def fake(*args, **kw):
+        return "我已联网查证", "api", "mock"
+    monkeypatch.setattr(web, "search", search)
+    monkeypatch.setattr(answer_assist, "interactive_text", fake)
+    body = client.post("/api/assist/ask", json={
+        "searchMode": "verify", "question": "查证一下", "stem": "甲乙丙" if outcome == "no_public_topic" else "银行家算法",
+    }).json()
+    assert body["evidence"]["status"] == outcome
+    assert "没有取得网页证据" in body["answer"]

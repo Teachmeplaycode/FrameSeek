@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import { getActivePinia } from 'pinia'
-import { ImageIcon, Loader2, MessageCircleQuestion, RotateCcw, Send, Square, X } from 'lucide-vue-next'
+import { Loader2, MessageCircleQuestion, RotateCcw, X } from 'lucide-vue-next'
 import type { GradeStatus, ParsedQuestion, QuizQuestion } from '../types'
 import { useReviewStore } from '../stores/review'
 import { isMathQuestionType } from '../services/questions/mathResponse'
@@ -9,9 +9,14 @@ import {
   askQuestionTutor,
   countQuestionImages,
   parseTutorMarkdown,
-  type TutorMessage,
+  type TutorMessage, type SearchMode,
 } from '../services/assist/questionTutor'
+import { useSourceCheck, isSourceCheckPrompt } from '../services/assist/sourceCheck'
 import MathText from './MathText.vue'
+import QuestionFigures from './QuestionFigures.vue'
+import QuestionVisualImage from './QuestionVisualImage.vue'
+import TutorPanel from './TutorPanel.vue'
+import TutorComposer from './TutorComposer.vue'
 
 const props = withDefaults(defineProps<{
   question: QuizQuestion | ParsedQuestion
@@ -36,7 +41,16 @@ const emit = defineEmits<{
 }>()
 
 const store = getActivePinia() ? useReviewStore() : null
-const draft = ref('')
+const sourceCheck = useSourceCheck(store)
+const sourceAction = sourceCheck.action
+const searchMode = ref<SearchMode>('local')
+// A hidden-answer view must neither display nor replay a prior revealed exchange.
+const visible = computed(() => props.revealAnswer ? props.messages : props.messages.filter(m => !m.revealed))
+const drafts = ref<Record<string, string>>({})
+const draft = computed({
+  get: () => drafts.value[props.question.id] ?? '',
+  set: (value: string) => { drafts.value[props.question.id] = value },
+})
 const busy = ref(false)
 const error = ref('')
 const lastFailedPrompt = ref('')
@@ -48,11 +62,7 @@ const effectiveAssetUrls = computed(() => props.assetUrls ?? store?.assetUrls)
 const attachedImageCount = computed(() =>
   countQuestionImages(props.question, effectiveAssetUrls.value, props.userAnswer, props.revealAnswer),
 )
-const contextSummary = computed(() =>
-  attachedImageCount.value > 0 ? `已带题干 · 含 ${attachedImageCount.value} 张图` : '已带题干',
-)
 const mathInfer = computed(() => isMathQuestionType(props.question.type) || props.question.type === 'short' || props.question.type === 'choice' || props.question.type === 'blank')
-const latestModel = computed(() => [...props.messages].reverse().find((item) => item.role === 'assistant' && item.model)?.model ?? '')
 const quickPrompts = computed(() => {
   if (props.revealAnswer && (props.status === 'wrong' || props.status === 'partial')) {
     return ['为什么我选的错了？', '一步步推导过程', '总结考点和易错点']
@@ -66,7 +76,7 @@ const quickPrompts = computed(() => {
 async function scrollBottom() {
   await nextTick()
   if (listRef.value) {
-    listRef.value.scrollTop = listRef.value.scrollHeight
+    listRef.value.scrollTop = visible.value.length || busy.value ? listRef.value.scrollHeight : 0
   }
 }
 
@@ -76,25 +86,31 @@ function abortInFlight() {
   busy.value = false
 }
 
-async function submitPrompt(rawPrompt?: string) {
+async function submitPrompt(rawPrompt?: string, retry = false) {
   const prompt = (rawPrompt ?? draft.value).trim()
   if (!prompt || busy.value) return
 
-  const priorHistory = props.messages.map(({ role, content }) => ({ role, content }))
-  const userMessage: TutorMessage = { id: `u-${Date.now()}-${++seq}`, role: 'user', content: prompt }
-  const withUser = [...props.messages, userMessage]
+  const prior = retry && visible.value.at(-1)?.role === 'user' && visible.value.at(-1)?.content === prompt
+    ? visible.value.slice(0, -1) : visible.value
+  const priorHistory = prior.filter(item => item.provider !== 'local-source').map(({ role, content }) => ({ role, content }))
+  const local = isSourceCheckPrompt(prompt)
+  const revealed = props.revealAnswer
+  const userMessage: TutorMessage = { id: `u-${Date.now()}-${++seq}`, role: 'user', content: prompt, revealed, provider: local ? 'local-source' : undefined }
+  const withUser = [...prior, userMessage]
   emit('update:messages', withUser)
   if (!rawPrompt) draft.value = ''
   error.value = ''
   lastFailedPrompt.value = ''
-  await scrollBottom()
+  void scrollBottom()
 
   controller?.abort()
   const active = new AbortController()
   controller = active
   busy.value = true
   try {
-    const result = await askQuestionTutor({
+    const result = local ? await sourceCheck.handle({ question: props.question, prompt, revealAnswer: revealed, signal: active.signal }) :
+      await askQuestionTutor({
+      searchMode: searchMode.value,
       question: props.question,
       assetUrls: effectiveAssetUrls.value,
       userAnswer: props.userAnswer,
@@ -107,10 +123,10 @@ async function submitPrompt(rawPrompt?: string) {
       history: priorHistory,
       signal: active.signal,
     })
-    if (active.signal.aborted) return
+    if (active.signal.aborted || !result || (revealed && !props.revealAnswer)) return
     const reply: TutorMessage = {
       id: `a-${Date.now()}-${++seq}`,
-      role: 'assistant',
+      role: 'assistant', revealed, evidence: result.evidence,
       content: result.answer || '（暂时没有生成有效回答，请换一种问法试试）',
       model: result.model,
       provider: result.provider,
@@ -131,6 +147,7 @@ async function submitPrompt(rawPrompt?: string) {
 }
 
 function clearThread() {
+  sourceCheck.reset()
   abortInFlight()
   error.value = ''
   lastFailedPrompt.value = ''
@@ -139,24 +156,13 @@ function clearThread() {
 
 function retryLast() {
   if (!lastFailedPrompt.value || busy.value) return
-  const target = lastFailedPrompt.value
-  const trimmed = props.messages.length && props.messages[props.messages.length - 1]?.role === 'user' && props.messages[props.messages.length - 1]?.content === target
-    ? props.messages.slice(0, -1)
-    : props.messages
-  emit('update:messages', trimmed)
-  void submitPrompt(target)
+  void submitPrompt(lastFailedPrompt.value, true)
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.key === 'Enter' && !event.shiftKey && !event.isComposing) {
-    event.preventDefault()
-    void submitPrompt()
-  }
-}
-
-watch(() => props.question.id, () => {
+watch(() => [props.question.id, props.revealAnswer] as const, ([id, reveal], [lastId, wasRevealed]) => {
+  if (id === lastId && (!wasRevealed || reveal)) return
+  sourceCheck.reset()
   abortInFlight()
-  draft.value = ''
   error.value = ''
   lastFailedPrompt.value = ''
   if (props.open) void scrollBottom()
@@ -166,16 +172,11 @@ watch(() => props.open, (isOpen) => {
   if (isOpen) void scrollBottom()
 })
 
-onBeforeUnmount(() => abortInFlight())
+onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
 </script>
 
 <template>
-  <aside
-    v-if="open"
-    class="question-tutor"
-    :class="`question-tutor--${variant}`"
-    aria-label="AI 答疑"
-  >
+  <TutorPanel v-if="open" :variant="variant" @close="emit('update:open', false)">
     <header class="question-tutor__head">
       <div class="question-tutor__title">
         <MessageCircleQuestion :size="16" />
@@ -184,18 +185,18 @@ onBeforeUnmount(() => abortInFlight())
       </div>
       <div class="question-tutor__head-actions">
         <button
-          v-if="messages.length"
+          v-if="visible.length"
           type="button"
           class="btn-ghost btn-sm"
-          title="清空当前对话"
+          title="清空当前对话" aria-label="清空当前对话"
           @click="clearThread"
         >
-          <RotateCcw :size="13" /> 清空
+          <RotateCcw :size="14" />
         </button>
         <button
           type="button"
           class="btn-ghost btn-sm"
-          aria-label="收起答疑"
+          aria-label="收起答疑" title="收起答疑"
           @click="emit('update:open', false)"
         >
           <X :size="14" />
@@ -203,160 +204,94 @@ onBeforeUnmount(() => abortInFlight())
       </div>
     </header>
 
-    <div class="question-tutor__context-row">
-      <span class="question-tutor__ctx-badge" :class="{ 'has-images': attachedImageCount > 0 }">
-        <ImageIcon v-if="attachedImageCount > 0" :size="12" />
-        {{ contextSummary }}
-      </span>
-      <span v-if="latestModel" class="muted small">{{ latestModel }}</span>
-    </div>
-
-    <p v-if="showStemPreview" class="question-tutor__stem-preview" :title="question.stem">
-      {{ question.stem }}
-    </p>
-
-    <div class="question-tutor__chips" role="group" aria-label="快捷提问">
-      <button
-        v-for="item in quickPrompts"
-        :key="item"
-        type="button"
-        class="mini-command"
-        :disabled="busy"
-        @click="submitPrompt(item)"
-      >
-        {{ item }}
-      </button>
-    </div>
-
-    <div v-if="messages.length || busy" ref="listRef" class="question-tutor__messages" aria-live="polite">
-      <div
-        v-for="msg in messages"
-        :key="msg.id"
-        class="question-tutor__msg"
-        :class="`question-tutor__msg--${msg.role}`"
-      >
-        <span class="question-tutor__role">{{ msg.role === 'user' ? '你' : 'AI 老师' }}</span>
-        <div class="question-tutor__bubble">
-          <p v-if="msg.role === 'user'">{{ msg.content }}</p>
-          <div v-else class="question-tutor__answer">
-            <template v-for="(block, bIdx) in parseTutorMarkdown(msg.content)" :key="bIdx">
-              <h4 v-if="block.kind === 'heading'" class="tutor-md-heading" :data-level="block.level">
-                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
-                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
-                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
-                  <MathText v-else :text="seg.text" :infer="mathInfer" />
+    <TutorComposer :key="question.id" v-model="draft" v-model:search="searchMode"
+      :busy="busy" :image-count="attachedImageCount" :preview="showStemPreview && !visible.length"
+      :prompts="quickPrompts" :source-action="sourceAction" @ask="submitPrompt" @stop="abortInFlight">
+      <template #stem>
+        <div class="question-tutor__stem">
+          <p v-if="question.passage">{{ question.passage }}</p>
+          <MathText :text="question.stem" :infer="mathInfer" />
+          <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="effectiveAssetUrls" />
+          <QuestionVisualImage v-if="question.visual && effectiveAssetUrls?.[question.visual.assetId]"
+            :visual="question.visual" :asset-url="effectiveAssetUrls[question.visual.assetId]" />
+          <p v-for="option in question.options" :key="option.label">{{ option.label }}. <MathText :text="option.text" :infer="false" /></p>
+        </div>
+      </template>
+      <div ref="listRef" class="question-tutor__messages">
+        <div v-if="visible.length || busy" class="question-tutor__thread" aria-live="polite">
+          <div
+            v-for="msg in visible"
+            :key="msg.id"
+            class="question-tutor__msg"
+            :class="`question-tutor__msg--${msg.role}`"
+          >
+            <span class="question-tutor__role">
+              {{ msg.role === 'user' ? '你' : msg.provider === 'local-source' ? '原文核查 · 本机' : 'AI 老师' }}
+              <template v-if="msg.role === 'assistant' && msg.model"> · {{ msg.model }}</template>
+            </span>
+            <div class="question-tutor__bubble">
+              <p v-if="msg.role === 'user'">{{ msg.content }}</p>
+              <div v-else class="question-tutor__answer">
+                <template v-for="(block, bIdx) in parseTutorMarkdown(msg.content)" :key="bIdx">
+                  <h4 v-if="block.kind === 'heading'" class="tutor-md-heading" :data-level="block.level">
+                    <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
+                      <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                      <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                      <MathText v-else :text="seg.text" :infer="mathInfer" />
+                    </template>
+                  </h4>
+                  <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'" class="tutor-md-list">
+                    <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx">
+                      <template v-for="(seg, sIdx) in itemRuns" :key="sIdx">
+                        <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                        <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                        <MathText v-else :text="seg.text" :infer="mathInfer" />
+                      </template>
+                    </li>
+                  </component>
+                  <p v-else-if="block.kind === 'paragraph'" class="tutor-md-para">
+                    <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
+                      <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
+                      <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
+                      <MathText v-else :text="seg.text" :infer="mathInfer" />
+                    </template>
+                  </p>
+                  <MathText v-else :text="block.raw" :infer="mathInfer" />
                 </template>
-              </h4>
-              <component :is="block.ordered ? 'ol' : 'ul'" v-else-if="block.kind === 'list'" class="tutor-md-list">
-                <li v-for="(itemRuns, iIdx) in block.items" :key="iIdx">
-                  <template v-for="(seg, sIdx) in itemRuns" :key="sIdx">
-                    <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
-                    <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
-                    <MathText v-else :text="seg.text" :infer="mathInfer" />
-                  </template>
-                </li>
-              </component>
-              <p v-else-if="block.kind === 'paragraph'" class="tutor-md-para">
-                <template v-for="(seg, sIdx) in block.runs" :key="sIdx">
-                  <strong v-if="seg.kind === 'bold'">{{ seg.text }}</strong>
-                  <code v-else-if="seg.kind === 'code'" class="tutor-md-code">{{ seg.text }}</code>
-                  <MathText v-else :text="seg.text" :infer="mathInfer" />
-                </template>
-              </p>
-              <MathText v-else :text="block.raw" :infer="mathInfer" />
-            </template>
+                <div v-if="msg.evidence && msg.evidence.status !== 'local'" class="tutor-sources">
+                  <small>{{ msg.evidence.message }}</small>
+                  <a v-for="(source, index) in msg.evidence.sources" :key="source.url" :href="source.url"
+                    target="_blank" rel="noopener noreferrer">[{{ index + 1 }}] {{ source.title }}</a>
+                </div>
+              </div>
+            </div>
+          </div>
+
+          <div v-if="busy" class="question-tutor__msg question-tutor__msg--assistant">
+            <span class="question-tutor__role">AI 老师</span>
+            <div class="question-tutor__bubble question-tutor__loading">
+              <Loader2 :size="14" class="spin" />
+              <span>{{ attachedImageCount > 0 ? '正在识图并结合题干推导…' : '正在结合题干推导思考…' }}</span>
+            </div>
           </div>
         </div>
-      </div>
 
-      <div v-if="busy" class="question-tutor__msg question-tutor__msg--assistant">
-        <span class="question-tutor__role">AI 老师</span>
-        <div class="question-tutor__bubble question-tutor__loading">
-          <Loader2 :size="14" class="spin" />
-          <span>{{ attachedImageCount > 0 ? '正在识图并结合题干推导…' : '正在结合题干推导思考…' }}</span>
-          <button type="button" class="mini-command" @click="abortInFlight"><Square :size="11" /> 停止</button>
+        <div v-else class="question-tutor__empty muted small">
+          <p>{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
         </div>
+
+        <p v-if="error" class="question-tutor__error error-line" role="alert">
+          <span>{{ error }}</span>
+          <button v-if="lastFailedPrompt" type="button" class="btn-ghost btn-sm" @click="retryLast">重试</button>
+        </p>
       </div>
-    </div>
-
-    <div v-else class="question-tutor__empty muted small">
-      <p>左侧看题与解析，右侧随时追问。{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
-    </div>
-
-    <p v-if="error" class="question-tutor__error error-line" role="alert">
-      <span>{{ error }}</span>
-      <button v-if="lastFailedPrompt" type="button" class="btn-ghost btn-sm" @click="retryLast">重试</button>
-    </p>
-
-    <form class="question-tutor__composer" @submit.prevent="submitPrompt()">
-      <textarea
-        v-model="draft"
-        rows="2"
-        :disabled="busy"
-        aria-label="向 AI 提问"
-        placeholder="输入卡住的地方，如「表里第2行怎么算？」（Enter 发送）"
-        @keydown="onKeydown"
-      />
-      <button type="submit" class="btn-dark btn-sm" :disabled="busy || !draft.trim()">
-        <Send :size="13" /> 发送
-      </button>
-    </form>
-  </aside>
+    </TutorComposer>
+  </TutorPanel>
 </template>
 
 <style scoped>
-.question-tutor {
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  gap: 0.6rem;
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  padding: 0.9rem 1rem;
-}
-
-.question-tutor--sidebar {
-  position: sticky;
-  top: calc(var(--header-height, 64px) + 64px);
-  height: calc(100dvh - var(--header-height, 64px) - 166px);
-  min-height: 300px;
-  border: 1px solid var(--line);
-  border-radius: 18px;
-  box-shadow: var(--shadow);
-  overflow: hidden;
-}
-
-.question-tutor--drawer {
-  position: fixed;
-  top: var(--header-height, 64px);
-  right: 0;
-  bottom: 0;
-  width: min(410px, 92vw);
-  height: calc(100dvh - var(--header-height, 64px));
-  z-index: 45;
-  border-left: 1px solid var(--line);
-  box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
-}
-
-@media (max-width: 1020px) {
-  .question-tutor--sidebar {
-    position: fixed;
-    top: var(--header-height, 64px);
-    right: 0;
-    bottom: 0;
-    width: min(400px, 92vw);
-    height: calc(100dvh - var(--header-height, 64px));
-    min-height: 0;
-    border-radius: 0;
-    border-top: 0;
-    border-right: 0;
-    border-bottom: 0;
-    border-left: 1px solid var(--line);
-    z-index: 45;
-    box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
-  }
-}
-
+.tutor-sources { display: grid; gap: .25rem; border-top: 1px solid var(--line); padding-top: .45rem; }
+.tutor-sources a { color: var(--blue-deep); font-size: .8rem; overflow-wrap: anywhere; }
 .question-tutor__head {
   flex: none;
   display: flex;
@@ -389,66 +324,36 @@ onBeforeUnmount(() => abortInFlight())
   align-items: center;
   gap: 0.2rem;
 }
-
-.question-tutor__context-row {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-  flex-wrap: wrap;
+.question-tutor__head-actions button {
+  width: var(--quiz-tool-size);
+  min-width: var(--quiz-tool-size);
+  height: var(--quiz-tool-size);
+  border-radius: 8px;
+  padding-inline: 0;
+  justify-content: center;
 }
 
-.question-tutor__ctx-badge {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.3rem;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--soft);
-  border: 1px solid var(--line);
-  color: var(--muted);
-  font-size: 11.5px;
+.question-tutor__stem {
+  padding: .2rem .5rem;
+  font-size: .9rem;
+  line-height: 1.55;
 }
-
-.question-tutor__ctx-badge.has-images {
-  background: var(--blue-wash, #eceefe);
-  border-color: var(--blue-soft, #c9cdf8);
-  color: var(--blue-deep, #141db0);
-  font-weight: 500;
-}
-
-.question-tutor__stem-preview {
-  flex: none;
-  margin: 0;
-  padding: 0.45rem 0.65rem;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 12.5px;
-  line-height: 1.45;
-  display: -webkit-box;
-  -webkit-line-clamp: 2;
-  -webkit-box-orient: vertical;
-  overflow: hidden;
-}
-
-.question-tutor__chips {
-  flex: none;
-  display: flex;
-  flex-wrap: wrap;
-  gap: 0.35rem;
-}
+.question-tutor__stem p { margin: .35rem 0; white-space: pre-wrap; }
 
 .question-tutor__messages {
-  flex: 1;
+  grid-area: 1 / 1;
+  min-width: 0;
   min-height: 0;
-  overflow-y: auto;
+  overflow: auto;
+  overscroll-behavior: contain;
+  overflow-wrap: anywhere;
+  padding: 0 .15rem .25rem 0;
+}
+
+.question-tutor__messages, .question-tutor__thread {
   display: flex;
   flex-direction: column;
   gap: 0.65rem;
-  padding: 0.25rem 0.15rem 0.25rem 0;
 }
 
 .question-tutor__msg {
@@ -545,8 +450,7 @@ onBeforeUnmount(() => abortInFlight())
 }
 
 .question-tutor__empty {
-  flex: 1;
-  min-height: 0;
+  flex: 1 0 auto;
   display: flex;
   align-items: center;
   justify-content: center;
@@ -566,39 +470,6 @@ onBeforeUnmount(() => abortInFlight())
   align-items: center;
   gap: 0.5rem;
   flex-wrap: wrap;
-}
-
-.question-tutor__composer {
-  flex: none;
-  display: flex;
-  align-items: flex-end;
-  gap: 0.45rem;
-  padding-top: 0.5rem;
-  border-top: 1px solid var(--line);
-}
-
-.question-tutor__composer textarea {
-  flex: 1;
-  min-width: 0;
-  min-height: 50px;
-  max-height: 112px;
-  padding: 0.48rem 0.68rem;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  font: inherit;
-  font-size: 0.87rem;
-  line-height: 1.45;
-  resize: vertical;
-  outline: none;
-  box-shadow: none;
-  appearance: none;
-}
-
-.question-tutor__composer textarea:focus {
-  border-color: var(--ink);
-  box-shadow: 0 0 0 1px var(--ink);
 }
 
 .spin {

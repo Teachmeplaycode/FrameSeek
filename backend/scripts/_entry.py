@@ -19,6 +19,7 @@ COMMANDS = {
     "step_eval": ("evaluation", "教程步骤卡"),
     "context_terms_eval": ("evaluation", "教程术语与纠错"),
     "eval_recognition": ("evaluation", "离线转写与画面文字评分"),
+    "benchmark_recognition": ("evaluation", "本地 CPU 识别基线"),
     "eval_study_verification": ("evaluation", "离线试题核验基准"),
     "vg_gui_bench": ("evaluation", "VG-GUI-Bench 下一步操作"),
     "bench": ("motionbench", "视频动作基准与报告"),
@@ -33,7 +34,7 @@ COMMANDS = {
 
 # Freeze the compatibility surface. New commands only need a grouped implementation.
 _LEGACY = """
-    ablate bench blender_catalog calibrate check_links
+    ablate bench benchmark_recognition blender_catalog calibrate check_links
     context_terms_eval eval eval_recognition eval_study_verification experience
     factcheck_draft factcheck_eval intent_eval log_stats step_eval vg_gui_bench
 """.split()
@@ -93,7 +94,7 @@ def main() -> None:
         description="从仓库根目录可使用 python backend/scripts <command> [options]",
         epilog="\n".join(lines), formatter_class=argparse.RawDescriptionHelpFormatter,
     )
-    parser.add_argument("--install-legacy", action="store_true", help="在本地恢复 16 个旧版脚本入口")
+    parser.add_argument("--install-legacy", action="store_true", help="在本地恢复 17 个旧版脚本入口")
     if not sys.argv[1:] or sys.argv[1] in ("-h", "--help"):
         parser.print_help()
         return
