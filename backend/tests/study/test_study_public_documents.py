@@ -1,4 +1,4 @@
-"""Synthetic files only. The public service never starts a model or stores originals."""
+"""Synthetic files only. Public imports must never store originals."""
 import asyncio
 import base64
 import io
@@ -201,6 +201,27 @@ def test_image_pdf_and_response_budgets_are_enforced(monkeypatch):
         patch.setattr(docs, "MAX_RESPONSE_BYTES", 500)
         with pytest.raises(docs._TooLarge):
             docs._render(_image(), ".png")
+
+
+def test_linux_scan_worker_limits_native_allocations_without_inheriting_host_settings(monkeypatch):
+    seen = {}
+
+    async def capture(*args, **kwargs):
+        seen[args[-1]] = kwargs["env"]
+        raise OSError
+
+    monkeypatch.setattr(docs.sys, "platform", "linux")
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", capture)
+    monkeypatch.setenv("MALLOC_ARENA_MAX", "128")
+    monkeypatch.setenv("APP_SETTING", "private")
+    for kind in (".pdf", "scan"):
+        with pytest.raises(HTTPException) as error:
+            asyncio.run(docs._run_worker(b"", kind))
+        assert error.value.status_code == 503
+        assert "APP_SETTING" not in seen[kind]
+    assert "MALLOC_ARENA_MAX" not in seen[".pdf"]
+    assert seen["scan"]["MALLOC_ARENA_MAX"] == "2"
+    assert seen["scan"]["OPENCV_FOR_THREADS_NUM"] == "1"
 
 
 def test_timeout_terminates_the_worker_and_releases_the_slot(service, monkeypatch):

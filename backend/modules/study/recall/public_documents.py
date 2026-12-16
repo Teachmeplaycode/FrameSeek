@@ -114,12 +114,18 @@ async def _convert(file: UploadFile, extension: str, charge: Callable[[], None] 
 
 async def _run_worker(content: bytes, extension: str) -> dict:
     # No user path, application configuration or credentials in the worker's inputs.
+    env = {"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1"}
+    if sys.platform == "win32":
+        env["SystemRoot"] = os.environ["SYSTEMROOT"]
+    elif sys.platform == "linux" and extension == "scan":
+        # OpenCV's per-core threads and glibc arenas can exhaust the 2 GiB
+        # address-space limit even when the OCR model uses little resident RAM.
+        env.update(MALLOC_ARENA_MAX="2", OPENCV_FOR_THREADS_NUM="1")
     try:
         process = await asyncio.create_subprocess_exec(
             sys.executable, "-B", "-s", "-m", "modules.study.recall.public_documents", extension,
             cwd=Path(__file__).resolve().parents[3],
-            env={"OPENBLAS_NUM_THREADS": "1", "OMP_NUM_THREADS": "1",
-                 **({"SystemRoot": os.environ["SYSTEMROOT"]} if sys.platform == "win32" else {})},
+            env=env,
             stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.DEVNULL,
             **no_window_kwargs(),
         )
