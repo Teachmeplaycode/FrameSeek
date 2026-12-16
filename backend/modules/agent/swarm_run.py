@@ -43,6 +43,7 @@ from .active_run import (
 from .active_tools import ACTIVE_VIDEO_DEFINITIONS, ActiveVideoTools, _shot_cuts_in_window, _window_text_slice
 from .model_steps import stream_with_model_steps
 from .state import (
+    CLOCK_STAMP,
     EvidenceRecord,
     MemoryNode,
     VideoAgentState,
@@ -68,12 +69,12 @@ CALIBRATION_TOOL = "run_perception_calibration"
 SLIM_DROP_PARAMS = frozenset({"observation", "target_uncertainty"})
 
 ANCHOR_TAG_RE = re.compile(
-    r"\[(?:全局线索|ANCHOR)\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?)\]\s*(.+)",
+    rf"\[(?:全局线索|ANCHOR)\s+({CLOCK_STAMP})\]\s*(.+)",
     re.IGNORECASE,
 )
 CONFLICT_TAG_RE = re.compile(
-    r"\[(?:边界复核|CONFLICT)\s+(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?)"
-    r"(?:\s*[-–—~～至到]\s*(\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?))?\]\s*(.+)",
+    rf"\[(?:边界复核|CONFLICT)\s+({CLOCK_STAMP})"
+    rf"(?:\s*[-–—~～至到]\s*({CLOCK_STAMP}))?\]\s*(.+)",
     re.IGNORECASE,
 )
 
@@ -198,7 +199,8 @@ def build_worker_tool_defs(*, include_calibration: bool = False) -> list[dict]:
     return slimmed
 
 
-def plan_shards(job: FrameJob, duration: float, *, max_shards: int | None = None) -> list[ShardSpec]:
+def plan_shards(job: FrameJob, duration: float, *, max_shards: int | None = None,
+                chapters: list[tuple] | None = None) -> list[ShardSpec]:
     """Slice `duration` along chapter or shot-cut boundaries with overlap padding."""
     from modules.chapters import load as load_chapters
 
@@ -216,8 +218,10 @@ def plan_shards(job: FrameJob, duration: float, *, max_shards: int | None = None
         return []
 
     core_spans: list[tuple[float, float, str]] = []
-    ch_rec = load_chapters(job.root) or {}
+    ch_rec = (load_chapters(job.root) or {}) if chapters is None else {}
     raw_chapters = ch_rec.get("chapters") if ch_rec.get("status") == "done" else None
+    if chapters is not None:
+        raw_chapters = [dict(start=a, end=b, title=title) for a, b, title, _ in chapters]
     if raw_chapters and len(raw_chapters) >= 2:
         valid = [
             (max(0.0, float(c.get("start", 0.0))), min(duration, float(c.get("end", duration))), str(c.get("title", "")).strip())
@@ -442,7 +446,7 @@ class SwarmBoard:
             self.shard_choices[shard.index] = choice
 
         body_text = self.ingest_signals(shard, digest_text)
-        cleaned_digest = sanitize_objective_text(body_text, limit=320)
+        cleaned_digest = sanitize_objective_text(body_text, limit=320, preserve_lines=True)
         if cleaned_digest:
             self.shard_notes[shard.index] = cleaned_digest
 

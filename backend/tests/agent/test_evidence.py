@@ -36,6 +36,14 @@ def test_every_kind_of_citation_is_read():
     assert evidence.parse("没有引用的回答") == [] and evidence.parse("比分 [3:2]") == []  # a score, not a time
 
 
+def test_long_clock_citations_do_not_lose_the_hundreds_of_minutes():
+    items = evidence.parse("[画面 395:25] [原声 460:00.5–520:00] [527:08] [画面文字 08:47:08]")
+    assert [(i["kind"], i["start"], i["end"]) for i in items] == [
+        ("frame", 23725, 23725), ("speech", 27600.5, 31200),
+        ("moment", 31628, 31628), ("screentext", 31628, 31628),
+    ]
+
+
 def test_citations_are_checked_against_the_video_and_the_run(tmp_path):
     j = job(tmp_path)
     looked = []

@@ -60,20 +60,28 @@ def fine_clock(seconds: float) -> str:
     return f"{int(t // 60):02d}:{t % 60:05.2f}"
 
 
-def sanitize_objective_text(text: str, limit: int = MAX_OBSERVATION_CHARS) -> str:
+def sanitize_objective_text(text: str, limit: int = MAX_OBSERVATION_CHARS, *, preserve_lines: bool = False) -> str:
     """Keep factual observations while removing explicit option-letter anchoring."""
     cleaned = (text or "").strip()
     for pat in ANCHOR_PATTERNS:
         cleaned = pat.sub("", cleaned)
-    cleaned = re.sub(r"\s+", " ", cleaned).strip(" ，,；;。-")
+    if preserve_lines:
+        # Stripping a verdict may leave an empty list item. Keep actual paragraph breaks.
+        lines = (" ".join(line.split()) for line in cleaned.splitlines())
+        cleaned = "\n".join(line for line in lines if line not in {"-", "*", "•"}).strip()
+    else:
+        cleaned = re.sub(r"\s+", " ", cleaned).strip(" ，,；;。-")
     if len(cleaned) > limit:
         cleaned = cleaned[:limit].rstrip() + "…"
     return cleaned
 
 
+# clock() counts total minutes. A search must never read 395:25 as 95:25.
+CLOCK_BASE = r"(?<!\d)\d{1,4}:\d{2}(?::\d{2})?"
+CLOCK_STAMP = CLOCK_BASE + r"(?:\.\d+)?"
 OBSERVATION_TS_NOISE_RE = re.compile(
     r"\[?(?:画面文字|画面|原声|顺序观看发现|边看边想|边看边记)?\s*"
-    r"\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?(?:\s*[-–—~～至到]\s*\d{1,2}:\d{2}(?::\d{2})?(?:\.\d+)?)?\]?",
+    rf"{CLOCK_STAMP}(?:\s*[-–—~～至到]\s*{CLOCK_STAMP})?\]?",
 )
 OBSERVATION_META_NOISE_RE = re.compile(r"(?:顺序观看发现|边看边想|边看边记|当前印象|待确认盲点)")
 OBSERVATION_PUNCT_RE = re.compile(r"[\s,，。：:；;！!？?\-–—~～“”\"'‘’（）()\[\]【】·>]+")

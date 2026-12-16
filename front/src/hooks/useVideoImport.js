@@ -477,9 +477,10 @@ export default function useVideoImport({
     if (!rootId || signal.aborted) return
     if (viewSignal.aborted && !agentSessions.snapshot(rootId, []).length) {
       const ready = [rootItem, ...others.filter(Boolean)]
-      const overview = autoWatch ? videoImportOverview(ready) : null
+      const currentSwitches = loadSwitches()
+      const overview = autoWatch ? videoImportOverview(ready, currentSwitches) : null
       const initial = task && (rootItem.kind === 'images' || !clipIntent(task)) ? {
-        question: task, options: { ...loadSwitches(), sourceIds: ready.map((item) => item.id) },
+        question: task, options: { ...currentSwitches, sourceIds: ready.map((item) => item.id) },
       } : overview
       if (initial && submitAgentQuestion({
         agentSessions, conversationKey: rootId, videoId: rootItem.id,
