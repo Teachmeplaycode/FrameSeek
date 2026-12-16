@@ -197,6 +197,58 @@ def test_inline_key_not_visible_and_false_prefix_not_cut():
     assert len(b["visual"]["lineIds"]) == 2 and b["answer"] == "Two"
 
 
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_leading_illustrations_belong_to_the_first_prompt_in_each_column(rotation):
+    from modules.study.recall.visual_document import read_visual_document
+
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        for x, n, color in [(25, 1, "red"), (335, 2, "green")]:
+            page.insert_image((x, 65, x + 110, 145), stream=png(color))
+            page.insert_text((x + 116, 115), "25 cm")
+            page.insert_text((x, 200), f"{n}. Find the area of the rectangle above.")
+            page.insert_text((x, 240), "Answer: 100")
+            page.insert_text((x, 270), "Explanation: Multiply the sides.")
+            page.insert_image((x, 300, x + 110, 380), stream=png("blue"))
+            page.insert_text((x, 410), f"{n+2}. What is two plus two?")
+            page.insert_text((x, 450), "Answer: 4")
+        page.set_rotation(rotation)
+        data = pdf.tobytes()
+    page, = json.loads(docs._render(data, ".pdf"))["ocr"]["pages"]
+    doc = read_visual_document(data)
+    colors = {a["id"]: pixel(a) for a in doc.assets}
+    assert len(page["candidates"]) == len(doc.candidates) == 4
+    for rows in (page["candidates"], doc.candidates):
+        assert [q["answer"] for q in rows] == ["100", "100", "4", "4"]
+        assert [q["raw"][0] for q in rows] == list("1234")
+    for q, local in zip(page["candidates"], doc.candidates, strict=True):
+        if q["answer"] == "4":
+            assert not q["hasPromptFigure"] and not local.get("figureAssetIds")
+            continue
+        assert q["hasPromptFigure"] and q["reviewState"] == "needs_review"
+        figure = q["visual"]["figureBox"]
+        assert figure["height" if rotation % 180 else "width"] > 130 / 600
+        assert colors[local["figureAssetIds"][0]] == ((255, 0, 0) if q["raw"][0] == "1" else (0, 128, 0))
+        assert colors[local["explanationFigureAssetIds"][0]] == (0, 0, 255)
+    assert sorted(colors.values()) == [(0, 0, 255), (0, 0, 255), (0, 128, 0), (255, 0, 0)]
+
+
+def test_previous_page_solution_is_not_a_leading_illustration():
+    from modules.study.recall.visual_document import read_visual_document
+
+    with fitz.open() as pdf:
+        p = pdf.new_page(width=600, height=800)
+        p.insert_text((25, 62), "Explanation: from previous exercise")
+        p.insert_image((25, 75, 135, 155), stream=png("blue"))
+        p.insert_text((25, 182), "1. What color is the sky?")
+        p.insert_text((25, 207), "Answer: Blue")
+        data = pdf.tobytes()
+    doc = read_visual_document(data)
+    assert not doc.assets and doc.missing == 1
+    q, = doc.candidates
+    assert not q["hasPromptFigure"] and q["visual"]["box"]["y"] > 155/800
+
+
 @pytest.mark.parametrize("literal", [
     'print("Answer: A")',
     "printf('答案：B');",

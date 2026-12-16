@@ -56,6 +56,23 @@ def _prose(line: Line) -> bool:
             and not re.match(r"^[A-H][.．、)）]", line.text, re.I))
 
 
+def _paired_questions(left: list[Line], right: list[Line]) -> list[Line] | None:
+    """Keep the body of each question with its anchor in a row-numbered spread."""
+    def blocks(side):
+        starts = [i for i, line in enumerate(side) if _NUMBER.match(line.text)]
+        return [side[i:j] for i, j in zip(starts, starts[1:] + [len(side)])]
+
+    a, b = blocks(left), blocks(right)
+    if not a or len(a) != len(b) or any(not _same_level(x[0], y[0]) for x, y in zip(a, b)):
+        return None
+    pairs = [group for pair in zip(a, b) for group in pair]
+    numbers = [int(_NUMBER.match(group[0].text)[1]) for group in pairs]
+    if numbers != sorted(set(numbers)) or not any(len(group) > 1 for group in pairs):
+        return None  # Plain rows of numbered choices are already in order.
+    leading = left[:left.index(a[0][0])] + right[:right.index(b[0][0])]
+    return [*leading, *(row for group in pairs for row in group)]
+
+
 def _column_band(band: list[Line], cut: float, width: float) -> tuple[list[Line] | None, bool]:
     left = [row for row in band if row.box[2] <= cut]
     right = [row for row in band if row.box[0] >= cut]
@@ -71,7 +88,7 @@ def _column_band(band: list[Line], cut: float, width: float) -> tuple[list[Line]
         # A row-major sequence (1 2, 3 4) must not become 1 3 2 4.
         numbers = nums[0] + nums[1]
         if numbers != sorted(set(numbers)):
-            return None, len(numbers) != len(set(numbers))
+            return _paired_questions(left, right), len(numbers) != len(set(numbers))
     elif not all(sum(map(_prose, side)) >= 3 for side in (left, right)):
         return None, False  # Short labels, horizontal options, numeric data.
     return left + right, False

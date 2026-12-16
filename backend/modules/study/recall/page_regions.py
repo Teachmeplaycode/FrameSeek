@@ -254,6 +254,23 @@ def _diagram_labels(drawings, lines, left, right, top, bottom):
     return labels
 
 
+def _leading_diagram(layout, anchor, anchors, left, right, stem):
+    """An illustration above the first numbered prompt can belong to that column."""
+    if any(a.y < anchor.y and abs(a.x - anchor.x) < .24 for a in anchors):
+        return [], set()
+    leading = [b for b in layout.graphics if left <= b.x and b.x + b.width <= right
+               and b.y + b.height <= anchor.y]
+    if not leading:
+        return [], set()
+    prefix = [row for row in layout.lines if row.box.y < anchor.y
+              and row.box.x < right and row.box.x + row.box.width > left]
+    if any(key_marker(row.text) for row in prefix):
+        return [], set()  # A previous solution can continue at the top of a page.
+    if not any(word in stem.casefold() for word in ("above", "上图", "上方", "如图", "图示")):
+        leading = [b for b in leading if anchor.y - b.y - b.height < .12]
+    return leading, _diagram_labels(leading, prefix, left, right, 0., anchor.y)
+
+
 def _regions(page, layout, png, export_prompts):
     from PIL import Image
 
@@ -283,6 +300,11 @@ def _regions(page, layout, png, export_prompts):
         above = [b for b in drawings if b.y + b.height <= end]
         below = [b for b in drawings if b.y >= solution]
         labels = _diagram_labels(above, prompt[1:], left, right, anchor.y, end)
+        if prompt and layout.engine == "pdf_text":
+            leading, caption = _leading_diagram(layout, anchor, anchors, left, right, candidate["stem"])
+            drawings.extend(leading)
+            above.extend(leading)
+            labels.update(caption)
         above.extend(labels)
         below.extend(_diagram_labels(below, block, left, right, solution, bottom))
         # A searchable text overlay removes the need for OCR, not the diagram
