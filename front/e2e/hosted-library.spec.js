@@ -162,6 +162,52 @@ test('a selected reading passage becomes only that excerpt, with its scope shown
   await expect.poll(() => material).toEqual(['雏鸟'])
 })
 
+test('a formatted selection cannot borrow the source of a different paragraph or a repeated phrase', async ({ page }) => {
+  const { button, source, versions } = await webNotes(page)
+  const text = '## 第一天\n\n**雏鸟**张嘴。\n\n## 第二天\n\n雏鸟张嘴。\n\n**再次**观察，再次观察。'
+  await button('源码').click()
+  await source.fill(text)
+  await button('保存文件').click()
+  await expect.poll(() => versions.at(-1).text).toBe(text)
+  await expect(button('出题')).toBeEnabled()
+  await button('分栏').click()
+  const article = page.getByRole('article')
+  for (const phrase of ['雏鸟', '再次']) {
+    await article.locator('strong').filter({ hasText: phrase }).evaluate(strong => {
+      window.getSelection().setBaseAndExtent(strong.firstChild, 0, strong.nextSibling, 2)
+    })
+    await button('出题').click()
+    await expect(page.getByRole('alert')).toContainText('请在源码中选取', { timeout: 3000 })
+    await expect(page.locator('.study-chat__attachment')).toHaveCount(0)
+    await page.getByRole('alert').getByRole('button', { name: '关闭' }).click()
+  }
+  await article.getByText('雏鸟张嘴。', { exact: true }).last().evaluate(el => {
+    window.getSelection().setBaseAndExtent(el.firstChild, 4, el.firstChild, 0)
+  })
+  await button('出题').click()
+  await expect(page.locator('.study-chat__attachment')).toContainText('选区 · 4 字')
+})
+
+test('a longer inline edit followed by save keeps the next paragraph selectable', async ({ page }) => {
+  const { button, source, versions } = await webNotes(page)
+  await button('即时编辑').click()
+  const article = page.getByRole('article')
+  await article.getByText('第一天', { exact: true }).click()
+  await source.fill('## 第一天的观察记录\n\n新增内容')
+  await source.press('Control+s')
+  await expect.poll(() => versions.at(-1).text).toContain('新增内容')
+  await expect(button('保存文件')).toBeDisabled()
+  await expect(button('出题')).toBeEnabled()
+  await expect(source).toHaveCount(0)
+  await expect(article).toContainText('新增内容')
+  await article.getByText('雏鸟张嘴。').evaluate(el => {
+    window.getSelection().setBaseAndExtent(el.firstChild, 0, el.firstChild, 2)
+  })
+  expect(await page.evaluate(() => window.getSelection().toString())).toBe('雏鸟')
+  await button('出题').click()
+  await expect(page.locator('.study-chat__attachment')).toContainText('选区 · 2 字')
+})
+
 test('a stale menu cannot delete a replacement at the same path', async ({ page }) => {
   const { button, versions } = await webNotes(page)
   await button('鸟巢.md 的操作').click()
