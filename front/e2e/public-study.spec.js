@@ -30,7 +30,7 @@ async function publicSite(page, { url = '/', legacy = false, signedIn = false } 
   } }))
   await page.goto(url)
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  const practice = rail.getByRole('button', { name: '题库练习' })
+  const practice = rail.getByRole('button', { name: '学习练习' })
   const embed = page.frameLocator(frameSelector)
   const notice = page.locator('.study-workspace__notice')
   return { mock, identity, rail, practice, embed, notice }

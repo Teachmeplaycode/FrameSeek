@@ -4,6 +4,7 @@ import { IconArrowLeft, IconBook, IconChevron, IconClose, IconGlobe, IconHistory
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
 import Glyph from '../components/Glyph'
+import { STUDY_LABELS as LABELS } from '../lib/workspaceNav'
 import { samplingSpec } from '../components/SamplingOptions'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { loadSampling } from '../stages/ImportPanel'
@@ -16,7 +17,6 @@ import ReviewVideoDialog from './ReviewVideoDialog'
 import './study-workspace.css'
 
 const CHANNEL = 'frameseek-study'
-const LABELS = { knowledge: '个人知识库', practice: '学习练习', mistakes: '错题本' }
 const STUDY_FRAME = `${import.meta.env.BASE_URL}study/index.html`
 const MAX_STUDY_CONVERSATIONS = 8
 const STUDY_BANK_SOURCE = 'bank'
@@ -877,7 +877,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       {active && view === 'practice' && !practiceFrameOpen ? (
         <div className="study-chat" data-empty={!turns.length || undefined}>
           <header className="study-chat__header">
-            <h1><Glyph name="burst" /> 学习练习</h1>
+            <h1><Glyph name="burst" /> {LABELS.practice}</h1>
             <div className="study-chat__actions">
               {publicDemo ? (
                 <button type="button" className="btn btn--ghost" disabled={!ready || busy} onClick={openLibrary}><IconBook size={14} /> 我的题库</button>

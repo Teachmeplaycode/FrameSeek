@@ -32,7 +32,7 @@ export default function CommandPalette({
   activeSessionId = null,
   themeChoice = 'system',
   publicDemo = false,
-  hideHome = false,
+  destinations,
   onSelect,
 }) {
   const dialogRef = useRef(null)
@@ -81,9 +81,9 @@ export default function CommandPalette({
       activeSessionId,
       themeLabel: THEME_LABEL[themeChoice] || '跟随系统',
       publicDemo,
-      hideHome,
+      destinations,
     }),
-    [sessions, folders, chapters, activeSessionId, themeChoice, publicDemo, hideHome],
+    [sessions, folders, chapters, activeSessionId, themeChoice, publicDemo, destinations],
   )
 
   const trimmedQuery = query.trim()

@@ -8,6 +8,7 @@ import {
   groupCommandItems,
   highlightSegments,
 } from '../src/lib/commandPalette.js'
+import { workspaceDestinations } from '../src/lib/workspaceNav.js'
 import { matchMistakeRecords } from '../src/lib/studySearch.js'
 
 test('builds grouped items across chapters, sessions, destinations, and actions', () => {
@@ -143,4 +144,17 @@ test('matches Study mistakes across stem, note, and explanation prioritizing unr
   assert.equal(hits[0].questionId, 'q1')
   assert.equal(hits[0].wrongCount, 3)
   assert.equal(hits[1].questionId, 'q2')
+})
+
+test('long histories keep every workspace and action in the empty palette across platforms', () => {
+  const sessions = Array.from({ length: 48 }, (_, i) => ({ id: String(i), title: '历史 ' + i }))
+  for (const options of [{}, { publicDemo: true }, { destinations: workspaceDestinations(true) }]) {
+    const items = buildCommandItems({ ...options, sessions })
+    const visible = filterCommandItems(items, '  ')
+    assert.equal(visible.length, 40)
+    assert.equal(visible[0].id, 'session:0')
+    assert.deepEqual(visible.filter(item => item.group !== 'session'), buildCommandItems(options))
+    assert.equal(filterCommandItems(items, '历史 47')[0].id, 'session:47')
+    assert.equal(filterCommandItems(items, '题库练习')[0].id, 'dest:practice')
+  }
 })
