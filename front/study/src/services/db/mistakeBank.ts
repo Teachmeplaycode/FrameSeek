@@ -84,7 +84,7 @@ export async function mistakeBank(set: StudySet, ids: string[], allAssets: Study
       raw: '', warnings: [], enabled: true, confidence: q.confidence,
     }
     const visual = q.visual
-    if (visual && visual.source !== 'synthetic_text') {
+    if (visual && !visual.hidePreview && visual.source !== 'synthetic_text') {
       const { assetId, box } = visual
       const page = originals.get(assetId)
       if (!page || !validCrop(box) || set.questions.some(other => other !== q && other.visual?.assetId === assetId
@@ -92,7 +92,7 @@ export async function mistakeBank(set: StudySet, ids: string[], allAssets: Study
       const crop = await cleanImage(page, bank.id, box)
       assets.push(crop)
       copy.visual = {
-        source: 'manual', assetId: crop.id, pageNumber: 1, pageWidth: crop.width, pageHeight: crop.height,
+        source: 'manual', structured: visual.structured, assetId: crop.id, pageNumber: 1, pageWidth: crop.width, pageHeight: crop.height,
         box: { x: 0, y: 0, width: 1, height: 1 }, lineIds: [], confidence: visual.confidence,
       }
     }

@@ -12,7 +12,7 @@ export function isDiagramPlaceholder(question: ParsedQuestion) {
 }
 
 export function canSuggestAnswer(question: ParsedQuestion) {
-  if (question.ignored || question.answer.trim() || !question.stem.trim() || isVisualOnlyQuestion(question) || question.type === 'cloze') return false
+  if (question.ocrReviewState === 'needs_review' || question.ignored || question.answer.trim() || !question.stem.trim() || isVisualOnlyQuestion(question) || question.type === 'cloze') return false
   // The Word importer may retain an isolated diagram behind a numbered placeholder.
   if (isDiagramPlaceholder(question) || isCodeReferenceOnly(question)) return false
   if (inspectBlankAnswer(question)?.groups.length) return false

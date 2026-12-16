@@ -1,3 +1,4 @@
+import { maskQuotedLiterals } from './quotedLiterals'
 import { withoutFencedCode, protectFences } from './markdownFences'
 import { namedBlankKey, readNamedBlankKeys } from '../questions/blankAnswers'
 import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '../../types'
@@ -12,7 +13,7 @@ const typeMap: Record<string, QuestionType> = {
   简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short',
 }
 const specializedSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:高数|高等数学|数学)\s*)?(计算|运算|作图|绘图|画图|证明)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
-const specializedAnalysisMarker = /^\s*(?:参考解析|解析|解题思路|评分标准|评分要点|评分细则)\s*[:：]\s*(.*)$/
+const specializedAnalysisMarker = /^\s*(?:参考解析|解析|解题思路|评分标准|评分要点|评分细则|explanation)\s*[:：]\s*(.*)$/i
 const languageSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:Part|Section)\s+[A-Z\d]+[.：:\s]+)?(?:英语\s*|English\s+)?(词汇拼写|词汇题?|阅读理解题?|阅读题|完形填空题?|英汉互译|翻译题?|写作题?|作文|Vocabulary|Reading(?:\s+Comprehension)?|Cloze(?:\s+Test)?|Translation|Writing)\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/i
 const passageMarker = /^\s*(?:passage|text)\s+(?:\d+|[IVX]+|[A-Z])\s*[:：.]?\s*$/i
 const labels: Record<QuestionType, string> = {
@@ -172,10 +173,20 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
     || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isFence))
 }
 
+export function letteredOptions(lines: string[], allowLowercase = false) {
+  const text = lines.join('\n')
+  const pattern = allowLowercase
+    ? /(?<![A-Za-zＡ-Ｚａ-ｚ])([A-Ha-hＡ-Ｈａ-ｈ])\s*[.．、]/g
+    : /(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]/g
+  const labels = [...maskQuotedLiterals(text).matchAll(pattern)]
+  return labels.map((match, index) => ({
+    label: match[1].normalize('NFKC').toUpperCase(),
+    text: text.slice(match.index + match[0].length, labels[index + 1]?.index).trim(),
+  }))
+}
+
 function parseOptions(lines: string[]) {
-  const matched = Array.from(lines.join('\n').matchAll(/(?<![A-Za-zＡ-Ｚａ-ｚ])([A-HＡ-Ｈ])\s*[.．、]\s*([\s\S]*?)(?=(?<![A-Za-zＡ-Ｚａ-ｚ])[A-HＡ-Ｈ]\s*[.．、]|$)/g))
-    .map((match) => ({ label: match[1].normalize('NFKC'), text: match[2].trim() }))
-  return splitGluedChoiceOptions(matched)
+  return splitGluedChoiceOptions(letteredOptions(lines))
 }
 
 /** The old parser treated option references after an unrecognised export key as more choices. */
@@ -251,14 +262,14 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   if (choice || type === 'true_false') {
     const token = rawAnswer.match(numericOptions.length
       ? /^([（(][1-8][）)](?:[\s、,，]+[（(][1-8][）)])*)/
-      : choice ? /^([A-HＡ-Ｈ](?:[\s、,，]*[A-HＡ-Ｈ])*)/i : /^([√×对错])/)
+      : choice ? /^([A-HＡ-Ｈ](?:[ \t　、,，]*[A-HＡ-Ｈ])*)(?![a-zＡ-Ｚａ-ｚ])/i : /^([√×对错])/)
     if (token) {
       const normalized = numericOptions.length
         ? [...token[1].matchAll(/[（(]([1-8])[）)]/g)].map((match) => numericOptions[Number(match[1]) - 1]?.label)
         : [token[1].normalize('NFKC').replace(/[\s、,，]/g, '').toUpperCase().replace('对', '√').replace('错', '×')]
       if (normalized.length && normalized.every(Boolean)) {
         answer = normalized.join('')
-        explanation = rawAnswer.slice(token[0].length).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
+        explanation = rawAnswer.slice(token[0].length).trim().replace(specializedAnalysisMarker, '$1').replace(/^[（(]([\s\S]*)[）)]$/, '$1')
       }
     }
   } else if (type === 'blank') {

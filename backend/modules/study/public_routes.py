@@ -170,13 +170,9 @@ def create_app(service):
 
     @app.post("/api/assist/explain-figure")
     async def figure(data: assist.FigureExplanation):
-        images = assist.validated_tutor_images(data.images)
-        if not data.answer.strip() or not data.stem.strip():
-            raise HTTPException(422, "请先核对题干和标答")
-        parts = [{"type": "text", "text": data.model_dump_json(exclude={"images"})}]
-        parts.extend({"type": "image_url", "image_url": {"url": image.dataUrl}} for image in images)
-        messages = conversation(banks.ANSWER_EXPLANATION_PROMPT + "看不清题图时解析留空，不猜测。", parts)
-        return {"explanation": await service.complete(messages, 1500, banks.normalize_answer_explanation)}
+        messages = assist.figure_messages(data)
+        explanation = await service.complete(messages, 1500, lambda raw: assist.checked_figure_explanation(raw, data))
+        return {"explanation": explanation}
 
     @app.post("/api/assist/hint")
     async def hint(data: assist.AssistInput):

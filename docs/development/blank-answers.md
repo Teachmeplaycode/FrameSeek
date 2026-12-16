@@ -12,7 +12,7 @@ python -m modules.study.cli inspect /path/to/题库.md
 python -m modules.study.cli inspect /path/to/题库.docx --json
 ```
 
-支持 UTF-8 的 TXT、MD、Markdown（可带 BOM）、DOCX 和带文字层的 PDF。文件上限为 25 MiB，提取文字上限为 40 万字符。PDF 需要 PyMuPDF，沿用导入器的 80 字符下限，不运行 OCR。Word 插图需要 Pillow，读取不到的图片计入 `docx.missingFigures`。两个依赖都在后端的 `study` 可选依赖组中。
+支持 UTF-8 的 TXT、MD、Markdown（可带 BOM）、DOCX、PDF 和单页图片。文件上限为 25 MiB，提取文字上限为 40 万字符。PDF 需要 PyMuPDF，图片和 Word 插图需要 Pillow，两个依赖都在后端的 `study` 可选依赖组中。读取不到的 Word 图片计入 `docx.missingFigures`。扫描识别使用 macOS Vision 或已安装的 RapidOCR ONNX（`cloud` 依赖组）。扫描结果只用于核对，CLI 不会将原件上传到模型服务。
 
 | 报告字段 | 如何核对 |
 | --- | --- |

@@ -11,6 +11,8 @@ import { canConfirmQuestionAnswer } from '../questions/questionTypes'
 import { isChoiceQuestion } from '../questions/visualQuestion'
 import { applyQuestionExplanation, explanationQuestionKey, normalizeQuestionText } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
+import { importStudyFile } from './fileImporter'
+import { importedAssetsToStudyAssets } from './ocrVisuals'
 import { prepareQuestionFigureAssets } from './figureAssets'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { sourceCandidates, sourceNumber } from './sourceIntegrity'
@@ -177,6 +179,17 @@ async function retryTransport<T>(request: () => Promise<T>, signal: AbortSignal)
   }
 }
 
+// A failed PDF with no text may still be marked resumable. Keep partial jobs,
+// cancellations, transport and quota failures on the existing retry path.
+function canImportPdfPages(error: unknown, set: StudySet, state: StudySetAiOrganization) {
+  if (!/\.pdf$/i.test(set.sourceFile) || set.questions.length || state.incompleteBatches?.length) return false
+  if (!(error instanceof Error) || !('terminal' in error && error.terminal === true)) return false
+  if ('jobStatus' in error && error.jobStatus !== 'failed') return false
+  if ('errorKind' in error && error.errorKind && error.errorKind !== 'model_output') return false
+  return /文字层|扫描件|没有识别到题目|未找到有题干或题图的题目/.test(error.message)
+    && !/取消|中止|额度|限额|余额|配额|限流|超时|429|quota|limit|cancel|abort/i.test(error.message)
+}
+
 const retryBank = ref({ id: '', serial: 0 })
 const controls = new Map<string, AbortController>()
 export function cancelExplanations(id: string) { pauseBank(id, true); controls.get(id)?.abort() }
@@ -248,8 +261,38 @@ export function useBankOrganization(store: ReviewStore) {
         incompleteBatches: job.incompleteBatches, resumeFromFile: job.canResume,
       })
       const activeJobId = jobId
-      const response = await retryTransport(() => waitForAiImport(activeJobId, progress, abort.signal), abort.signal)
-      const result = set.inspectedDocument ? await finishDocumentInspection(response, file, abort.signal) : response
+      let result: ImportedText
+      try {
+        const response = await retryTransport(() => waitForAiImport(activeJobId, progress, abort.signal), abort.signal)
+        result = set.inspectedDocument ? await finishDocumentInspection(response, file, abort.signal) : response
+      } catch (error) {
+        if (abort.signal.aborted || !canImportPdfPages(error, set, state)) throw error
+        await update({ ...state, stage: '正在用 OCR 恢复原页与题框' })
+        const initial = await importStudyFile(file, { textOcrEnabled: false }, abort.signal)
+        const imported = await store.collectOcrImport(initial, abort.signal)
+        abort.signal.throwIfAborted()
+        if (!imported.ocr || (imported.ocr.status && imported.ocr.status !== 'complete')) {
+          throw new Error(imported.ocr?.error || 'OCR 未能读取原文件，请重试。')
+        }
+        const { assets: pages, ...ocr } = imported.ocr
+        const rows = buildQuestionsFromImport(imported)
+        const rendered = new Set(pages.map(page => page.id))
+        if (!rows.length || ocr.pages.some(page => page.engine === 'pending' || !rendered.has(page.assetId))) {
+          throw new Error('OCR 未能取得完整的原页图像，请重试。')
+        }
+        const images = importedAssetsToStudyAssets([...pages, ...(imported.figureAssets ?? [])], id)
+        const warning = 'AI 未能从文字整理题目，已改用 OCR 导入，请对照原页复核。'
+        const saved = await updateOrganizingStudySet(id, requestId, bank => {
+          if (bank.questions.length) throw new Error('题库已更改，已停止 OCR 导入。')
+          bank.questions = rows
+          bank.ocr = { ...ocr, enabled: true }
+          bank.importWarnings = [...(imported.importWarnings ?? []), warning]
+          bank.unassignedFigureAssetIds = imported.unassignedFigureAssetIds
+          bank.aiOrganization = { requestId, status: 'complete', explanationsMerged: true, warning }
+        }, images)
+        if (saved) publish(saved)
+        return
+      }
       if (!result.questions?.length) throw Object.assign(new Error('AI 未返回可核对的题目'), { terminal: true })
       const figures = await prepareQuestionFigureAssets(set, result, assets)
       const warnings = (result.importWarnings ?? []).filter((notice) => set.inspectedDocument || /批未完整整理|缺少可用题目字段/.test(notice))

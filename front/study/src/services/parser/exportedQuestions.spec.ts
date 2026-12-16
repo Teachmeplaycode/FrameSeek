@@ -91,3 +91,31 @@ B、乙
     expect(c).toMatchObject({ answer: '', answerNeedsReview: true, explanation: '此题尚有争议。' })
   })
 })
+
+it.each([
+  ['A\nExplanation: See the blue chart.', 'A', 'See the blue chart.'],
+  ['B\nEXPLANATION：A is red.', 'B', 'A is red.'],
+  ['A Explanation: Both labels are valid.', 'A', 'Both labels are valid.'],
+  ['A B Because both are valid.', 'AB', 'Because both are valid.'],
+  ['AB\nEach dot is green.', 'AB', 'Each dot is green.'],
+])('keeps English explanation text out of the printed key %s', (tail, answer, explanation) => {
+  const rows = parseQuestions('1. Which color is shown in figure 1?\nConsider the area inside the box.\nA. Red   B. Green\nAnswer: ' + tail)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ type: 'choice', answer, explanation })
+})
+
+it('keeps answer and option examples in a code literal inside the original prompt', () => {
+  const source = '1. What does this program print?\nprint("Answer: A. Red B. Green")\nAnswer: A. Red B. Green'
+  const [row] = parseQuestions(source)
+  expect(row.stem).toContain('print("Answer: A. Red B. Green")')
+  expect(row.options).toEqual([])
+  expect(row.answer).toBe('A. Red B. Green')
+})
+
+it.each(['', '\n答案：A'])('preserves real option text and ignores labels inside it with suffix %s', suffix => {
+  const [row] = parseQuestions('1. Which line is valid?\nA. print("Answer: B. No")   B. print("Value C. Yes")' + suffix)
+  expect(row.options).toEqual([
+    { label: 'A', text: 'print("Answer: B. No")' },
+    { label: 'B', text: 'print("Value C. Yes")' },
+  ])
+})

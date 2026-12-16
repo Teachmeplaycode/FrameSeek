@@ -7,9 +7,9 @@ import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { hostedNoteSource, hostedSelection } from './services/importers/noteExercise'
 import { importStudyFile } from './services/importers/fileImporter'
-import { isAnnotatedWordBank } from './services/importers/importedQuestions'
+import { buildQuestionsFromImport, isAnnotatedWordBank } from './services/importers/importedQuestions'
 import { aiRequest } from './services/importers/aiImporter'
-import { attachOcrVisuals } from './services/importers/ocrVisuals'
+import { isPracticeQuestion } from './services/questions/questionTypes'
 import { annotatedAnswerMarker, hasAnnotatedSections, specializedPromptType } from './services/parser/annotatedQuestions'
 import { parseQuestions } from './services/parser/questionParser'
 import type { useReviewStore } from './stores/review'
@@ -112,7 +112,7 @@ function currentMaterial(set: StudySet | null) {
   const points = (set.knowledge || []).slice(0, 40).map((point) =>
     [point.title, point.summary, ...(point.keyPoints || [])].filter(Boolean).join('：'),
   )
-  const questions = set.questions.filter((question) => question.enabled && !question.ignored && !question.answerNeedsReview).slice(0, 30).map((question) => [
+  const questions = set.questions.filter((question) => isPracticeQuestion(question, set.origin)).slice(0, 30).map((question) => [
     question.stem,
     ...question.options.map((option) => `${option.label}. ${option.text}`),
     question.answer && `参考答案：${question.answer}`,
@@ -219,29 +219,17 @@ function existingQuestionBank(imported: ImportedText): ImportedText | undefined 
     return { ...imported, questions, unassignedFigureAssetIds }
   }
   const ocr = imported.ocr
-  const candidates = ocr?.pages.flatMap((page) => (page.candidates ?? []).map((candidate) => ({
-    id: `q_${page.pageNumber}_${candidate.id}`,
-    type: candidate.type,
-    stem: candidate.stem,
-    options: candidate.options,
-    answer: candidate.answer,
-    raw: candidate.raw,
-    confidence: candidate.confidence,
-    warnings: candidate.warnings,
-    enabled: !candidate.ignored && candidate.reviewState !== 'ignored',
-    ignored: candidate.ignored || candidate.reviewState === 'ignored',
-    ocrReviewState: candidate.reviewState,
-    visual: { ...candidate.visual, engine: candidate.engine },
-  } satisfies ParsedQuestion))) ?? []
-  const fromCandidates = candidates.filter((question) => question.enabled && isStructuredQuestion(question, hasSection))
-  if (fromCandidates.length) return { ...imported, questions: fromCandidates }
-
-  const parsed = parseQuestions(imported.text).filter((question) => isStructuredQuestion(question, hasSection))
-  if (!parsed.length) return undefined
-  return {
-    ...imported,
-    questions: ocr ? attachOcrVisuals(parsed, ocr.pages, ocr.sourceKind === 'text' ? 'synthetic_text' : 'ocr') : parsed,
+  if (ocr) {
+    const questions = buildQuestionsFromImport(imported)
+    const recognized = questions.some(question => question.enabled && isStructuredQuestion(question, hasSection))
+    // A blank scan may still be a valid exercise. Offer its actual source page
+    // for review, without pretending that a numbered handout is a question bank.
+    const imageOnly = !imported.text.trim() && questions.some(question =>
+      question.enabled && ocr.assets.some(asset => asset.id === question.visual?.assetId))
+    return recognized || imageOnly ? { ...imported, questions } : undefined
   }
+  const questions = parseQuestions(imported.text).filter((question) => isStructuredQuestion(question, hasSection))
+  return questions.length ? { ...imported, questions } : undefined
 }
 
 function postStudyMessage(message: Record<string, unknown>) {
@@ -297,8 +285,11 @@ export function useFrameSeekBridge(store: ReviewStore) {
       const localBank = !store.aiImportEnabled && !combine
       const initial = await importStudyFile(file, { textOcrEnabled: false, textOnly: !localBank }, controller.signal)
       const imported = await store.collectOcrImport(initial, controller.signal)
-      const quiz = localBank ? existingQuestionBank(imported) : undefined
       const raw = imported.text.trim()
+      // A text-only classification would discard image-only pages of a mixed bank.
+      const scanned = imported.ocr?.pages.some(page =>
+        !raw || (page.engine && page.engine !== 'pdf_text') || page.candidates?.some(c => c.engine !== 'pdf_text'))
+      const quiz = localBank || (!combine && scanned) ? existingQuestionBank(imported) : undefined
       const text = raw.slice(0, UPLOAD_TEXT_LIMIT).trimEnd()
       if (!text && !quiz) throw new Error('没有读取到文字或题目，请上传带文字的 PDF、DOC、DOCX、Markdown 或 TXT。')
       const title = (imported.title.trim() || '学习资料').slice(0, UPLOAD_TITLE_LIMIT)
@@ -307,7 +298,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         raw.slice(0, 2000), raw.slice(Math.floor(raw.length / 2) - 1000, Math.floor(raw.length / 2) + 1000), raw.slice(-2000),
       ].join('\n…\n')
       send({ type: 'material-result', requestId, ok: true, material: { title, text },
-        ...(!combine && !localBank ? (isAnnotatedWordBank(imported) ? { annotatedBank: true } : { inspectionText }) : {}),
+        ...(!combine && !localBank && !quiz ? (isAnnotatedWordBank(imported) ? { annotatedBank: true } : { inspectionText }) : {}),
         ...(quiz ? { quiz } : {}) })
     } catch (error) {
       send({ type: 'material-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法读取学习资料' })
@@ -586,7 +577,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         inExternalView = false
         store.goTo(1)
         void store.loadSetSummaries()
-        const picturedCount = set.questions.filter((question) => question.figureAssetIds?.length).length
+        const picturedCount = set.questions.filter(q => q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text')).length
         send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount })
       } catch (error) {
         send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })

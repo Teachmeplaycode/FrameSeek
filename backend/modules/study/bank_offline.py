@@ -13,13 +13,14 @@ from dataclasses import dataclass
 from pathlib import Path
 
 from .recall import bank_intake as bank
-from .recall.bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, PdfExtraction, extract_pdf, extract_text
+from .recall.bank_source import MAX_FILE_BYTES, TEXT_EXTENSIONS, extract_text
+from .recall.config import IMAGE_EXTENSIONS
+from .recall.visual_document import FIGURE_FIELDS, VisualDocument, read_visual_document
 from .recall.docx_import import DocxFigures, FIGURE_MARKER, REFERENCE_SECTION, extract_docx_figures
 from .recall.formula_check import question_math_issues
 
 MAX_ARCHIVE_BYTES = 50 * 1024 * 1024
 ROOT = Path(__file__).resolve().parents[3]
-FIGURE_FIELDS = ("figureAssetIds", "explanationFigureAssetIds")
 
 
 @dataclass
@@ -28,20 +29,21 @@ class Document:
     text: str
     inspection: bank.SourceInspection
     docx: DocxFigures | None
-    pdf: PdfExtraction | None
+    pdf: VisualDocument | None
 
     def layout(self):
         if not self.pdf:
             return {}
         pdf = self.pdf
         return {"pdf": {"pages": pdf.pages, "columnPages": pdf.column_pages, "tables": pdf.tables,
-                        "vectorBlanks": pdf.vector_blanks, "warnings": pdf.warnings}}
+                        "vectorBlanks": pdf.vector_blanks, "warnings": pdf.warnings,
+                        "ocrPages": pdf.scans, "figureAssets": len(pdf.assets), "unresolvedFigurePages": pdf.missing}}
 
 
 def read_document(path: Path, *, mark_missing=False) -> Document:
     extension = path.suffix.lower()
-    if extension not in TEXT_EXTENSIONS | {".pdf"}:
-        raise ValueError("仅支持 .txt、.md、.markdown、.docx 和带文字层的 .pdf")
+    if extension not in TEXT_EXTENSIONS | IMAGE_EXTENSIONS | {".pdf"}:
+        raise ValueError("仅支持 .txt、.md、.markdown、.docx、.pdf 和单页图片")
     if not path.is_file():
         raise ValueError("请指定存在的普通文件")
     with path.open("rb") as source:
@@ -49,7 +51,7 @@ def read_document(path: Path, *, mark_missing=False) -> Document:
     if len(content) > MAX_FILE_BYTES:
         raise ValueError("文件超过 25 MiB，请拆分后检查")
     docx = extract_docx_figures(content, mark_missing=mark_missing) if extension == ".docx" else None
-    pdf = extract_pdf(content) if extension == ".pdf" else None
+    pdf = read_visual_document(content, extension) if extension not in TEXT_EXTENSIONS else None
     text = docx.text if docx else pdf.text if pdf else extract_text(content, extension)
     return Document(len(content), text, bank.SourceInspection(text, allow_annotated=bool(docx)), docx, pdf)
 
@@ -233,6 +235,8 @@ def compile_bank(path: Path, *, repair: bool):
     questions = []
     cursor = 0
     pdf = doc.pdf
+    if pdf:
+        pdf.bind([row["question"] for row in rows])
     starts = [0, *(m.end() for m in re.finditer("\n", text))] if pdf and pdf.warnings else []
 
     def pdf_page(position):
@@ -259,7 +263,7 @@ def compile_bank(path: Path, *, repair: bool):
             review.append({"index": index, "issues": issues})
         questions.append(q)
 
-    assets = doc.docx.assets if doc.docx else []
+    assets = doc.docx.assets if doc.docx else pdf.assets if pdf else []
     attached = {a for q in questions for field in FIGURE_FIELDS for a in q.get(field, [])}
     unassigned = [a["id"] for a in assets if a["id"] not in attached]
     study = {"title": path.stem, "sourceFile": path.name, "origin": "questions",
@@ -268,7 +272,7 @@ def compile_bank(path: Path, *, repair: bool):
               "unlinkedAnswerTableLine": origins[tail] if tail < len(origins) else None,
               "questionCount": len(questions), "ready": len(questions) - len(review), "needsReview": review,
               "repairs": changes, "remainingCandidates": len(current.edits), "assets": len(assets),
-              "unassignedFigures": len(unassigned), "missingFigures": doc.docx.missing if doc.docx else 0,
+              "unassignedFigures": len(unassigned), "missingFigures": doc.docx.missing if doc.docx else pdf.missing if pdf else 0,
               **doc.layout()}
     return study, assets, report, rows
 

@@ -267,6 +267,9 @@ test('explicit material and topic requests use only the metered current-account 
   })
   await input.fill(prompt)
   await expect(page.getByLabel('文件用途')).toHaveValue('material')
+  // The editor accepts drafts while its account-scoped iframe is starting.
+  // Enter submits only once the generator can receive a request.
+  await expect(page.getByRole('button', { name: '发送', exact: true })).toBeEnabled()
   await record(page, 'member-practice-material')
   await input.press('Enter')
   await expect(page.locator('.study-chat__result')).toContainText('已生成 1 道题')

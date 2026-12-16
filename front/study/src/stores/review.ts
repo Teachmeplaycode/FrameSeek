@@ -57,7 +57,8 @@ import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
 import { rescanPageWithBrowserOcr } from '../services/importers/browserOcr'
 import { fetchOcrUpdate, importStudyFile } from '../services/importers/fileImporter'
 import { buildQuestionsFromImport, buildQuestionsFromOcrPages, isAnnotatedWordBank } from '../services/importers/importedQuestions'
-import { importedAssetsToStudyAssets } from '../services/importers/ocrVisuals'
+import { promptNeedsImage } from '../services/importers/conditionReference'
+import { cropConflict, importedAssetsToStudyAssets } from '../services/importers/ocrVisuals'
 import { questionFigureFields, questionFigureIds } from '../services/questions/questionFigureFields'
 import { restoreStoredDocxFigures } from '../services/importers/restoreStoredDocxFigures'
 import { restoreStoredWordKeys } from '../services/importers/exportedWordRecovery'
@@ -510,18 +511,27 @@ export const useReviewStore = defineStore('review', {
       if (!ocr?.jobId || ocr.status !== 'processing') return imported
       const jobId = ocr.jobId
       const assets = new Map(ocr.assets.map((asset) => [asset.id, asset]))
+      const figures = new Map(imported.figureAssets?.map(asset => [asset.id, asset]))
+      const warnings = new Set(imported.importWarnings)
+      const unassigned = new Set(imported.unassignedFigureAssetIds)
       let text = imported.text
       while (ocr.status === 'processing') {
         signal.throwIfAborted()
         const progress = await fetchOcrUpdate(jobId, ocr.processedPages ?? 0, signal)
         if (!progress.ocr) throw new Error('OCR 服务未返回页面')
         for (const asset of progress.ocr.assets) assets.set(asset.id, asset)
+        for (const asset of progress.figureAssets ?? []) figures.set(asset.id, asset)
+        for (const id of progress.unassignedFigureAssetIds ?? []) unassigned.add(id)
+        for (const line of progress.importWarnings ?? []) warnings.add(line)
         ocr = { ...progress.ocr, pages: mergeOcrPages(ocr.pages, progress.ocr.pages) }
-        text = progress.text
+        text = progress.text || text
         if (ocr.status === 'processing') await new Promise((resolve) => setTimeout(resolve, 650))
       }
       if (ocr.status === 'failed') throw new Error(ocr.error || 'OCR 扫描失败')
-      return { ...imported, text, ocr: { ...ocr, assets: [...assets.values()] } }
+      return { ...imported, text, ocr: { ...ocr, assets: [...assets.values()] },
+        ...(figures.size && { figureAssets: [...figures.values()] }),
+        ...(warnings.size && { importWarnings: [...warnings] }),
+        ...(unassigned.size && { unassignedFigureAssetIds: [...unassigned] }) }
     },
 
     async persistImportedFile(imported: ImportedText, jobId?: string, source?: { file?: File; organize: boolean; aiReviewDisabled?: boolean }, previousSetId?: string): Promise<StudySet> {
@@ -791,7 +801,7 @@ export const useReviewStore = defineStore('review', {
       }
       if (patch.enabled !== undefined && patch.enabled) {
         question.ignored = false
-        question.ocrReviewState = question.ocrReviewState === 'ignored' ? 'needs_review' : question.ocrReviewState
+        if (question.ocrReviewState === 'ignored') question.ocrReviewState = question.visual ? 'needs_review' : undefined
       }
       question.confidence = Math.max(question.confidence, 0.7)
       this.touchCurrentSet()
@@ -850,18 +860,49 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
+    ocrConfirmationBlock(question: ParsedQuestion) {
+      const visual = question.visual
+      if (!visual || !this.assetUrls[visual.assetId]) return '原页图像缺失，请重新导入。'
+      if (visual.textOnly && !question.figureAssetIds?.length && promptNeedsImage(question)) {
+        return '题框未包含题干引用的图表，请重新框选完整条件。'
+      }
+      const page = this.currentSet?.ocr?.pages.find(item => item.assetId === visual.assetId)
+      if (!page) return '' // An exported archive retains the crop but not the OCR job.
+      const other = this.currentSet!.questions.flatMap(q => q.id !== question.id && !q.ignored && q.visual ? [q.visual] : [])
+      return cropConflict(visual, page, other)
+    },
+
+    confirmOcrQuestion(id: string) {
+      const question = this.currentSet?.questions.find(item => item.id === id)
+      if (!question || question.ignored || question.ocrReviewState !== 'needs_review' || this.ocrConfirmationBlock(question)) return
+      question.ocrReviewState = 'confirmed'
+      question.warnings = question.warnings.filter(reason =>
+        !/^(?:请对照原页核对|请对照原页确认|题框|题干提到图表|未能分出单题|标答和题干同行)/.test(reason))
+      const page = this.currentSet?.ocr?.pages.find(item => item.assetId === question.visual?.assetId)
+      if (page) {
+        const pending = this.currentSet!.questions.some(q => q.visual?.assetId === page.assetId && !q.ignored && q.ocrReviewState === 'needs_review')
+        page.pageReviewState = pending ? 'needs_review' : 'confirmed'
+      }
+      this.touchCurrentSet()
+      this.clampQuizCount()
+    },
+
     updateQuestionVisual(id: string, box: OcrBox) {
       const question = this.currentSet?.questions.find((item) => item.id === id)
       if (!question?.visual) return
       question.visual = {
         ...question.visual,
+        hidePreview: false,
+        textOnly: false,
         source: 'manual',
         box: clampBox(box),
         engine: 'manual',
       }
       question.confidence = Math.max(question.confidence, 0.75)
       question.ocrReviewState = question.ignored ? 'ignored' : 'needs_review'
+      invalidateGenerated(question, true)
       this.touchCurrentSet()
+      this.clampQuizCount()
     },
 
     addManualQuestionBox(pageNumber: number, box: OcrBox): string {
@@ -880,7 +921,7 @@ export const useReviewStore = defineStore('review', {
       questions.splice(lastPageQuestionIndex + 1 || questions.length, 0, question)
 
       page.candidateCount = questions.filter((item) => item.visual?.pageNumber === pageNumber && !item.ignored).length
-      page.pageReviewState = 'confirmed'
+      page.pageReviewState = question.ocrReviewState
       this.touchCurrentSet()
       this.clampQuizCount()
       return id
@@ -891,7 +932,7 @@ export const useReviewStore = defineStore('review', {
       if (!question) return
       question.ignored = ignored
       question.enabled = !ignored
-      question.ocrReviewState = ignored ? 'ignored' : 'needs_review'
+      question.ocrReviewState = question.visual ? (ignored ? 'ignored' : 'needs_review') : undefined
       this.touchCurrentSet()
       this.clampQuizCount()
     },
@@ -1083,15 +1124,14 @@ export const useReviewStore = defineStore('review', {
       if (!set || !currentOcr || !imported.ocr) return
 
       const existingPages = currentOcr.pages
-      const newlyRecognizedPages = imported.ocr.pages.filter((page) => {
-        if (!page.lines.length) return false
-        const existing = existingPages.find((item) => item.pageNumber === page.pageNumber)
-        return !existing || existing.lines.length === 0
+      const newlyRecognizedPages = imported.ocr.pages.filter(page => {
+        if (page.engine === 'pending') return false
+        const previous = existingPages.find(item => item.pageNumber === page.pageNumber)
+        return !previous || previous.engine === 'pending' || (!previous.lines.length && !previous.candidates?.length &&
+          !set.questions.some(q => q.visual?.pageNumber === page.pageNumber))
       })
-
-      if (imported.ocr.assets.length) {
-        await saveStudyAssets(importedAssetsToStudyAssets(imported.ocr.assets, set.id, Date.now()))
-      }
+      const assets = [...imported.ocr.assets, ...(imported.figureAssets ?? [])]
+      if (assets.length) await saveStudyAssets(importedAssetsToStudyAssets(assets, set.id, Date.now()))
       if (this.currentSet !== set || !this.ocrPolling) return
 
       set.ocr = {
@@ -1105,13 +1145,19 @@ export const useReviewStore = defineStore('review', {
       }
 
       if (newlyRecognizedPages.length) {
-        const questions = buildQuestionsFromOcrPages(newlyRecognizedPages, 'ocr')
+        const available = new Set([...(imported.figureAssets ?? []).map(asset => asset.id), ...Object.keys(this.assetUrls)])
+        const questions = buildQuestionsFromImport({ ...imported, ocr: { ...imported.ocr, pages: newlyRecognizedPages } },
+          ref => available.has(ref) ? ref : undefined, Object.keys(this.assetUrls))
         set.questions.push(...questions)
         this.quizConfig.count = Math.min(20, Math.max(1, this.enabledQuestions.length))
       }
 
+      const knownFigures = new Set([...(set.unassignedFigureAssetIds ?? []), ...(imported.figureAssets ?? []).map(asset => asset.id)])
+      for (const id of set.questions.flatMap(questionFigureIds)) knownFigures.delete(id)
+      if (knownFigures.size || set.unassignedFigureAssetIds) set.unassignedFigureAssetIds = [...knownFigures]
+      if (imported.importWarnings?.length) set.importWarnings = [...new Set([...(set.importWarnings ?? []), ...imported.importWarnings])]
       await this.saveCurrentSet()
-      if (imported.ocr.assets.length && this.currentSet === set) await this.loadAssetUrls(set.id)
+      if (assets.length && this.currentSet === set) await this.loadAssetUrls(set.id)
     },
 
     async requestBrowserRescan(pageNumber: number) {

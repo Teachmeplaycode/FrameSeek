@@ -1,12 +1,10 @@
 import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
-import { normalizeVisualOnlyQuestions } from '../questions/visualQuestion'
 import { questionFigureFields } from '../questions/questionFigureFields'
 import { canConfirmQuestionAnswer, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { inspectImportedRow } from './sourceIntegrity'
 import {
   attachOcrVisuals,
-  imagePagesToQuestions,
   questionsFromOcrPages,
 } from './ocrVisuals'
 
@@ -14,13 +12,20 @@ import {
 export function buildQuestionsFromImport(
   imported: ImportedText,
   resolveFigureId?: (id: string) => string | undefined,
+  existingPageIds: string[] = [],
 ): ParsedQuestion[] {
   const pending = new Set(imported.unassignedFigureAssetIds)
-  const available = !resolveFigureId && imported.figureAssets ? new Set(imported.figureAssets.map(asset => asset.id)) : undefined
+  const pages = imported.ocr && new Set([...existingPageIds, ...imported.ocr.assets.map(asset => asset.id)])
+  const available = !resolveFigureId && (imported.figureAssets || imported.ocr)
+    ? new Set(imported.figureAssets?.map(asset => asset.id)) : undefined
   const resolve = resolveFigureId ?? ((id: string) => available && !available.has(id) ? undefined : id)
   return parseImportedQuestions(imported).map((row) => {
     const question = { ...row }
     let lostFigure = false
+    if (pages && row.visual && !pages.has(row.visual.assetId) && !row.ignored) {
+      question.ocrReviewState = 'needs_review'
+      question.warnings = [...new Set(['原页图像缺失，请重新导入。', ...question.warnings])]
+    }
     for (const field of questionFigureFields) {
       const ids = row[field]
       if (!ids) continue
@@ -29,6 +34,7 @@ export function buildQuestionsFromImport(
         const stored = pending.has(id) ? undefined : resolve(id)
         if (stored) mapped.add(stored)
         else if (field === 'figureAssetIds') lostFigure = true
+        else question.warnings = [...new Set(['解析图未能载入，请对照原文核对。', ...question.warnings])]
       }
       question[field] = [...mapped]
     }
@@ -52,7 +58,7 @@ export function isAnnotatedWordBank(imported: ImportedText): boolean {
 export function parseImportedQuestions(imported: ImportedText): ParsedQuestion[] {
   if (imported.questions) return imported.questions.map((question) => repairQuestionStructure(restoreQuestionType(question)))
   if (!imported.ocr) return parseQuestions(imported.text)
-  if (imported.ocr.sourceKind === 'image') return imagePagesToQuestions(imported.ocr.pages)
+  if (imported.ocr.sourceKind === 'image') return questionsFromOcrPages(imported.ocr.pages, 'image')
   return buildQuestionsFromOcrPages(
     imported.ocr.pages,
     imported.ocr.sourceKind === 'text' ? 'synthetic_text' : 'ocr',
@@ -65,12 +71,10 @@ export function buildQuestionsFromOcrPages(
   source: 'ocr' | 'synthetic_text',
   fallbackText = '',
 ): ParsedQuestion[] {
-  const fromCandidates = questionsFromOcrPages(pages)
-  if (fromCandidates.length) return fromCandidates
+  if (source === 'ocr' && pages.length) return questionsFromOcrPages(pages)
 
   const parsed = parseQuestions(fallbackText || textFromOcrPages(pages))
-  const questions = attachOcrVisuals(parsed, pages, source)
-  return source === 'ocr' ? normalizeVisualOnlyQuestions(questions) : questions
+  return attachOcrVisuals(parsed, pages, source)
 }
 
 function textFromOcrPages(pages: OcrPage[]): string {

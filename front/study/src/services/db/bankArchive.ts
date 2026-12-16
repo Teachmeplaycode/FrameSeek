@@ -35,7 +35,7 @@ const VALID_WEB_VERDICTS = new Set<string>(['consistent', 'partial', 'conflict',
 const VALID_ORIGIN_KINDS = new Set<string>(['authoritative', 'source_variant', 'ai_generated'])
 const VALID_ANSWER_SOURCES = new Set<string>(['source', 'ai', 'missing'])
 const VALID_OCR_STATES = new Set<string>(['confirmed', 'needs_review', 'ignored'])
-const VALID_OCR_ENGINES = new Set<string>(['pdf_text', 'pdf_text_low_quality', 'rapidocr', 'paddle', 'browser_onnx', 'manual', 'pending', 'failed'])
+const VALID_OCR_ENGINES = new Set<string>(['pdf_text', 'pdf_text_low_quality', 'rapidocr', 'vision', 'paddle', 'browser_onnx', 'manual', 'pending', 'failed'])
 const VALID_VISUAL_SOURCES = new Set<string>(['ocr', 'synthetic_text', 'manual'])
 const VALID_VERIFICATION_STATUS = new Set<string>(['verified', 'auto_fixed', 'needs_review'])
 
@@ -325,8 +325,16 @@ function sanitizeVisual(raw: unknown, assetIdMap: Map<string, string>): Question
   const width = typeof box.width === 'number' && Number.isFinite(box.width) ? box.width : NaN
   const height = typeof box.height === 'number' && Number.isFinite(box.height) ? box.height : NaN
   if ([x, y, width, height].some(Number.isNaN)) return undefined
+  const figure = rec.figureBox as Partial<QuestionVisual['box']> | undefined
+  const figureBox = figure && typeof figure === 'object' &&
+    [figure.x, figure.y, figure.width, figure.height].every(Number.isFinite)
+    ? { x: figure.x!, y: figure.y!, width: figure.width!, height: figure.height! } : undefined
   return {
+    ...(figureBox && { figureBox }),
     source: rec.source as QuestionVisual['source'],
+    ...(rec.structured === true && { structured: true }),
+    ...(rec.hidePreview === true && { hidePreview: true }),
+    ...(rec.textOnly === true && { textOnly: true }),
     assetId: mappedId,
     pageNumber: typeof rec.pageNumber === 'number' && Number.isFinite(rec.pageNumber) ? rec.pageNumber : 1,
     pageWidth: typeof rec.pageWidth === 'number' && Number.isFinite(rec.pageWidth) ? rec.pageWidth : 0,
@@ -411,6 +419,10 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       ...(visual ? { visual } : {}),
       ...(figureAssetIds ? { figureAssetIds } : {}),
       ...(explanationFigureAssetIds ? { explanationFigureAssetIds } : {}),
+    }
+    if (rec.visual && !visual && rec.ocrReviewState && !base.ignored) {
+      base.ocrReviewState = 'needs_review'
+      base.warnings.push('原页图像缺失，请重新导入。')
     }
     if (rec.answerLayout) {
       const assets = Object.fromEntries((figureAssetIds || []).map(id => [id, id]))

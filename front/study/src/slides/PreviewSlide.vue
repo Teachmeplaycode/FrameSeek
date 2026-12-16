@@ -590,6 +590,8 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :ai-explaining="aiExplainingId === question.id"
             :hide-regenerate="publicStudyMode()"
             @patch="store.updateQuestion"
+            :ocr-block="question.ocrReviewState === 'needs_review' ? store.ocrConfirmationBlock(question) : ''"
+            @confirm-ocr="store.confirmOcrQuestion"
             @confirm-answer="store.confirmQuestionAnswer"
             @option="store.updateOption"
             @add-option="store.addOption"

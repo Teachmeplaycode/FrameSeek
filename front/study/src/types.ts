@@ -29,11 +29,16 @@ export type OcrLine = {
   box: OcrBox
 }
 
-export type OcrEngineKind = 'pdf_text' | 'pdf_text_low_quality' | 'rapidocr' | 'paddle' | 'browser_onnx' | 'manual' | 'pending' | 'failed'
+export type OcrEngineKind = 'pdf_text' | 'pdf_text_low_quality' | 'rapidocr' | 'vision' | 'paddle' | 'browser_onnx' | 'manual' | 'pending' | 'failed'
 
 export type OcrReviewState = 'confirmed' | 'needs_review' | 'ignored'
 
 export type OcrQuestionCandidate = {
+  explanation?: string
+  figureAssetIds?: string[]
+  explanationFigureAssetIds?: string[]
+  hasPromptFigure?: boolean
+  hidePreview?: boolean
   id: string
   pageNumber: number
   type: QuestionType
@@ -69,6 +74,11 @@ export type OcrImportMode = 'auto' | 'manual_text'
 export type OcrJobStatus = 'processing' | 'complete' | 'failed'
 
 export type QuestionVisual = {
+  /** A source crop accompanies editable fields, not a handwritten image-only prompt. */
+  structured?: boolean
+  textOnly?: boolean
+  hidePreview?: boolean
+  figureBox?: OcrBox
   source: 'ocr' | 'synthetic_text' | 'manual'
   assetId: string
   pageNumber: number

@@ -8,6 +8,7 @@ import { questionFigureFields, questionFigureIds } from '../questions/questionFi
 export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
   if (!current.questions.length) {
     current.questions = stored.questions
+    current.ocr = stored.ocr
     current.unassignedFigureAssetIds = stored.unassignedFigureAssetIds
     current.typeReview = stored.typeReview
     current.importWarnings = stored.importWarnings
