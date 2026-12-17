@@ -233,7 +233,10 @@ def test_figure_explanation_accepts_one_prompt_and_all_picture_choices(count, lo
         assert user["images"] == [url.partition(",")[2] for url in images]
         payload = json.loads(user["content"])
     else:
-        assert [part["image_url"]["url"] for part in user["content"][1:]] == images
+        parts = user["content"][1:]
+        assert [part["image_url"]["url"] for part in parts[1::2]] == images
+        assert [part["text"] for part in parts[::2]] == [
+            "题图 1", *(f"题图 {i + 2}（选项 {label}）" for i, label in enumerate(labels))]
         payload = json.loads(user["content"][0]["text"])
     assert payload["options"] == data.options and "answer" not in payload
     assert payload["imageOrder"] == [f"题图 {i + 1}" for i in range(count + 1)]
@@ -448,9 +451,24 @@ def test_figure_explanation_keeps_verified_choice_lines_after_one_image_observat
         return answer_assist.checked_figure_explanation(raw, data)
 
     assert verify() == "\n".join(lines)
+    assert verify(prefix="题图 1 有两个圆形，题目要求找出比它多一个的选项，即有三个。") == "\n".join(lines)
+    assert verify(prefix="题图 1 有 2 个圆形，选项 D 当选。") == ""
     assert verify(answer="D") == ""
     assert verify(choices=lines[1:]) == ""
     assert verify(choices=[*lines[:-1], lines[-1].replace("错误", "正确")]) == ""
     assert verify(prefix="题图1有2个，答案是D。") == ""
     assert verify(prefix="D（正确）：题图5的4个圆应当选。") == ""
     assert verify(prefix="题图看不清，条件缺失。") == ""
+
+
+def test_only_numbered_picture_choices_get_labels_and_never_an_answer():
+    data = answer_assist.FigureExplanation(
+        stem="看图选择", answer="B", type="choice", options=["A. 见题图 2", "B. 见题图 1"],
+        images=[{"label": label, "dataUrl": _figure_png(i)}
+                for i, label in enumerate(["题干截图", "随意标签", "答案图", "题干附图 2"])],
+    )
+    parts = answer_assist.figure_messages(data)[1]["content"]
+    assert [part["text"] for part in parts[1::2]] == ["题干截图", "题图 1（选项 B）", "题图 2（选项 A）"]
+    assert parts == answer_assist.figure_messages(data.model_copy(update={"answer": "A"}))[1]["content"]
+    data.options = ["A. 见题图 2，注意文字", "B. 见题图 9"]
+    assert all(part["type"] == "image_url" for part in answer_assist.figure_messages(data)[1]["content"][1:])

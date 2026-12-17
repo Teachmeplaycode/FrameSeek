@@ -414,6 +414,92 @@ def test_document_material_uses_real_pixels_and_the_original_table_section(api):
     assert len(model.calls) == 1
 
 
+def test_document_removes_only_bound_standalone_markdown_image_lines(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("资料第 1 页", images=[{"section": 0, "dataUrl": image}])
+    row = {"type": "short", "answer": "白色", "evidenceId": "E1", "questionFigureEvidenceIds": ["E2"]}
+    literal = "观察背景，以下代码有何含义？\n~~~markdown\n![图1](E9)\n~~~\n请说明 E2 是什么。"
+    model.reply = "```json\n" + json.dumps({"questions": [
+        {**row, "stem": "观察图1，背景是什么颜色？\n   ![图1](E2)  "},
+        {**row, "stem": "![图1](E2)\r\n根据图1，最浅的颜色是什么？", "evidenceId": "E2"},
+        {**row, "stem": literal},
+        {**row, "stem": "![图1](E2)"},
+    ]}, ensure_ascii=False) + "\n```"
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200, response.text
+    data = response.json()
+    [picture] = data["figureAssets"]
+    assert [q["stem"] for q in data["questions"]] == ["观察图1，背景是什么颜色？", "根据图1，最浅的颜色是什么？", literal]
+    assert all(q["raw"] == q["stem"] and q["figureAssetIds"] == [picture["id"]] for q in data["questions"])
+    assert "![图1](E2)" not in response.text
+
+
+def test_document_markdown_image_requires_exact_question_evidence(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    # Identical pixels are deliberately assigned three distinct evidence ids.
+    body = _document("第一页", "第二页", images=[{"section": n, "dataUrl": image} for n in (0, 0, 1)])
+    row = {"type": "short", "answer": "白色", "evidenceId": "E1", "questionFigureEvidenceIds": ["E3"]}
+    model.reply = {"questions": [
+        {**row, "stem": "同段另一图？\n![图1](E4)"},
+        {**row, "stem": "另一段？\n![图1](E5)"},
+        {**row, "stem": "伪造跨段绑定？\n![图1](E5)", "questionFigureEvidenceIds": ["E5"]},
+        {**row, "stem": "未绑定？\n![图1](E3)", "questionFigureEvidenceIds": []},
+        {**row, "stem": "引用正文？\n![图1](E1)"},
+        {**row, "stem": "混合引用？\n![图1](E3)\n![图2](E9)"},
+        {**row, "stem": "仅有解析图？\n![图1](E3)", "questionFigureEvidenceIds": [], "explanationFigureEvidenceIds": ["E3"]},
+        {**row, "stem": "有效题目？\n![图1](E3)"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200
+    assert [q["stem"] for q in response.json()["questions"]] == ["有效题目？"]
+    model.reply["questions"].pop()
+    assert client.post(DOC_PATH, json=body).status_code == 422
+
+
+def test_document_replaces_only_the_bound_source_labels(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("门店记录\n【资料表 1】", TABLE, table_sections=[1],
+                     images=[{"section": 0, "alt": "资料图 1", "dataUrl": image}])
+    picture = {"type": "short", "answer": "白色", "evidenceId": "E3", "questionFigureEvidenceIds": ["E3"]}
+    table = {"type": "short", "answer": "15", "evidenceId": "E2"}
+    model.reply = {"questions": [
+        {**picture, "stem": "请观察资料图 1（E3），背景是什么颜色？"},
+        {**picture, "stem": "资料图 1（E2）有什么？"},
+        {**picture, "stem": "资料图 2（E3）有什么？"},
+        {**table, "stem": "乙组人数是多少？", "explanation": "在【资料表 1】中，乙组的人数为15。"},
+        {**table, "stem": "甲组人数是多少？", "explanation": "在【资料表 2】中，甲组的人数为20。"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200
+    pic, tab = response.json()["questions"]
+    assert pic["raw"] == pic["stem"] == "请观察题图，背景是什么颜色？"
+    assert tab["materialSection"] == 1 and tab["explanation"] == "在原表中，乙组的人数为15。"
+
+
+def test_document_drops_redundant_page_caption_only_if_bound(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("观察材料", images=[{"section": 0, "alt": "资料第 1 页", "dataUrl": image}])
+    picture = {"type": "short", "answer": "4", "evidenceId": "E2", "questionFigureEvidenceIds": ["E2"]}
+    model.reply = {"questions": [
+        {**picture, "stem": "有几个蓝色圆形？\n\n（图：资料第1页，上方为四个蓝色圆形）"},
+        {**picture, "stem": "有几个图案？\n（图：资料第2页，图中有四个圆形）"},
+        {**picture, "stem": "共有几个？\n（图：资料第1页，有四个圆形）", "questionFigureEvidenceIds": []},
+        {**picture, "stem": "有多少个圆？\n（条件：只统计完整的蓝色圆形）"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200
+    assert [q["stem"] for q in response.json()["questions"]] == [
+        "有几个蓝色圆形？", "有多少个圆？\n（条件：只统计完整的蓝色圆形）"]
+
+
 def test_document_table_is_one_evidence_even_across_text_chunk_boundaries(api, monkeypatch):
     import app
 
