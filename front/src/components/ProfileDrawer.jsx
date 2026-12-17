@@ -2,6 +2,7 @@ import React, { useRef } from 'react'
 import { useEscape } from '../lib/useEscape'
 import { IconClose, IconHistory, IconLink } from './Icons'
 import { useStaggeredDrawer } from './SessionList'
+import '../styles/members.css'
 
 // The web demo's 我的: who is signed in, what today's allowance has left, and the ways out — the
 // person's own platform logins, their history, signing out. A guest is offered an account that keeps
@@ -57,6 +58,7 @@ export default function ProfileDrawer({ open, user, onClose, onAccounts, onHisto
   const rootRef = useRef(null)
   useStaggeredDrawer(rootRef, open)
   const guest = user?.plan === 'guest'
+  const capped = KINDS.some(([kind]) => user?.[kind]?.limit != null)
   return (
     <div ref={rootRef} className="history" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
       <div className="history__backdrop" onClick={onClose} />
@@ -77,7 +79,10 @@ export default function ProfileDrawer({ open, user, onClose, onAccounts, onHisto
               </span>
             </div>
             <section className="profile__section">
-              <h3>今天的额度 <span className="mono-sm muted">北京时间 0 点重置</span></h3>
+              <h3>
+                {capped ? '今天的额度' : '今日使用'}
+                <span className="mono-sm muted">{capped ? '北京时间 0 点重置' : '按北京时间统计'}</span>
+              </h3>
               {KINDS.map(([kind, label]) => <Meter key={kind} label={label} quota={user[kind]} />)}
             </section>
             {user.spend ? <Spend spend={user.spend} /> : null}

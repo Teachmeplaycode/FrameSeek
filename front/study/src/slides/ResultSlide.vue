@@ -7,6 +7,7 @@ import { useReviewStore } from '../stores/review'
 import type { ResultFilter } from '../types'
 import { isScoreIncluded } from '../services/grading/grader'
 import { needsLanguageReview } from '../services/judge/languageReview'
+import { explanationComplete } from '../services/questions/choiceReasons'
 import { applyQuestionExplanation } from '../services/questions/questionExplanation'
 
 const store = useReviewStore()
@@ -24,7 +25,7 @@ const displayedResults = computed(() => {
   const currentQuestions = new Map(store.currentSet?.questions.map((question) => [question.id, question]))
   return store.filteredResults.map((result) => {
     const current = currentQuestions.get(result.question.id)
-    if (!current || result.question.explanation?.trim()) return result
+    if (!current || explanationComplete(result.question)) return result
     const question = { ...result.question }
     return applyQuestionExplanation(question, current) ? { ...result, question } : result
   })

@@ -1,3 +1,4 @@
+import { isPromptCrop } from '../questions/questionFigureFields'
 import type { ImportMode, ParsedQuestion } from '../../types'
 import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
@@ -32,7 +33,7 @@ export function answerSuggestionInput(question: ParsedQuestion) {
     stem: question.stem.trim(),
     options: question.options.map(({ label, text }) => ({ label: label.trim().toUpperCase(), text: text.trim() })),
     ...(question.passage?.trim() ? { passage: question.passage.trim() } : {}),
-    ...(question.figureAssetIds?.length || (question.visual && question.visual.source !== 'synthetic_text')
+    ...(question.figureAssetIds?.length || isPromptCrop(question.visual)
       ? { hasQuestionFigure: true } : {}),
   }
 }

@@ -14,6 +14,7 @@ from typing import Awaitable, Callable, Optional
 import httpx
 
 from ..answer_layout import ANSWER_LAYOUT_GUIDANCE
+from ..choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from ..code_statement import CODE_GUIDANCE, complete_code_statement, is_short_listing
 from ..question_types import normalize_programming
 from .ai_import import IMPORT_QUESTION_TYPE_NAMES, ModelOutputError, normalize_batch
@@ -67,7 +68,7 @@ QUESTION_PROMPT = """你是出题 Agent。用户消息里的知识点是唯一�
 没有足够依据按选中题型出题时，可以少出或返回空数组。不要换用其他题型凑数。
 每题必须有 knowledgeIds，填入它考查的知识点编号（如 ["k2"]），可以跨多个知识点出综合题。
 answerSource 一律为 ai，sourceLabel 写知识点标题。题干不得泄露答案。写作题的作答语言由资料和具体任务决定，不从界面语言推断。
-只返回 JSON 对象 {"questions":[...],"hasMore":false}，字段为 type, stem, options, answer, explanation, answerSource, sourceLabel, blankAnswers, knowledgeIds, warnings。写作题有明确作答语言时填写 answerLanguage（en 或 zh）。""" + ANSWER_LAYOUT_GUIDANCE
+只返回 JSON 对象 {"questions":[...],"hasMore":false}，字段为 type, stem, options, answer, explanation, answerSource, sourceLabel, blankAnswers, knowledgeIds, warnings。写作题有明确作答语言时填写 answerLanguage（en 或 zh）。""" + ANSWER_LAYOUT_GUIDANCE + CHOICE_EXPLANATION_GUIDANCE
 
 QUESTION_FORMATS = {
     "choice": "给 4 个选项，干扰项要合理。answer 为正确选项字母，多选按 AB 形式填写。",

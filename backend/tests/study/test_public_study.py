@@ -298,7 +298,7 @@ def test_public_repair_returns_only_valid_requested_ids(api):
     _register(client)
     row = {"id": "even", "type": "choice", "stem": "哪个是偶数？",
            "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}]}
-    correct = {"id": "even", "answer": "B", "note": "4 能被 2 整除。"}
+    correct = {"id": "even", "answer": "B", "note": "A（错误）：3 除以 2 余 1。\nB（正确）：4 能被 2 整除。"}
     model.reply = {"repairs": [correct, {**correct, "id": "unknown"}]}
     response = client.post(BASE + "/ai/answers/suggest", json={"questions": [row]})
     assert response.status_code == 200
@@ -374,3 +374,209 @@ def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(
     assert asset["dataUrl"] == diagram and data["questions"][0]["figureAssetIds"] == [asset["id"]]
     assert len(model.calls) == 1 and model.calls[0][-1]["content"][-1]["image_url"]["url"] == diagram
     assert client.get("/api/health").json()["user"]["questions"]["used"] == 1
+
+
+DOC_PATH = BASE + "/ai/organize-document"
+TABLE = "到场情况（人）\n| 组别 | 人数 |\n| --- | --- |\n| 甲 | 20 |\n| 乙 | 15 |"
+
+
+def _document(*sections, **extra):
+    return {"text": "\n\n".join(sections), "section_lengths": list(map(len, sections)), **extra}
+
+
+def test_document_material_uses_real_pixels_and_the_original_table_section(api):
+    client, model = api
+    _register(client)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("活动现场 📔", TABLE, table_sections=[1], images=[{"section": 0, "dataUrl": diagram}])
+    model.reply = {"questions": [
+        {"type": "short", "stem": "观察题图，背景是什么颜色？", "evidenceId": "E3", "answer": "白色",
+         "questionFigureEvidenceIds": ["E3"], "figureAssetIds": ["untrusted"], "materialSection": 1},
+        {"type": "short", "stem": "根据下表，哪组到场人数多？", "evidenceId": "E2", "answer": "甲组",
+         "materialSection": 0, "noteSource": "untrusted"},
+        {"type": "short", "stem": "根据下表，人数是多少？", "evidenceId": "E1", "answer": "20"},
+        {"type": "short", "stem": "跨段图", "evidenceId": "E2", "questionFigureEvidenceIds": ["E3"], "answer": "甲"},
+        {"type": "short", "stem": "另一张表\n" + TABLE.replace("20", "30"), "evidenceId": "E2", "answer": "乙"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    [picture, table] = result["questions"]
+    [asset] = result["figureAssets"]
+    assert [picture["materialSection"], table["materialSection"]] == [0, 1]
+    assert asset["dataUrl"] == diagram and picture["figureAssetIds"] == [asset["id"]]
+    assert "untrusted" not in response.text and "figureAssetIds" not in table and "|" not in table["stem"]
+    [system, user] = model.calls[0]
+    assert "questionFigureEvidenceIds" in system["content"] and "原表" in system["content"]
+    evidence = json.loads(user["content"][0]["text"])["可用证据"]
+    assert TABLE in evidence and "E2【" in evidence
+    assert user["content"][-1]["image_url"]["url"] == diagram
+    assert len(model.calls) == 1
+
+
+def test_document_table_is_one_evidence_even_across_text_chunk_boundaries(api, monkeypatch):
+    import app
+
+    client, model = api
+    _register(client)
+    monkeypatch.setattr(app, "vision_enabled", lambda: False)
+    table = TABLE + "\n| 丙 | 12 |" * 320
+    model.reply = {"questions": [{"type": "short", "stem": "从下表看，甲组有几人？", "evidenceId": "E1", "answer": "20"}]}
+    response = client.post(DOC_PATH, json=_document(table, table_sections=[0]))
+    assert response.status_code == 200, response.text
+    [question] = response.json()["questions"]
+    assert question["materialSection"] == 0 and not response.json()["figureAssets"]
+    payload = json.loads(model.calls[0][-1]["content"][0]["text"])
+    assert table in payload["可用证据"]
+
+
+def test_document_no_text_only_fallback_or_explanation_only_photo(api):
+    client, model = api
+    _register(client)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("现场", images=[{"section": 0, "dataUrl": diagram}])
+    row = {"type": "short", "stem": "活动名称是什么？", "answer": "春游", "evidenceId": "E1"}
+    with_image = {**row, "questionFigureEvidenceIds": ["E2"]}
+    for source, proposal in [
+        (body, row),
+        (body, {**row, "explanationFigureEvidenceIds": ["E2"]}),
+        (body, {**row, "evidenceId": "E2"}),
+        (body, {**row, "questionFigureEvidenceIds": ["E999"]}),
+        (_document("现场", TABLE, table_sections=[1]), {**row, "materialSection": 1}),
+        (_document("现场", images=[{"section": 0, "dataUrl": diagram, "alt": "解析附图"}]), with_image),
+        (body, {**with_image, "stem": "选段 1 对应的资料页码是多少？"}),
+        (_document(TABLE, table_sections=[0]), {**row, "stem": "根据【资料表 1】求和。"}),
+    ]:
+        model.reply = {"questions": [proposal]}
+        response = client.post(DOC_PATH, json=source)
+        assert response.status_code == 422 and "图表" in response.json()["detail"]
+
+
+def test_document_scope_geometry_and_payload_limit_before_generation(api, monkeypatch):
+    import app
+
+    client, model = api
+    body = _document(TABLE, table_sections=[0])
+    assert client.post(DOC_PATH, json=body).status_code == 401
+    _register(client)
+    assert client.post(DOC_PATH, json=body, headers={"X-Study-Scope": "elsewhere"}).status_code == 409
+    for bad in [
+        *({**body, "table_sections": ids} for ids in [[-1], [1], [True], ["0"], [], [0, 0]]),
+        {**body, "section_lengths": [1]}, {**body, "path": "/not/a/local/file"},
+        _document("不是表格", table_sections=[0]),
+        _document("第 1 页", images=[{"section": 0, "dataUrl": "https://example.org/p.png"}]),
+    ]:
+        assert client.post(DOC_PATH, json=bad).status_code == 422
+    assert client.post(DOC_PATH, content=b"x" * ((15 << 20) + 1)).status_code == 413
+    assert client.post(BASE + "/ai/organize", content=b"x" * ((256 << 10) + 1)).status_code == 413
+    assert client.post(BASE + "/ai/organize-notes", json=body).status_code == 422
+    monkeypatch.setattr(app, "vision_enabled", lambda: False)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    image = _document("第 1 页", images=[{"section": 0, "dataUrl": diagram}])
+    assert client.post(DOC_PATH, json=image).status_code == 422
+    assert not model.calls
+
+
+def test_document_accepts_large_valid_picture_request(api):
+    client, model = api
+    _register(client)
+    buffer = io.BytesIO()
+    Image.new("RGB", (400, 400), "white").save(buffer, "PNG", compress_level=0)
+    diagram = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+    assert len(diagram) > 256 << 10
+    model.reply = {"questions": [{"type": "short", "stem": "观察图中背景是什么颜色？", "evidenceId": "E1",
+                                  "questionFigureEvidenceIds": ["E2"], "answer": "白色"}]}
+    response = client.post(DOC_PATH, json=_document("第 1 页", images=[{"section": 0, "dataUrl": diagram}]))
+    assert response.status_code == 200
+    assert response.json()["figureAssets"][0]["dataUrl"] == diagram
+
+
+def test_choice_explanations_require_grounds_for_every_option_without_losing_good_rows(api):
+    client, model = api
+    _register(client)
+    row = {"type": "choice", "stem": "下列哪些是偶数？", "answer": "AC",
+           "options": [{"label": label, "text": str(i)} for i, label in enumerate("ABC", 2)]}
+    correct = "A（正确）：2 除以 2 商为 1。\nB（错误）：3 除以 2 余 1。\nC（正确）：4 可写成 2×2。"
+    cases = {
+        "good": correct,
+        "key": "AC",
+        "selected-only": "A 和 C 正确，因为它们都能被 2 整除。",
+        "missing": correct.split("\n", 1)[1],
+        "mismatch": correct.replace("B（错误）", "B（正确）"),
+        "duplicate": correct + "\nB（错误）：3 是奇数。",
+        "invented": correct + "\nD（错误）：7 是奇数。",
+        "tautology": correct.replace("3 除以 2 余 1。", "因为该选项错误。"),
+        "echo": correct.replace("3 除以 2 余 1。", "3"),
+    }
+    model.reply = {"explanations": [{"id": k, "explanation": note} for k, note in cases.items()]}
+    response = client.post(BASE + "/ai/answers/explain/batch",
+                           json={"questions": [{**row, "id": k} for k in cases]})
+    assert response.status_code == 200
+    assert response.json() == {"explanations": {"good": correct}}
+    assert "逐项" in model.calls[-1][0]["content"]
+    model.reply = {"explanation": "正确答案 AC。"}
+    assert client.post(BASE + "/ai/answers/explain", json=row).json() == {"explanation": ""}
+    model.reply = {"explanation": correct}
+    assert client.post(BASE + "/ai/answers/explain", json=row).json() == {"explanation": correct}
+
+
+def test_figure_explanation_needs_all_options_in_addition_to_blind_solution(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/assist/explain-figure"
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode("ascii")
+    row = {"type": "choice", "stem": "图中共有多少个格子？", "options": ["A. 3", "B. 4"],
+           "answer": "B", "images": [{"dataUrl": image}]}
+    model.reply = {"observations": "两行两列", "selfSufficient": True, "missingConditions": [],
+                   "solvedAnswer": "B", "explanation": "B（正确）：图中有 2×2 个格子。"}
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    complete = "A（错误）：只数三格遗漏右下角一格。\nB（正确）：图中有 2×2 个格子。"
+    model.reply["explanation"] = complete
+    assert client.post(path, json=row).json() == {"explanation": complete}
+    model.reply["solvedAnswer"] = "A"
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    system, user = model.calls[-1]
+    assert "逐项" in system["content"]
+    assert "answer" not in json.loads(user["content"][0]["text"])
+
+
+def test_public_material_never_uses_a_bare_key_as_an_explanation_and_preserves_source_notes(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/ai/organize"
+    source = {"type": "choice", "stem": "哪个是偶数？", "answer": "B", "answerSource": "source",
+              "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}],
+              "explanation": "原稿短评：4 是偶数。"}
+    model.reply = {"questions": [source, {**source, "explanation": "B", "explanationSource": "ai"}], "hasMore": False}
+    extracted, generated = client.post(path, json={"text": "示例练习", "mode": "questions"}).json()["questions"]
+    assert extracted["explanation"] == source["explanation"] and "explanationSource" not in extracted
+    assert generated["answer"] == "B" and not generated["explanation"]
+
+    complete = "A（错误）：3 是奇数。\nB（正确）：4 能被 2 整除。"
+    model.reply = {"questions": [{**source, "explanation": "B"}, {**source, "explanation": complete}], "hasMore": False}
+    pending, ready = client.post(path, json={"text": "依据奇偶性出题", "mode": "material"}).json()["questions"]
+    assert "逐项" in model.calls[-1][0]["content"]
+    assert pending["answer"] == "B" and not pending["explanation"]
+    assert ready["explanation"] == complete and ready["explanationSource"] == "ai"
+
+
+def test_choice_explanation_does_not_assign_another_distractor_to_an_integer_option(api):
+    client, model = api
+    _register(client)
+    row = {"type": "choice", "stem": "报名 40 人，缺席 5 人。实际到场多少人？", "answer": "B",
+           "options": [{"label": label, "text": value} for label, value in zip("ABCD", ("36", "35", "39", "40"))]}
+    correct = ("A（错误）：36 比到场人数 35 多一人。\nB（正确）：40 减去 5 得到 35。"
+               "\nC（错误）：39 比实际人数多四人。\nD（错误）：40 是报名人数，未扣除缺席。")
+    path = BASE + "/ai/answers/explain"
+    for bad in ("23+17=40 是报名总人数，不是实际到场合计。", "39 比实际人数多四人。"):
+        model.reply = {"explanation": correct.replace("36 比到场人数 35 多一人。", bad)}
+        assert client.post(path, json=row).json() == {"explanation": ""}
+    model.reply = {"explanation": correct}
+    assert client.post(path, json=row).json() == {"explanation": correct}
+
+    row["stem"] = "实际到场合计多少人？\n| 组 | 报名 | 缺席 |\n| --- | --- | --- |\n| 东 | 23 | 4 |\n| 西 | 17 | 1 |"
+    model.reply = {"explanation": correct.replace("36 比到场人数 35 多一人。", "36 是两组合计报名人数 23+17。")}
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    comparison = correct.replace("39 比实际人数", "39 比实际人数 35 ").replace("40 是报名人数，未扣除缺席。", "40 比实际到场 35 多了 5 人。")
+    model.reply = {"explanation": comparison}
+    assert client.post(path, json=row).json() == {"explanation": comparison}

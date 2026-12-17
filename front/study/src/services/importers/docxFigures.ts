@@ -1,3 +1,4 @@
+import { quarantine } from './sourceIntegrity'
 import { maskPromptReferences } from '../parser/quotedLiterals'
 import type { ImportedOcrAsset, ParsedQuestion } from '../../types'
 import { annotatedChapterHeading, annotatedQuestionSection } from '../parser/annotatedQuestions'
@@ -6,15 +7,17 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const FIGURE_SOURCE = 'data:,'
 const MAX_FIGURE_BASE64_LENGTH = Math.ceil(25 * 1024 * 1024 / 3) * 4
 const BLOCK_SELECTOR = 'p,li,td,th,caption,pre,h1,h2,h3,h4,h5,h6'
-const ANSWER_HEADING = /^(?:第?[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|参考解析|答案及评分标准|answers?|answer key)(?:\s*[（(][^）)]*[）)])?\s*[:：]?$/i
+const ANSWER_HEADING = /^(?:第?[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|解析|参考解析|答案及评分标准|answers?|answer key)(?:\s*[（(][^）)]*[）)])?\s*[:：]?$/i
 const QUESTION_HEADING = /^(?:[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:试题|题目(?:部分)?|(?:单项|多项)?选择题|填空题|判断题|简答题|计算题|作图题|证明题|编程题)(?:[（(][^）)]*[）)])?\s*[:：]?$/
-const ANSWER_START = /(^|[\s。；;])(?:参考答案|标准答案|答案|参考解析|解题思路|解析|解答|答|解|answer|explanation|solution)\s*[:：;；，]/i
+const ANSWER_START = /(^|[\s。；;])(?:参考答案|正确答案|标准答案|答案|参考解析|解题思路|解析|解答|回答|答|解|(?:reference\s+)?answer|explanation|solution)\s*[:：;；，]/i
+export const isSolutionHeading = (text: string) => ANSWER_HEADING.test(text.trim().replace(/^#{1,6}\s+/, '').replace(/^【(.+)】$/, '$1'))
 const NUMBERED_QUESTION = /^\s*(?:#{1,6}\s*)?(?:(?:第\s*\d+\s*题)[.．、:：]?|\d+\s*(?:[.．:：](?!\d)|[、)）]))\s*/
 const NUMBER_ONLY = /^(?:第\s*)?(\d{1,3})(?:\s*题|[.．、)])?$/
 
 type FigureBlock = {
   text: string
   figures: { id: string; offset: number }[]
+  missing: number[]
 }
 
 export async function extractDocxFigures(arrayBuffer: ArrayBuffer, signal?: AbortSignal) {
@@ -57,11 +60,11 @@ export async function extractDocxFigures(arrayBuffer: ArrayBuffer, signal?: Abor
   return { html: rendered.value, figureAssets, unreadable }
 }
 
-function readBlocks(html: string, assetIds: Set<string>): FigureBlock[] {
+function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): FigureBlock[] {
   // Keep parsed HTML inert. Only text and the image IDs emitted by the converter are read.
   const template = document.createElement('template')
-  template.innerHTML = html
-  const tree = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  if (typeof html === 'string') template.innerHTML = html
+  const tree = document.createTreeWalker(typeof html === 'string' ? template.content : html, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
   const blocks: FigureBlock[] = []
   let owner: Element | null | undefined
   let active: FigureBlock | undefined
@@ -74,13 +77,15 @@ function readBlocks(html: string, assetIds: Set<string>): FigureBlock[] {
     if (node.nodeType !== Node.TEXT_NODE && element?.tagName !== 'IMG') continue
     const block = (element ?? node.parentElement)?.closest(BLOCK_SELECTOR) ?? null
     if (!active || owner !== block) {
-      active = { text: '', figures: [] }
+      active = { text: '', figures: [], missing: [] }
       blocks.push(active)
       owner = block
     }
     const id = element?.getAttribute('src')?.slice(FIGURE_SOURCE.length)
     if (id && assetIds.has(id) && element?.getAttribute('src') === FIGURE_SOURCE + id) {
       active.figures.push({ id, offset: active.text.length })
+    } else if (element?.getAttribute('src') === FIGURE_SOURCE) {
+      active.missing.push(active.text.length)
     } else if (!element) {
       active.text += node.textContent ?? ''
     }
@@ -121,7 +126,7 @@ function imageOnlyQuestion(number: string, figures: string[], sourceSection?: st
   }
 }
 
-export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], questions: ParsedQuestion[]) {
+export function bindDocxFigures(html: string | DocumentFragment, figureAssets: ImportedOcrAsset[], questions: ParsedQuestion[]) {
   const numberedAnchors = new Map<string, number | null>()
   const textAnchors = new Map<string, number | null>()
   questions.forEach((question, position) => {
@@ -133,6 +138,9 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
 
   const remaining = new Set(figureAssets.map(({ id }) => id))
   const byQuestion = new Map<string, { question: string[]; explanation: string[] }>()
+  const solutions = new Set<string>()
+  const missing = new Set<string>()
+  const optionImages = new Map<string, Map<string, number[]>>()
   const imageOnlyByPosition = new Map<number, ParsedQuestion[]>()
   let current: ParsedQuestion | undefined
   let lastPosition = -1
@@ -143,7 +151,12 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
   const blocks = readBlocks(html, remaining)
   for (const [blockIndex, block] of blocks.entries()) {
     const text = block.text.trim()
-    if (ANSWER_HEADING.test(text)) {
+    if (current && /^(?:【解析】|解析)\s*[:：]?$/.test(text)) {
+      // An explanation beneath an individual question ends at the next
+      // question anchor. An independent answer appendix has no such owner.
+      inSolution = true
+    } else if (isSolutionHeading(text)) {
+      block.figures.forEach(({ id }) => solutions.add(id))
       answerSection = true
       current = undefined
       continue
@@ -165,7 +178,10 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
       current = undefined
       continue
     }
-    if (answerSection) continue
+    if (answerSection) {
+      block.figures.forEach(({ id }) => solutions.add(id))
+      continue
+    }
 
     const answerStart = maskPromptReferences(block.text).match(ANSWER_START)
     const answerAt = answerStart?.index === undefined ? -1 : answerStart.index + answerStart[1].length
@@ -188,12 +204,25 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
         current = undefined
       }
     }
+    for (const { id, offset } of block.figures) {
+      if (inSolution || (answerAt >= 0 && offset > answerAt)) solutions.add(id)
+    }
     if (current) {
+      if (!inSolution && block.missing.some(offset => answerAt < 0 || offset <= answerAt)) missing.add(current.id)
       for (const figure of block.figures) {
         const attached = byQuestion.get(current.id) ?? { question: [], explanation: [] }
         // The offset counts preceding text. At equality the image comes BEFORE the answer marker.
         const target = inSolution || (answerAt >= 0 && figure.offset > answerAt) ? 'explanation' : 'question'
         attached[target].push(figure.id)
+        // Mammoth omits images from the plain text. Only fill options whose own
+        // label directly precedes this image, never infer a mapping by total count.
+        const prefix = block.text.slice(0, figure.offset).normalize('NFKC')
+        const label = target === 'question' && prefix.match(/(?:^|\s)([A-H])[.、]\s*$/i)?.[1].toUpperCase()
+        if (label) {
+          const labels = optionImages.get(current.id) ?? new Map<string, number[]>()
+          labels.set(label, [...(labels.get(label) ?? []), attached.question.length])
+          optionImages.set(current.id, labels)
+        }
         byQuestion.set(current.id, attached)
         remaining.delete(figure.id)
       }
@@ -202,9 +231,16 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
   }
   const attach = (question: ParsedQuestion) => {
     const figures = byQuestion.get(question.id)
-    if (!figures) return question
+    const checked = missing.has(question.id) ? quarantine(question, '部分 Word 题图无法读取，请核对原件。') : question
+    if (!figures) return checked
+    const labels = optionImages.get(question.id)
+    const options = !labels ? question.options : question.options.map(option => {
+      const positions = labels.get(option.label)
+      if (!positions?.length || option.text.trim()) return option
+      return { ...option, text: '见题图 ' + positions.join('、') }
+    })
     return {
-      ...question,
+      ...checked, options,
       ...(figures.question.length ? { figureAssetIds: figures.question } : {}),
       ...(figures.explanation.length ? { explanationFigureAssetIds: figures.explanation } : {}),
     }
@@ -215,5 +251,6 @@ export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], 
       ...(imageOnlyByPosition.get(questions.length) ?? []),
     ].map(attach),
     unassignedFigureAssetIds: [...remaining],
+    ...(solutions.size && { solutionFigureAssetIds: [...solutions] }),
   }
 }

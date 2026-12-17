@@ -1,9 +1,9 @@
 import type { ParsedQuestion } from '../../types'
 import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { canConfirmQuestionAnswer, hasChoiceLabelGap, inspectChoiceLabels } from '../questions/questionTypes'
-import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
+import { isPromptCrop, questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 import { restoreDocxChoiceQuestion } from './docxChoiceRecovery'
-import { promptNeedsImage } from './conditionReference'
+import { CHART_MISSING, CHART_TABLE_ONLY, promptNeedsImage } from './conditionReference'
 import { orderedChoice } from '../questions/orderedChoice'
 
 const compact = (s = '') => s.normalize('NFKC').replace(/\s+/g, '')
@@ -49,7 +49,8 @@ export function quarantine(row: ParsedQuestion, reason: string, options = false)
 }
 
 export function missingCondition(row: ParsedQuestion) {
-  return !row.figureAssetIds?.length && (!row.visual || row.visual.source === 'synthetic_text') &&
+  if ([row.stem, row.passage, ...row.options.map(o => o.text)].some(text => text?.includes(CHART_MISSING) || text?.includes(CHART_TABLE_ONLY))) return true
+  return !row.figureAssetIds?.length && !isPromptCrop(row.visual) &&
     promptNeedsImage(row)
 }
 

@@ -13,6 +13,8 @@ import SubmissionPreview from '../components/SubmissionPreview.vue'
 import { answerTooLong } from '../services/quiz/answerLimits'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
 import QuizGradingSwitch from '../components/QuizGradingSwitch.vue'
+import ExplanationText from '../components/ExplanationText.vue'
+import { explanationComplete } from '../services/questions/choiceReasons'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
@@ -37,11 +39,13 @@ const liveCurrentQuestion = computed(() => {
   if (!live || explanationVersion(live) !== explanationVersion(q)) return q
   const nextFigures = q.figureAssetIds?.length ? q.figureAssetIds : live.figureAssetIds
   const nextExpFigures = q.explanationFigureAssetIds?.length ? q.explanationFigureAssetIds : live.explanationFigureAssetIds
-  if ((!q.explanation?.trim() && live.explanation?.trim()) || nextFigures !== q.figureAssetIds || nextExpFigures !== q.explanationFigureAssetIds) {
+  const updated = !explanationComplete(q) && explanationComplete(live)
+  if (updated || nextFigures !== q.figureAssetIds || nextExpFigures !== q.explanationFigureAssetIds) {
     return {
       ...q,
-      explanation: q.explanation?.trim() ? q.explanation : live.explanation,
-      explanationSource: q.explanation?.trim() ? q.explanationSource : live.explanationSource,
+      explanation: updated ? live.explanation : q.explanation,
+      explanationSource: updated ? live.explanationSource : q.explanationSource,
+      originalExplanation: updated ? live.originalExplanation : q.originalExplanation,
       figureAssetIds: nextFigures,
       explanationFigureAssetIds: nextExpFigures,
     }
@@ -107,7 +111,6 @@ const canGenerateCurrentExplanation = computed(() => Boolean(
   currentInstantResult.value
   && !currentChecking.value
   && currentIsRuleScored.value
-  && !currentExplanation.value
   && liveCurrentQuestion.value
   && canGenerateQuestionExplanation(liveCurrentQuestion.value, store.currentSet?.origin),
 ))
@@ -286,7 +289,7 @@ onBeforeUnmount(() => {
 
       <div v-if="confirmSubmit" class="banner" role="alert">
         <span v-if="unanswered">还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。</span>
-        <span v-if="pendingAi">AI 判题会发送题目和作答（含附图），最多消耗 {{ pendingAi }} 次提问额度。</span>
+        <span v-if="pendingAi">AI 判题会发送 {{ pendingAi }} 道题及作答（含附图）。</span>
         <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
         <button v-if="pendingAi" type="button" class="btn-ghost" @click="submit(false)">交卷并自评</button>
         <button type="button" class="btn-dark btn-sm" @click="submit()">{{ pendingAi ? '交卷并用 AI 判题' : '仍然交卷' }}</button>
@@ -385,7 +388,7 @@ onBeforeUnmount(() => {
 
               <div v-if="currentExplanation || currentExplanationFigures?.length" class="instant-feedback__block">
                 <strong>{{ currentExplanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-                <p v-if="currentExplanation"><MathText :text="currentExplanation" :infer="currentMath" /></p>
+                <ExplanationText v-if="liveCurrentQuestion" :question="liveCurrentQuestion" :infer="currentMath" />
                 <QuestionFigures :asset-ids="currentExplanationFigures" :asset-urls="store.assetUrls" label="解析图" />
               </div>
 

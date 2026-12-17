@@ -3,15 +3,16 @@ import asyncio
 import json
 import re
 import time
-from typing import Literal
+from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from starlette.datastructures import UploadFile
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
+from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
 
@@ -27,6 +28,19 @@ class NoteExercise(StudyMaterial, extra="forbid"):
     instruction: str = Field(default="", max_length=500)
 
 
+class DocumentExercise(NoteExercise):
+    table_sections: list[Annotated[int, Field(strict=True, ge=0)]] = Field(default_factory=list, max_length=128)
+
+    @model_validator(mode="after")
+    def check_tables(self):
+        indexes = set(self.table_sections)
+        if not self.section_lengths or not (indexes or self.images):
+            raise ValueError("请提供图表所在的文档选段")
+        if len(indexes) != len(self.table_sections) or any(i >= len(self.section_lengths) for i in indexes):
+            raise ValueError("文档表格编号无效")
+        return self
+
+
 class Material(BaseModel):
     text: str = Field(min_length=1, max_length=16000)
     mode: Literal["questions", "material"]
@@ -39,7 +53,7 @@ GENERATION = """你根据 text 提供的学习材料设计独立练习。text �
 题干需自包含，无法确定时不出题。只输出合法 JSON
 {"questions":[{"type":"choice","stem":"题干","options":[{"label":"A","text":"选项"}],
 "answer":"A","answerSource":"ai","explanation":"依据与推理","explanationSource":"ai"}],"hasMore":false}。
-题型可用 choice（至少两个选项）、true_false（答案 √ 或 ×）、short（简答题）。后两类 options 为 []。"""
+题型可用 choice（至少两个选项）、true_false（答案 √ 或 ×）、short（简答题）。后两类 options 为 []。""" + CHOICE_EXPLANATION_GUIDANCE
 
 
 def create_app(service):
@@ -118,24 +132,43 @@ def create_app(service):
         return {"knowledge": [study_agent.public_point(p) for p in points], "questionLinks": links}
 
 
-    @app.post("/api/ai/organize-notes")
-    async def organize_notes(data: NoteExercise):
+    async def write_exercises(data: NoteExercise):
         # Reuse the desktop writer and checks. The public route still uses
         # exactly one metered completion and has no file or search tools.
         from .router import QuestionRequest, Sources, parse_answer, question_prompt
 
+        document = isinstance(data, DocumentExercise)
+        name = "文档" if document else "笔记"
         if not data.section_lengths or not data.text.strip():
-            raise HTTPException(422, "请先选择包含文字的笔记范围")
-        rows = await asyncio.to_thread(data.evidence, "笔记")
-        sources = Sources("笔记练习", {f"E{i}": row for i, row in enumerate(rows, 1)}, [])
-        request = QuestionRequest(material=data, instruction=data.instruction)
+            raise HTTPException(422, f"请先选择包含文字的{name}范围")
+        rows = await asyncio.to_thread(data.evidence, name)
+        if document:
+            from .document_exercise import document_evidence, document_questions, document_rules
+
+            rows = document_evidence(rows, data.table_sections)
+        sources = Sources(name + "练习", {f"E{i}": row for i, row in enumerate(rows, 1)}, [])
+        # Document tables are attached verbatim by the browser. Do not ask the
+        # writer to reproduce their Markdown as it would for a note selection.
+        request = QuestionRequest(material=None if document else data, instruction=data.instruction)
         prompt = question_prompt(request, sources, "按用户要求出 1 至 10 题，未指定时出 3 至 5 题")
+        if document:
+            prompt[0]["content"] += document_rules(sources.refs, data.table_sections)
 
         def parse(raw):
+            if document:
+                return document_questions(raw, sources.refs, data.table_sections)
             questions, knowledge, assets = parse_answer(raw, sources.refs, 10, set())
             return {"questions": questions, "knowledge": knowledge, "figureAssets": assets}
 
         return await service.complete(prompt, 6144, parse)
+
+    @app.post("/api/ai/organize-notes")
+    async def organize_notes(data: NoteExercise):
+        return await write_exercises(data)
+
+    @app.post("/api/ai/organize-document")
+    async def organize_document(data: DocumentExercise):
+        return await write_exercises(data)
 
     @app.post("/api/ai/organize")
     async def organize(data: Material):

@@ -1,8 +1,10 @@
 """Public demo: each browser sees only its own sessions; accounts and other platforms are closed."""
+from collections import defaultdict
+
 import pytest
 from fastapi.testclient import TestClient
 
-from modules.accounts import members, visitors
+from modules.accounts import members, spend, visitors
 from modules.frames import FrameJob
 from modules.screentext import ScreenText
 from modules.store import SessionStore
@@ -166,6 +168,49 @@ def test_signed_out_visitors_cannot_import_and_accounts_get_a_daily_allowance(ap
     assert user.get("/api/health").json()["user"]["imports"] == {"used": 2, "limit": 2}
 
 
+@pytest.mark.parametrize("plan", ["guest", "free", "plus"])
+def test_unlimited_site_keeps_exhausted_accounts_and_usage_without_granting_owner(api, monkeypatch, plan):
+    app, _ = api
+    service = app.member_service
+    monkeypatch.setattr(service, "guests", defaultdict(list))
+    monkeypatch.setattr(spend, "_path", lambda: app.DATA_ROOT / "spend.sqlite3")
+    monkeypatch.delenv("PLAN_LIMITS", raising=False)
+    monkeypatch.setenv("OWNER_ACCOUNTS", "")
+    client = TestClient(app.app)
+    if plan == "guest":
+        user = client.post("/api/auth/guest").json()["user"]
+    else:
+        service.users.create("reader", "secret1", plan=plan)
+        user = client.post("/api/auth/login", json={"name": "reader", "password": "secret1"}).json()["user"]
+    uid = service.users.find(user["name"])["id"]
+    previous = {kind: user[kind]["limit"] for kind in members.KINDS}
+    for kind, limit in previous.items():
+        for _ in range(limit):
+            service.users.add(uid, kind)
+
+    monkeypatch.setenv("PLAN_LIMITS", "unlimited")
+    monkeypatch.setenv("DAILY_BUDGET_YUAN", "0")
+    spend.record("llm", 15.0)  # past the old site-wide cap as well
+    assert spend.status()["yuan"] == 15.0
+    token = visitors.current.set(f"u{uid}")
+    try:
+        for kind in previous:
+            service.require(kind)
+            service.charge(kind)
+    finally:
+        visitors.current.reset(token)
+
+    me = client.get("/api/health").json()["user"]
+    assert me["plan"] == plan and "spend" not in me
+    for kind, limit in previous.items():
+        assert me[kind] == {"used": limit + 1, "limit": None}
+    other = TestClient(app.app)
+    assert other.get("/api/health").json()["user"] is None
+    assert other.post("/api/videos", files={"file": ("x.mp4", b"x", "video/mp4")}).status_code == 401
+    fresh = other.post("/api/auth/register", json={"name": "new-reader", "password": "secret1"}).json()["user"]
+    assert all(fresh[kind] == {"used": 0, "limit": None} for kind in previous)
+
+
 def test_owner_accounts_have_no_limit(api, monkeypatch):
     app, _ = api
     monkeypatch.setenv("OWNER_ACCOUNTS", "linyi")
@@ -242,7 +287,7 @@ def test_each_account_links_its_own_bilibili_login(api, monkeypatch):
 
 def test_a_guest_tries_it_with_one_click_and_a_small_allowance(api, monkeypatch):
     app, _ = api
-    monkeypatch.setattr(app.member_service, "guests", __import__("collections").defaultdict(list))
+    monkeypatch.setattr(app.member_service, "guests", defaultdict(list))
     guest = TestClient(app.app)
     r = guest.post("/api/auth/guest")
     assert r.status_code == 200 and r.json()["user"]["name"].startswith("游客")
@@ -266,7 +311,7 @@ def test_a_guest_tries_it_with_one_click_and_a_small_allowance(api, monkeypatch)
 
 def test_a_guest_who_signs_up_keeps_what_they_imported(api, monkeypatch):
     app, store = api
-    monkeypatch.setattr(app.member_service, "guests", __import__("collections").defaultdict(list))
+    monkeypatch.setattr(app.member_service, "guests", defaultdict(list))
     browser = TestClient(app.app)
     guest = browser.post("/api/auth/guest").json()["user"]["name"]
     gid = app.member_service.users.find(guest)["id"]

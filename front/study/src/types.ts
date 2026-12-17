@@ -153,6 +153,8 @@ export type ParsedQuestion = {
   options: QuestionOption[]
   answer: string
   explanation?: string
+  /** Preserved source text when an incomplete printed explanation was supplemented. */
+  originalExplanation?: string
   explanationSource?: 'ai'
   explanationTask?: { version: string; attempts: number; status: 'pending' | 'retry' | 'review' | 'complete'; reason?: string }
   explanationEdited?: boolean
@@ -375,6 +377,8 @@ export type ImportedText = {
   importWarnings?: string[]
   ocr?: ImportedOcr
   figureAssets?: ImportedOcrAsset[]
+  /** Source-only classification, including unassigned images in answer appendices. */
+  solutionFigureAssetIds?: string[]
   unassignedFigureAssetIds?: string[]
 }
 

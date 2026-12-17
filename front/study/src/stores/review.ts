@@ -73,6 +73,7 @@ import { inspectOrderedChoice, orderedChoiceWarning } from '../services/question
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
 import { buildQuizSession } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
+import { explanationComplete } from '../services/questions/choiceReasons'
 import { bankPaused, retainAlignedExplanation, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
 import { fetchAssistStatus, hintPenalty, writeAssistSettings, type AssistSettings } from '../services/assist/answerAssist'
 import { scheduleRecall } from '../services/knowledge/recall'
@@ -353,7 +354,7 @@ export const useReviewStore = defineStore('review', {
                 // ranges so the learner can choose which passage to reopen.
                 imported.questions = imported.questions?.map(row => ({ ...row, noteSource }))
               }
-              const repair = settings.useAi && settings.mode === 'questions' && publicStudySignedIn()
+              const repair = settings.useAi && this.aiImportEnabled && publicStudySignedIn() && !noteSource && !noteSelection
               // A note must be reopened through its authorized revision. Do not
               // retain the selected text as another file in the question bank.
               set = await this.persistImportedFile(imported, undefined, {
@@ -1341,7 +1342,9 @@ export const useReviewStore = defineStore('review', {
     syncLiveQuestion(question: QuizQuestion): QuizQuestion {
       const live = this.currentSet?.questions.find((item) => item.id === question.id)
       if (!live || explanationVersion(live) !== explanationVersion(question)) return question
-      if (!question.explanation?.trim() && live.explanation?.trim()) {
+      if (!explanationComplete(question) && explanationComplete(live)) {
+        question.originalExplanation = live.originalExplanation
+        question.explanationTask = live.explanationTask
         question.explanation = live.explanation
         question.explanationSource = live.explanationSource
       }
@@ -1361,8 +1364,7 @@ export const useReviewStore = defineStore('review', {
         || explanationState(target, studySet?.origin).attempts >= 3)) return ''
       invalidateGenerated(target)
       if (quizQuestion) this.syncLiveQuestion(quizQuestion)
-      const existing = target.explanation?.trim() || ''
-      if (existing) return existing
+      if (explanationComplete(target)) return target.explanation!.trim()
       if (!canGenerateQuestionExplanation(target, studySet?.origin)) return ''
       const version = explanationVersion(target)
       const key = JSON.stringify([studySet?.id, questionId, version])
@@ -1370,7 +1372,7 @@ export const useReviewStore = defineStore('review', {
       if (inFlight) return inFlight
       const task = (async () => {
         const [result] = await explainBatch(studySet?.id ?? '', [target], this.assetUrls)
-        if (studySet !== this.currentSet || explanationVersion(target) !== version || target.explanation?.trim()) return ''
+        if (studySet !== this.currentSet || explanationVersion(target) !== version || explanationComplete(target)) return ''
         if (studySet && !studySet.questions.includes(target)) return ''
         applyExplanation(target, result, studySet?.origin)
         if (studySet) {
@@ -1379,11 +1381,12 @@ export const useReviewStore = defineStore('review', {
             if (item) applyExplanation(item, result, bank.origin)
           }, explicit).catch(() => undefined)
         }
-        if (studySet !== this.currentSet || !result.text) return ''
+        if (studySet !== this.currentSet) return ''
         const copies = [quizQuestion, this.instantChecks[questionId]?.question,
           this.results.find(r => r.question.id === questionId)?.question]
         for (const q of copies) if (q && explanationVersion(q) === version) applyExplanation(q, result, studySet?.origin)
-        return result.text
+        if (!result.text && explicit) throw new Error(result.reason || '未得到完整解析，请重试')
+        return result.text || ''
       })().finally(() => {
         if (pendingExplanations.get(key) === task) pendingExplanations.delete(key)
       })
@@ -1402,7 +1405,7 @@ export const useReviewStore = defineStore('review', {
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       if (usesRuleBasedScore(grade)) {
-        if (!question.explanation?.trim() && canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
+        if (canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
           this.prefetchingCount += 1
           try {
             await this.ensureQuestionExplanation(questionId, false)
@@ -1451,7 +1454,7 @@ export const useReviewStore = defineStore('review', {
       // Rule-scored objective questions directly reuse (or generate & cache) the bank's concept explanation
       // instead of asking the grader model for a redundant "chose B, full marks" sentence.
       if (usesRuleBasedScore(grade)) {
-        const hasExplanation = Boolean(question.explanation?.trim())
+        const hasExplanation = explanationComplete(question)
         if (hasExplanation) return
         if (!options?.includeAiFeedback && grade.status === 'correct') return
         if (this.checkingQuestions[questionId]) return
@@ -1506,7 +1509,7 @@ export const useReviewStore = defineStore('review', {
       const target = this.results[index]
       this.syncLiveQuestion(target.question)
       const currentAttemptId = this.attemptId
-      if (usesRuleBasedScore(target) && !target.question.explanation?.trim() && canGenerateQuestionExplanation(target.question, this.currentSet?.origin)) {
+      if (usesRuleBasedScore(target) && canGenerateQuestionExplanation(target.question, this.currentSet?.origin)) {
         this.checkingQuestions[questionId] = true
         try {
           await this.ensureQuestionExplanation(questionId)

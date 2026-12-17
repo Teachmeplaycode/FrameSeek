@@ -55,7 +55,7 @@ const DocsDialog = lazy(() => import('./components/DocsDialog'))
 const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'))
 const FramePicker = lazy(() => import('./components/FramePicker'))
 const PictureGallery = lazy(() => import('./components/PictureGallery'))
-const STUDY_LOGIN_HINT = '使用 AI 会消耗账号额度。登录后将切换学习空间，请先导出要保留的访客题库包。'
+const STUDY_LOGIN_HINT = '登录后将切换学习空间，请先导出要保留的访客题库包。'
 const SourcePlayer = lazy(() => import('./components/SourcePlayer'))
 const UploadMask = lazy(() => import('./stages/UploadMask'))
 const AnalyzeHud = lazy(() => import('./stages/AnalyzeHud'))
@@ -1007,7 +1007,7 @@ export default function App() {
             </>
           )}
           {publicDemo ? (member?.user ? (
-            <button type="button" className="btn btn--ghost btn--accounts member-chip" title="我的：额度、平台账号、退出登录"
+            <button type="button" className="btn btn--ghost btn--accounts member-chip" title="我的用量、平台账号和退出登录"
               onClick={() => setProfileOpen(true)} aria-haspopup="dialog">
               <IconUser size={14} /> {member.user.name}
               {member.user.questions?.limit != null ? (

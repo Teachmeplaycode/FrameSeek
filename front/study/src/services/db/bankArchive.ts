@@ -385,6 +385,7 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       options: sanitizeOptions(rec.options),
       answer: typeof rec.answer === 'string' ? (rawType === 'code' ? rec.answer : normalizeRichQuestionText(rec.answer)) : '',
       ...(typeof rec.explanation === 'string' ? { explanation: normalizeRichQuestionText(rec.explanation) } : {}),
+      ...(typeof rec.originalExplanation === 'string' ? { originalExplanation: rec.originalExplanation } : {}),
       ...(rec.explanationEdited === true ? { explanationEdited: true } : {}),
       ...(rec.explanationSource === 'ai' ? { explanationSource: 'ai' } : {}),
       ...(rec.answerLanguage === 'en' || rec.answerLanguage === 'zh' ? { answerLanguage: rec.answerLanguage as AnswerLanguage } : {}),

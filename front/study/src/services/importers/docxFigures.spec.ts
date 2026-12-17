@@ -100,3 +100,12 @@ describe('bindDocxFigures', () => {
     expect(bound.unassignedFigureAssetIds).toEqual([])
   })
 })
+
+it('ends a per-question explanation at the next prompt and keeps the rest of a bank', () => {
+  const questions = parseQuestions('1. 写出一个质数。\n答案：3\n2. 写出一个合数。\n答案：4')
+  const bound = bindDocxFigures('<p>1. 写出一个质数。</p><p>解析</p><p><img src="data:,key"></p>' +
+    '<p>2. 写出一个合数。<img src="data:,next"></p>', assetIds('key', 'next'), questions)
+  expect(bound.solutionFigureAssetIds).toEqual(['key'])
+  expect(bound.questions[0].explanationFigureAssetIds).toEqual(['key'])
+  expect(bound.questions[1].figureAssetIds).toEqual(['next'])
+})

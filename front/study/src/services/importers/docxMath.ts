@@ -1,4 +1,5 @@
 import JSZip from 'jszip'
+import { restoreChartData } from './docxCharts'
 import { MATH_NS, renderOmml } from './omml'
 
 const WORD_NS = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
@@ -53,10 +54,11 @@ export async function convertDocxMath(arrayBuffer: ArrayBuffer): Promise<ArrayBu
     const entry = zip.file(DOCUMENT_PATH)
     if (!entry) throw new Error('Missing Word document')
     const xml = await entry.async('string')
-    if (!xml.includes('oMath')) return arrayBuffer
+    if (!xml.includes('oMath') && !xml.includes('chart')) return arrayBuffer
     const document = new DOMParser().parseFromString(xml, 'application/xml')
     if (document.getElementsByTagName('parsererror').length) throw new Error('Invalid Word XML')
-    if (
+    const charts = await restoreChartData(zip, document)
+    if (!charts &&
       document.getElementsByTagNameNS(MATH_NS, 'oMath').length === 0
       && document.getElementsByTagNameNS(MATH_NS, 'oMathPara').length === 0
     ) {

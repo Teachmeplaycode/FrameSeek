@@ -1,8 +1,9 @@
 import type { ImportMode, ParsedQuestion, StudySet } from '../../types'
+import { explanationComplete, needsOptionReasons } from '../questions/choiceReasons'
 import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { canConfirmQuestionAnswer, needsReadingPassage } from '../questions/questionTypes'
 import { isVisualOnlyQuestion } from '../questions/visualQuestion'
-import { collectQuestionImages } from '../assist/questionTutor'
+import { ExplanationImageError, isPromptCrop } from '../questions/questionFigureFields'
 import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
 import { studyFetch } from '../studyFetch'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
@@ -13,7 +14,7 @@ import { aiRequest } from './aiImporter'
 type Task = NonNullable<ParsedQuestion['explanationTask']>
 export type ExplanationResult = Task & { text?: string }
 type Urls = Record<string, string>
-export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text'))
+export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || isPromptCrop(q.visual))
 
 const paused = new Set<string>()
 export function pauseBank(id: string, pause: boolean) {
@@ -39,7 +40,7 @@ export function explanationBlock(q: ParsedQuestion, origin?: ImportMode) {
 }
 
 export function canGenerateQuestionExplanation(q: ParsedQuestion, origin?: ImportMode) {
-  return !q.ignored && !q.explanation?.trim() && !explanationBlock(q, origin)
+  return !q.ignored && !explanationComplete(q) && !explanationBlock(q, origin)
 }
 
 export function questionExplanationInput(question: ParsedQuestion) {
@@ -73,7 +74,9 @@ export function retainAlignedExplanation(before: ParsedQuestion, after: ParsedQu
 export function invalidateGenerated(q: ParsedQuestion, changed = false) {
   if (q.explanationEdited || q.explanationSource !== 'ai') return
   if (!changed && (q.explanationTask?.status !== 'complete' || q.explanationTask.version === explanationVersion(q))) return
-  delete q.explanation
+  if (q.originalExplanation) q.explanation = q.originalExplanation
+  else delete q.explanation
+  delete q.originalExplanation
   delete q.explanationSource
   delete q.explanationTask
 }
@@ -83,7 +86,7 @@ export function explanationState(q: ParsedQuestion, origin?: ImportMode): Task {
   const task = q.explanationTask?.version === version ? q.explanationTask : undefined
   const attempts = task?.attempts ?? 0
   if (q.explanationSource === 'ai' && q.explanationTask?.status === 'complete' && !task && !q.explanationEdited) return { version, attempts: 0, status: 'pending' }
-  if (q.explanation?.trim()) return { version, attempts, status: 'complete' }
+  if (explanationComplete(q)) return { version, attempts, status: 'complete' }
   const reason = explanationBlock(q, origin)
   if (reason) return { version, attempts, status: 'review', reason }
   if (task?.status === 'retry' || task?.reason === '题目编号重复') return task
@@ -109,9 +112,14 @@ export function explanationSummary(set: StudySet) {
 export function applyExplanation(q: ParsedQuestion, result: ExplanationResult, origin?: ImportMode) {
   if (q.ignored || explanationVersion(q) !== result.version) return false
   invalidateGenerated(q)
-  if (q.explanation?.trim()) return false
+  if (explanationComplete(q)) return false
   const { text, ...task } = result
+  if (text && !explanationComplete(q, text)) {
+    q.explanationTask = { ...task, status: 'retry', reason: '未得到完整的逐项解析' }
+    return false
+  }
   if (text && !explanationBlock(q, origin)) {
+    if (q.explanation?.trim() && !q.explanationSource) q.originalExplanation = q.explanation
     q.explanation = text
     q.explanationSource = 'ai'
     q.explanationTask = task
@@ -129,15 +137,18 @@ export function requestQuestionExplanations(questions: ParsedQuestion[], signal?
 }
 
 async function explainFigure(q: ParsedQuestion, urls: Urls, signal: AbortSignal) {
-  const images = await collectQuestionImages(q, urls, undefined, false)
+  const { collectExplanationImages } = await import('../assist/questionTutor')
+  signal.throwIfAborted()
+  const images = await collectExplanationImages(q, urls)
   const expected = new Set(q.figureAssetIds ?? [])
-  if (q.visual && q.visual.source !== 'synthetic_text') expected.add(q.visual.assetId)
-  if (!images.length || images.length !== expected.size) throw new Error('题图不完整或无法读取')
+  if (isPromptCrop(q.visual)) expected.add(q.visual.assetId)
+  if (!images.length || images.length !== expected.size) throw new ExplanationImageError('题图不完整或无法读取')
   const response = await studyFetch('/api/assist/explain-figure', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({ type: q.type, stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
       options: q.options.map(o => o.label + '. ' + o.text) }),
   })
+  if (response.status === 413) throw new ExplanationImageError('题图合计过大，请缩小后重试')
   if (!response.ok) throw new Error('视觉模型不可用或未配置')
   return { [q.id]: (await response.json()).explanation }
 }
@@ -160,12 +171,12 @@ export async function explainBatch(bankId: string, rows: ParsedQuestion[], urls:
       const attempts = explanationState(q).attempts + 1
       const task = request.then((results): ExplanationResult => {
         const text = typeof results?.[q.id] === 'string' ? results[q.id].trim() : ''
-        return text ? { version, attempts, status: 'complete', text } :
-          { version, attempts, status: 'retry', reason: '模型未返回有效解析' }
+        return explanationComplete(q, text) ? { version, attempts, status: 'complete', text } :
+          { version, attempts, status: 'retry', reason: needsOptionReasons(q) ? '未得到完整的逐项解析' : '模型未返回有效解析' }
       }).catch((error): ExplanationResult => {
         signal?.throwIfAborted()
-        const reason = timeout.aborted || error?.name === 'TimeoutError' ? '请求超时' : vision ? (error?.message === '题图不完整或无法读取'
-          ? error.message : '视觉模型不可用或未配置') : '解析请求失败'
+        const reason = timeout.aborted || error?.name === 'TimeoutError' ? '请求超时'
+          : error instanceof ExplanationImageError ? error.message : vision ? '视觉模型不可用或未配置' : '解析请求失败'
         return { version, attempts, status: 'retry', reason }
       }).finally(() => inflight.delete(key))
       inflight.set(key, task)
@@ -188,7 +199,7 @@ export async function fillExplanations(set: StudySet, urls: Urls, signal: AbortS
   }
   for (const q of set.questions) {
     invalidateGenerated(q)
-    if (q.ignored || q.explanation?.trim()) continue
+    if (q.ignored || explanationComplete(q)) continue
     const state = explanationState(q, set.origin)
     if (duplicates.has(q.id)) blocked.set(q.id, { ...state, status: 'review', reason: '题目编号重复' })
     else if (state.status === 'review') blocked.set(q.id, state)
