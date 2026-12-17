@@ -59,6 +59,12 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
       if (existing.length) return imported
       if (imported.ocr) return notice(imported, '未能识别题目，已保留原页，请核对后再生成解析。')
     }
+    if (mode === 'material') {
+      const { generateDocumentExercise } = await import('./documentExercise')
+      signal?.throwIfAborted()
+      const exercise = await generateDocumentExercise(imported, instruction, signal)
+      if (exercise) return exercise
+    }
     const text = imported.text.trim()
     if (!text) throw new Error('未提取到文字，请使用带文字的文档。')
     if (text.length > 16000) throw new Error('AI 单次最多处理 16000 字，请拆分材料后重试。')

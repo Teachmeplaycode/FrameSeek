@@ -183,3 +183,19 @@ it('retries only incomplete explanations once after saving good answers and pres
   expect(store.publicRepairNotes[bank.id]).toContain('已补充 2 题')
   expect(store.publicRepairNotes[bank.id]).not.toContain('未返回有效结果')
 })
+
+it('uses the text queue for verified searchable PDF text but never guesses a missing diagram', async () => {
+  const visual: ParsedQuestion['visual'] = { source: 'ocr', assetId: 'page', structured: true, textOnly: true,
+    pageNumber: 1, pageWidth: 500, pageHeight: 800, lineIds: [], confidence: 1, box: { x: 0, y: 0, width: 1, height: 0.2 } }
+  const fromPage = (id: string, patch: Partial<ParsedQuestion>) =>
+    row(id, { visual, ocrReviewState: 'confirmed', ...patch })
+  bank.questions = [
+    fromPage('text', {}), fromPage('no-key', { answer: '' }), fromPage('lost', { stem: '根据下图判断。' }),
+    fromPage('pending', { ocrReviewState: 'needs_review' }),
+  ]
+  expect(repairPlan(bank).map(({ kind, rows }) => [kind, rows.map(q => q.id)])).toEqual([
+    ['answer', ['no-key']], ['explain', ['text']],
+  ])
+  const { questionExplanationInput } = await import('./questionExplanation')
+  expect(questionExplanationInput(bank.questions[0])).not.toHaveProperty('hasQuestionFigure')
+})

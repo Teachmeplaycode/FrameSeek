@@ -376,6 +376,121 @@ def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(
     assert client.get("/api/health").json()["user"]["questions"]["used"] == 1
 
 
+DOC_PATH = BASE + "/ai/organize-document"
+TABLE = "到场情况（人）\n| 组别 | 人数 |\n| --- | --- |\n| 甲 | 20 |\n| 乙 | 15 |"
+
+
+def _document(*sections, **extra):
+    return {"text": "\n\n".join(sections), "section_lengths": list(map(len, sections)), **extra}
+
+
+def test_document_material_uses_real_pixels_and_the_original_table_section(api):
+    client, model = api
+    _register(client)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("活动现场 📔", TABLE, table_sections=[1], images=[{"section": 0, "dataUrl": diagram}])
+    model.reply = {"questions": [
+        {"type": "short", "stem": "观察题图，背景是什么颜色？", "evidenceId": "E3", "answer": "白色",
+         "questionFigureEvidenceIds": ["E3"], "figureAssetIds": ["untrusted"], "materialSection": 1},
+        {"type": "short", "stem": "根据下表，哪组到场人数多？", "evidenceId": "E2", "answer": "甲组",
+         "materialSection": 0, "noteSource": "untrusted"},
+        {"type": "short", "stem": "根据下表，人数是多少？", "evidenceId": "E1", "answer": "20"},
+        {"type": "short", "stem": "跨段图", "evidenceId": "E2", "questionFigureEvidenceIds": ["E3"], "answer": "甲"},
+        {"type": "short", "stem": "另一张表\n" + TABLE.replace("20", "30"), "evidenceId": "E2", "answer": "乙"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200, response.text
+    result = response.json()
+    [picture, table] = result["questions"]
+    [asset] = result["figureAssets"]
+    assert [picture["materialSection"], table["materialSection"]] == [0, 1]
+    assert asset["dataUrl"] == diagram and picture["figureAssetIds"] == [asset["id"]]
+    assert "untrusted" not in response.text and "figureAssetIds" not in table and "|" not in table["stem"]
+    [system, user] = model.calls[0]
+    assert "questionFigureEvidenceIds" in system["content"] and "原表" in system["content"]
+    evidence = json.loads(user["content"][0]["text"])["可用证据"]
+    assert TABLE in evidence and "E2【" in evidence
+    assert user["content"][-1]["image_url"]["url"] == diagram
+    assert len(model.calls) == 1
+
+
+def test_document_table_is_one_evidence_even_across_text_chunk_boundaries(api, monkeypatch):
+    import app
+
+    client, model = api
+    _register(client)
+    monkeypatch.setattr(app, "vision_enabled", lambda: False)
+    table = TABLE + "\n| 丙 | 12 |" * 320
+    model.reply = {"questions": [{"type": "short", "stem": "从下表看，甲组有几人？", "evidenceId": "E1", "answer": "20"}]}
+    response = client.post(DOC_PATH, json=_document(table, table_sections=[0]))
+    assert response.status_code == 200, response.text
+    [question] = response.json()["questions"]
+    assert question["materialSection"] == 0 and not response.json()["figureAssets"]
+    payload = json.loads(model.calls[0][-1]["content"][0]["text"])
+    assert table in payload["可用证据"]
+
+
+def test_document_no_text_only_fallback_or_explanation_only_photo(api):
+    client, model = api
+    _register(client)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("现场", images=[{"section": 0, "dataUrl": diagram}])
+    row = {"type": "short", "stem": "活动名称是什么？", "answer": "春游", "evidenceId": "E1"}
+    with_image = {**row, "questionFigureEvidenceIds": ["E2"]}
+    for source, proposal in [
+        (body, row),
+        (body, {**row, "explanationFigureEvidenceIds": ["E2"]}),
+        (body, {**row, "evidenceId": "E2"}),
+        (body, {**row, "questionFigureEvidenceIds": ["E999"]}),
+        (_document("现场", TABLE, table_sections=[1]), {**row, "materialSection": 1}),
+        (_document("现场", images=[{"section": 0, "dataUrl": diagram, "alt": "解析附图"}]), with_image),
+        (body, {**with_image, "stem": "选段 1 对应的资料页码是多少？"}),
+        (_document(TABLE, table_sections=[0]), {**row, "stem": "根据【资料表 1】求和。"}),
+    ]:
+        model.reply = {"questions": [proposal]}
+        response = client.post(DOC_PATH, json=source)
+        assert response.status_code == 422 and "图表" in response.json()["detail"]
+
+
+def test_document_scope_geometry_and_payload_limit_before_generation(api, monkeypatch):
+    import app
+
+    client, model = api
+    body = _document(TABLE, table_sections=[0])
+    assert client.post(DOC_PATH, json=body).status_code == 401
+    _register(client)
+    assert client.post(DOC_PATH, json=body, headers={"X-Study-Scope": "elsewhere"}).status_code == 409
+    for bad in [
+        *({**body, "table_sections": ids} for ids in [[-1], [1], [True], ["0"], [], [0, 0]]),
+        {**body, "section_lengths": [1]}, {**body, "path": "/not/a/local/file"},
+        _document("不是表格", table_sections=[0]),
+        _document("第 1 页", images=[{"section": 0, "dataUrl": "https://example.org/p.png"}]),
+    ]:
+        assert client.post(DOC_PATH, json=bad).status_code == 422
+    assert client.post(DOC_PATH, content=b"x" * ((15 << 20) + 1)).status_code == 413
+    assert client.post(BASE + "/ai/organize", content=b"x" * ((256 << 10) + 1)).status_code == 413
+    assert client.post(BASE + "/ai/organize-notes", json=body).status_code == 422
+    monkeypatch.setattr(app, "vision_enabled", lambda: False)
+    diagram = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    image = _document("第 1 页", images=[{"section": 0, "dataUrl": diagram}])
+    assert client.post(DOC_PATH, json=image).status_code == 422
+    assert not model.calls
+
+
+def test_document_accepts_large_valid_picture_request(api):
+    client, model = api
+    _register(client)
+    buffer = io.BytesIO()
+    Image.new("RGB", (400, 400), "white").save(buffer, "PNG", compress_level=0)
+    diagram = "data:image/png;base64," + base64.b64encode(buffer.getvalue()).decode()
+    assert len(diagram) > 256 << 10
+    model.reply = {"questions": [{"type": "short", "stem": "观察图中背景是什么颜色？", "evidenceId": "E1",
+                                  "questionFigureEvidenceIds": ["E2"], "answer": "白色"}]}
+    response = client.post(DOC_PATH, json=_document("第 1 页", images=[{"section": 0, "dataUrl": diagram}]))
+    assert response.status_code == 200
+    assert response.json()["figureAssets"][0]["dataUrl"] == diagram
+
+
 def test_choice_explanations_require_grounds_for_every_option_without_losing_good_rows(api):
     client, model = api
     _register(client)

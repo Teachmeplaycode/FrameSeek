@@ -1,4 +1,5 @@
 import { publicStudyMode } from '../studyIdentity'
+import { ExplanationImageError } from '../questions/questionFigureFields'
 import { studyFetch } from '../studyFetch'
 import { isMathQuestionType, isMathImage, mathResponse } from '../questions/mathResponse'
 import { isChoiceQuestion } from '../questions/visualQuestion'
@@ -59,6 +60,10 @@ export type TutorRenderedBlock =
 
 const SUPPORTED_DATA_URL_RE = /^data:image\/(?:png|jpeg|webp);base64,/i
 const MAX_TUTOR_IMAGES = 4
+const MAX_IMAGE_SIDE = 1600
+const MAX_EXPLANATION_IMAGES = 1 + 8 // One prompt and choices A–H.
+const MAX_EXPLANATION_PIXELS = 4 * MAX_IMAGE_SIDE ** 2
+type ImageRef = { label: string; url: string; crop?: OcrBox }
 
 export function formatUserAnswerForTutor(question: QuizQuestion | ParsedQuestion, value: string | string[] | undefined): string {
   if (value === undefined) return ''
@@ -86,26 +91,37 @@ export function formatUserAnswerForTutor(question: QuizQuestion | ParsedQuestion
   return text
 }
 
-export function listQuestionImageRefs(
+function promptImageRefs(
   question: QuizQuestion | ParsedQuestion,
   assetUrls: Record<string, string> | undefined,
-  userAnswer: string | string[] | undefined,
-  revealAnswer: boolean,
-): { label: string; url: string; crop?: OcrBox }[] {
-  const refs: { label: string; url: string; crop?: OcrBox }[] = []
+): ImageRef[] {
+  const refs: ImageRef[] = []
   const visual = question.visual
-  if (visual && !visual.hidePreview && visual.source !== 'synthetic_text' && assetUrls?.[visual.assetId]) {
+  const solutions = new Set(question.explanationFigureAssetIds)
+  if (visual && !visual.hidePreview && visual.source !== 'synthetic_text' && assetUrls?.[visual.assetId] && !solutions.has(visual.assetId)) {
     refs.push({ label: '题干截图', url: assetUrls[visual.assetId], crop: visual.box })
   }
   const seenUrls = new Set<string>(refs.map((item) => item.url))
   const figIds = question.figureAssetIds ?? []
   figIds.forEach((id, idx) => {
     const url = assetUrls?.[id]
-    if (url && !seenUrls.has(url)) {
+    if (url && !solutions.has(id) && !seenUrls.has(url)) {
       seenUrls.add(url)
       refs.push({ label: figIds.length === 1 ? '题干附图' : `题干附图 ${idx + 1}`, url })
     }
   })
+  return refs
+}
+
+export function listQuestionImageRefs(
+  question: QuizQuestion | ParsedQuestion,
+  assetUrls: Record<string, string> | undefined,
+  userAnswer: string | string[] | undefined,
+  revealAnswer: boolean,
+): ImageRef[] {
+  const refs = promptImageRefs(question, assetUrls)
+  const visual = question.visual
+  const seenUrls = new Set(refs.map(item => item.url))
   if (revealAnswer) {
     const expIds = question.explanationFigureAssetIds ?? []
     expIds.forEach((id, idx) => {
@@ -136,7 +152,7 @@ export function countQuestionImages(
   return listQuestionImageRefs(question, assetUrls, userAnswer, revealAnswer).length
 }
 
-export async function encodeImageUrlToDataUrl(url: string, crop?: OcrBox): Promise<string | null> {
+export async function encodeImageUrlToDataUrl(url: string, crop?: OcrBox, maxSide = MAX_IMAGE_SIDE): Promise<string | null> {
   if (!url) return null
   try {
     const image = new Image()
@@ -152,7 +168,7 @@ export async function encodeImageUrlToDataUrl(url: string, crop?: OcrBox): Promi
     const cw = crop ? Math.min(Math.ceil(crop.width * natW), natW - left) : natW
     const ch = crop ? Math.min(Math.ceil(crop.height * natH), natH - top) : natH
     if (cw <= 0 || ch <= 0) return null
-    const scale = Math.min(1, 1600 / Math.max(cw, ch))
+    const scale = Math.min(1, maxSide / Math.max(cw, ch))
     const canvas = document.createElement('canvas')
     canvas.width = Math.max(1, Math.round(cw * scale))
     canvas.height = Math.max(1, Math.round(ch * scale))
@@ -175,10 +191,30 @@ export async function collectQuestionImages(
   userAnswer: string | string[] | undefined,
   revealAnswer: boolean,
 ): Promise<TutorImagePayload[]> {
-  const refs = listQuestionImageRefs(question, assetUrls, userAnswer, revealAnswer)
+  return encodeRefs(listQuestionImageRefs(question, assetUrls, userAnswer, revealAnswer))
+}
+
+/** A blind explanation needs every prompt image, without the tutor's four-image truncation. */
+export async function collectExplanationImages(question: ParsedQuestion, assetUrls: Record<string, string>) {
+  const refs = promptImageRefs(question, assetUrls)
+  if (!refs.length) return []
+  if (refs.length > MAX_EXPLANATION_IMAGES) throw new ExplanationImageError('单题解析最多支持 9 张题图')
+  // Share the original pixel budget. Do not decode nine full-size originals simultaneously.
+  const side = Math.min(MAX_IMAGE_SIDE, Math.floor(Math.sqrt(MAX_EXPLANATION_PIXELS / refs.length)))
+  const images: TutorImagePayload[] = []
+  for (let i = 0; i < refs.length; i += MAX_TUTOR_IMAGES) {
+    const group = refs.slice(i, i + MAX_TUTOR_IMAGES)
+    const encoded = await encodeRefs(group, side)
+    if (encoded.length !== group.length) return []
+    images.push(...encoded)
+  }
+  return images
+}
+
+async function encodeRefs(refs: ImageRef[], maxSide = MAX_IMAGE_SIDE): Promise<TutorImagePayload[]> {
   const resolved = await Promise.all(
     refs.map(async (item) => {
-      const dataUrl = await encodeImageUrlToDataUrl(item.url, item.crop)
+      const dataUrl = await encodeImageUrlToDataUrl(item.url, item.crop, maxSide)
       return dataUrl ? { label: item.label, dataUrl } : null
     }),
   )

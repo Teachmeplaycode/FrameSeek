@@ -102,3 +102,23 @@ describe('Word .doc intake', () => {
     expect(original.name).toBe('练习.DOC')
   })
 })
+
+it('keeps local images and simple data tables in HTML-based Word exports without fetching links', async () => {
+  const network = vi.spyOn(globalThis, 'fetch')
+  const dot = 'data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII='
+  const content = '<p>一、单选题</p><p>1. 根据下图，哪个正确？</p><p><img src="' + dot + '"></p>' +
+    '<p>A. 甲</p><p>B. 乙</p><p>正确答案：A<img src="' + dot + '"></p>' +
+    '<p>2. 根据下表，哪个数更大？</p><table><tr><th>甲</th><th>乙</th></tr><tr><td>12</td><td>27</td></tr></table>' +
+    '<p>A. 甲</p><p>B. 乙</p><p>正确答案：B</p>'
+  vi.stubGlobal('Image', class { naturalWidth = 1; naturalHeight = 1; async decode() {} })
+  try {
+    const imported = await importStudyFile(wordContainer(new TextEncoder().encode(content)))
+    const [a, b] = buildQuestionsFromImport(imported)
+    expect(imported.figureAssets?.map(img => img.dataUrl)).toEqual([dot, dot])
+    expect(a.figureAssetIds).toEqual([imported.figureAssets![0].id])
+    expect(a.explanationFigureAssetIds).toEqual([imported.figureAssets![1].id])
+    expect(b.stem).toContain('| 甲 | 乙 |\n| --- | --- |\n| 12 | 27 |')
+    expect(b.verification?.status).not.toBe('needs_review')
+    expect(network).not.toHaveBeenCalled()
+  } finally { vi.unstubAllGlobals() }
+})
