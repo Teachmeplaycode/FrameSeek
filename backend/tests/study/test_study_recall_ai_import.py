@@ -299,7 +299,8 @@ def test_recall_docx_keeps_readable_rows_when_a_later_batch_fails_validation(tmp
 
 def test_recall_import_backfills_a_missing_explanation_using_the_existing_key(tmp_path):
     original = "原文已经提供的解析。"
-    generated = "多道程序设计允许多项作业同时驻留在内存，通过调度共享系统资源。"
+    generated = ("A（错误）：实时处理强调时限。\nB（正确）：多道程序设计允许多项作业同时驻留在内存，通过调度共享系统资源。"
+                 "\nC（错误）：多重处理强调多个处理器的使用。")
     target = {**choice(1, texts=("实时处理", "多道程序设计", "多重处理")), "explanation": "",
               "stem": "多个作业同时放在主存并共享系统资源，属于哪种技术？"}
     preserved = {**choice(2), "explanation": original}
@@ -348,7 +349,8 @@ def test_recall_import_explanations_stop_soft_after_a_provider_rejection(tmp_pat
         if len(requested_batches) == 2:
             return httpx.Response(503, json={"error": {"message": "模拟解析模型暂时不可用"}})
         return model_response(json.dumps({"explanations": [
-            {"id": question["id"], "explanation": "依据学科知识和题干。"} for question in candidates
+            {"id": question["id"], "explanation": "A（错误）：计划侧重事前安排。\nB（正确）：协作需要共同参与。\nC（错误）：反馈侧重结果回传。"}
+            for question in candidates
         ]}, ensure_ascii=False))
 
     job = upload_docx(tmp_path, ["已保存题库"], upstream)

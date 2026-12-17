@@ -8,6 +8,8 @@ const bank = {
   buffer: Buffer.from('一、选择题\n1. 三加二等于几？\nA. 5\nB. 6\n答案：A'),
 }
 
+const sumReasons = 'A（正确）：把三个和两个合起来共五个。\nB（错误）：六比三与二的和多一个。'
+
 async function record(page, name) {
   if (process.env.PUBLIC_STUDY_SHOTS) {
     await page.screenshot({ path: `${process.env.PUBLIC_STUDY_SHOTS}/${name}.png`, animations: 'disabled' })
@@ -87,7 +89,7 @@ test('web AI import and tutoring carry the active account scope and signing out 
     await page.route(`**${api}${path}`, route => {
       calls.push({ path, scope: route.request().headers()['x-study-scope'], body: route.request().postDataJSON() })
       const body = route.request().postDataJSON()
-      return route.fulfill({ json: result || { explanations: { [body.questions[0].id]: '三个和两个合起来是五个。' } } })
+      return route.fulfill({ json: result || { explanations: { [body.questions[0].id]: sumReasons } } })
     })
   }
   await practice.click()
@@ -146,6 +148,8 @@ test('web login returns to the study workspace and a new account scope detaches 
   await expect(notice).not.toContainText('账号额度')
   await expect(notice.getByRole('button', { name: '登录' })).toHaveCount(0)
   await expect(practice).toHaveAttribute('aria-current', 'page')
+  // The signed-in notice can paint before the new, account-scoped iframe navigates.
+  await expect.poll(() => page.frames().some(f => f.url().includes('/study/'))).toBe(true)
   const previous = page.frames().find(f => f.url().includes('/study/'))
   expect(previous).toBeTruthy()
   identity.scope = 'browser-b'
@@ -202,7 +206,7 @@ test('signed-in practice chat reports real repair progress and keeps the bank if
     calls.push({ body, scope: route.request().headers()['x-study-scope'] })
     if (calls.length > 1) return route.fulfill({ status: 429, json: { detail: '提问额度不足' } })
     await pending
-    return route.fulfill({ json: { explanations: { [body.questions[0].id]: '三个和两个合起来是五个。' } } })
+    return route.fulfill({ json: { explanations: { [body.questions[0].id]: sumReasons } } })
   })
   await practice.click()
   const upload = page.locator('.study-chat__composer input[type=file]')
@@ -257,7 +261,7 @@ test('explicit material and topic requests use only the metered current-account 
     return route.fulfill({ json: { questions: [{
       type: 'choice', stem: '三加二等于几？', options: [{ label: 'A', text: '5' }, { label: 'B', text: '6' }],
       id: 'q_addition', raw: '三加二等于几？', answerSource: 'ai', enabled: true, confidence: 0.85, warnings: [],
-      answer: 'A', explanation: '三个和两个合起来是五个。',
+      answer: 'A', explanation: sumReasons, explanationSource: 'ai',
     }] } })
   })
   await practice.click()
@@ -295,7 +299,14 @@ test('an exported DOC retains its source answers and only asks for unfilled fiel
   await page.route(`**${api}/ai/answers/explain/batch`, route => {
     const { questions } = route.request().postDataJSON()
     calls.push(questions.map(q => q.stem))
-    return route.fulfill({ json: { explanations: { [questions[0].id]: '可以被二整除。' } } })
+    const explanations = {}
+    for (const q of questions) {
+      // Simulate a missing reason on the initial request and bounded automatic retry.
+      explanations[q.id] = calls.length <= 2 && q.stem === '哪一个是偶数？' ? 'B（正确）：8 可以被二整除。' :
+        q.options.map(o => o.label === q.answer ? o.label + '（正确）：' + o.text + ' 除以二余零。' :
+          o.label + '（错误）：' + o.text + ' 除以二余一。').join('\n')
+    }
+    return route.fulfill({ json: { explanations } })
   })
   await practice.click()
   const text = [
@@ -313,6 +324,74 @@ test('an exported DOC retains its source answers and only asks for unfilled fiel
   await expect(embed.getByText('解析 2 / 3', { exact: true })).toBeVisible()
   await embed.getByRole('button', { name: /AI 修复缺项（1 批）/ }).click()
   await expect(embed.getByText('解析 3 / 3', { exact: true })).toBeVisible()
-  expect(calls).toEqual([['下列哪个数是偶数？', '哪一个是偶数？'], ['哪一个是偶数？']])
+  expect(calls).toEqual([['哪个数是偶数？', '下列哪个数是偶数？', '哪一个是偶数？'], ['哪一个是偶数？'], ['哪一个是偶数？']])
+  await expect(embed.getByText('查看原有解析').first()).toBeVisible()
   await record(page, 'member-doc-retried')
+})
+
+test('web choice explanations survive reloading and stay hidden until submission', async ({ page }) => {
+  const { practice, embed } = await publicSite(page, { signedIn: true })
+  let calls = 0
+  const reasons = [
+    'A（错误）：3 除以 2 余 1，是奇数。',
+    'B（正确）：4 等于 2 乘以 2，能被 2 整除。',
+    'C（错误）：5 除以 2 余 1，不能整除。',
+    'D（错误）：7 是两个 3 加 1，也是奇数。',
+  ]
+  await page.route('**' + api + '/ai/answers/explain/batch', route => {
+    const { questions: [q] } = route.request().postDataJSON()
+    calls++
+    return route.fulfill({ json: { explanations: { [q.id]: reasons.join('\n') } } })
+  })
+  await practice.click()
+  await page.locator('.study-chat__composer input[type=file]').setInputFiles({
+    ...bank, name: '奇偶判断.txt',
+    buffer: Buffer.from('一、单选题\n1. 下列哪一个数是偶数？\nA. 3\nB. 4\nC. 5\nD. 7\n答案：B\n解析：选择 B。'),
+  })
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.locator('.study-chat__reply')).toContainText('AI 已补充 1 题')
+  await page.reload()
+  await practice.click()
+  await page.getByRole('button', { name: '我的题库', exact: true }).click()
+  await embed.getByTitle('练习', { exact: true }).click()
+  await embed.getByRole('button', { name: '开始作答' }).click()
+  const quiz = embed.locator('.quiz-page')
+  await quiz.getByRole('radio', { name: '交卷判' }).click()
+  await quiz.getByRole('button', { name: /C.*5/ }).click()
+  await expect(quiz).not.toContainText('能被 2 整除')
+  await expect(quiz.getByLabel('逐项解析')).toHaveCount(0)
+  await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+  const result = embed.locator('.result-review')
+  const rows = result.getByLabel('逐项解析')
+  await expect(rows.locator('dt')).toHaveText(['A · 不选', 'B · 应选', 'C · 不选', 'D · 不选'])
+  await expect(rows.locator('dd')).toHaveText(reasons.map(reason => reason.split('：')[1]))
+  await result.getByText('查看原有解析').click()
+  await expect(result.getByText('选择 B。', { exact: true })).toBeVisible()
+  await rows.scrollIntoViewIfNeeded()
+  await record(page, 'member-choice-review')
+  await embed.getByRole('button', { name: '隐藏答案' }).click()
+  await expect(rows).toHaveCount(0)
+  expect(calls).toBe(1)
+})
+
+test('generated exercises get missing option reasons even when they already have a key', async ({ page }) => {
+  const { practice, embed } = await publicSite(page, { signedIn: true })
+  await page.route('**' + api + '/ai/organize', route => route.fulfill({ json: { questions: [{
+    type: 'choice', stem: '三加二等于几？', options: [{ label: 'A', text: '5' }, { label: 'B', text: '6' }],
+    id: 'q_generated', raw: '三加二等于几？', answerSource: 'ai', enabled: true, confidence: 0.85, warnings: [],
+    answer: 'A', explanation: '',
+  }] } }))
+  const requested = []
+  await page.route('**' + api + '/ai/answers/explain/batch', route => {
+    const { questions } = route.request().postDataJSON()
+    requested.push(questions.map(q => q.id))
+    return route.fulfill({ json: { explanations: { [questions[0].id]: sumReasons } } })
+  })
+  await practice.click()
+  await page.getByLabel('练习要求').fill('练习个位数加法')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.locator('.study-chat__reply')).toContainText('AI 已补充 1 题')
+  await page.getByRole('button', { name: '打开题库' }).click()
+  await expect(embed.getByText('解析 1 / 1', { exact: true })).toBeVisible()
+  expect(requested).toEqual([['q_generated']])
 })

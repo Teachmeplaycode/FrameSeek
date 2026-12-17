@@ -310,13 +310,17 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
             <small v-else-if="question.explanationEdited && question.explanation?.trim()"> · 手动编辑</small>
             <small v-else-if="question.explanation?.trim() && question.answerSource === 'source'"> · 原文</small>
             <small v-else-if="question.answerSource === 'ai'"> · AI 生成答案</small>
-            <small v-if="!question.explanation?.trim() && question.explanationTask?.reason"> · {{ question.explanationTask.reason }}</small>
+            <small v-if="question.explanationTask?.status !== 'complete' && question.explanationTask?.reason"> · {{ question.explanationTask.reason }}</small>
           </label>
+          <details v-if="question.originalExplanation">
+            <summary>查看原有解析</summary>
+            <MathText :text="question.originalExplanation" :infer="isMathQuestion" />
+          </details>
           <div v-if="renderedMode" class="math-field-rendered" aria-label="解析公式视图">
             <MathText :text="question.explanation || '（暂无）'" :infer="isMathQuestion" />
           </div>
           <template v-else>
-            <textarea :id="`explanation-${question.id}`" :aria-label="explanationLabel" :value="question.explanation || ''" rows="2" @input="patchText('explanation', $event)" />
+            <textarea :id="`explanation-${question.id}`" :aria-label="explanationLabel" :value="question.explanation || ''" :rows="Math.min(8, Math.max(2, question.explanation?.split('\n').length || 0))" @input="patchText('explanation', $event)" />
             <div v-if="showExplanationPreview" class="math-field-preview" aria-label="解析公式预览">
               <MathText :text="question.explanation || ''" :infer="isMathQuestion" />
             </div>

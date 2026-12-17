@@ -74,7 +74,7 @@ export async function mistakeBank(set: StudySet, ids: string[], allAssets: Study
   for (const q of selected) {
     const copy: ParsedQuestion = {
       id: createId('q'), type: q.type, stem: q.stem, passage: q.passage, readingEvidence: q.readingEvidence,
-      options: q.options.map(({ label, text }) => ({ label, text })), answer: q.answer, explanation: q.explanation,
+      options: q.options.map(({ label, text }) => ({ label, text })), answer: q.answer, explanation: q.explanation, originalExplanation: q.originalExplanation, explanationEdited: q.explanationEdited,
       answerLanguage: q.answerLanguage, answerSource: q.answerSource, explanationSource: q.explanationSource,
       blankAnswers: q.blankAnswers?.map(group => [...group]),
       programming: q.programming && { language: q.programming.language,

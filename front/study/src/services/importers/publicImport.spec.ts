@@ -40,7 +40,7 @@ it('does not spend a model call on visual-only, complete or over-limit banks', a
     vi.mocked(importStudyFile).mockResolvedValueOnce(bank)
     const result = await importPublicFile(new File([], 'sample.docx'), 'questions', true)
     expect(result.questions).toEqual(bank.questions)
-    expect(result.importWarnings).toHaveLength(1)
+    expect(result.importWarnings ?? []).toEqual([])
   }
   expect(aiRequest).not.toHaveBeenCalled()
 })

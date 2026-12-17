@@ -298,7 +298,7 @@ def test_public_repair_returns_only_valid_requested_ids(api):
     _register(client)
     row = {"id": "even", "type": "choice", "stem": "哪个是偶数？",
            "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}]}
-    correct = {"id": "even", "answer": "B", "note": "4 能被 2 整除。"}
+    correct = {"id": "even", "answer": "B", "note": "A（错误）：3 除以 2 余 1。\nB（正确）：4 能被 2 整除。"}
     model.reply = {"repairs": [correct, {**correct, "id": "unknown"}]}
     response = client.post(BASE + "/ai/answers/suggest", json={"questions": [row]})
     assert response.status_code == 200
@@ -374,3 +374,94 @@ def test_public_notes_share_the_desktop_writer_and_charge_one_scoped_completion(
     assert asset["dataUrl"] == diagram and data["questions"][0]["figureAssetIds"] == [asset["id"]]
     assert len(model.calls) == 1 and model.calls[0][-1]["content"][-1]["image_url"]["url"] == diagram
     assert client.get("/api/health").json()["user"]["questions"]["used"] == 1
+
+
+def test_choice_explanations_require_grounds_for_every_option_without_losing_good_rows(api):
+    client, model = api
+    _register(client)
+    row = {"type": "choice", "stem": "下列哪些是偶数？", "answer": "AC",
+           "options": [{"label": label, "text": str(i)} for i, label in enumerate("ABC", 2)]}
+    correct = "A（正确）：2 除以 2 商为 1。\nB（错误）：3 除以 2 余 1。\nC（正确）：4 可写成 2×2。"
+    cases = {
+        "good": correct,
+        "key": "AC",
+        "selected-only": "A 和 C 正确，因为它们都能被 2 整除。",
+        "missing": correct.split("\n", 1)[1],
+        "mismatch": correct.replace("B（错误）", "B（正确）"),
+        "duplicate": correct + "\nB（错误）：3 是奇数。",
+        "invented": correct + "\nD（错误）：7 是奇数。",
+        "tautology": correct.replace("3 除以 2 余 1。", "因为该选项错误。"),
+        "echo": correct.replace("3 除以 2 余 1。", "3"),
+    }
+    model.reply = {"explanations": [{"id": k, "explanation": note} for k, note in cases.items()]}
+    response = client.post(BASE + "/ai/answers/explain/batch",
+                           json={"questions": [{**row, "id": k} for k in cases]})
+    assert response.status_code == 200
+    assert response.json() == {"explanations": {"good": correct}}
+    assert "逐项" in model.calls[-1][0]["content"]
+    model.reply = {"explanation": "正确答案 AC。"}
+    assert client.post(BASE + "/ai/answers/explain", json=row).json() == {"explanation": ""}
+    model.reply = {"explanation": correct}
+    assert client.post(BASE + "/ai/answers/explain", json=row).json() == {"explanation": correct}
+
+
+def test_figure_explanation_needs_all_options_in_addition_to_blind_solution(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/assist/explain-figure"
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode("ascii")
+    row = {"type": "choice", "stem": "图中共有多少个格子？", "options": ["A. 3", "B. 4"],
+           "answer": "B", "images": [{"dataUrl": image}]}
+    model.reply = {"observations": "两行两列", "selfSufficient": True, "missingConditions": [],
+                   "solvedAnswer": "B", "explanation": "B（正确）：图中有 2×2 个格子。"}
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    complete = "A（错误）：只数三格遗漏右下角一格。\nB（正确）：图中有 2×2 个格子。"
+    model.reply["explanation"] = complete
+    assert client.post(path, json=row).json() == {"explanation": complete}
+    model.reply["solvedAnswer"] = "A"
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    system, user = model.calls[-1]
+    assert "逐项" in system["content"]
+    assert "answer" not in json.loads(user["content"][0]["text"])
+
+
+def test_public_material_never_uses_a_bare_key_as_an_explanation_and_preserves_source_notes(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/ai/organize"
+    source = {"type": "choice", "stem": "哪个是偶数？", "answer": "B", "answerSource": "source",
+              "options": [{"label": "A", "text": "3"}, {"label": "B", "text": "4"}],
+              "explanation": "原稿短评：4 是偶数。"}
+    model.reply = {"questions": [source, {**source, "explanation": "B", "explanationSource": "ai"}], "hasMore": False}
+    extracted, generated = client.post(path, json={"text": "示例练习", "mode": "questions"}).json()["questions"]
+    assert extracted["explanation"] == source["explanation"] and "explanationSource" not in extracted
+    assert generated["answer"] == "B" and not generated["explanation"]
+
+    complete = "A（错误）：3 是奇数。\nB（正确）：4 能被 2 整除。"
+    model.reply = {"questions": [{**source, "explanation": "B"}, {**source, "explanation": complete}], "hasMore": False}
+    pending, ready = client.post(path, json={"text": "依据奇偶性出题", "mode": "material"}).json()["questions"]
+    assert "逐项" in model.calls[-1][0]["content"]
+    assert pending["answer"] == "B" and not pending["explanation"]
+    assert ready["explanation"] == complete and ready["explanationSource"] == "ai"
+
+
+def test_choice_explanation_does_not_assign_another_distractor_to_an_integer_option(api):
+    client, model = api
+    _register(client)
+    row = {"type": "choice", "stem": "报名 40 人，缺席 5 人。实际到场多少人？", "answer": "B",
+           "options": [{"label": label, "text": value} for label, value in zip("ABCD", ("36", "35", "39", "40"))]}
+    correct = ("A（错误）：36 比到场人数 35 多一人。\nB（正确）：40 减去 5 得到 35。"
+               "\nC（错误）：39 比实际人数多四人。\nD（错误）：40 是报名人数，未扣除缺席。")
+    path = BASE + "/ai/answers/explain"
+    for bad in ("23+17=40 是报名总人数，不是实际到场合计。", "39 比实际人数多四人。"):
+        model.reply = {"explanation": correct.replace("36 比到场人数 35 多一人。", bad)}
+        assert client.post(path, json=row).json() == {"explanation": ""}
+    model.reply = {"explanation": correct}
+    assert client.post(path, json=row).json() == {"explanation": correct}
+
+    row["stem"] = "实际到场合计多少人？\n| 组 | 报名 | 缺席 |\n| --- | --- | --- |\n| 东 | 23 | 4 |\n| 西 | 17 | 1 |"
+    model.reply = {"explanation": correct.replace("36 比到场人数 35 多一人。", "36 是两组合计报名人数 23+17。")}
+    assert client.post(path, json=row).json() == {"explanation": ""}
+    comparison = correct.replace("39 比实际人数", "39 比实际人数 35 ").replace("40 是报名人数，未扣除缺席。", "40 比实际到场 35 多了 5 人。")
+    model.reply = {"explanation": comparison}
+    assert client.post(path, json=row).json() == {"explanation": comparison}

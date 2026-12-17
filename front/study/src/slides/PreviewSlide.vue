@@ -7,6 +7,7 @@ import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue
 import OcrPageInspector from '../components/OcrPageInspector.vue'
 import QuestionEditor from '../components/QuestionEditor.vue'
 import { needsAnswerSuggestion } from '../services/importers/answerSuggestions'
+import { explanationComplete } from '../services/questions/choiceReasons'
 import { explanationBlock, explanationSummary } from '../services/importers/questionExplanation'
 import { pausePublicRepair, repairPlan } from '../services/importers/publicRepair'
 import { cancelExplanations, retryExplanations } from '../services/importers/bankOrganization'
@@ -84,7 +85,7 @@ async function generateExplanation(question: ParsedQuestion) {
   aiActionNote.value = ''
   try {
     const set = store.currentSet
-    if (question.explanation?.trim()) {
+    if (explanationComplete(question)) {
       aiActionNote.value = '已保留已有解析。'
       return
     }
@@ -215,7 +216,8 @@ const currentPositionLabel = computed(() => {
 watch(() => progress.value?.blocked.length, (count) => {
   if (!count && previewFilter.value === 'blocked') previewFilter.value = 'all'
 })
-const publicBatches = computed(() => publicStudyMode() && store.currentSet ? repairPlan(store.currentSet).length : 0)
+const publicPlan = computed(() => publicStudyMode() && store.currentSet ? repairPlan(store.currentSet) : [])
+const publicBatches = computed(() => publicPlan.value.length)
 const savingForRepair = ref(false)
 async function repairBank(id: string) {
   if (!publicStudySignedIn()) return requestStudyLogin()
@@ -462,12 +464,13 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <div v-if="progress?.total && store.currentSet" class="banner" role="status">
         <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
-        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '仍有题目缺少解析' : '剩余题目需先核对' }}</span>
+        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '部分解析缺失或不完整' : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="publicStudyMode() ? pausePublicRepair(store.currentSet.id) : cancelExplanations(store.currentSet.id)">暂停补写</button>
         <button v-else-if="publicBatches" :disabled="savingForRepair || store.publicRepairQueue.some(item => item.id === store.currentSet?.id)" type="button" class="btn-outline btn-sm" @click="repairBank(store.currentSet.id)">
           {{ publicStudySignedIn() ? 'AI 修复缺项（' + publicBatches + ' 批）' : '登录使用 AI 修复' }}
         </button>
+        <small v-if="!isBackfillingAnswers && publicPlan.some(batch => batch.kind === 'figure')">修复含图题会将对应题图发送给站点 AI。</small>
         <small v-if="publicStudyMode() && store.publicRepairNotes[store.currentSet.id]">{{ store.publicRepairNotes[store.currentSet.id] }}</small>
         <button v-if="!isBackfillingAnswers && !publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
           type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">

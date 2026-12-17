@@ -93,7 +93,7 @@ def test_suggests_typed_answers_with_explanations_in_a_single_batch(suggestion_a
         assert "填空按题面空位顺序" in system["content"]
         assert json.loads(user["content"][0]["text"]) == [{"options": [], **item} for item in types]
         return model_response([
-            {"id": "choice", "answer": "Ｂ", "note": "5 大于 3。"},
+            {"id": "choice", "answer": "Ｂ", "note": "A（错误）：3 比 5 小。\nB（正确）：5 大于 3。"},
             {"id": "judgment", "answer": "正确。", "note": "LRU 依据页面最近的访问时间选择淘汰对象。"},
             {"id": "blank", "answer": "用户态；内核态", "note": note},
             {"id": "short", "answer": "任意空闲页框都可分配给进程。", "note": "等长页可分别映射，无需连续地址。"},
@@ -104,7 +104,7 @@ def test_suggests_typed_answers_with_explanations_in_a_single_batch(suggestion_a
         response = solve(client, *types)
     assert response.status_code == 200
     assert response.json()["suggestions"] == {
-        "choice": {"suggestedAnswer": "B", "answerRepairNote": "5 大于 3。"},
+        "choice": {"suggestedAnswer": "B", "answerRepairNote": "A（错误）：3 比 5 小。\nB（正确）：5 大于 3。"},
         "judgment": {"suggestedAnswer": "√", "answerRepairNote": "LRU 依据页面最近的访问时间选择淘汰对象。"},
         "blank": {"suggestedAnswer": "用户态；内核态", "answerRepairNote": note},
         "short": {"suggestedAnswer": "任意空闲页框都可分配给进程。", "answerRepairNote": "等长页可分别映射，无需连续地址。"},
@@ -116,6 +116,7 @@ def test_typed_suggestions_reject_guesses_invalid_keys_and_missing_explanations(
     questions = [
         {**question("bad-choice"), "type": "choice"},
         {**question("duplicate-keys"), "type": "choice"},
+        {**question("brief"), "type": "choice"},
         {"id": "bad-judgment", "type": "true_false", "stem": "这是判断题。"},
         {"id": "wrong-shape", "type": "short", "stem": "说明。"},
         {"id": "no-rationale", "type": "blank", "stem": "缺字_____。"},
@@ -132,6 +133,7 @@ def test_typed_suggestions_reject_guesses_invalid_keys_and_missing_explanations(
         ]
         return model_response([
             {"id": "bad-choice", "answer": "C", "note": "理由。"},
+            {"id": "brief", "answer": "B", "note": "因为 5 更大。"},
             {"id": "duplicate-keys", "answer": "AA", "note": "理由。"},
             {"id": "bad-judgment", "answer": "B", "note": "理由。"},
             {"id": "wrong-shape", "answer": "文本", "note": "理由。", "options": []},
@@ -218,7 +220,7 @@ def test_explains_the_existing_key_without_returning_a_replacement(suggestion_ap
     existing = {"stem": "下列哪项表示多项作业同时驻留在主存？", "answer": "B",
                 "options": [{"label": "A", "text": "实时处理"}, {"label": "B", "text": "多道程序设计"}],
                 "passage": "多道程序通过共享处理器和外围设备提升资源利用率。"}
-    rationale = "多道程序设计让多项作业同时驻留在主存，通过调度共享系统资源。"
+    rationale = "A（错误）：实时处理强调时限。\nB（正确）：多道程序设计让多项作业同时驻留在主存，通过调度共享系统资源。"
 
     def upstream(request):
         assert request.url.path == "/v1/chat/completions"
@@ -280,7 +282,7 @@ def test_batch_explanation_keeps_exact_keys_and_skips_invalid_rows(suggestion_ap
     choice = {**question("choice"), "type": "choice", "answer": "B"}
     short = {"id": "short", "type": "short", "stem": "为什么分页可消除外部碎片？", "answer": "页框等长。"}
     judgment = {"id": "judgment", "type": "true_false", "stem": "LRU 会淘汰最近最少访问的页面。", "answer": "√"}
-    choice_note = "选项 B 的数值 5 大于选项 A 的数值 3。"
+    choice_note = "A（错误）：3 比 5 小。\nB（正确）：5 大于 3。"
     short_note = "页面与页框固定等长，进程无需取得一段连续的物理空间。"
     requests = []
 
@@ -375,7 +377,7 @@ def test_single_and_batch_explanations_agree_on_explicit_key_conflicts(text, acc
     assert ai_import.normalize_answer_explanation(json.dumps(row)) == (text if accept else "")
     batch = json.dumps({"explanations": [row, {"id": "ok", "explanation": "17+28=45"}]})
     expected = {"ok": "17+28=45", **({"item": text} if accept else {})}
-    assert ai_import.normalize_import_explanations(batch, {"item", "ok"}) == expected
+    assert ai_import.normalize_import_explanations(batch, {"item": {}, "ok": {}}) == expected
 
 
 @pytest.mark.parametrize("count", [0, 21])
@@ -445,3 +447,27 @@ def test_ordinal_choice_rejects_flattened_keys_but_accepts_statement_lists():
         assert invalid_row["answer"] == "" and invalid_row["answerNeedsReview"]
     normal = normalize_question_row({**row, "stem": "以下说法正确的有①甲、②乙。", "answer": "BA"}, 0, False, False)
     assert normal["answer"] == "BA" and normal["answerSource"] == "source"
+
+
+def test_choice_reasons_normalize_heads_but_preserve_math_and_original_option_order():
+    payload = {"stem": "选偶数。", "options": [{"label": "B", "text": "4"}, {"label": "A", "text": "3"}],
+               "answer": "4"}
+    body = {"explanation": r"Ａ项错误：$3=2+1$，除以 2 有余数；B(正确): $4=2\times2$ 是偶数。"}
+    assert ai_import.normalize_answer_explanation(json.dumps(body), payload) == (
+        "B（正确）：$4=2\\times2$ 是偶数。\nA（错误）：$3=2+1$，除以 2 有余数"
+    )
+    for token in ["答案是 B。", "所以选 B。", "符合题干条件。", "关键条件" * 800]:
+        text = "A（错误）：3 除以 2 有余数。\nB（正确）：" + token
+        assert ai_import.normalize_answer_explanation(json.dumps({"explanation": text}), payload) == ""
+
+
+def test_missing_table_abstains_but_a_supplied_table_allows_text_explanations():
+    table = "| 任务 | 耗时 |\n| --- | --- |\n| A | 4s |"
+    needs = ai_import.references_unavailable_figure
+    assert needs("依据下表求总耗时。", [], "4s", "")
+    assert needs("根据表 1 计算。", [], table, "")
+    assert needs("Refer to the table below.", [], "4s", "| 任务 | 耗时 |\n| --- | --- |")
+    assert needs("见下表。", [], "4s", "~~~\n" + table + "\n~~~")
+    assert not needs("依据下表求总耗时。", [], "4s", table)
+    assert not needs("钢板下表面的摩擦系数是多少？", [], "0.5", "")
+    assert needs("根据下图及下表计算。", [], "4s", table)

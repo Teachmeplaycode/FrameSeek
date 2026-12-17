@@ -1,6 +1,7 @@
 import type { StudySet } from '../../types'
 import { restoreDocxChoiceQuestion } from '../importers/docxChoiceRecovery'
 import { explanationVersion, invalidateGenerated } from '../importers/questionExplanation'
+import { explanationComplete } from '../questions/choiceReasons'
 import { applyQuestionExplanation } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
 
@@ -37,7 +38,7 @@ export function applyOrganizationSnapshot(current: StudySet, stored: StudySet) {
       invalidateGenerated(question)
       applyQuestionExplanation(question, saved)
       if (saved.explanationTask && saved.explanationTask.version === explanationVersion(question) &&
-        (!question.explanation?.trim() || saved.explanationTask.status === 'complete')) {
+        (!explanationComplete(question) || saved.explanationTask.status === 'complete')) {
         question.explanationTask = saved.explanationTask
       }
     }

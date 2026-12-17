@@ -1,9 +1,7 @@
 import { studyFetch } from '../studyFetch'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../studyIdentity'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
-import { bindDocxFigures, extractDocxFigures } from './docxFigures'
 import { parseImportedQuestions } from './importedQuestions'
-import { applyDocumentTextEdits } from './documentTextEdits'
 
 const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
@@ -22,7 +20,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (extension === 'docx') {
-    const { convertDocxMath } = await import('./docxMath')
+    const { convertDocxMath, extractDocxRawTextPreservingBlanks, applyDocumentTextEdits } = await import('./docxText')
     const arrayBuffer = await convertDocxMath(await file.arrayBuffer())
     const rawText = await extractDocxRawTextPreservingBlanks(arrayBuffer)
     const original = normalizeText(rawText)
@@ -38,9 +36,10 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
     }
     if (options.textOnly) return imported
     try {
+      const { bindDocxFigures, extractDocxFigures } = await import('./docxFigures')
       const { html, figureAssets, unreadable } = await extractDocxFigures(arrayBuffer, signal)
       const importWarnings = unreadable ? [`${unreadable} 张 Word 内嵌图片无法读取或超过导入容量。`] : []
-      if (figureAssets.length) {
+      if (figureAssets.length || unreadable) {
         const bindings = bindDocxFigures(html, figureAssets, parseImportedQuestions(imported))
         if (bindings.unassignedFigureAssetIds.length) {
           importWarnings.push(`${bindings.unassignedFigureAssetIds.length} 张原图无法可靠定位到题目，原图仍随题库保存。`)
@@ -129,115 +128,6 @@ function withoutExtension(name: string): string {
 
 function normalizeText(text: string): string {
   return text.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n').trim()
-}
-
-type MammothNode = {
-  type?: string
-  value?: string
-  isUnderline?: boolean
-  children?: MammothNode[]
-}
-
-const UNDERLINED_SPACE_SEG_RE = /(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\t\u3000])/g
-
-function escapeMarkdownCell(text: string): string {
-  return text.trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')
-}
-
-function formatMammothTable(tableNode: MammothNode): string {
-  const rows: string[][] = []
-  for (const rowNode of tableNode.children ?? []) {
-    if (rowNode.type !== 'tableRow') continue
-    const cells: string[] = []
-    for (const cellNode of rowNode.children ?? []) {
-      if (cellNode.type !== 'tableCell') continue
-      const cellText = (cellNode.children ?? [])
-        .map((child) => collectMammothText(child, { prevBlank: false }).trim())
-        .filter(Boolean)
-        .join(' ')
-      cells.push(cellText)
-    }
-    if (cells.some((cell) => cell.trim())) rows.push(cells)
-  }
-  if (!rows.length) return ''
-  const colCount = Math.max(...rows.map((row) => row.length))
-  if (colCount < 2) {
-    return `${rows.flat().filter(Boolean).join('\n\n')}\n\n`
-  }
-  const padded = rows.map((row) => [...row, ...Array.from({ length: colCount - row.length }, () => '')])
-  const header = `| ${padded[0].map(escapeMarkdownCell).join(' | ')} |`
-  const separator = `| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`
-  const body = padded.slice(1).map((row) => `| ${row.map(escapeMarkdownCell).join(' | ')} |`)
-  return `${[header, separator, ...body].join('\n')}\n\n`
-}
-
-function collectMammothText(node: MammothNode, state: { prevBlank: boolean }): string {
-  if (node.type === 'table') {
-    state.prevBlank = false
-    return formatMammothTable(node)
-  }
-  if (node.type === 'run') {
-    const raw = (node.children ?? []).map((child) => {
-      if (child.type === 'text') return child.value ?? ''
-      if (child.type === 'tab') return '\t'
-      if (child.type === 'lineBreak') return '\n'
-      return ''
-    }).join('')
-    if (!raw) return ''
-    if (node.isUnderline && !raw.trim()) {
-      if (state.prevBlank) return ''
-      state.prevBlank = true
-      return '______'
-    }
-    if (node.isUnderline && UNDERLINED_SPACE_SEG_RE.test(raw)) {
-      UNDERLINED_SPACE_SEG_RE.lastIndex = 0
-      let replaced = raw.replace(UNDERLINED_SPACE_SEG_RE, '______')
-      if (state.prevBlank && replaced.startsWith('______')) replaced = replaced.slice('______'.length)
-      state.prevBlank = replaced.endsWith('______')
-      return replaced
-    }
-    state.prevBlank = false
-    return raw
-  }
-  if (node.type === 'text') {
-    state.prevBlank = false
-    return node.value ?? ''
-  }
-  if (node.type === 'tab') {
-    state.prevBlank = false
-    return '\t'
-  }
-  if (node.type === 'lineBreak') {
-    state.prevBlank = false
-    return '\n'
-  }
-  if (node.type === 'paragraph') {
-    state.prevBlank = false
-    const inner = (node.children ?? []).map((child) => collectMammothText(child, state)).join('')
-    state.prevBlank = false
-    return `${inner}\n\n`
-  }
-  return (node.children ?? []).map((child) => collectMammothText(child, state)).join('')
-}
-
-export async function extractDocxRawTextPreservingBlanks(arrayBuffer: ArrayBuffer): Promise<string> {
-  const { default: mammoth } = await import('mammoth')
-  let extracted: string | null = null
-  try {
-    await mammoth.convertToHtml({ arrayBuffer }, {
-      transformDocument: ((doc: MammothNode) => {
-        extracted = collectMammothText(doc, { prevBlank: false })
-        return { ...doc, children: [] }
-      }) as never,
-      includeEmbeddedStyleMap: false,
-      externalFileAccess: false,
-    })
-  } catch {
-    extracted = null
-  }
-  if (extracted !== null) return extracted
-  const result = await mammoth.extractRawText({ arrayBuffer })
-  return result.value
 }
 
 function createSyntheticTextOcr(text: string): ImportedOcr | undefined {

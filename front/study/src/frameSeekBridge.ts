@@ -461,7 +461,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           savedPractice = null
           inExternalView = false
           const repairNote = store.publicRepairNotes[set.id] || ''
-          if (useAi && !generating) chatRepairs.set(set.id, repairNote)
+          if (useAi && !set.aiReviewDisabled) chatRepairs.set(set.id, repairNote)
           send({ type: 'public-import-result', requestId, ok: true, setId: set.id, title: set.title,
             count: set.questions.length, ...(repairNote && { repairNote }), warnings: [...(item.importWarnings ?? [])] })
         } catch (error) {
