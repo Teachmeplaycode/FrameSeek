@@ -7,7 +7,13 @@ linyi.work {
         Referrer-Policy "strict-origin-when-cross-origin"
     }
 
-    redir /ZhenXun /ZhenXun/ 308
+    # Cookie paths are case-sensitive. Redirect before an alias issues a new anonymous cookie.
+    # Match the original URI to preserve escaped path segments and repeated query keys.
+    @frameSeekAlias {
+        vars_regexp frameSeek {http.request.orig_uri} (?i)^/zhenxun(?:/([^?]*))?([?].*)?$
+        not vars_regexp canonical {http.request.orig_uri} ^/ZhenXun/
+    }
+    redir @frameSeekAlias /ZhenXun/{re.frameSeek.1}{re.frameSeek.2} 308
 
     handle_path /ZhenXun/* {
         reverse_proxy zhenxun:8000

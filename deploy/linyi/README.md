@@ -9,6 +9,12 @@
 - **第三方登录**。GitHub / Google 登录在 `.env` 里填 `GITHUB_CLIENT_ID`、`GITHUB_CLIENT_SECRET`（或 GOOGLE_…）后出现，回调地址是 `https://linyi.work/ZhenXun/api/auth/github/callback`（google 同理）。
 - **密钥**：`~/projects/zhenxun/deploy/linyi/.env`（只在服务器上，不进仓库），例如 `DEEPSEEK_API_KEY=…`。改完运行 `cd ~/projects/zhenxun && sudo docker compose -f deploy/linyi/compose.yaml up -d`。
 
+## 路径与登录
+
+帧寻的会话 Cookie 只在 `/ZhenXun` 下生效。网关必须先把 `/zhenxun/` 等大小写变体和无尾斜杠的入口转到 `/ZhenXun/`，再交给应用。仅在代理内部改写会导致刷新时重置身份。用 `bash deploy/linyi/gateway-smoke.sh` 可在本机通过 Docker 验证跳转、查询参数与其他路径。
+
+应用自动部署不会更新已存在的共享网关。变更路由时先备份并核对当前 Caddyfile，只替换本站对应规则，保持绑定挂载的文件不变。校验整份配置后平滑重载，再检查小写入口、登录和其他站点。失败时原位恢复备份并重载。
+
 ## 自动部署
 
 main 每次更新、后端和前端测试都通过后，CI 的 Deploy 任务把 `git archive --add-virtual-file=REVISION:<提交> HEAD backend front deploy` 通过 SSH 发给服务器。那把密钥在服务器上被限定只能运行 `receive.sh`：
