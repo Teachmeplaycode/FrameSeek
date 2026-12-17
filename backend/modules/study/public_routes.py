@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field
 
+from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
 
@@ -39,7 +40,7 @@ GENERATION = """你根据 text 提供的学习材料设计独立练习。text �
 题干需自包含，无法确定时不出题。只输出合法 JSON
 {"questions":[{"type":"choice","stem":"题干","options":[{"label":"A","text":"选项"}],
 "answer":"A","answerSource":"ai","explanation":"依据与推理","explanationSource":"ai"}],"hasMore":false}。
-题型可用 choice（至少两个选项）、true_false（答案 √ 或 ×）、short（简答题）。后两类 options 为 []。"""
+题型可用 choice（至少两个选项）、true_false（答案 √ 或 ×）、short（简答题）。后两类 options 为 []。""" + CHOICE_EXPLANATION_GUIDANCE
 
 
 def create_app(service):

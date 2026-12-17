@@ -5,12 +5,13 @@ import type { ParsedQuestion, StudySet } from '../../types'
 import { getStoredStudySet, updateBankSupplement } from '../db/indexedDb'
 import { publicStudySignedIn } from '../studyIdentity'
 import { aiRequest } from './aiImporter'
+import { explanationSummary } from './questionExplanation'
 import { repairPlan, repairPublicBank } from './publicRepair'
 
 vi.mock('../db/indexedDb', () => ({ getStoredStudySet: vi.fn(), updateBankSupplement: vi.fn() }))
 vi.mock('./aiImporter', () => ({ aiRequest: vi.fn() }))
 vi.mock('../studyIdentity', async importOriginal => ({
-  ...await importOriginal<typeof import('../studyIdentity')>(), publicStudySignedIn: vi.fn(),
+  ...await importOriginal<typeof import('../studyIdentity')>(), publicStudySignedIn: vi.fn(), publicStudyMode: () => true,
 }))
 
 function row(id: string, patch?: Partial<ParsedQuestion>): ParsedQuestion {
@@ -26,7 +27,7 @@ beforeEach(() => {
   vi.resetAllMocks()
   bank = { id: 'test', sourceFile: 'test.doc', title: '演示', createdAt: 0, updatedAt: 0, origin: 'questions', questions: [
     row('missing', { answer: '', answerSource: 'missing', answerNeedsReview: true }),
-    row('explain'), row('done', { explanation: '原解' }),
+    row('explain'), row('done', { explanation: '原解', explanationEdited: true }),
   ] }
   vi.mocked(publicStudySignedIn).mockReturnValue(true)
   vi.mocked(getStoredStudySet).mockImplementation(async () => structuredClone(bank))
@@ -37,14 +38,14 @@ beforeEach(() => {
   store.recentSets = [store.currentSet]
 })
 
-it('batches only safely addressable text, omitting pictures, damaged or oversized rows and edits', () => {
+it('batches safely addressable text separately from figures, omitting damaged or oversized rows and edits', () => {
   bank.questions.push(row('dupe'), row('dupe'), row('visual', { figureAssetIds: ['image'] }),
     row('missingFigure', { stem: '根据下图选出正确答案。' }), row('placeholder', { stem: '所示形状为〔原件附图〕' }),
     row('ignored', { ignored: true }), row('deleted', { explanationEdited: true }),
     row('large', { stem: 'x'.repeat(8001), answer: '' }), row('partial', { optionNeedsReview: true }),
     ...Array.from({ length: 12 }, (_, i) => row(String(i))))
   const plan = repairPlan(bank)
-  expect(plan.map(batch => [batch.kind, batch.rows.length])).toEqual([['answer', 1], ['explain', 12], ['explain', 1]])
+  expect(plan.map(batch => [batch.kind, batch.rows.length])).toEqual([['answer', 1], ['explain', 6], ['explain', 6], ['explain', 1], ['figure', 1]])
   expect(plan[0].rows[0].id).toBe('missing')
 })
 
@@ -58,10 +59,10 @@ it('persists valid suggestions before a quota failure, retries gaps only and nev
   const request = String(vi.mocked(aiRequest).mock.calls[0][1]?.body)
   expect(request).not.toMatch(/原解|not part|test.doc/)
   expect(JSON.parse(request).questions.map((q: ParsedQuestion) => q.id)).toEqual(['missing'])
-  vi.mocked(aiRequest).mockResolvedValueOnce({ explanations: { explain: '可以被 2 整除', done: '错' } })
+  vi.mocked(aiRequest).mockResolvedValueOnce({ explanations: { explain: detailed, done: '错' } })
   await run(true)
   expect(vi.mocked(aiRequest).mock.calls.map(call => call[0])).toEqual(['/answers/suggest', '/answers/explain/batch', '/answers/explain/batch'])
-  expect(store.currentSet!.questions[1]).toMatchObject({ answer: 'A', explanation: '可以被 2 整除', explanationSource: 'ai' })
+  expect(store.currentSet!.questions[1]).toMatchObject({ answer: 'A', explanation: detailed, explanationSource: 'ai' })
   expect(bank.questions[2].explanation).toBe('原解')
   expect(repairPlan(bank)).toHaveLength(0)
 })
@@ -70,7 +71,7 @@ it('protects edits made while waiting for a response and reports omitted IDs', a
   vi.mocked(aiRequest).mockImplementationOnce(async () => {
     bank.questions[0].stem = '人工修订'
     return { suggestions: { missing: { suggestedAnswer: 'B', answerRepairNote: '过时' } } }
-  }).mockResolvedValueOnce({ explanations: {} })
+  }).mockResolvedValue({ explanations: {} })
   await run()
   expect(bank.questions[0].suggestedAnswer).toBeUndefined()
   expect(store.publicRepairNotes[bank.id]).toContain('1 题未返回有效结果')
@@ -131,4 +132,54 @@ it.each(['stem', 'option', 'add', 'remove'])('withdraws a stale answer suggestio
   expect(current.answerRepairNote).toBeUndefined()
   store.confirmQuestionAnswer(current.id, true)
   expect(current.answer).toBe('')
+})
+
+const detailed = 'A（正确）：4 除以 2 的余数为 0，所以是偶数。\nB（错误）：5 除以 2 余 1，属于奇数。'
+it('reopens partial source or AI explanations, preserves the original and does not overwrite edits', async () => {
+  bank.questions = [row('source', { explanation: '答案 A' }), row('partial', { explanation: '4 能被二整除。', explanationSource: 'ai' }),
+    row('manual', { explanation: '自己的笔记', explanationEdited: true }), row('complete', { explanation: detailed })]
+  store.currentSet = structuredClone(bank)
+  expect(repairPlan(bank).flatMap(b => b.rows.map(q => q.id))).toEqual(['source', 'partial'])
+  vi.mocked(aiRequest).mockResolvedValue({ explanations: { source: detailed, partial: detailed } })
+  await run(true)
+  for (const set of [bank, store.currentSet!]) {
+    expect(set.questions[0]).toMatchObject({ answer: 'A', originalExplanation: '答案 A', explanation: detailed })
+    expect(set.questions[1].explanation).toBe(detailed)
+    expect(set.questions[2].explanation).toBe('自己的笔记')
+    expect(explanationSummary(set).done).toBe(4)
+    expect(repairPlan(set)).toEqual([])
+  }
+})
+
+it.each(['A', 'A（正确）：四能被二整除', 'A（错误）：四不能被二整除\nB（正确）：五能被二整除',
+  'A（正确）：符合题意\nB（错误）：不符合题意'])('rejects incomplete AI output %s without losing earlier notes', async text => {
+  bank.questions = [row('partial', { explanation: '只解释了第一项' })]
+  store.currentSet = structuredClone(bank)
+  vi.mocked(aiRequest).mockResolvedValue({ explanations: { partial: text } })
+  await run()
+  expect(bank.questions[0].explanation).toBe('只解释了第一项')
+  expect(explanationSummary(store.currentSet!)).toMatchObject({ done: 0, failed: 1 })
+  expect(repairPlan(bank)).toHaveLength(1)
+  expect(aiRequest).toHaveBeenCalledTimes(2)
+})
+
+it('isolates visual requests from text batches and never sends a missing image as text', () => {
+  bank.questions = [row('diagram', { figureAssetIds: ['i'] }), row('text'), row('lost', { stem: '根据下图作答。' })]
+  expect(repairPlan(bank).map(b => [b.kind, b.rows.map(q => q.id)])).toEqual([['explain', ['text']], ['figure', ['diagram']]])
+})
+
+it('retries only incomplete explanations once after saving good answers and preserves the source', async () => {
+  bank.questions = [row('done'), row('partial', { explanation: '只有结论' })]
+  store.currentSet = structuredClone(bank)
+  vi.mocked(aiRequest).mockResolvedValueOnce({ explanations: { done: detailed, partial: 'A' } })
+    .mockImplementationOnce(async (_, init) => {
+      expect(bank.questions[0].explanation).toBe(detailed)
+      expect(JSON.parse(String(init?.body)).questions.map((q: ParsedQuestion) => q.id)).toEqual(['partial'])
+      return { explanations: { partial: detailed } }
+    })
+  await run()
+  expect(aiRequest).toHaveBeenCalledTimes(2)
+  expect(store.currentSet!.questions[1]).toMatchObject({ originalExplanation: '只有结论', explanation: detailed })
+  expect(store.publicRepairNotes[bank.id]).toContain('已补充 2 题')
+  expect(store.publicRepairNotes[bank.id]).not.toContain('未返回有效结果')
 })

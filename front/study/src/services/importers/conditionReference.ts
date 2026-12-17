@@ -1,6 +1,9 @@
 import type { ParsedQuestion } from '../../types'
 import { parseRichTextBlocks, type RichBlock } from '../questions/richTextBlocks'
 
+export const CHART_MISSING = '【Word 图表数据缺失，请核对原图】'
+export const CHART_TABLE_ONLY = '【仅提取 Word 图表数据，图形样式请核对原件】'
+
 // Capture 图 and 表 separately: an embedded data table cannot supply a diagram.
 const REFERENCE_PATTERNS = [
   // Explicit cues do not require a particular label or a verb after 图.

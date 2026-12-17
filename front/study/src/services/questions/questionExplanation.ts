@@ -1,4 +1,5 @@
 import type { ParsedQuestion } from '../../types'
+import { explanationComplete } from './choiceReasons'
 import { normalizeAnswer } from '../grading/normalize'
 import { canConfirmQuestionAnswer } from './questionTypes'
 import { isChoiceQuestion } from './visualQuestion'
@@ -30,12 +31,14 @@ export function applyQuestionExplanation(question: ParsedQuestion, candidate: Pa
   if (question.explanationEdited || (candidate.explanationSource === 'ai' && (
     JSON.stringify(question.figureAssetIds ?? []) !== JSON.stringify(candidate.figureAssetIds ?? []) ||
     JSON.stringify(question.visual) !== JSON.stringify(candidate.visual)))) return false
-  if (!explanation || question.explanation?.trim() || question.ignored || candidate.ignored ||
+  if (!explanation || !explanationComplete(question, explanation) || explanationComplete(question) || question.ignored || candidate.ignored ||
     question.answerNeedsReview || question.optionNeedsReview || candidate.answerNeedsReview || candidate.optionNeedsReview ||
     explanationQuestionKey(question) !== explanationQuestionKey(candidate) ||
     normalizeQuestionText(question.passage ?? '') !== normalizeQuestionText(candidate.passage ?? '') ||
     !canConfirmQuestionAnswer(question) || !canConfirmQuestionAnswer(candidate) ||
     answerKey(question) !== answerKey(candidate) || optionSignature(question) !== optionSignature(candidate)) return false
+  if (candidate.originalExplanation) question.originalExplanation = candidate.originalExplanation
+  else if (question.explanation?.trim() && !question.explanationSource) question.originalExplanation = question.explanation
   question.explanation = explanation
   question.explanationSource = candidate.explanationSource
   return true

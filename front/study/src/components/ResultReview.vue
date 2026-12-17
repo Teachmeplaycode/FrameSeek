@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref } from 'vue'
-import { CheckCircle2, Eye, MessageCircleQuestion, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
+import { CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -12,6 +12,8 @@ import { canRequestLanguageReview } from '../services/judge/languageReview'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import ReadingPassage from './ReadingPassage.vue'
+import ExplanationText from './ExplanationText.vue'
+import { canGenerateQuestionExplanation } from '../services/importers/questionExplanation'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
 import NoteSourceLink from './NoteSourceLink.vue'
@@ -39,7 +41,7 @@ const emit = defineEmits<{
   requestAiReview: [questionId: string]
 }>()
 
-const needsBankExplanation = computed(() => ruleBasedScore.value && !props.result.question.explanation?.trim())
+const needsBankExplanation = computed(() => ruleBasedScore.value && canGenerateQuestionExplanation(props.result.question))
 const canRequestAi = computed(() => {
   if (ruleBasedScore.value) return needsBankExplanation.value
   return canRequestLanguageReview(props.result)
@@ -229,7 +231,7 @@ function isExpectedOption(label: string): boolean {
 
     <div class="compare-grid">
       <section>
-        <span><XCircle :size="14" /> 你的答案</span>
+        <span><PencilLine :size="14" /> 你的答案</span>
         <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
         <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
@@ -246,7 +248,7 @@ function isExpectedOption(label: string): boolean {
     </div>
     <section v-if="showAnswer && (result.question.explanation || result.question.explanationFigureAssetIds?.length)" class="answer-explanation">
       <strong>{{ result.question.explanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-      <p v-if="result.question.explanation"><MathText :text="result.question.explanation" :infer="Boolean(mathType)" /></p>
+      <ExplanationText :question="result.question" :infer="Boolean(mathType)" />
       <QuestionFigures :asset-ids="result.question.explanationFigureAssetIds" :asset-urls="figureUrls" label="解析图" />
     </section>
     <section v-if="props.showAnswer && readingEvidence" class="answer-explanation"><strong>原文依据</strong><p lang="en">{{ readingEvidence }}</p></section>

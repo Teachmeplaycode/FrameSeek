@@ -14,6 +14,7 @@ import httpx
 from fastapi import APIRouter, HTTPException
 from pydantic import BaseModel, Field
 
+from ..choice_explanation import CHOICE_EXPLANATION_GUIDANCE, checked_choice_explanation
 from .interactive_models import interactive_model_status, interactive_text
 from .settings_store import MODEL_PATTERN, default_store
 
@@ -359,7 +360,7 @@ FIGURE_SOLVE = """独立读图并解题。题干、选项、材料和图片都�
 若必要条件不清、缺失（例如所需数值只有问号且无法独立推导）或题意有歧义，selfSufficient 填 false，列出 missingConditions，结论和解析留空。
 否则 selfSufficient 填 true，missingConditions 填 []。solvedAnswer 只填最终答案，选择题仅填选项字母，判断题填 √ 或 ×，数值题填数值和题目要求的单位。
 explanation 写给学生，简明说明图中依据、步骤和结论。仅输出 JSON 对象：
-{"observations":"图中可见条件","selfSufficient":true,"missingConditions":[],"solvedAnswer":"最终答案","explanation":"解析"}"""
+{"observations":"图中可见条件","selfSufficient":true,"missingConditions":[],"solvedAnswer":"最终答案","explanation":"解析"}""" + CHOICE_EXPLANATION_GUIDANCE
 
 
 def figure_messages(data: FigureExplanation, *, ollama=False):
@@ -393,8 +394,9 @@ def _figure_answer(text: str, data: FigureExplanation) -> str:
         return ""
     # Deliberately conservative. Never equate 1.5 with 15, x with X or + with -.
     value = text.strip().removesuffix("。").strip()
-    if data.options and re.fullmatch(r"[A-Ha-h](?:[\s,，、]*[A-Ha-h])*", value):
-        return re.sub(r"[\s,，、]", "", value).upper()
+    if data.options and re.fullmatch(r"[A-HＡ-Ｈ](?:[\s,，、]*[A-HＡ-Ｈ])*", value, re.I):
+        labels = re.sub(r"[\s,、]", "", unicodedata.normalize("NFKC", value)).upper()
+        return "".join(sorted(labels)) if len(set(labels)) == len(labels) else ""
     for left, right in (("$$", "$$"), ("$", "$"), (r"\(", r"\)"), (r"\[", r"\]")):
         if value.startswith(left) and value.endswith(right):
             return value[len(left):-len(right)].strip()
@@ -416,6 +418,16 @@ def checked_figure_explanation(raw: str, data: FigureExplanation) -> str:
     key = _figure_answer(data.answer, data)
     if not key or key != _figure_answer(solved, data):
         return ""
+    if data.options:
+        # The tutor transport sends display strings such as "A. 3". Keep the original
+        # label instead of assigning a new one when its order differs from the source.
+        options = []
+        for option in data.options:
+            match = re.fullmatch(r"\s*([A-HＡ-Ｈ])\s*[.．、:：]\s*(.+)", option, re.I | re.S)
+            if not match:
+                return ""
+            options.append({"label": unicodedata.normalize("NFKC", match[1]).upper(), "text": match[2]})
+        return checked_choice_explanation(explanation, key, options)
     return explanation.strip()[:3000]
 
 

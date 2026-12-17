@@ -1113,8 +1113,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             </div>
             {publicDemo && !busy && (file || generate) ? (
               <small className="study-chat__privacy" aria-live="polite">
-                {generate ? (signedIn ? '将资料文字和要求发送给站点 AI，最多 16000 字。' : '请登录后使用 AI 出题。')
-                  : webImportAi ? '将待补题目的文字发送给站点 AI。未识别到题目时会发送提取的文字。'
+                {generate ? (signedIn ? ('将资料文字和要求发送给站点 AI，最多 16000 字。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
+                  : webImportAi ? '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。'
                     : 'Word 和文本仅在浏览器内处理。'}
                 {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页）。' : ''}
               </small>

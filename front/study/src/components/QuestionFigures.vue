@@ -8,9 +8,10 @@ const props = withDefaults(defineProps<{
   label?: string
 }>(), { label: '题图' })
 
-const figures = computed(() => (props.assetIds ?? []).flatMap((id) => {
+const failed = ref(new Set<string>())
+const figures = computed(() => (props.assetIds ?? []).map((id) => {
   const url = props.assetUrls?.[id]
-  return url ? [{ id, url }] : []
+  return { id, url: url && !failed.value.has(url) ? url : undefined }
 }))
 
 const selected = ref<{ url: string; label: string }>()
@@ -25,11 +26,15 @@ async function viewOriginal(url: string, index: number) {
 
 <template>
   <div v-if="figures.length" class="question-figures" role="group" :aria-label="label">
-    <button v-for="({ id, url }, index) in figures" :key="id" class="question-figure" type="button"
-      :aria-label="`放大${label} ${index + 1}`" aria-haspopup="dialog" @click="viewOriginal(url, index)">
-      <img :src="url" :alt="`${label} ${index + 1}`" loading="lazy" />
-      <span class="question-figure__expand" aria-hidden="true"><Maximize2 :size="13" /></span>
-    </button>
+    <template v-for="({ id, url }, index) in figures" :key="id">
+      <button v-if="url" class="question-figure" type="button"
+        :aria-label="`放大${label} ${index + 1}`" aria-haspopup="dialog" @click="viewOriginal(url, index)">
+        <img :src="url" :alt="`${label} ${index + 1}`" loading="lazy" @error="failed.add(url)" />
+        <span v-if="figures.length > 1" class="question-figure__number" aria-hidden="true">{{ label }} {{ index + 1 }}</span>
+        <span class="question-figure__expand" aria-hidden="true"><Maximize2 :size="13" /></span>
+      </button>
+      <span v-else class="question-figure__number" role="status">{{ label }} {{ index + 1 }} 暂未载入，请核对原件。</span>
+    </template>
   </div>
   <dialog v-if="selected" ref="viewer" class="figure-viewer" :aria-label="`${selected.label}原图`"
     @close="selected = undefined" @click.self="viewer?.close()" @keydown.stop>
@@ -79,6 +84,13 @@ async function viewOriginal(url: string, index: number) {
 
 @media (max-width: 40rem) {
   .question-figure img { max-height: clamp(8rem, 20dvh, 10.5rem); }
+}
+
+.question-figure__number {
+  display: block;
+  color: var(--muted);
+  font-size: .8rem;
+  line-height: 1.6;
 }
 
 .question-figure__expand {

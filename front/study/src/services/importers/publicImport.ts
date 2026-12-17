@@ -56,10 +56,8 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
     if (mode === 'questions') {
       const existing = parseImportedQuestions(imported)
       // Once parsed, repair by stable question ID after saving. Never re-send a large bank.
-      if (existing.length && existing.some(q => !q.answer.trim() || canEnrich(q))) return imported
-      if (existing.length || imported.ocr) {
-        return notice(imported, '没有可直接补充文字解析的题目，已保留原件。')
-      }
+      if (existing.length) return imported
+      if (imported.ocr) return notice(imported, '未能识别题目，已保留原页，请核对后再生成解析。')
     }
     const text = imported.text.trim()
     if (!text) throw new Error('未提取到文字，请使用带文字的文档。')

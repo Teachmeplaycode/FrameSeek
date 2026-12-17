@@ -175,8 +175,12 @@ def test_tutor_validation_and_missing_api_key_error(tutor_client):
     assert "API Key" in no_key.json()["detail"]
 
 
-def test_cloud_app_serves_html_entrypoints_without_store(tmp_path):
+def test_cloud_app_serves_html_entrypoints_without_store(tmp_path, monkeypatch):
     from fastapi import FastAPI
+
+    # This test mounts its own routes. Importing with the real build directory
+    # would register a catch-all on the shared API app before later tests.
+    monkeypatch.setenv("FRAMESEEK_FRONT_DIST", str(tmp_path / "not-built"))
     import cloud_app
 
     (tmp_path / "index.html").write_text("<html>root</html>", encoding="utf-8")
@@ -219,7 +223,7 @@ def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypat
         assert parts[1]["image_url"]["url"] == data["images"][0]["dataUrl"]
         assert json.loads(parts[0]["text"]) == {key: data[key] for key in ("stem", "passage", "options")}
         return json.dumps({"observations": "两行各两列", "selfSufficient": True, "missingConditions": [],
-                           "solvedAnswer": "B", "explanation": "由图中两行各两列可知共有四格。"})
+                           "solvedAnswer": "B", "explanation": "A（错误）：只数三格会漏掉右下角。\nB（正确）：由图中两行各两列可知共有四格。"})
     monkeypatch.setattr(interactive_models, "cloud_text", fake)
     store.save({"visionReviewer": "api", "visionReviewApiModel": "mock-vision"})
     assert client.post(route, json=data).json()["explanation"].endswith("四格。")
@@ -353,3 +357,13 @@ def test_no_evidence_never_claims_verification(tutor_client, monkeypatch, outcom
     }).json()
     assert body["evidence"]["status"] == outcome
     assert "没有取得网页证据" in body["answer"]
+
+
+def test_figure_multiple_choice_accepts_equivalent_unordered_keys_but_not_repeats():
+    data = answer_assist.FigureExplanation(type="choice", stem="图中包含哪些数字？", answer="AC",
+                                           options=["A. 1", "B. 2", "C. 3"],
+                                           images=[{"dataUrl": "data:image/png;base64,aW1hZ2U="}])
+    result = {"observations": "左一右三", "selfSufficient": True, "missingConditions": [],
+              "solvedAnswer": "Ｃ、Ａ", "explanation": "A（正确）：左列有 1。\nB（错误）：两列均无 2。\nC（正确）：右列有 3。"}
+    assert answer_assist.checked_figure_explanation(json.dumps(result), data) == result["explanation"]
+    assert answer_assist.checked_figure_explanation(json.dumps({**result, "solvedAnswer": "ACA"}), data) == ""

@@ -509,6 +509,11 @@ export async function saveStudyAssets(assets: StudyAsset[]): Promise<void> {
   await tx.done
 }
 
+export async function getStudyImage(studySetId: string, id: string): Promise<Blob | undefined> {
+  const asset = await (await getDb()).get('assets', id)
+  if (asset?.studySetId === studySetId && asset.mimeType.startsWith('image/')) return asset.blob
+}
+
 export async function listStudyAssets(studySetId: string): Promise<StudyAsset[]> {
   const db = await getDb()
   return db.getAllFromIndex('assets', 'studySetId', studySetId)

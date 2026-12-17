@@ -1,7 +1,6 @@
 import { studyFetch } from '../studyFetch'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../studyIdentity'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
-import { bindDocxFigures, extractDocxFigures } from './docxFigures'
 import { parseImportedQuestions } from './importedQuestions'
 import { applyDocumentTextEdits } from './documentTextEdits'
 
@@ -38,9 +37,10 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
     }
     if (options.textOnly) return imported
     try {
+      const { bindDocxFigures, extractDocxFigures } = await import('./docxFigures')
       const { html, figureAssets, unreadable } = await extractDocxFigures(arrayBuffer, signal)
       const importWarnings = unreadable ? [`${unreadable} 张 Word 内嵌图片无法读取或超过导入容量。`] : []
-      if (figureAssets.length) {
+      if (figureAssets.length || unreadable) {
         const bindings = bindDocxFigures(html, figureAssets, parseImportedQuestions(imported))
         if (bindings.unassignedFigureAssetIds.length) {
           importWarnings.push(`${bindings.unassignedFigureAssetIds.length} 张原图无法可靠定位到题目，原图仍随题库保存。`)
@@ -135,6 +135,8 @@ type MammothNode = {
   type?: string
   value?: string
   isUnderline?: boolean
+  colSpan?: number
+  rowSpan?: number
   children?: MammothNode[]
 }
 
@@ -146,20 +148,40 @@ function escapeMarkdownCell(text: string): string {
 
 function formatMammothTable(tableNode: MammothNode): string {
   const rows: string[][] = []
+  // Mammoth removes vertical continuation cells. Keep covered columns empty
+  // so a later value cannot slide under the wrong heading.
+  const occupiedUntil: number[] = []
+  let row = 0
   for (const rowNode of tableNode.children ?? []) {
     if (rowNode.type !== 'tableRow') continue
     const cells: string[] = []
+    const skipCovered = () => {
+      while (occupiedUntil[cells.length] > row) cells.push('')
+    }
     for (const cellNode of rowNode.children ?? []) {
       if (cellNode.type !== 'tableCell') continue
       const cellText = (cellNode.children ?? [])
         .map((child) => collectMammothText(child, { prevBlank: false }).trim())
         .filter(Boolean)
         .join(' ')
-      cells.push(cellText)
+      skipCovered()
+      const width = Math.min(63, Math.max(1, cellNode.colSpan || 1))
+      for (let i = 0; i < width; i++) {
+        occupiedUntil[cells.length] = row + (cellNode.rowSpan || 1)
+        cells.push(i ? '' : cellText)
+      }
     }
+    row++
     if (cells.some((cell) => cell.trim())) rows.push(cells)
   }
   if (!rows.length) return ''
+  // A Word layout grid containing just choice labels loses its images when
+  // flattened to text. Keep the labels parseable; bindDocxFigures resolves
+  // each picture by its position relative to its own label in the HTML.
+  const cells = rows.flat().filter(Boolean)
+  if (cells.length >= 2 && cells.every(cell => /^[A-H][.、]$/i.test(cell.normalize('NFKC')))) {
+    return cells.join('\n') + '\n\n'
+  }
   const colCount = Math.max(...rows.map((row) => row.length))
   if (colCount < 2) {
     return `${rows.flat().filter(Boolean).join('\n\n')}\n\n`
@@ -180,7 +202,7 @@ function collectMammothText(node: MammothNode, state: { prevBlank: boolean }): s
     const raw = (node.children ?? []).map((child) => {
       if (child.type === 'text') return child.value ?? ''
       if (child.type === 'tab') return '\t'
-      if (child.type === 'lineBreak') return '\n'
+      if (child.type === 'lineBreak' || child.type === 'break') return '\n'
       return ''
     }).join('')
     if (!raw) return ''
@@ -207,7 +229,7 @@ function collectMammothText(node: MammothNode, state: { prevBlank: boolean }): s
     state.prevBlank = false
     return '\t'
   }
-  if (node.type === 'lineBreak') {
+  if (node.type === 'lineBreak' || node.type === 'break') {
     state.prevBlank = false
     return '\n'
   }
