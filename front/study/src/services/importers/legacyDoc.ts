@@ -1,4 +1,7 @@
 import * as CFB from 'cfb'
+import type { ImportedOcrAsset, ImportedText } from '../../types'
+import { parseQuestions } from '../parser/questionParser'
+import { bindDocxFigures } from './docxFigures'
 
 const signature = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
 const unreadable = '无法读取此 DOC 的正文。请用 Word 或 WPS 打开原件，另存为 DOCX 后重试。'
@@ -14,7 +17,7 @@ function stream(container: CFB.CFB$Container, name: string) {
 
 // Some teaching platforms package their HTML export in a WordDocument stream.
 // A detached template keeps scripts, links and image requests inactive.
-function extractHtml(bytes: Uint8Array) {
+async function extractHtml(bytes: Uint8Array, signal?: AbortSignal) {
   const prefix = new TextDecoder().decode(bytes.subarray(0, 2048))
   const charset = bytes[0] === 0xff && bytes[1] === 0xfe ? 'utf-16le'
     : bytes[0] === 0xfe && bytes[1] === 0xff ? 'utf-16be'
@@ -25,7 +28,28 @@ function extractHtml(bytes: Uint8Array) {
   template.innerHTML = html
   const root = template.content
   root.querySelectorAll('style,title,script,noscript,iframe,template,[hidden]').forEach(n => n.remove())
-  root.querySelectorAll('img,svg,object,embed').forEach(n => n.replaceWith(picture))
+  root.querySelectorAll('svg,object,embed').forEach(n => n.replaceWith(picture))
+  const figures: ImportedOcrAsset[] = []
+  for (const img of Array.from(root.querySelectorAll('img'))) {
+    signal?.throwIfAborted()
+    const dataUrl = img.getAttribute('src')?.trim() ?? ''
+    const mimeType = /^data:(image\/(?:png|jpeg|webp));base64,/.exec(dataUrl)?.[1]
+    if (mimeType) {
+      const probe = new Image()
+      probe.src = dataUrl
+      try {
+        await probe.decode()
+        const { naturalWidth: width, naturalHeight: height } = probe
+        if (width && height) {
+          const id = 'doc_' + crypto.randomUUID()
+          figures.push({ id, width, height, dataUrl, mimeType })
+          img.setAttribute('src', 'data:,' + id)
+          continue
+        }
+      } catch { /* Report the missing image in place, never dereference a link. */ }
+    }
+    img.replaceWith(picture)
+  }
   root.querySelectorAll('u').forEach(n => { if (n.textContent && !n.textContent.trim()) n.textContent = '______' })
   const blocks = 'p,div,tr,h1,h2,h3,h4,h5,h6,li,section,article,pre,blockquote'
   const parts: string[] = []
@@ -37,6 +61,19 @@ function extractHtml(bytes: Uint8Array) {
     }
     if (node.nodeType !== 1) return
     const element = node as Element
+    // Distinguish rectangular data tables from layout grids used for choices.
+    if (element.tagName === 'TABLE' && !element.querySelector('table,img,[colspan],[rowspan]')) {
+      const rows = Array.from((element as HTMLTableElement).rows, row =>
+        Array.from(row.cells, cell => (cell.textContent ?? '').trim().replace(/\s+/g, ' ').replace(/\|/g, '\\|')))
+      if (rows.length > 1 && rows[0].length >= 2 && rows.every(row => row.length === rows[0].length) &&
+        !rows.flat().some(v => /^(?:[A-H][.、．]|(?:正确)?答案[:：]|\d+[、．])/.test(v))) {
+        const caption = element.querySelector('caption')?.textContent?.trim()
+        if (caption) parts.push('\n', caption)
+        rows.splice(1, 0, rows[0].map(() => '---'))
+        parts.push('\n', ...rows.map(row => '| ' + row.join(' | ') + ' |\n'))
+        return
+      }
+    }
     const block = element.matches(blocks)
     if (block || element.tagName === 'BR') parts.push('\n')
     element.childNodes.forEach(visit)
@@ -44,7 +81,10 @@ function extractHtml(bytes: Uint8Array) {
     if (element.matches('th,td')) parts.push('\t')
   }
   root.childNodes.forEach(visit)
-  return parts.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
+  const text = parts.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
+  if (!figures.length) return { text }
+  // Only read positions from the inert tree. Never render imported HTML.
+  return { text, figureAssets: figures, ...bindDocxFigures(root, figures, parseQuestions(text)) }
 }
 
 /** MS-DOC FibRgLw97.ccpText and FibRgFcLcb97.fcClx describe the main story.
@@ -94,21 +134,26 @@ export async function readLegacyDoc(file: File, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const bytes = new Uint8Array(await file.arrayBuffer())
   signal?.throwIfAborted()
-  let text: string
+  let content: Pick<ImportedText, 'text' | 'figureAssets' | 'unassignedFigureAssetIds' | 'questions'>
   try {
     if (signature.every((b, i) => bytes[i] === b)) {
       if (bytes.length < 512 || ![3, 4].includes(bytes[26])) throw new Error(unreadable)
       const container = CFB.parse(bytes)
       const body = stream(container, 'WordDocument')
-      text = body[0] === 0xec && body[1] === 0xa5 ? binaryText(body, container) : extractHtml(body)
+      content = body[0] === 0xec && body[1] === 0xa5 ? { text: binaryText(body, container) } : await extractHtml(body, signal)
     } else {
-      text = extractHtml(bytes)
+      content = await extractHtml(bytes, signal)
     }
   } catch (error) {
+    signal?.throwIfAborted()
     if (error instanceof Error && error.message === encrypted) throw error
     throw new Error(unreadable)
   }
-  text = text.trim()
-  if (!text || !text.replaceAll(picture, '').trim()) throw new Error(unreadable)
-  return { text, ...(text.includes(picture) && { importWarnings: ['DOC 仅提取文字，部分图片或对象未导入。请另存为 DOCX 以保留题图。'] }) }
+  signal?.throwIfAborted()
+  const text = content.text.trim()
+  if (!content.figureAssets?.length && !text.replaceAll(picture, '').trim()) throw new Error(unreadable)
+  const warnings = []
+  if (text.includes(picture)) warnings.push('DOC 中部分图片或对象未导入。请另存为 DOCX 以保留题图。')
+  if (content.unassignedFigureAssetIds?.length) warnings.push('部分原图无法可靠定位到题目，原图仍随题库保存。')
+  return { ...content, text, ...(warnings.length && { importWarnings: warnings }) }
 }

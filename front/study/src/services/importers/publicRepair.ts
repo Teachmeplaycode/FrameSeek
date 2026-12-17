@@ -1,3 +1,4 @@
+import { isPromptCrop } from '../questions/questionFigureFields'
 import { onUnmounted, watch } from 'vue'
 import type { useReviewStore } from '../../stores/review'
 import type { ParsedQuestion, StudySet } from '../../types'
@@ -12,7 +13,7 @@ type Review = ReturnType<typeof useReviewStore>
 
 // Send text in small batches and keep each image question on its own vision request.
 function task(q: ParsedQuestion, origin: StudySet['origin']) {
-  if (q.ignored || q.verification?.status === 'needs_review' || q.optionNeedsReview || missingCondition(q)) return
+  if (q.ignored || q.ocrReviewState === 'needs_review' || q.verification?.status === 'needs_review' || q.optionNeedsReview || missingCondition(q)) return
   // A single out-of-bounds row would cause the API to reject all answer suggestions.
   if (!q.id.trim() || q.id.length > 120 || q.stem.length > 8000 || q.answer.length > 8000 ||
     (q.passage?.length ?? 0) > 12000 || q.options.length > 8 ||
@@ -58,7 +59,7 @@ export function repairPlan(set: StudySet) {
 // may have switched banks while an earlier import was waiting in the queue.
 async function explainIllustrated(bank: StudySet, q: ParsedQuestion, signal: AbortSignal) {
   const ids = new Set(q.figureAssetIds ?? [])
-  if (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text') ids.add(q.visual.assetId)
+  if (isPromptCrop(q.visual)) ids.add(q.visual.assetId)
   const urls: Record<string, string> = Object.create(null)
   try {
     for (const id of ids) {

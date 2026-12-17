@@ -55,7 +55,9 @@ class PublicStudy:
         self.requests[owner] += 1
         try:
             limit = (9 if upload else 15) << 20
-            if not upload and not request.url.path.endswith(("/ask", "/explain-figure", "/language/review", "/organize-notes")):
+            if not upload and not request.url.path.endswith((
+                "/ask", "/explain-figure", "/language/review", "/organize-notes", "/organize-document",
+            )):
                 limit = 256 << 10
             body = bytearray()
             async with asyncio.timeout(40):

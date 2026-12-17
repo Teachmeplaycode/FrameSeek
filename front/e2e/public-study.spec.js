@@ -395,3 +395,34 @@ test('generated exercises get missing option reasons even when they already have
   await expect(embed.getByText('解析 1 / 1', { exact: true })).toBeVisible()
   expect(requested).toEqual([['q_generated']])
 })
+
+test('material generation binds the original document table under the active account', async ({ page }) => {
+  const { practice, embed, identity } = await publicSite(page, { signedIn: true })
+  const calls = []
+  const table = '| 门店 | 销量 |\n| --- | --- |\n| 甲 | 12 |\n| 乙 | 27 |'
+  await page.route('**' + api + '/ai/organize-document', route => {
+    const req = route.request()
+    calls.push({ scope: req.headers()['x-study-scope'], ...req.postDataJSON() })
+    return route.fulfill({ json: { questions: [{
+      id: 'shop', type: 'choice', stem: '根据下表，乙门店的销量是多少？', raw: '门店销量',
+      options: [{ label: 'A', text: '12' }, { label: 'B', text: '27' }],
+      enabled: true, confidence: 1, warnings: [], materialSection: 0,
+      answer: 'B', answerSource: 'ai', explanationSource: 'ai',
+      explanation: 'A（错误）：12 件属于甲门店的销量。\nB（正确）：乙门店一行显示销量为 27 件。',
+    }] } })
+  })
+  await practice.click()
+  await page.locator('.study-chat__composer input[type=file]').setInputFiles({
+    name: '门店资料.md', mimeType: 'text/markdown', buffer: Buffer.from(table),
+  })
+  await page.getByLabel('文件用途').selectOption('material')
+  await expect(page.locator('.study-chat__privacy')).toContainText('图表')
+  await page.getByRole('button', { name: '发送', exact: true }).click()
+  await expect(page.locator('.study-chat__result')).toContainText('已生成 1 道题')
+  expect(calls).toEqual([expect.objectContaining({
+    scope: identity.scope, table_sections: [0], section_lengths: [Array.from(table).length], text: table, images: [],
+  })])
+  await page.getByRole('button', { name: '打开题库' }).click()
+  const grid = embed.locator('.question-editor .study-rich-table')
+  await expect(grid.locator('tbody tr')).toHaveText([/甲\s*12/, /乙\s*27/])
+})

@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import type { StudySet, ParsedQuestion } from '../../types'
 import { repairQuestionStructure } from '../questions/questionTypes'
+import { collectQuestionImages, countQuestionImages } from '../assist/questionTutor'
 import { applyExplanation, explainBatch, explanationVersion, retainAlignedExplanation, explanationState, explanationSummary, fillExplanations } from './questionExplanation'
 
 const row = (id: string): ParsedQuestion => ({
@@ -18,8 +19,76 @@ function fill(set: StudySet, current?: string, signal = new AbortController().si
     }
   })
 }
-afterEach(() => vi.unstubAllGlobals())
+afterEach(() => {
+  vi.unstubAllGlobals()
+  vi.restoreAllMocks()
+})
 describe('explanation queue', () => {
+  it.each([4, 8])('sends one prompt and all %i pictured choices in order without expanding tutor requests', async (count) => {
+    const ids = ['prompt', ...'ABCDEFGH'.slice(0, count)]
+    const urls = Object.fromEntries([...ids, 'solution'].map(id => [id, 'data:image/png;base64,' + btoa(id)]))
+    const q: ParsedQuestion = { ...row('pictures'), stem: '哪张图与题图 1 相同？',
+      options: ids.slice(1).map((label, i) => ({ label, text: '见题图 ' + (i + 2) })),
+      figureAssetIds: ids, explanationFigureAssetIds: ['solution'] }
+    const explanation = q.options.map(({ label }) => label === 'B'
+      ? 'B（正确）：图形与题图完全一致。' : label + '（错误）：图形与题图不同。').join('\n')
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => Response.json({ explanation }))
+    vi.stubGlobal('fetch', fetch)
+    const [task] = await explainBatch('set', [q], urls)
+    expect(task).toMatchObject({ status: 'complete', text: explanation })
+    expect(fetch).toHaveBeenCalledOnce()
+    const [url, init] = fetch.mock.calls[0]
+    expect(url).toContain('/assist/explain-figure')
+    const payload = JSON.parse(String(init.body))
+    expect(payload.images).toEqual(ids.map((id, i) => ({ label: '题干附图 ' + (i + 1), dataUrl: urls[id] })))
+    expect(payload.options).toEqual(q.options.map(opt => opt.label + '. ' + opt.text))
+    expect(countQuestionImages(q, urls, undefined, false)).toBe(4)
+    expect(await collectQuestionImages(q, urls, undefined, false)).toEqual(payload.images.slice(0, 4))
+  })
+
+  it('never sends a partial set or uses solution figures as prompt images', async () => {
+    const ids = ['prompt', ...'ABCDEFGH', 'extra']
+    const urls = Object.fromEntries([...ids, 'solution'].map(id => [id, 'data:image/png;base64,' + btoa(id)]))
+    const fetch = vi.fn(async () => Response.json({ explanation: '不应调用' }))
+    vi.stubGlobal('fetch', fetch)
+    for (const figureAssetIds of [ids, ['prompt', 'A', 'B', 'C', 'missing'], ['prompt', 'solution']]) {
+      const q = { ...row('invalid'), figureAssetIds, explanationFigureAssetIds: ['solution'] }
+      const [task] = await explainBatch('set', [q], urls)
+      expect(task.status).toBe('retry')
+      expect(task.reason).toContain(figureAssetIds.length > 9 ? '最多支持 9 张' : '题图不完整')
+    }
+    expect(fetch).not.toHaveBeenCalled()
+  })
+
+  it('shares the pixel budget across a cropped prompt and eight full-size choices', async () => {
+    const ids = [...'ABCDEFGH']
+    const urls = Object.fromEntries(['page', ...ids].map(id => [id, 'blob:' + id]))
+    const q: ParsedQuestion = { ...row('crop'), figureAssetIds: ids, visual: {
+      source: 'ocr', assetId: 'page', pageNumber: 1, pageWidth: 4000, pageHeight: 4000,
+      box: { x: 0, y: 0, width: 0.5, height: 0.5 }, lineIds: [], confidence: 1,
+    } }
+    vi.stubGlobal('Image', class {
+      naturalWidth = 4000
+      naturalHeight = 4000
+      async decode() {}
+    })
+    const drawImage = vi.fn()
+    vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), drawImage } as unknown as CanvasRenderingContext2D)
+    vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/jpeg;base64,aW1hZ2U=')
+    const fetch = vi.fn(async (_url: string, _init: RequestInit) => new Response('', { status: 413 }))
+    vi.stubGlobal('fetch', fetch)
+    const [task] = await explainBatch('set', [q], urls)
+    expect(task).toMatchObject({ status: 'retry', reason: '题图合计过大，请缩小后重试' })
+    expect(drawImage).toHaveBeenCalledTimes(9)
+    expect(drawImage.mock.calls[0].slice(1, 5)).toEqual([0, 0, 2000, 2000])
+    const pixels = drawImage.mock.calls.reduce((n, args) => n + args[7] * args[8], 0)
+    expect(pixels).toBeLessThanOrEqual(4 * 1600 ** 2)
+    expect(pixels).toBeGreaterThan(9 * 1000 ** 2)
+    const images = JSON.parse(String(fetch.mock.calls[0][1].body)).images
+    expect(images[0].label).toBe('题干截图')
+    expect(images[8].label).toBe('题干附图 8')
+  })
+
   it('sends the saved question type and only prompt images for illustrated verdicts', async () => {
     const q: ParsedQuestion = { ...row('judge'), type: 'true_false', stem: '图中有四格。', options: [],
       answer: 'True', figureAssetIds: ['figure'], explanationFigureAssetIds: ['solution'] }

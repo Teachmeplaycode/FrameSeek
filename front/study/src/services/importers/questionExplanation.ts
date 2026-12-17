@@ -3,7 +3,7 @@ import { explanationComplete, needsOptionReasons } from '../questions/choiceReas
 import { isCodeReferenceOnly } from '../questions/codeStatement'
 import { canConfirmQuestionAnswer, needsReadingPassage } from '../questions/questionTypes'
 import { isVisualOnlyQuestion } from '../questions/visualQuestion'
-import { collectQuestionImages } from '../assist/questionTutor'
+import { ExplanationImageError, isPromptCrop } from '../questions/questionFigureFields'
 import { readLocal, writeLocal, removeLocal } from '../db/browserStorage'
 import { studyFetch } from '../studyFetch'
 import { inspectBlankAnswer } from '../questions/blankAnswers'
@@ -14,7 +14,7 @@ import { aiRequest } from './aiImporter'
 type Task = NonNullable<ParsedQuestion['explanationTask']>
 export type ExplanationResult = Task & { text?: string }
 type Urls = Record<string, string>
-export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text'))
+export const hasFigures = (q: ParsedQuestion) => Boolean(q.figureAssetIds?.length || isPromptCrop(q.visual))
 
 const paused = new Set<string>()
 export function pauseBank(id: string, pause: boolean) {
@@ -137,15 +137,18 @@ export function requestQuestionExplanations(questions: ParsedQuestion[], signal?
 }
 
 async function explainFigure(q: ParsedQuestion, urls: Urls, signal: AbortSignal) {
-  const images = await collectQuestionImages(q, urls, undefined, false)
+  const { collectExplanationImages } = await import('../assist/questionTutor')
+  signal.throwIfAborted()
+  const images = await collectExplanationImages(q, urls)
   const expected = new Set(q.figureAssetIds ?? [])
-  if (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text') expected.add(q.visual.assetId)
-  if (!images.length || images.length !== expected.size) throw new Error('题图不完整或无法读取')
+  if (isPromptCrop(q.visual)) expected.add(q.visual.assetId)
+  if (!images.length || images.length !== expected.size) throw new ExplanationImageError('题图不完整或无法读取')
   const response = await studyFetch('/api/assist/explain-figure', {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, signal,
     body: JSON.stringify({ type: q.type, stem: q.stem, answer: q.answer, passage: q.passage ?? '', images,
       options: q.options.map(o => o.label + '. ' + o.text) }),
   })
+  if (response.status === 413) throw new ExplanationImageError('题图合计过大，请缩小后重试')
   if (!response.ok) throw new Error('视觉模型不可用或未配置')
   return { [q.id]: (await response.json()).explanation }
 }
@@ -172,8 +175,8 @@ export async function explainBatch(bankId: string, rows: ParsedQuestion[], urls:
           { version, attempts, status: 'retry', reason: needsOptionReasons(q) ? '未得到完整的逐项解析' : '模型未返回有效解析' }
       }).catch((error): ExplanationResult => {
         signal?.throwIfAborted()
-        const reason = timeout.aborted || error?.name === 'TimeoutError' ? '请求超时' : vision ? (error?.message === '题图不完整或无法读取'
-          ? error.message : '视觉模型不可用或未配置') : '解析请求失败'
+        const reason = timeout.aborted || error?.name === 'TimeoutError' ? '请求超时'
+          : error instanceof ExplanationImageError ? error.message : vision ? '视觉模型不可用或未配置' : '解析请求失败'
         return { version, attempts, status: 'retry', reason }
       }).finally(() => inflight.delete(key))
       inflight.set(key, task)

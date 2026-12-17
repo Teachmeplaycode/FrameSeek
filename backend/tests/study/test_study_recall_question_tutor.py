@@ -1,7 +1,11 @@
+import base64
+import io
 import json
 
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
+from PIL import Image
+from pydantic import ValidationError
 import pytest
 
 from modules.study.recall import answer_assist, settings_store
@@ -208,11 +212,68 @@ def test_cloud_app_serves_html_entrypoints_without_store(tmp_path, monkeypatch):
     assert "no-store" not in c.get("/study/app.js").headers.get("cache-control", "")
 
 
+def _figure_png(index=0):
+    buf = io.BytesIO()
+    Image.new("RGB", (3, 2), (index, 0, 0)).save(buf, "PNG")
+    return "data:image/png;base64," + base64.b64encode(buf.getvalue()).decode("ascii")
+
+
+@pytest.mark.parametrize("count", [4, 8])
+@pytest.mark.parametrize("local", [True, False])
+def test_figure_explanation_accepts_one_prompt_and_all_picture_choices(count, local):
+    labels = "ABCDEFGH"[:count]
+    images = [_figure_png(i) for i in range(count + 1)]
+    data = answer_assist.FigureExplanation(
+        type="choice", stem="哪张图与题图 1 相同？", answer="B",
+        options=[f"{label}. 见题图 {i + 2}" for i, label in enumerate(labels)],
+        images=[{"label": f"题干附图 {i + 1}", "dataUrl": url} for i, url in enumerate(images)],
+    )
+    user = answer_assist.figure_messages(data, ollama=local)[1]
+    if local:
+        assert user["images"] == [url.partition(",")[2] for url in images]
+        payload = json.loads(user["content"])
+    else:
+        assert [part["image_url"]["url"] for part in user["content"][1:]] == images
+        payload = json.loads(user["content"][0]["text"])
+    assert payload["options"] == data.options and "answer" not in payload
+    assert payload["imageOrder"] == [f"题图 {i + 1}" for i in range(count + 1)]
+    with pytest.raises(ValidationError):
+        answer_assist.FigureExplanation(stem=data.stem, answer="B", images=data.images[:1] * 10)
+    with pytest.raises(ValidationError):
+        answer_assist.TutorInput(stem=data.stem, question="如何分析？", images=data.images[:1] * 7)
+
+
+@pytest.mark.parametrize("name", ["MAX_FIGURE_BYTES", "MAX_FIGURE_PIXELS"])
+def test_figure_explanation_bounds_combined_images_before_inference(name, monkeypatch):
+    image = _figure_png(1)
+    size = len(base64.b64decode(image.partition(",")[2])) if name == "MAX_FIGURE_BYTES" else 3 * 2
+    monkeypatch.setattr(answer_assist, name, 4 * size)
+    images = [{"dataUrl": image}] * 5
+    data = answer_assist.FigureExplanation(stem="哪一张图？", answer="A", images=images)
+    assert answer_assist.figure_messages(data.model_copy(update={"images": data.images[:4]}))
+    with pytest.raises(HTTPException) as rejected:
+        answer_assist.figure_messages(data)
+    assert rejected.value.status_code == 413
+
+
+def test_figure_numbering_ignores_prompt_crop_and_solution_and_rejects_bad_image():
+    images = [{"label": label, "dataUrl": _figure_png(i)}
+              for i, label in enumerate(["题干截图", "题干附图 1", "解析附图", "题干附图 2"])]
+    data = answer_assist.FigureExplanation(stem="看图选择", answer="A", images=images)
+    content = answer_assist.figure_messages(data)[1]["content"]
+    assert json.loads(content[0]["text"])["imageOrder"] == ["题干截图", "题图 1", "题图 2"]
+    assert [part["image_url"]["url"] for part in content[1:]] == [images[i]["dataUrl"] for i in (0, 1, 3)]
+    data.images[1].dataUrl = "data:image/png;base64,bm90LWFuLWltYWdl"
+    with pytest.raises(HTTPException) as rejected:
+        answer_assist.figure_messages(data)
+    assert rejected.value.status_code == 422
+
+
 def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypatch):
     from modules.study.recall import interactive_models
     client, store = tutor_client
     data = {"stem": "按下图选出正确值", "answer": "B", "options": ["A. 3", "B. 4"], "passage": "阅读材料",
-            "images": [{"label": "题图", "dataUrl": "data:image/jpeg;base64,SGVsbG8="}]}
+            "images": [{"label": "题图", "dataUrl": _figure_png()}]}
     route = "/api/assist/explain-figure"
     assert client.post(route, json={**data, "images": []}).status_code == 422
     assert client.post(route, json=data).status_code == 400
@@ -233,8 +294,8 @@ def test_full_figure_explanation_requires_vision_and_key(tutor_client, monkeypat
 @pytest.mark.parametrize("local", [True, False])
 @pytest.mark.parametrize("kind", ["", "true_false"])
 def test_figure_model_never_receives_answer_or_solution_images(local, kind):
-    image = "data:image/png;base64,aW1hZ2U="
-    solution = "data:image/png;base64,c29sdXRpb24="
+    image = _figure_png(1)
+    solution = _figure_png(2)
     data = answer_assist.FigureExplanation(type=kind, stem="根据图中两个数求和。", answer="secret-key-in-fixture", images=[
         {"label": "题干附图", "dataUrl": image}, {"label": "解析附图", "dataUrl": solution},
     ])
@@ -242,7 +303,7 @@ def test_figure_model_never_receives_answer_or_solution_images(local, kind):
     assert messages == answer_assist.figure_messages(data.model_copy(update={"answer": "different"}), ollama=local)
     user = messages[-1]
     if local:
-        assert user["images"] == ["aW1hZ2U="]
+        assert user["images"] == [image.partition(",")[2]]
         text = user["content"]
     else:
         assert user["content"][1:] == [{"type": "image_url", "image_url": {"url": image}}]

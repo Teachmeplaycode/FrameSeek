@@ -59,11 +59,11 @@ export async function extractDocxFigures(arrayBuffer: ArrayBuffer, signal?: Abor
   return { html: rendered.value, figureAssets, unreadable }
 }
 
-function readBlocks(html: string, assetIds: Set<string>): FigureBlock[] {
+function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): FigureBlock[] {
   // Keep parsed HTML inert. Only text and the image IDs emitted by the converter are read.
   const template = document.createElement('template')
-  template.innerHTML = html
-  const tree = document.createTreeWalker(template.content, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
+  if (typeof html === 'string') template.innerHTML = html
+  const tree = document.createTreeWalker(typeof html === 'string' ? template.content : html, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
   const blocks: FigureBlock[] = []
   let owner: Element | null | undefined
   let active: FigureBlock | undefined
@@ -125,7 +125,7 @@ function imageOnlyQuestion(number: string, figures: string[], sourceSection?: st
   }
 }
 
-export function bindDocxFigures(html: string, figureAssets: ImportedOcrAsset[], questions: ParsedQuestion[]) {
+export function bindDocxFigures(html: string | DocumentFragment, figureAssets: ImportedOcrAsset[], questions: ParsedQuestion[]) {
   const numberedAnchors = new Map<string, number | null>()
   const textAnchors = new Map<string, number | null>()
   questions.forEach((question, position) => {
