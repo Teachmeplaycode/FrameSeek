@@ -466,7 +466,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="publicStudyMode() ? pausePublicRepair(store.currentSet.id) : cancelExplanations(store.currentSet.id)">暂停补写</button>
         <button v-else-if="publicBatches" :disabled="savingForRepair || store.publicRepairQueue.some(item => item.id === store.currentSet?.id)" type="button" class="btn-outline btn-sm" @click="repairBank(store.currentSet.id)">
-          {{ publicStudySignedIn() ? 'AI 修复缺项（' + publicBatches + ' 次提问）' : '登录使用 AI 修复' }}
+          {{ publicStudySignedIn() ? 'AI 修复缺项（' + publicBatches + ' 批）' : '登录使用 AI 修复' }}
         </button>
         <small v-if="publicStudyMode() && store.publicRepairNotes[store.currentSet.id]">{{ store.publicRepairNotes[store.currentSet.id] }}</small>
         <button v-if="!isBackfillingAnswers && !publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"

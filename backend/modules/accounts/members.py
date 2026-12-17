@@ -10,7 +10,8 @@ Each account has a plan, and a plan allows so many questions, links and uploads 
 time). New accounts are on `free`; names in OWNER_ACCOUNTS are on `owner` (no limits). For a demo
 anyone can start a guest account with one click (`guest`: a generated name, no password, kept by
 this browser only), at most GUESTS_PER_ADDRESS a day from one address.
-PLAN_LIMITS overrides the numbers, e.g. {"free": {"questions": 20}}.
+PLAN_LIMITS overrides the numbers, e.g. {"free": {"questions": 20}}. The value "unlimited"
+keeps the daily counters but removes each plan's caps, independently of the site spend budget.
 
   GITHUB_CLIENT_ID / GITHUB_CLIENT_SECRET   an OAuth app; callback <PUBLIC_URL>/api/auth/github/callback
   GOOGLE_CLIENT_ID / GOOGLE_CLIENT_SECRET   an OAuth client; callback <PUBLIC_URL>/api/auth/google/callback
@@ -113,8 +114,13 @@ def bind_platforms() -> list[str]:
 
 def plans() -> dict:
     merged = {k: dict(v) for k, v in PLANS.items()}
+    raw = os.environ.get("PLAN_LIMITS", "").strip()
+    if raw.lower() == "unlimited":
+        for plan in merged.values():
+            plan.update(dict.fromkeys(KINDS))
+        return merged
     try:
-        for plan, limits in json.loads(os.environ.get("PLAN_LIMITS") or "{}").items():
+        for plan, limits in json.loads(raw or "{}").items():
             merged.setdefault(plan, {"label": plan}).update(limits)
     except (ValueError, AttributeError):
         pass
@@ -324,7 +330,8 @@ class Members:
     # ---- who, and how much is left -----------------------------------------------------------
     def quota(self, row: sqlite3.Row) -> dict:
         plan_id = self.users.plan(row)
-        plan = plans().get(plan_id, plans()["free"])
+        available = plans()
+        plan = available.get(plan_id, available["free"])
         return {"plan": plan_id, "label": plan.get("label", plan_id),
                 **{kind: {"used": self.users.used(row["id"], kind), "limit": plan.get(kind)} for kind in KINDS}}
 

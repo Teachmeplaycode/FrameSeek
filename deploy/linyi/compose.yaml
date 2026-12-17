@@ -18,6 +18,9 @@ services:
       - path: .env          # LLM_* keys and other secrets; never committed. Wins over app.env
         required: false
     environment:
+      # Keep usage and spend statistics, even with legacy caps in the host .env.
+      PLAN_LIMITS: "unlimited"
+      DAILY_BUDGET_YUAN: "0"
       ARCHIVE_DIR: /archive   # kept uploads go to the COS bucket (modules/store/archive.py)
       PUBLIC_URL: https://linyi.work/ZhenXun   # OAuth callbacks come back here
       PUBLIC_PLATFORMS: bilibili,local,alcedo,wechat_channels   # alcedo: 抖音、小红书、快手等; 视频号 needs one's own 元宝 login

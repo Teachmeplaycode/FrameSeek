@@ -57,7 +57,7 @@ export async function fetchAssistStatus(): Promise<AssistStatus> {
 
 export function assistStatusText(status: AssistStatus | null): string {
   if (!status) return '正在检查辅助模型…'
-  if (publicStudyMode()) return status.available ? '帧寻 AI · 每次请求消耗 1 次提问额度' : status.error || 'AI 服务暂不可用'
+  if (publicStudyMode()) return status.available ? '帧寻 AI' : status.error || 'AI 服务暂不可用'
   const cloud = status.apiProvider === 'deepseek' ? 'DeepSeek' : '云端 API'
   switch (status.reason) {
     case 'unavailable': return status.error || 'AI 服务暂不可用'
