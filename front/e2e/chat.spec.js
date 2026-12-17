@@ -305,6 +305,29 @@ test('the web demo: importing asks for an account, then shows what is left today
   await expect(page.getByRole('button', { name: '登录' })).toBeVisible()
 })
 
+test('unlimited web accounts see usage instead of a daily balance', async ({ page }) => {
+  await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
+  await start(page, (mock) => {
+    mock.publicDemo = true
+    mock.member = { name: '练习者', plan: 'free', label: '免费', questions: { used: 27, limit: null },
+      imports: { used: 5, limit: null }, uploads: { used: 7, limit: null } }
+  })
+  await page.reload() // returning users can open their usage before the login dialog ever loads
+  const chip = page.locator('.member-chip')
+  await expect(chip).toContainText('练习者')
+  await expect(chip).not.toContainText('今日提问')
+  await chip.click()
+  const mine = page.getByRole('dialog', { name: '我的' })
+  await expect(mine).toContainText('今日使用')
+  await expect(mine.locator('.profile__meter-head').first()).toHaveCSS('justify-content', 'space-between')
+  await expect(mine).toContainText('27 次')
+  await expect(mine).not.toContainText(/剩余|额度|重置|网站今日花费/)
+  await expect(mine.locator('.profile__bar')).toHaveCount(0)
+  await mine.getByRole('button', { name: '退出登录' }).click()
+  await page.getByRole('button', { name: '登录' }).click()
+  await expect(page.getByRole('dialog', { name: '登录' })).not.toContainText(/每天解析|提问 10 次/)
+})
+
 test('the web demo greets a first visit with the mascot guide, once; 文档 can replay it', async ({ page }) => {
   await page.emulateMedia({ reducedMotion: 'no-preference' }) // let the snake crawl
   await start(page, (mock) => { mock.publicDemo = true })

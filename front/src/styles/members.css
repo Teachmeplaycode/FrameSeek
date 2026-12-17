@@ -34,12 +34,12 @@
 .profile__who { display: flex; align-items: center; gap: var(--sp-12); }
 .profile__avatar {
   display: grid; place-items: center; width: 44px; height: 44px; border-radius: 50%;
-  background: var(--bg-inverse); color: var(--accent-active); font-size: 18px; font-weight: 700;
+  background: var(--bg-inverse); color: var(--text-inverse); font-size: 18px; font-weight: 700;
 }
 .profile__name { display: flex; flex-direction: column; gap: var(--sp-4); min-width: 0; }
 .profile__name strong { font-size: 17px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .profile__plan { align-self: flex-start; padding: 1px var(--sp-8); border-radius: var(--radius-pill); border: var(--border-hairline); font-size: var(--fs-caption); color: var(--text-secondary); }
-.profile__plan--owner, .profile__plan--plus { background: var(--accent-active); border-color: transparent; color: var(--text-on-accent, #1a1a1a); }
+.profile__plan--owner, .profile__plan--plus { background: var(--bg-inverse); border-color: transparent; color: var(--text-inverse); }
 .profile__section { display: flex; flex-direction: column; gap: var(--sp-12); }
 .profile__section h3 { margin: 0; display: flex; align-items: baseline; justify-content: space-between; font-size: var(--fs-body-sm); font-weight: 600; }
 .profile__meter { display: flex; flex-direction: column; gap: var(--sp-6); }

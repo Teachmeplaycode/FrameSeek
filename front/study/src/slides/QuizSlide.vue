@@ -286,7 +286,7 @@ onBeforeUnmount(() => {
 
       <div v-if="confirmSubmit" class="banner" role="alert">
         <span v-if="unanswered">还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。</span>
-        <span v-if="pendingAi">AI 判题会发送题目和作答（含附图），最多消耗 {{ pendingAi }} 次提问额度。</span>
+        <span v-if="pendingAi">AI 判题会发送 {{ pendingAi }} 道题及作答（含附图）。</span>
         <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
         <button v-if="pendingAi" type="button" class="btn-ghost" @click="submit(false)">交卷并自评</button>
         <button type="button" class="btn-dark btn-sm" @click="submit()">{{ pendingAi ? '交卷并用 AI 判题' : '仍然交卷' }}</button>

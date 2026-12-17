@@ -57,11 +57,11 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
         <p className="member-dialog__hint">
-          {reason || (mode === 'register' ? '注册后每天可免费导入和提问；换电脑或手机登录，历史都在。' : '登录后可以看到这个账号导入过的全部视频。')}
+          {reason || (mode === 'register' ? '注册后可导入视频和提问。换电脑或手机登录，也能查看历史会话。' : '登录后可以看到这个账号导入过的全部视频。')}
         </p>
         <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
           <strong>游客体验</strong>
-          <span>不用注册，直接试用：每天解析 5 个链接、上传 1 个视频、提问 10 次。记录只保存在这个浏览器里。</span>
+          <span>不用注册即可体验导入视频和提问。游客记录只保存在这个浏览器里。</span>
         </button>
         {oauth.length ? (
           <div className="member-dialog__oauth">

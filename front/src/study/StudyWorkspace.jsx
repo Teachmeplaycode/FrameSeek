@@ -901,7 +901,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   if (!active && !mounted) return null
   const notice = publicDemo && ready ? (
     <div className="study-workspace__notice">
-      <span>题库和练习记录仅保存在此浏览器。{signedIn ? '使用 AI 会消耗账号额度。' : '登录后可使用 AI，消耗账号额度。'}</span>
+      <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>
       {!signedIn ? (
         <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
           onClick={(event) => onSignIn(event.currentTarget)}>登录</button>
@@ -1113,10 +1113,10 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             </div>
             {publicDemo && !busy && (file || generate) ? (
               <small className="study-chat__privacy" aria-live="polite">
-                {generate ? (signedIn ? '将资料文字和要求发送给站点 AI，最多 16000 字，消耗 1 次提问额度。' : '请登录后使用 AI 出题。')
-                  : webImportAi ? 'AI 按题补充答案建议和解析，每批最多 12 题，消耗 1 次提问额度。未识别到题目时会发送提取的文字。'
+                {generate ? (signedIn ? '将资料文字和要求发送给站点 AI，最多 16000 字。' : '请登录后使用 AI 出题。')
+                  : webImportAi ? '将待补题目的文字发送给站点 AI。未识别到题目时会发送提取的文字。'
                     : 'Word 和文本仅在浏览器内处理。'}
-                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页），消耗 1 次上传额度。' : ''}
+                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页）。' : ''}
               </small>
             ) : null}
           </form>

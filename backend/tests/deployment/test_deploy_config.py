@@ -36,6 +36,13 @@ def test_each_setting_has_one_home():
     assert {"PUBLIC_DEMO", "ASR_BACKEND", "OCR_BACKEND"} <= settings and "PUBLIC_DEMO" not in image
 
 
+def test_public_demo_does_not_reapply_legacy_account_or_site_limits():
+    # Explicit container settings win even when an older server .env has per-plan limits.
+    assert app_env()["PUBLIC_DEMO"] == "1"
+    assert '      PLAN_LIMITS: "unlimited"' in COMPOSE.splitlines()
+    assert '      DAILY_BUDGET_YUAN: "0"' in COMPOSE.splitlines()
+
+
 def test_only_the_gateway_may_forward_and_shutdown_waits_for_answers():
     assert '"*"' not in DOCKERFILE and "forwarded-allow-ips" not in DOCKERFILE
     allowed = app_env()["FORWARDED_ALLOW_IPS"].split(",")

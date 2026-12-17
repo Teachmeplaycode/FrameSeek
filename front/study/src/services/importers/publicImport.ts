@@ -58,7 +58,7 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
       // Once parsed, repair by stable question ID after saving. Never re-send a large bank.
       if (existing.length && existing.some(q => !q.answer.trim() || canEnrich(q))) return imported
       if (existing.length || imported.ocr) {
-        return notice(imported, '没有可直接补充文字解析的题目，已保留原件，未使用 AI 提问额度。')
+        return notice(imported, '没有可直接补充文字解析的题目，已保留原件。')
       }
     }
     const text = imported.text.trim()
