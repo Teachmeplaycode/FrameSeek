@@ -26,11 +26,11 @@ const series = '<c:ser><c:tx><c:v>销售量</c:v></c:tx><c:cat><c:strRef><c:strC
 const table = '<w:tbl>' + [['门店', '数量'], ['甲店','12'],['乙店','27']].map(row =>
   '<w:tr>' + row.map(v => '<w:tc>' + p(v) + '</w:tc>').join('') + '</w:tr>').join('') + '</w:tbl>'
 
-async function read(body: string, chartData = series) {
+async function read(body: string, chartData = series, title = '', axes = '') {
   const zip = new JSZip()
   zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
   zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="chart" Type="${rel}/chart" Target="charts/chart1.xml"/><Relationship Id="png" Type="${rel}/image" Target="media/a.png"/></Relationships>`)
-  zip.file('word/charts/chart1.xml', `<c:chartSpace xmlns:c="${drawing}/chart"><c:chart><c:plotArea><c:barChart>${chartData}</c:barChart></c:plotArea></c:chart></c:chartSpace>`)
+  zip.file('word/charts/chart1.xml', `<c:chartSpace xmlns:c="${drawing}/chart" xmlns:a="${drawing}/main"><c:chart>${title}<c:plotArea><c:barChart>${chartData}</c:barChart>${axes}</c:plotArea></c:chart></c:chartSpace>`)
   zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${rel}" xmlns:a="${drawing}/main" xmlns:wp="${drawing}/wordprocessingDrawing" xmlns:pic="${drawing}/picture" xmlns:c="${drawing}/chart"><w:body>${p('一、单选题')}${body}</w:body></w:document>`)
   zip.file('word/media/a.png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', { base64: true })
   const bytes = await zip.generateAsync({ type: 'arraybuffer' })
@@ -123,5 +123,33 @@ it('renders only a supported simple bar chart with source labels, a visible disc
     expect(unsupported[0].figureAssetIds).toBeUndefined()
     expect(unsupported[0].verification?.status).toBe('needs_review')
     expect(unsupported[0].stem).toContain('| 乙店 | 27 |')
+  }
+})
+
+it('keeps Word chart and axis titles in both the question and the redrawn figure', async () => {
+  const fillText = vi.fn()
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), fillText } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA==')
+  const prompt = p('1. 根据下图，哪家销量最高？') + p('', chart) + answers
+  const basic = '<c:barDir val="col"/><c:grouping val="clustered"/>' + series
+  const rich = (text: string) => '<c:title><c:tx><c:rich><a:p>' + text + '</a:p></c:rich></c:tx></c:title>'
+  const title = rich('<a:r><a:t>春季</a:t></a:r><a:r><a:t>门店销量</a:t></a:r>')
+  const cache = '<c:strCache><c:ptCount val="1"/><c:pt idx="0"><c:v>单位：万件</c:v></c:pt></c:strCache>'
+  const axes = '<c:catAx>' + rich('<a:r><a:t>门店名称</a:t></a:r>') + '</c:catAx>' +
+    '<c:valAx><c:title><c:tx><c:strRef><c:f>Sheet1!A1</c:f>' + cache + '</c:strRef></c:tx></c:title></c:valAx>'
+  const { rows: [q] } = await read(prompt, basic, title, axes)
+  expect(q.figureAssetIds).toHaveLength(1)
+  expect(q.verification?.status).not.toBe('needs_review')
+  for (const label of ['春季门店销量', '门店名称', '单位：万件']) {
+    expect(q.stem).toContain(label)
+    expect(fillText.mock.calls.some(([text]) => text.includes(label))).toBe(true)
+  }
+  expect(q.stem).not.toContain('Sheet1')
+  for (const broken of [axes.replace(cache, ''), axes.replace('val="1"', 'val="2"')]) {
+    const { rows: [unsafe] } = await read(prompt, basic, title, broken)
+    expect(unsafe.figureAssetIds).toBeUndefined()
+    expect(unsafe.verification?.status).toBe('needs_review')
+    expect(unsafe.stem).toContain('春季门店销量')
+    expect(unsafe.stem).toContain('| 乙店 | 27 |')
   }
 })

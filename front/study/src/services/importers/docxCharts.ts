@@ -2,6 +2,7 @@ import type JSZip from 'jszip'
 import { CHART_MISSING, CHART_TABLE_ONLY } from './conditionReference'
 
 const CHART = 'http://schemas.openxmlformats.org/drawingml/2006/chart'
+const DRAWING = 'http://schemas.openxmlformats.org/drawingml/2006/main'
 const REL = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
 const WORD = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
 type Chart = { lines: string[]; imageId?: string }
@@ -26,9 +27,38 @@ function points(node?: Element) {
   return values
 }
 
+// Chart and axis titles often carry the only unit. A formula without its
+// cached string is not a label and must never cause a linked file to be read.
+function readTitle(title: Element) {
+  const tx = children(title, 'tx')[0]
+  if (!tx) return
+  const rich = children(tx, 'rich')[0]
+  if (rich) {
+    const paragraphs = Array.from(rich.getElementsByTagNameNS(DRAWING, 'p'))
+    return paragraphs.map(p => Array.from(p.getElementsByTagNameNS(DRAWING, 't'))
+      .map(run => run.textContent).join('')).join(' ').trim()
+  }
+  const ref = children(tx, 'strRef')[0]
+  const cached = ref && points(children(ref, 'strCache')[0])
+  return cached?.length === 1 ? cached[0] : undefined
+}
+
+function chartTitles(doc: Document) {
+  const names: Record<string, string> = { chart: '图表标题', catAx: '类别轴', valAx: '数值轴', dateAx: '日期轴', serAx: '系列轴' }
+  let complete = true
+  const lines: string[] = []
+  for (const title of Array.from(doc.getElementsByTagNameNS(CHART, 'title'))) {
+    const name = names[title.parentElement?.localName ?? '']
+    const value = readTitle(title)?.replace(/\s+/g, ' ')
+    if (!name || !value || value.length > 48) complete = false
+    if (value) lines.push((name || '标题') + '：' + value)
+  }
+  return { lines, complete: complete && lines.length <= 3 }
+}
+
 // Do not imply the original colours, layout or scale survived. This is a
 // labelled reconstruction of a simple single-series, zero-based column chart.
-function redraw(doc: Document, title: string, rows: string[][]) {
+function redraw(doc: Document, title: string, rows: string[][], labels: string[]) {
   const bars = doc.getElementsByTagNameNS(CHART, 'barChart')
   if (bars.length !== 1 || rows.length > 12 || children(bars[0], 'barDir')[0]?.getAttribute('val') !== 'col' ||
     !['clustered', 'standard'].includes(children(bars[0], 'grouping')[0]?.getAttribute('val') ?? '')) return
@@ -41,7 +71,7 @@ function redraw(doc: Document, title: string, rows: string[][]) {
     value.length <= 14 && Number(value) > 0)) return
   const canvas = document.createElement('canvas')
   const width = canvas.width = Math.max(600, rows.length * 120 + 48)
-  canvas.height = 350
+  canvas.height = 350 + 24 * labels.length
   const g = canvas.getContext('2d')
   if (!g) return
   g.fillStyle = '#ffffff'
@@ -51,22 +81,26 @@ function redraw(doc: Document, title: string, rows: string[][]) {
   g.fillText(title, 24, 32, width - 245)
   g.fillStyle = '#526475'
   g.font = '16px sans-serif'
+  if (labels.length) {
+    labels.forEach((label, i) => g.fillText(label, 24, 58 + i * 24, width - 48))
+  }
   g.textAlign = 'right'
   g.fillText('依据 Word 图表数据重绘', width - 24, 32)
+  const baseline = canvas.height - 56
   const max = Math.max(...rows.map(row => Number(row[1])))
   const step = (width - 48) / rows.length
   const bar = Math.min(step * 0.56, 96)
-  g.fillRect(24, 294, width - 48, 1)
+  g.fillRect(24, baseline, width - 48, 1)
   g.textAlign = 'center'
   g.font = '19px sans-serif'
   rows.forEach(([name, value], index) => {
     const x = 24 + step * (index + 0.5)
     const height = Number(value) / max * 204
     g.fillStyle = '#266fac'
-    g.fillRect(x - bar / 2, 294 - height, bar, height)
+    g.fillRect(x - bar / 2, baseline - height, bar, height)
     g.fillStyle = '#183551'
-    g.fillText(name, x, 326, step - 12)
-    g.fillText(value, x, 282 - height, step - 12)
+    g.fillText(name, x, baseline + 32, step - 12)
+    g.fillText(value, x, baseline - 12 - height, step - 12)
   })
   return canvas.toDataURL('image/png').split(',')[1]
 }
@@ -76,6 +110,7 @@ function chartData(xml: string, addImage: (png: string) => string | undefined): 
   if (doc.querySelector('parsererror')) return
   const series = Array.from(doc.getElementsByTagNameNS(CHART, 'ser'))
   if (!series.length || series.length > 32) return
+  const titles = chartTitles(doc)
   const headers = ['类别']
   const rows: string[][] = []
   for (const item of series) {
@@ -84,20 +119,22 @@ function chartData(xml: string, addImage: (png: string) => string | undefined): 
     if (!names || !values || names.length !== values.length) return
     if (!rows.length) names.forEach(name => rows.push([name]))
     if (rows.length !== names.length || names.some((n, i) => n !== rows[i][0])) return
-    const label = children(item, 'tx')[0]?.getElementsByTagNameNS(CHART, 'v')[0]?.textContent?.trim()
+    const tx = children(item, 'tx')[0]
+    const label = tx?.getElementsByTagNameNS(CHART, 'v')[0]?.textContent?.trim()
+    if (tx && !label) titles.complete = false
     headers.push(label || `系列 ${headers.length}`)
     values.forEach((value, i) => rows[i].push(value))
   }
   const line = (cells: string[]) => '| ' + cells.map(v => v.replace(/[\r\n]+/g, ' ').replace(/\|/g, '\\|')).join(' | ') + ' |'
   let imageId: string | undefined
-  if (series.length === 1) {
+  if (series.length === 1 && titles.complete) {
     try {
-      const png = redraw(doc, headers[1], rows)
+      const png = redraw(doc, headers[1], rows, titles.lines)
       if (png) imageId = addImage(png)
     } catch { /* The browser may have no canvas support. Keep the source values. */ }
   }
   const note = imageId ? '【Word 图表数据，柱状图按原始数值重绘】' : CHART_TABLE_ONLY
-  return { imageId, lines: [note, line(headers), line(headers.map(() => '---')), ...rows.map(line)] }
+  return { imageId, lines: [note, ...titles.lines, line(headers), line(headers.map(() => '---')), ...rows.map(line)] }
 }
 
 // Native Office charts have no image for Mammoth to export. Only read local,
