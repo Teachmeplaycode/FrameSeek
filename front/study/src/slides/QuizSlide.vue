@@ -153,8 +153,25 @@ function submit(useAi = true) {
 
 function jump(index: number) {
   scratchOpen.value = false
+  confirmSubmit.value = false
   store.jumpToQuestion(index)
 }
+
+function goPrevious() {
+  if (locked.value || store.activeQuestionIndex <= 0) return
+  scratchOpen.value = false
+  confirmSubmit.value = false
+  store.previousQuestion()
+}
+
+function goNext() {
+  if (locked.value || store.activeQuestionIndex >= total.value - 1) return
+  scratchOpen.value = false
+  confirmSubmit.value = false
+  store.nextQuestion()
+}
+
+const isLastQuestion = computed(() => total.value > 0 && store.activeQuestionIndex >= total.value - 1)
 
 function isDone(index: number): boolean {
   const question = store.quizQuestions[index]
@@ -239,8 +256,8 @@ onBeforeUnmount(() => {
     <div class="quiz-controls">
       <header class="quiz-bar">
         <nav aria-label="题目导航">
-          <button type="button" class="quiz-tool" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
-            :disabled="locked || store.activeQuestionIndex <= 0" @click="store.previousQuestion">
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
+            :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
             <ChevronLeft aria-hidden="true" />
           </button>
           <button type="button" class="browse-btn" aria-label="题目列表" aria-haspopup="dialog"
@@ -252,8 +269,8 @@ onBeforeUnmount(() => {
             <span class="total">/ {{ total }}</span>
             <ChevronDown :size="14" aria-hidden="true" />
           </button>
-          <button type="button" class="quiz-tool" aria-label="下一题" title="下一题（→）" aria-keyshortcuts="ArrowRight"
-            :disabled="locked || store.activeQuestionIndex >= total - 1" @click="store.nextQuestion">
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="下一题" title="下一题（→）" aria-keyshortcuts="ArrowRight"
+            :disabled="locked || isLastQuestion" @click="goNext">
             <ChevronRight aria-hidden="true" />
           </button>
         </nav>
@@ -406,6 +423,15 @@ onBeforeUnmount(() => {
               <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
                 {{ currentInstantResult.detail }}
               </p>
+
+              <div class="instant-feedback__footer">
+                <button v-if="!isLastQuestion" type="button" class="btn-dark instant-feedback__next" :disabled="locked" @click="goNext">
+                  下一题 <ChevronRight :size="16" aria-hidden="true" />
+                </button>
+                <button v-else type="button" class="btn-dark instant-feedback__next" :disabled="locked || confirmSubmit" @click="submit()">
+                  {{ store.submitting ? '判分中…' : '交卷查看结果' }}
+                </button>
+              </div>
             </section>
           </QuizCard>
         </template>
@@ -415,6 +441,24 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <footer v-if="total > 0" class="quiz-mobile-nav" aria-label="移动端题目导航">
+      <button type="button" class="btn-ghost quiz-mobile-nav__btn" :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
+        <ChevronLeft :size="18" aria-hidden="true" />
+        <span>上一题</span>
+      </button>
+      <button type="button" class="quiz-mobile-nav__progress" :disabled="locked" @click="browsing = true">
+        <strong>{{ currentNumber }}</strong>
+        <span class="muted">/ {{ total }}</span>
+      </button>
+      <button v-if="!isLastQuestion" type="button" class="btn-dark quiz-mobile-nav__btn quiz-mobile-nav__next" :disabled="locked" @click="goNext">
+        <span>下一题</span>
+        <ChevronRight :size="18" aria-hidden="true" />
+      </button>
+      <button v-else type="button" class="btn-dark quiz-mobile-nav__btn quiz-mobile-nav__next" :disabled="locked || confirmSubmit" @click="submit()">
+        <span>{{ store.submitting ? '判分中…' : '交卷' }}</span>
+      </button>
+    </footer>
 
     <QuestionNavigator v-if="browsing" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
       :done="isDone" :disabled="locked" :view="initialView" @update:view="navView = $event"
@@ -651,5 +695,83 @@ onBeforeUnmount(() => {
   display: flex;
   flex-direction: column;
   gap: 0.25rem;
+}
+
+.instant-feedback__footer {
+  display: flex;
+  justify-content: flex-end;
+  padding-top: 0.35rem;
+  border-top: 1px solid var(--line);
+}
+
+.instant-feedback__next {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 4px;
+  min-height: 38px;
+  padding: 0 14px;
+  touch-action: manipulation;
+}
+
+.quiz-mobile-nav {
+  display: none;
+}
+
+@media (max-width: 768px) {
+  .quiz-page {
+    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
+  }
+  .quiz-bar__step {
+    display: none;
+  }
+  .quiz-stage {
+    margin-bottom: 0;
+    padding-bottom: 20px;
+  }
+  .quiz-mobile-nav {
+    grid-column: 1 / -1;
+    display: grid;
+    grid-template-columns: 1fr auto 1.2fr;
+    align-items: center;
+    gap: 10px;
+    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
+    background: var(--paper);
+    border-top: 1px solid var(--line);
+    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.05);
+    z-index: 5;
+  }
+  .quiz-mobile-nav__btn {
+    min-height: 44px;
+    padding: 0 12px;
+    border-radius: 10px;
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    font-size: 15px;
+    font-weight: 600;
+    touch-action: manipulation;
+  }
+  .quiz-mobile-nav__progress {
+    min-height: 44px;
+    min-width: 68px;
+    padding: 0 12px;
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel-solid);
+    color: var(--ink);
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 3px;
+    font-size: 14px;
+    font-variant-numeric: tabular-nums;
+    touch-action: manipulation;
+  }
+  .instant-feedback__next {
+    width: 100%;
+    min-height: 42px;
+  }
 }
 </style>

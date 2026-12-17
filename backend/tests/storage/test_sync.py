@@ -115,7 +115,10 @@ def client(remote, tmp_path, monkeypatch):
 
 
 def test_default_local_is_offline_and_integrity_checked(client, remote):
-    assert _request(client, "status") == {"mode": "local", "reason": "disabled"}
+    assert _request(client, "status") == {
+        "mode": "local", "reason": "disabled",
+        "provider": "local", "provider_label": "本机存储", "catalog": "sqlite", "managed_by": "user",
+    }
     assert _request(client, "list")["items"] == []
     item = _request(client, "upload", _body())["item"]
     assert item["mode"] == "local" and item["size"] == len(NOTE)
@@ -142,9 +145,15 @@ def test_default_local_is_offline_and_integrity_checked(client, remote):
 ])
 def test_invalid_settings_and_unconfigured_mode(client, remote, name, value):
     settings.write_local({**CONFIG, "OBS_SECRET_KEY": None})
-    assert _request(client, "status") == {"mode": "local", "reason": "incomplete"}
+    assert _request(client, "status") == {
+        "mode": "local", "reason": "incomplete",
+        "provider": "local", "provider_label": "本机存储", "catalog": "sqlite", "managed_by": "user",
+    }
     settings.write_local({**CONFIG, name: value})
-    assert _request(client, "status") == {"mode": "local", "reason": "invalid"}
+    assert _request(client, "status") == {
+        "mode": "local", "reason": "invalid",
+        "provider": "local", "provider_label": "本机存储", "catalog": "sqlite", "managed_by": "user",
+    }
     with pytest.raises(HTTPException):
         local_config.validate({name: value}, [])
     assert not remote.requests
@@ -163,7 +172,10 @@ def test_settings_redaction_and_explicit_enable(client):
 
 def test_obs_signed_round_trip_and_expiring_proxy(client, remote, monkeypatch):
     settings.write_local(CONFIG)
-    assert _request(client, "status") == {"mode": "obs", "reason": "ready"}
+    assert _request(client, "status") == {
+        "mode": "obs", "reason": "ready",
+        "provider": "huawei_obs", "provider_label": "华为云 OBS", "catalog": "sqlite", "managed_by": "user",
+    }
     item = _request(client, "upload", _body())["item"]
     assert item["mode"] == "obs"
     ref = {"mode": "obs", "id": item["id"]}
@@ -419,3 +431,56 @@ def test_rds_smoke_path_and_quota(remote, monkeypatch, tmp_path):
         assert store.list(owner) == [item]
     finally:
         store.remove(owner, item)
+
+
+def test_storage_provider_config_switching_and_managed_by(client, remote, monkeypatch):
+    settings.write_local(CONFIG)
+    # Default auto mode picks Huawei OBS when OBS_ENABLED=1, local mode is user-managed.
+    status_obs = _request(client, "status")
+    assert status_obs["mode"] == "obs"
+    assert status_obs["provider"] == "huawei_obs"
+    assert status_obs["provider_label"] == "华为云 OBS"
+    assert status_obs["catalog"] == "sqlite"
+    assert status_obs["managed_by"] == "user"
+
+    # Switching STORAGE_PROVIDER=local disables Huawei OBS without touching business routes or deleting OBS_* keys.
+    monkeypatch.setenv("STORAGE_PROVIDER", "local")
+    status_local = _request(client, "status")
+    assert status_local["mode"] == "local"
+    assert status_local["provider"] == "local"
+    assert status_local["reason"] == "disabled"
+    assert status_local["managed_by"] == "user"
+    uploaded = _request(client, "upload", _body(mode="local"))
+    assert uploaded["item"]["mode"] == "local" and not remote.requests
+
+    # Unknown provider fails safe to local with reason=unsupported.
+    monkeypatch.setenv("STORAGE_PROVIDER", "future_s3")
+    status_unknown = _request(client, "status")
+    assert status_unknown["mode"] == "local"
+    assert status_unknown["reason"] == "unsupported"
+
+    # Web mode reports site-managed storage and enforces formal-account isolation.
+    monkeypatch.setenv("STORAGE_PROVIDER", "huawei_obs")
+    monkeypatch.setenv("PUBLIC_DEMO", "1")
+    remote.user = "u1"
+    client.headers["X-Study-Scope"] = "scope-u1"
+    status_web = _request(client, "status")
+    assert status_web["mode"] == "obs"
+    assert status_web["provider"] == "huawei_obs"
+    assert status_web["managed_by"] == "site"
+
+
+def test_register_rejects_whitespace_only_password(request, monkeypatch):
+    import secrets
+    from modules.accounts import spend
+
+    monkeypatch.setenv("PUBLIC_DEMO", "1")
+    monkeypatch.setenv("PUBLIC_PATH", "")
+    monkeypatch.setenv("PUBLIC_URL", "")
+    monkeypatch.setenv("VISITOR_SECRET", secrets.token_hex(32))
+    monkeypatch.setattr(visitors, "_keys", {})
+    monkeypatch.setattr(spend, "_path", None)
+    host = request.getfixturevalue("isolated_app")
+    web = TestClient(host.app)
+    resp = web.post("/api/auth/register", json={"name": "测试空格", "password": "      "})
+    assert resp.status_code == 422

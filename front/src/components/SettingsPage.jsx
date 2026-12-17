@@ -859,7 +859,9 @@ export default function SettingsPage({
               </p>
             ) : null}
             {effectiveTab === 'storage' && <>
-              <p>{publicDemo ? '站点管理员配置存储，登录后可查看自己的备份。' : '默认保存在本机。要使用华为云 OBS，请配置私有桶并保存。'}</p>
+              <p>{publicDemo
+                ? '网页端云存储由站点按配置统一托管，各正式账号数据严格隔离；登录后可随时上传、拉取与分享自己的备份。'
+                : '本地端存储由你自行管理，默认保存在本机。如需同步到云端，可按需配置对象存储并保存。'}</p>
               <button type="button" className="btn btn--dark" disabled={isDirty || busy} onClick={() => onBackup()}>
                 打开备份与迁移
               </button>

@@ -10,21 +10,24 @@ _COLUMNS = "id,name,size,sha256,created,mode,target"
 
 @contextmanager
 def connection():
-    # Deployment supplies a read-only libpq service file, never a browser setting.
+    # Deployment supplies a read-only libpq service file (or server-only DSN), never a browser setting.
     try:
         import psycopg
     except ImportError:
         raise StorageError(503, "缺少云数据库驱动。") from None
+    dsn = os.environ.get("FRAMESEEK_PG_DSN", "").strip()
+    service = os.environ.get("FRAMESEEK_PG_SERVICE", "frameseek").strip() or "frameseek"
+    kwargs = {"connect_timeout": 4, "options": "-c statement_timeout=5000 -c lock_timeout=3000"}
     try:
-        with psycopg.connect(service="frameseek", connect_timeout=4,
-                             options="-c statement_timeout=5000 -c lock_timeout=3000") as db:
+        ctx = psycopg.connect(dsn, **kwargs) if dsn else psycopg.connect(service=service, **kwargs)
+        with ctx as db:
             yield db
     except psycopg.Error:
         raise StorageError(503, "云端备份清单暂不可用。") from None
 
 
 def enabled():
-    return os.environ.get("FRAMESEEK_CATALOG") == "postgres"
+    return os.environ.get("FRAMESEEK_CATALOG", "").strip().lower() in ("postgres", "rds")
 
 
 def probe():

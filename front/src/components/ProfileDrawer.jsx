@@ -1,6 +1,6 @@
 import React, { useRef } from 'react'
 import { useEscape } from '../lib/useEscape'
-import { IconClose, IconHistory, IconLink } from './Icons'
+import { IconClose, IconCloud, IconHistory, IconLink } from './Icons'
 import { useStaggeredDrawer } from './SessionList'
 import '../styles/members.css'
 
@@ -53,7 +53,7 @@ function Meter({ label, quota }) {
   )
 }
 
-export default function ProfileDrawer({ open, user, onClose, onAccounts, onHistory, onRegister, onSignOut }) {
+export default function ProfileDrawer({ open, user, onClose, onAccounts, onHistory, onBackup, onRegister, onSignOut }) {
   useEscape(onClose, open)
   const rootRef = useRef(null)
   useStaggeredDrawer(rootRef, open)
@@ -95,6 +95,11 @@ export default function ProfileDrawer({ open, user, onClose, onAccounts, onHisto
             <nav className="profile__links">
               <button type="button" className="profile__link" onClick={onAccounts}><IconLink size={14} /> 平台账号（B 站、腾讯元宝）</button>
               <button type="button" className="profile__link" onClick={onHistory}><IconHistory size={14} /> 历史会话</button>
+              {onBackup ? (
+                <button type="button" className="profile__link" onClick={onBackup}>
+                  <IconCloud size={14} /> {guest ? '云端备份与迁移（需注册正式账号）' : '云端备份与迁移'}
+                </button>
+              ) : null}
             </nav>
             <button type="button" className="btn btn--ghost profile__out" onClick={onSignOut}>
               {guest ? '退出游客（记录会丢失）' : '退出登录'}

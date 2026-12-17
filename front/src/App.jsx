@@ -1125,6 +1125,18 @@ export default function App() {
           <ProfileDrawer open user={member?.user} onClose={() => setProfileOpen(false)}
             onAccounts={(event) => { openSettings('accounts', null, event.currentTarget); setProfileOpen(false) }}
             onHistory={() => { setProfileOpen(false); setHistoryOpen(true) }}
+            onBackup={(event) => {
+              setProfileOpen(false)
+              if (member?.user?.plan === 'guest') {
+                setMemberDialog({
+                  mode: 'register',
+                  reason: '注册正式账号后，可使用按账号隔离的云端备份与跨设备迁移，并保留游客期间导入的视频。',
+                  entranceOrigin: captureWindowOrigin(event.currentTarget),
+                })
+                return
+              }
+              openBackup()
+            }}
             onRegister={(event) => {
               setMemberDialog({
                 mode: 'register',
@@ -1245,6 +1257,13 @@ export default function App() {
     {backup && backup.scope === member?.studyScope && <Suspense fallback={null}>
       <SyncDialog initial={backup.file} publicDemo={publicDemo} scope={member?.studyScope}
         onClose={() => setBackup(null)}
+        onSignIn={() => {
+          setBackup(null)
+          setMemberDialog({
+            mode: 'login',
+            reason: '登录或注册正式账号后，即可使用按账号隔离的云端备份与迁移。',
+          })
+        }}
         onImport={importBank => {
           setBackup(null)
           if (settingsTab) closeSettings()

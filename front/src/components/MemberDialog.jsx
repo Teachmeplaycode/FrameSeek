@@ -18,16 +18,33 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
   const [mode, setMode] = useState(initial)
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
+  const [confirmPassword, setConfirmPassword] = useState('')
+  const [showPassword, setShowPassword] = useState(false)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
 
   const submit = async (event) => {
     event.preventDefault()
+    const trimmed = name.trim()
+    if (mode === 'register') {
+      if (trimmed.length < 2 || trimmed.length > 20) {
+        setError('用户名需为 2～20 个字，支持中英文、数字、下划线和短横线。')
+        return
+      }
+      if (password.length < 6 || !password.trim()) {
+        setError('密码至少 6 位，且不能全为空格。')
+        return
+      }
+      if (password !== confirmPassword) {
+        setError('两次输入的密码不一致，请检查后重试。')
+        return
+      }
+    }
     setBusy(true)
     setError('')
     try {
-      if (mode === 'login') await signIn(name.trim(), password)
-      else await signUp(name.trim(), password)
+      if (mode === 'login') await signIn(trimmed, password)
+      else await signUp(trimmed, password)
       onDone(mode)
     } catch (err) {
       setError(err.message)
@@ -36,7 +53,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
     }
   }
 
-  const switchTo = (next) => { setMode(next); setError('') }
+  const switchTo = (next) => { setMode(next); setConfirmPassword(''); setError('') }
   const guest = async () => {
     setBusy(true)
     setError('')
@@ -57,11 +74,13 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
         <p className="member-dialog__hint">
-          {reason || (mode === 'register' ? '注册后可导入视频和提问。换电脑或手机登录，也能查看历史会话。' : '登录后可以看到这个账号导入过的全部视频。')}
+          {reason || (mode === 'register'
+            ? '注册正式账号后，会话历史、学习题库与云端备份按账号严格隔离，换电脑或手机登录均可访问。'
+            : '登录后仅展示当前账号的视频会话、学习记录与云端备份。')}
         </p>
         <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
           <strong>游客体验</strong>
-          <span>不用注册即可体验导入视频和提问。游客记录只保存在这个浏览器里。</span>
+          <span>不用注册即可体验导入视频和提问。游客记录只保存在这个浏览器里，不支持云端备份。</span>
         </button>
         {oauth.length ? (
           <div className="member-dialog__oauth">
@@ -70,14 +89,26 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           </div>
         ) : null}
         <label className="field">
-          <span className="field__label">用户名</span>
+          <span className="field__label">用户名{mode === 'register' ? '（2～20 位中英文、数字、_ 或 -）' : ''}</span>
           <input className="field__input" value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="username" />
         </label>
         <label className="field">
-          <span className="field__label">密码{mode === 'register' ? '（至少 6 位）' : ''}</span>
-          <input className="field__input" type="password" value={password} onChange={(e) => setPassword(e.target.value)}
+          <span className="field__label">
+            <span>密码{mode === 'register' ? '（至少 6 位）' : ''}</span>
+            <button type="button" className="member-dialog__toggle-pw" onClick={() => setShowPassword((v) => !v)}>
+              {showPassword ? '隐藏' : '显示'}
+            </button>
+          </span>
+          <input className="field__input" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
         </label>
+        {mode === 'register' ? (
+          <label className="field">
+            <span className="field__label">确认密码</span>
+            <input className="field__input" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
+              autoComplete="new-password" />
+          </label>
+        ) : null}
         {error ? <p className="field-error" role="alert">{error}</p> : null}
         <div className="member-dialog__actions">
           <span className="member-dialog__switch">
@@ -85,7 +116,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
               ? <button type="button" onClick={() => switchTo('register')}>没有账号？注册</button>
               : <button type="button" onClick={() => switchTo('login')}>已有账号？登录</button>}
           </span>
-          <button type="submit" className="btn btn--dark" disabled={busy || !name.trim() || !password}>
+          <button type="submit" className="btn btn--dark" disabled={busy || !name.trim() || !password || (mode === 'register' && !confirmPassword)}>
             {busy ? '请稍候…' : mode === 'login' ? '登录' : '注册'}
           </button>
         </div>

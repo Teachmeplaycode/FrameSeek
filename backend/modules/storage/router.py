@@ -18,10 +18,8 @@ from modules.accounts import members, visitors
 from modules.config import local_config, settings
 
 from .base import MAX_BYTES, Item, StorageError, valid_id
+from .config import resolve_catalog_store, resolve_storage
 from .formats import validate_export
-from .local import LocalStorage
-from . import rds
-from .obs import HuaweiOBSStorage
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 _ARGUMENTS = {
@@ -41,9 +39,10 @@ def _binary(item: Item, data: bytes, mode: str):
 
 
 def _dispatch(directory: Path, owner: str, method: str, args: dict):
-    cloud, reason = HuaweiOBSStorage.configure(settings.settings())
-    local = rds.RdsStorage(directory) if rds.enabled() else LocalStorage(directory)
-    result = {"mode": "obs" if cloud else "local", "reason": reason}
+    resolved = resolve_storage(settings.settings(), public_mode=visitors.enabled())
+    cloud = resolved.cloud
+    local = resolve_catalog_store(directory)
+    result = resolved.metadata()
     if method == "status":
         return result
     if method == "list":
@@ -52,10 +51,11 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
         if args["mode"] not in ("local", "obs"):
             raise StorageError(422, "请选择备份位置。")
         if args["mode"] == "local" and cloud:
-            # Enabling OBS in a second tab does not authorize an upload
+            # Enabling cloud storage in a second tab does not authorize an upload
             # approved against a local-only confirmation in the first tab.
             cloud = None
-            result = {"mode": "local", "reason": "disabled"}
+            fallback_label = "站点存储" if visitors.enabled() else "本机存储"
+            result = {**result, "mode": "local", "reason": "disabled", "provider": "local", "provider_label": fallback_label}
         try:
             data = b64decode(args["base64"], validate=True)
         except (ValueError, TypeError):
@@ -67,7 +67,7 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
             try:
                 synced = cloud.upload(owner, item, data)
             except StorageError:
-                result = {"mode": "local", "reason": "unavailable"}
+                result = {**result, "mode": "local", "reason": "unavailable"}
             else:
                 item = local.mark_synced(owner, synced)
         return {**result, "item": item.public()}
