@@ -134,7 +134,7 @@ export async function readLegacyDoc(file: File, signal?: AbortSignal) {
   signal?.throwIfAborted()
   const bytes = new Uint8Array(await file.arrayBuffer())
   signal?.throwIfAborted()
-  let content: Pick<ImportedText, 'text' | 'figureAssets' | 'unassignedFigureAssetIds' | 'questions'>
+  let content: Pick<ImportedText, 'text' | 'figureAssets' | 'unassignedFigureAssetIds' | 'solutionFigureAssetIds' | 'questions'>
   try {
     if (signature.every((b, i) => bytes[i] === b)) {
       if (bytes.length < 512 || ![3, 4].includes(bytes[26])) throw new Error(unreadable)

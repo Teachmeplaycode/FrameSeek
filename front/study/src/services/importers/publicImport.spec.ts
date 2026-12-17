@@ -162,3 +162,32 @@ it('does not submit unreadable, missing, or oversized graphics as plain text', a
   }
   expect(aiRequest).not.toHaveBeenCalled()
 })
+
+it.each(['参考答案', '解析', '答案与解析'])('does not send standalone %s images or tables as material', async heading => {
+  const { bindDocxFigures } = await import('./docxFigures')
+  const assets = [promptFigure, { ...promptFigure, id: 'answer', dataUrl: 'data:image/png;base64,AQ==' }]
+  const html = '<p>示例<img src="data:,source"></p><h2>' + heading + '</h2><p><img src="data:,answer"></p>'
+  const bound = bindDocxFigures(html, assets, [])
+  expect(bound.unassignedFigureAssetIds).toEqual(['source', 'answer'])
+  vi.mocked(importStudyFile).mockResolvedValue({ ...doc, text: '示例\n\n' + heading + '\n\n' + saleTable, figureAssets: assets, ...bound })
+  vi.mocked(aiRequest).mockResolvedValue({ questions: [figureRow], figureAssets: [boundFigure] })
+  await material()
+  const body = JSON.parse(String(vi.mocked(aiRequest).mock.calls[0][1]?.body))
+  expect(body.images.map((i: { dataUrl: string }) => i.dataUrl)).toEqual([promptFigure.dataUrl])
+  expect(body.text).not.toContain('乙')
+  expect(body.table_sections).toEqual([])
+})
+
+it('retains ordinary table titles and units with the correct original cells across separate paragraphs', async () => {
+  const text = '这是两张口径不同的表。\n\n表 1 年度收入\n\n金额单位：万元\n\n' + saleTable + '\n\n季度收入（元）\n\n' + saleTable
+  vi.mocked(importStudyFile).mockResolvedValue({ ...doc, text })
+  vi.mocked(aiRequest).mockResolvedValue({ questions: [1, 2].map(materialSection =>
+    ({ ...proposed, stem: '根据下表判断。', materialSection })) })
+  const [first, second] = (await material()).questions!
+  expect(first.stem).toContain('表 1 年度收入')
+  expect(first.stem).toContain('金额单位：万元')
+  expect(first.stem).not.toContain('季度收入')
+  expect(second.stem).toContain('季度收入（元）')
+  expect(second.stem).not.toContain('万元')
+  expect(second.stem).toContain(saleTable)
+})

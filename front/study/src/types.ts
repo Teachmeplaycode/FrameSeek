@@ -377,6 +377,8 @@ export type ImportedText = {
   importWarnings?: string[]
   ocr?: ImportedOcr
   figureAssets?: ImportedOcrAsset[]
+  /** Source-only classification, including unassigned images in answer appendices. */
+  solutionFigureAssetIds?: string[]
   unassignedFigureAssetIds?: string[]
 }
 

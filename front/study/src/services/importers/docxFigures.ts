@@ -7,9 +7,10 @@ const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp
 const FIGURE_SOURCE = 'data:,'
 const MAX_FIGURE_BASE64_LENGTH = Math.ceil(25 * 1024 * 1024 / 3) * 4
 const BLOCK_SELECTOR = 'p,li,td,th,caption,pre,h1,h2,h3,h4,h5,h6'
-const ANSWER_HEADING = /^(?:第?[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|参考解析|答案及评分标准|answers?|answer key)(?:\s*[（(][^）)]*[）)])?\s*[:：]?$/i
+const ANSWER_HEADING = /^(?:第?[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|解析|参考解析|答案及评分标准|answers?|answer key)(?:\s*[（(][^）)]*[）)])?\s*[:：]?$/i
 const QUESTION_HEADING = /^(?:[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:试题|题目(?:部分)?|(?:单项|多项)?选择题|填空题|判断题|简答题|计算题|作图题|证明题|编程题)(?:[（(][^）)]*[）)])?\s*[:：]?$/
 const ANSWER_START = /(^|[\s。；;])(?:参考答案|正确答案|标准答案|答案|参考解析|解题思路|解析|解答|回答|答|解|(?:reference\s+)?answer|explanation|solution)\s*[:：;；，]/i
+export const isSolutionHeading = (text: string) => ANSWER_HEADING.test(text.trim().replace(/^#{1,6}\s+/, '').replace(/^【(.+)】$/, '$1'))
 const NUMBERED_QUESTION = /^\s*(?:#{1,6}\s*)?(?:(?:第\s*\d+\s*题)[.．、:：]?|\d+\s*(?:[.．:：](?!\d)|[、)）]))\s*/
 const NUMBER_ONLY = /^(?:第\s*)?(\d{1,3})(?:\s*题|[.．、)])?$/
 
@@ -137,6 +138,7 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
 
   const remaining = new Set(figureAssets.map(({ id }) => id))
   const byQuestion = new Map<string, { question: string[]; explanation: string[] }>()
+  const solutions = new Set<string>()
   const missing = new Set<string>()
   const optionImages = new Map<string, Map<string, number[]>>()
   const imageOnlyByPosition = new Map<number, ParsedQuestion[]>()
@@ -149,7 +151,12 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
   const blocks = readBlocks(html, remaining)
   for (const [blockIndex, block] of blocks.entries()) {
     const text = block.text.trim()
-    if (ANSWER_HEADING.test(text)) {
+    if (current && /^(?:【解析】|解析)\s*[:：]?$/.test(text)) {
+      // An explanation beneath an individual question ends at the next
+      // question anchor. An independent answer appendix has no such owner.
+      inSolution = true
+    } else if (isSolutionHeading(text)) {
+      block.figures.forEach(({ id }) => solutions.add(id))
       answerSection = true
       current = undefined
       continue
@@ -171,7 +178,10 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
       current = undefined
       continue
     }
-    if (answerSection) continue
+    if (answerSection) {
+      block.figures.forEach(({ id }) => solutions.add(id))
+      continue
+    }
 
     const answerStart = maskPromptReferences(block.text).match(ANSWER_START)
     const answerAt = answerStart?.index === undefined ? -1 : answerStart.index + answerStart[1].length
@@ -193,6 +203,9 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
       } else if (NUMBERED_QUESTION.test(prompt.normalize('NFKC'))) {
         current = undefined
       }
+    }
+    for (const { id, offset } of block.figures) {
+      if (inSolution || (answerAt >= 0 && offset > answerAt)) solutions.add(id)
     }
     if (current) {
       if (!inSolution && block.missing.some(offset => answerAt < 0 || offset <= answerAt)) missing.add(current.id)
@@ -238,5 +251,6 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
       ...(imageOnlyByPosition.get(questions.length) ?? []),
     ].map(attach),
     unassignedFigureAssetIds: [...remaining],
+    ...(solutions.size && { solutionFigureAssetIds: [...solutions] }),
   }
 }

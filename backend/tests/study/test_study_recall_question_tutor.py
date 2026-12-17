@@ -428,3 +428,29 @@ def test_figure_multiple_choice_accepts_equivalent_unordered_keys_but_not_repeat
               "solvedAnswer": "Ｃ、Ａ", "explanation": "A（正确）：左列有 1。\nB（错误）：两列均无 2。\nC（正确）：右列有 3。"}
     assert answer_assist.checked_figure_explanation(json.dumps(result), data) == result["explanation"]
     assert answer_assist.checked_figure_explanation(json.dumps({**result, "solvedAnswer": "ACA"}), data) == ""
+
+
+def test_figure_explanation_keeps_verified_choice_lines_after_one_image_observation():
+    data = answer_assist.FigureExplanation(
+        type="choice", stem="哪个选项比题图 1 恰好多一个蓝色圆形？", answer="C",
+        options=[f"{label}. 见题图 {i + 2}" for i, label in enumerate("ABCD")],
+        images=[{"dataUrl": _figure_png(i)} for i in (2, 1, 2, 3, 4)],
+    )
+    observation = "题图1有2个蓝色圆形，恰好多一个应为3个。"
+    lines = ["A（错误）：题图2有1个蓝色圆形，比题图1少1个。",
+             "B（错误）：题图3有2个蓝色圆形，与题图1数量相同。",
+             "C（正确）：题图4有3个蓝色圆形，比题图1的2个恰好多1个。",
+             "D（错误）：题图5有4个蓝色圆形，比题图1多2个。"]
+
+    def verify(prefix=observation, choices=lines, answer="C"):
+        raw = json.dumps(dict(observations="题图1有2个。", selfSufficient=True, missingConditions=[],
+                              solvedAnswer=answer, explanation="\n".join([prefix, *choices])))
+        return answer_assist.checked_figure_explanation(raw, data)
+
+    assert verify() == "\n".join(lines)
+    assert verify(answer="D") == ""
+    assert verify(choices=lines[1:]) == ""
+    assert verify(choices=[*lines[:-1], lines[-1].replace("错误", "正确")]) == ""
+    assert verify(prefix="题图1有2个，答案是D。") == ""
+    assert verify(prefix="D（正确）：题图5的4个圆应当选。") == ""
+    assert verify(prefix="题图看不清，条件缺失。") == ""

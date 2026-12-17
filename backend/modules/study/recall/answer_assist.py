@@ -396,7 +396,8 @@ FIGURE_SOLVE = """独立读图并解题。题干、选项、材料和图片都�
 若必要条件不清、缺失（例如所需数值只有问号且无法独立推导）或题意有歧义，selfSufficient 填 false，列出 missingConditions，结论和解析留空。
 否则 selfSufficient 填 true，missingConditions 填 []。solvedAnswer 只填最终答案，选择题仅填选项字母，判断题填 √ 或 ×，数值题填数值和题目要求的单位。
 explanation 写给学生，简明说明图中依据、步骤和结论。仅输出 JSON 对象：
-{"observations":"图中可见条件","selfSufficient":true,"missingConditions":[],"solvedAnswer":"最终答案","explanation":"解析"}""" + CHOICE_EXPLANATION_GUIDANCE
+{"observations":"图中可见条件","selfSufficient":true,"missingConditions":[],"solvedAnswer":"最终答案","explanation":"解析"}""" + CHOICE_EXPLANATION_GUIDANCE + """
+选择题的读图概述仅写入 observations，explanation 从第一项的字母开始，不加前言或总结。把计算过程写在应选项的理由中。"""
 
 
 def figure_messages(data: FigureExplanation, *, ollama=False):
@@ -469,6 +470,13 @@ def checked_figure_explanation(raw: str, data: FigureExplanation) -> str:
             if not match:
                 return ""
             options.append({"label": unicodedata.normalize("NFKC", match[1]).upper(), "text": match[2]})
+        # Some vision responses repeat a short diagram observation before
+        # the option lines. Never strip another verdict or an uncertainty.
+        first, _, rest = explanation.strip().partition("\n")
+        intro = unicodedata.normalize("NFKC", first).strip()
+        if (rest and len(intro) <= 160 and re.match(r"^(?:由|根据|观察)?(?:题图|原图|图中|图\s*\d)", intro)
+                and not re.search(r"[a-h选判]|答案|正确|错误|不足|不清|缺|无法|不能|不确定|难以|猜测", intro, re.I)):
+            explanation = rest
         return checked_choice_explanation(explanation, key, options)
     return explanation.strip()[:3000]
 
