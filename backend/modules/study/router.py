@@ -369,7 +369,9 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
                  slots: list[int] | None = None, *, accepted_figures: StudyFigures | None = None,
                  used_stems: set[str] | None = None,
                  evidence_refs_out: dict[str, str] | None = None,
-                 seed_refs_out: dict[str, str] | None = None) -> tuple[list[dict], list[dict], list[dict]]:
+                 seed_refs_out: dict[str, str] | None = None,
+                 prepare_row: Callable[[dict, dict[str, Evidence]], dict | None] | None = None,
+                 ) -> tuple[list[dict], list[dict], list[dict]]:
     text = raw.strip()
     if text.startswith("```") and text.endswith("```"):
         text = text.partition("\n")[2][:-3].strip()
@@ -399,6 +401,8 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
             if len(rows) != len(slots) or set(keyed) != set(slots):
                 raise question_agent.SlotMismatch(slots)
             rows = [keyed[key] for key in slots]
+    if prepare_row:
+        rows = [prepare_row(row, refs) for row in rows[:90] if isinstance(row, dict)]
     points, point_ids = normalize_points(data.get("knowledge"))
     if not points and not slots:
         synth_rows = [row for row in rows[:90] if isinstance(row, dict) and clean(row.get("stem"), 2400)]

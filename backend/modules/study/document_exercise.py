@@ -6,7 +6,8 @@ from fastapi import HTTPException
 
 from .evidence import Evidence
 from .recall.ai_import import _has_data_table, references_unavailable_figure
-from .router import parse_answer
+from .recall.markdown_fences import fenced_code_lines
+from .router import MAX_QUESTION_FRAMES, clean, parse_answer, strings
 
 
 def document_evidence(rows: list[Evidence], tables: list[int]) -> list[Evidence]:
@@ -32,6 +33,7 @@ def document_rules(refs: dict[str, Evidence], tables: list[int]) -> str:
 至少一道题必须直接依据原图或原表作答。没有可辨认的图表时返回空 questions，禁止编造数据或改出一批纯文字题。
 原表证据编号为 {', '.join(ids) or '无'}。读表题必须用对应原表的 E 编号作 evidenceId，系统会自动附上原表及上下文。题干和 passage 不要复制或改写表格。
 读图或读取页图上的表格时，必须在 questionFigureEvidenceIds 填写对应的原图 E 编号，evidenceId 使用该图或同一选段的文字编号。
+系统会自动附上原图，请勿在题干中插入 Markdown 图片链接。
 答案图、解析图或泄露答案的原页不得作为题图。只在解析里附图不算读图题。不要跨选段拼接图片。
 禁止把页码、文件名、图片占位符或选段编号当作知识。题干、选项、答案和解析均不得出现内部 E 编号或选段编号。"""
 
@@ -41,12 +43,36 @@ _SOLUTION_IMAGE = re.compile(r"(?:答案|解答|解析|解题步骤)(?:附图|�
 _INTERNAL_REFERENCE = re.compile(
     r"选段\s*\d+|第\s*\d+\s*选段|【资料表\s*\d+】|资料第\s*\d+\s*页|(?:图表?|资料|原表|证据|选段)\s*E\d+\b"
 )
+_IMAGE_LINE = re.compile(r"!\[[^\]\r\n]*\]\(\s*(E\d+)\s*\)")
+
+
+def _remove_bound_image_lines(row: dict, refs: dict[str, Evidence]) -> dict | None:
+    """Validate exact ids before deduplicating images or copying stems to raw and knowledge."""
+    stem = row.get("stem")
+    if not isinstance(stem, str) or "![" not in stem:
+        return row
+    lines = stem.splitlines(keepends=True)
+    fenced = fenced_code_lines(lines)
+    origin = refs.get(clean(row.get("evidenceId"), 12))
+    bound = strings(row.get("questionFigureEvidenceIds"), MAX_QUESTION_FRAMES + 1, 12)
+    for i, line in enumerate(lines):
+        if i in fenced or not (match := _IMAGE_LINE.fullmatch(line.strip())):
+            continue
+        ref = match[1]
+        image = refs.get(ref)
+        if (ref not in bound or not origin or not image or not image.shown_image
+                or image.material_section != origin.material_section):
+            return None
+        lines[i] = ""
+    return {**row, "stem": "".join(lines).strip()}
 
 
 def document_questions(raw: str, refs: dict[str, Evidence], tables: list[int]) -> dict:
     bindings = {}
     try:
-        questions, knowledge, assets = parse_answer(raw, refs, 10, set(), evidence_refs_out=bindings)
+        questions, knowledge, assets = parse_answer(
+            raw, refs, 10, set(), evidence_refs_out=bindings, prepare_row=_remove_bound_image_lines,
+        )
     except HTTPException as exc:
         if exc.status_code == 422:
             raise HTTPException(422, _NO_EVIDENCE) from exc
