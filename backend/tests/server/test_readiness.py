@@ -69,3 +69,11 @@ def test_busy_counts_imports_answers_and_background_work_only_from_inside(tmp_pa
     monkeypatch.setattr(app, "answering", {"run1"})
     monkeypatch.setattr(app, "steps_building", {"job2"})
     assert client.get("/api/internal/busy").json() == {"busy": True, "imports": 1, "answers": 1, "background": 1}
+
+
+def test_cloud_catalog_failure_is_reported_without_secrets(tmp_path, monkeypatch):
+    monkeypatch.setenv("FRAMESEEK_CATALOG", "postgres")
+    monkeypatch.setenv("PGSERVICEFILE", str(tmp_path / "secret-name"))
+    result = readiness.check(tmp_path, tmp_path / "db", None, run=ok)
+    assert not result["ok"] and not result["checks"]["rds"]["ok"]
+    assert "secret-name" not in str(result)

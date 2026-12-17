@@ -20,6 +20,7 @@ from modules.config import local_config, settings
 from .base import MAX_BYTES, Item, StorageError, valid_id
 from .formats import validate_export
 from .local import LocalStorage
+from . import rds
 from .obs import HuaweiOBSStorage
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -41,7 +42,7 @@ def _binary(item: Item, data: bytes, mode: str):
 
 def _dispatch(directory: Path, owner: str, method: str, args: dict):
     cloud, reason = HuaweiOBSStorage.configure(settings.settings())
-    local = LocalStorage(directory)
+    local = rds.RdsStorage(directory) if rds.enabled() else LocalStorage(directory)
     result = {"mode": "obs" if cloud else "local", "reason": reason}
     if method == "status":
         return result
@@ -65,9 +66,10 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
         if cloud:
             try:
                 synced = cloud.upload(owner, item, data)
-                item = local.mark_synced(owner, synced)
             except StorageError:
                 result = {"mode": "local", "reason": "unavailable"}
+            else:
+                item = local.mark_synced(owner, synced)
         return {**result, "item": item.public()}
     if "token" in args:
         if not cloud:

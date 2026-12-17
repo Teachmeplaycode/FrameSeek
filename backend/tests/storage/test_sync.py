@@ -4,6 +4,7 @@ import hashlib
 import hmac
 import io
 import json
+import os
 import time
 from types import SimpleNamespace
 from urllib.parse import parse_qs, unquote, urlsplit
@@ -348,3 +349,73 @@ def test_remove_cannot_race_an_inflight_upload(client, remote):
         assert pending.result()["item"]["mode"] == "obs"
     assert _request(client, "list")["items"][0]["mode"] == "obs"
     assert remote.requests == ["PUT"]
+
+
+@pytest.mark.skipif(os.getenv("FRAMESEEK_TEST_POSTGRES") != "1",
+                    reason="requires a disposable PostgreSQL database")
+def test_postgres_obs(client, remote, monkeypatch, tmp_path):
+    from modules.storage import rds
+
+    settings.write_local(CONFIG)
+    monkeypatch.setenv("PUBLIC_DEMO", "1")
+    monkeypatch.setenv("FRAMESEEK_CATALOG", "postgres")
+    assert rds.probe() == ""
+    remote.user = "u1"
+    client.headers["X-Study-Scope"] = "scope-u1"
+    item = _request(client, "upload", _body())["item"]
+    ref = {"id": item["id"], "mode": "obs"}
+    assert item["mode"] == "obs"
+    assert item in _request(client, "list")["items"]
+    assert not (tmp_path / "sync/snapshots.sqlite3").exists()
+    result = _request(client, "download", ref)
+    assert result.content == NOTE and result.headers["X-Storage-Mode"] == "obs"
+    remote.user = "u2"
+    client.headers["X-Study-Scope"] = "scope-u2"
+    _request(client, "download", ref, 404)
+    _request(client, "remove", {"id": item["id"]}, 404)
+    remote.user = "u1"
+    client.headers["X-Study-Scope"] = "scope-u1"
+    remote.offline = True
+    result = _request(client, "download", ref)
+    assert result.content == NOTE and result.headers["X-Storage-Mode"] == "local"
+    copy = next((tmp_path / "sync/rds-copies").glob("*/" + item["id"]))
+    copy.write_bytes(b"bad")
+    _request(client, "download", ref, 502)
+    remote.offline = False
+    _request(client, "remove", {"id": item["id"]})
+    assert not copy.exists()
+    _request(client, "download", ref, 404)
+
+
+def test_unreachable_catalog_does_not_fork_to_sqlite(client, tmp_path, monkeypatch):
+    monkeypatch.setenv("PGSERVICEFILE", str(tmp_path / "absent"))
+    monkeypatch.setenv("FRAMESEEK_CATALOG", "postgres")
+    _request(client, "list", status=503)
+    _request(client, "upload", _body(mode="local"), 503)
+    assert not (tmp_path / "sync/snapshots.sqlite3").exists()
+
+
+@pytest.mark.skipif(os.getenv("FRAMESEEK_TEST_POSTGRES") != "1",
+                    reason="requires a disposable PostgreSQL database")
+def test_rds_smoke_path_and_quota(remote, monkeypatch, tmp_path):
+    import runpy
+    import secrets
+    from pathlib import Path
+    from modules.storage import rds
+
+    settings.write_local(CONFIG)
+    monkeypatch.setenv("FRAMESEEK_CATALOG", "postgres")
+    script = Path(__file__).resolve().parents[3] / "deploy/huawei/storage_smoke.py"
+    runpy.run_path(str(script), run_name="__main__")
+    assert remote.requests == ["PUT", "GET", "DELETE"]
+    monkeypatch.setattr(rds, "MAX_ITEMS", 1)
+    store = rds.RdsStorage(tmp_path)
+    owner = secrets.token_hex(16)
+    item = store.upload(owner, rds.Item.create("note.md", NOTE), NOTE)
+    try:
+        with pytest.raises(rds.StorageError) as error:
+            store.upload(owner, rds.Item.create("note.md", NOTE), NOTE)
+        assert error.value.status == 413
+        assert store.list(owner) == [item]
+    finally:
+        store.remove(owner, item)

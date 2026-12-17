@@ -75,5 +75,8 @@ def check(data_root: Path, db_path: Path, archive: Path | None, *, run: Callable
     found = {"data": writable(data_root), "database": database(db_path),
              **({"archive": mounted(archive)} if archive else {}),
              "ffmpeg": run("ffmpeg"), "ffprobe": run("ffprobe")}
+    from modules.storage import rds
+    if rds.enabled():
+        found["rds"] = rds.probe()
     checks = {name: {"ok": not error, **({"error": error} if error else {})} for name, error in found.items()}
     return {"ok": all(c["ok"] for c in checks.values()), "checks": checks}
