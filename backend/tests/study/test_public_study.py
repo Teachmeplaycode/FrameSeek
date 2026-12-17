@@ -460,6 +460,46 @@ def test_document_markdown_image_requires_exact_question_evidence(api):
     assert client.post(DOC_PATH, json=body).status_code == 422
 
 
+def test_document_replaces_only_the_bound_source_labels(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("门店记录\n【资料表 1】", TABLE, table_sections=[1],
+                     images=[{"section": 0, "alt": "资料图 1", "dataUrl": image}])
+    picture = {"type": "short", "answer": "白色", "evidenceId": "E3", "questionFigureEvidenceIds": ["E3"]}
+    table = {"type": "short", "answer": "15", "evidenceId": "E2"}
+    model.reply = {"questions": [
+        {**picture, "stem": "请观察资料图 1（E3），背景是什么颜色？"},
+        {**picture, "stem": "资料图 1（E2）有什么？"},
+        {**picture, "stem": "资料图 2（E3）有什么？"},
+        {**table, "stem": "乙组人数是多少？", "explanation": "在【资料表 1】中，乙组的人数为15。"},
+        {**table, "stem": "甲组人数是多少？", "explanation": "在【资料表 2】中，甲组的人数为20。"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200
+    pic, tab = response.json()["questions"]
+    assert pic["raw"] == pic["stem"] == "请观察题图，背景是什么颜色？"
+    assert tab["materialSection"] == 1 and tab["explanation"] == "在原表中，乙组的人数为15。"
+
+
+def test_document_drops_redundant_page_caption_only_if_bound(api):
+    client, model = api
+    _register(client)
+    image = "data:image/png;base64," + base64.b64encode(_png()).decode()
+    body = _document("观察材料", images=[{"section": 0, "alt": "资料第 1 页", "dataUrl": image}])
+    picture = {"type": "short", "answer": "4", "evidenceId": "E2", "questionFigureEvidenceIds": ["E2"]}
+    model.reply = {"questions": [
+        {**picture, "stem": "有几个蓝色圆形？\n\n（图：资料第1页，上方为四个蓝色圆形）"},
+        {**picture, "stem": "有几个图案？\n（图：资料第2页，图中有四个圆形）"},
+        {**picture, "stem": "共有几个？\n（图：资料第1页，有四个圆形）", "questionFigureEvidenceIds": []},
+        {**picture, "stem": "有多少个圆？\n（条件：只统计完整的蓝色圆形）"},
+    ]}
+    response = client.post(DOC_PATH, json=body)
+    assert response.status_code == 200
+    assert [q["stem"] for q in response.json()["questions"]] == [
+        "有几个蓝色圆形？", "有多少个圆？\n（条件：只统计完整的蓝色圆形）"]
+
+
 def test_document_table_is_one_evidence_even_across_text_chunk_boundaries(api, monkeypatch):
     import app
 
