@@ -73,15 +73,23 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           <strong>{TITLE[mode]}</strong>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
+        <div className="member-dialog__tabs" role="tablist" aria-label="账号操作">
+          <button type="button" role="tab" aria-selected={mode === 'login'}
+            className={`member-dialog__tab${mode === 'login' ? ' member-dialog__tab--active' : ''}`}
+            onClick={() => switchTo('login')}>
+            账号登录
+          </button>
+          <button type="button" role="tab" aria-selected={mode === 'register'}
+            className={`member-dialog__tab${mode === 'register' ? ' member-dialog__tab--active' : ''}`}
+            onClick={() => switchTo('register')}>
+            注册新账号
+          </button>
+        </div>
         <p className="member-dialog__hint">
           {reason || (mode === 'register'
             ? '注册正式账号后，会话历史、学习题库与云端备份按账号严格隔离，换电脑或手机登录均可访问。'
-            : '登录后仅展示当前账号的视频会话、学习记录与云端备份。')}
+            : '使用用户名和密码登录，仅展示当前账号的视频会话、学习记录与云端备份。')}
         </p>
-        <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
-          <strong>游客体验</strong>
-          <span>不用注册即可体验导入视频和提问。游客记录只保存在这个浏览器里，不支持云端备份。</span>
-        </button>
         {oauth.length ? (
           <div className="member-dialog__oauth">
             {oauth.map((p) => <a key={p} className="btn btn--ghost member-dialog__provider" href={oauthUrl(p)}>用 {PROVIDER[p] || p} 登录</a>)}
@@ -90,7 +98,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
         ) : null}
         <label className="field">
           <span className="field__label">用户名{mode === 'register' ? '（2～20 位中英文、数字、_ 或 -）' : ''}</span>
-          <input className="field__input" value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="username" />
+          <input className="field__input" placeholder={mode === 'register' ? '例如：linyi_2026' : '请输入用户名'} value={name} onChange={(e) => setName(e.target.value)} autoFocus autoComplete="username" />
         </label>
         <label className="field">
           <span className="field__label">
@@ -99,13 +107,13 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
               {showPassword ? '隐藏' : '显示'}
             </button>
           </span>
-          <input className="field__input" type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)}
+          <input className="field__input" placeholder={mode === 'register' ? '请设置至少 6 位密码' : '请输入密码'} type={showPassword ? 'text' : 'password'} value={password} onChange={(e) => setPassword(e.target.value)}
             autoComplete={mode === 'register' ? 'new-password' : 'current-password'} />
         </label>
         {mode === 'register' ? (
           <label className="field">
             <span className="field__label">确认密码</span>
-            <input className="field__input" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
+            <input className="field__input" placeholder="请再次输入密码" type={showPassword ? 'text' : 'password'} value={confirmPassword} onChange={(e) => setConfirmPassword(e.target.value)}
               autoComplete="new-password" />
           </label>
         ) : null}
@@ -113,13 +121,18 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
         <div className="member-dialog__actions">
           <span className="member-dialog__switch">
             {mode === 'login'
-              ? <button type="button" onClick={() => switchTo('register')}>没有账号？注册</button>
-              : <button type="button" onClick={() => switchTo('login')}>已有账号？登录</button>}
+              ? <button type="button" onClick={() => switchTo('register')}>没有账号？去注册</button>
+              : <button type="button" onClick={() => switchTo('login')}>已有账号？去登录</button>}
           </span>
           <button type="submit" className="btn btn--dark" disabled={busy || !name.trim() || !password || (mode === 'register' && !confirmPassword)}>
-            {busy ? '请稍候…' : mode === 'login' ? '登录' : '注册'}
+            {busy ? '请稍候…' : mode === 'login' ? '立即登录' : '完成注册'}
           </button>
         </div>
+        <div className="member-dialog__divider"><span>或</span></div>
+        <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
+          <strong>游客体验（免注册）</strong>
+          <span>仅保存在当前浏览器中，不支持云端 RDS/OBS 跨设备同步。</span>
+        </button>
       </form>
     </div>,
     document.body,

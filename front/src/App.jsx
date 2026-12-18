@@ -1017,7 +1017,7 @@ export default function App() {
           ) : (
             <button type="button" className="btn btn--ghost btn--accounts"
               onClick={(event) => setMemberDialog({ mode: 'login', entranceOrigin: captureWindowOrigin(event.currentTarget) })} aria-haspopup="dialog">
-              <IconUser size={14} /> 登录
+              <IconUser size={14} /> 登录 / 注册
             </button>
           )) : null}
           {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
