@@ -223,8 +223,16 @@
 @media (max-width: 640px) {
   .composer__box {
     --composer-padding: var(--sp-10);
+    padding: 8px var(--composer-padding) 6px;
+    gap: 4px;
+  }
+  .composer__box .composer__input {
+    min-height: 36px;
+    font-size: 14px;
+    line-height: 1.45;
   }
   .composer__box .composer__bar {
+    min-height: 36px;
     gap: 4px;
     overflow-x: auto;
     scrollbar-width: none;
