@@ -28,6 +28,9 @@ study = ["pymupdf>=1.24,<2", "pillow>=10.4"]
 cloud = ["faster-whisper>=1.2,<2", "av>=14,<16", "rapidocr-onnxruntime>=1.4,<2"]
 qwen-local-mlx = ["mlx-audio==0.5.8 ; sys_platform == 'darwin' and platform_machine == 'arm64'"]
 qwen-local-torch = ["qwen-asr==0.0.6", "torch>=2.4"]
+rds = [
+    "psycopg[binary]>=3.2,<4",
+]
 
 [dependency-groups]
 dev = [

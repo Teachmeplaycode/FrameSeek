@@ -48,3 +48,15 @@ AK 和 SK 的值仅保存在后端配置中。保存后，设置页只显示密�
 | 找不到另一台桌面设备的备份 | 备份清单保存在发起操作的后端。仅配置同一桶不会自动合并清单。请使用领取码或分享链接。 |
 
 站点管理员应妥善保护后端数据目录。同步清单与本地副本保存在数据目录下的 `sync/snapshots.sqlite3`。重建服务时请保留原数据卷、账号库与站点签名配置。该数据库不应作为分享或迁移文件传给其他用户。
+
+## 鲲鹏独立站的 RDS 清单（可选）
+
+仅在新站点或空清单启用。先确认数据目录下没有旧的 sync/snapshots.sqlite3 记录。此开关不自动迁移 SQLite，切换会改变用户看到的清单。原有账号、会话和题库业务库仍使用原存储。
+
+1. 在同一 VPC 创建私网 PostgreSQL，安全组仅放行应用服务器专用安全组到 TCP 5432。创建独立 UTF-8 数据库和普通登录角色 frameseek_app。用库所有者在该库执行 deploy/huawei/rds.sql。应用使用普通角色，不授予建表或管理权限。
+2. 构建应用镜像时在原有 UV_EXTRAS 中追加 `--extra rds`。把 libpq 服务文件以只读方式挂载到容器，设置 PGSERVICEFILE 指向该文件。服务段名为 frameseek，配置内网主机、端口、库名、应用角色和口令，启用 TLS 证书验证并挂载 RDS CA。不要把口令写入镜像、部署脚本、启动参数或 Git。
+3. 配置私有 OBS 和专用前缀，站点环境设置 FRAMESEEK_CATALOG=postgres。只有明确确认的快照才写入 OBS。RDS 存账号范围、文件名、大小、时间、摘要及存储状态，EVS 的 sync/rds-copies 保留校验副本。RDS 故障时清单返回 503，避免写入另一套 SQLite 清单。
+4. 从应用容器检查 /api/health?deep=1 中的 rds 项，并从 backend 目录用 PYTHONPATH=. 执行挂载的 deploy/huawei/storage_smoke.py。该命令对合成 Markdown 做一次真实写入、读回、跨账号拒绝和清理，使用计费请求。只有看到 OBS GET 通过，才表示没有回退到站点副本。
+5. 本地测试只针对一次性数据库。初始化同一 SQL 和 PGSERVICEFILE 后，进入 backend，运行 FRAMESEEK_TEST_POSTGRES=1 uv run --extra rds pytest tests/storage tests/server/test_readiness.py。测试中的 OBS 为模拟服务。
+
+跨系统操作无法整体回滚。数据库提交状态不明、写入后中断或删除失败时，先核对数据库行、EVS 副本和同一前缀的对象，避免重复上传。停用前先保留清单和相应文件，切勿直接删除桶或数据盘。

@@ -37,7 +37,7 @@
 .bench__tab {
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-4);
   height: 32px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
-  font: inherit; font-size: var(--fs-body-sm); cursor: pointer;
+  font: inherit; font-size: var(--fs-body-sm); white-space: nowrap; cursor: pointer;
 }
 .bench__tab:hover { color: var(--text-primary); }
 .bench__tab[aria-selected='true'] { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 10%, transparent); }
@@ -81,7 +81,23 @@
     right: auto; left: var(--sp-8); top: calc(var(--sp-6) + env(safe-area-inset-top, 0px)); transform: none;
     width: 32px; height: 32px; padding: 0; justify-content: center; border-radius: var(--radius-sm); box-shadow: none; margin: 0;
   }
-  .bench[data-open] .bench__tabs { padding-left: 48px; }
+  .bench[data-open] .bench__tabs {
+    padding-left: 48px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    -webkit-overflow-scrolling: touch;
+  }
+  .bench[data-open] .bench__tabs::-webkit-scrollbar { display: none; }
+  .bench[data-open] .bench__tab {
+    flex: 1 0 auto;
+    padding: 0 var(--sp-8);
+    font-size: 13px;
+  }
+  .bench[data-open] .bench__badge {
+    flex: none;
+    font-size: 11px;
+    line-height: 1.4;
+  }
 }
 @media (prefers-reduced-motion: reduce) { .bench { transition: none; } }
 

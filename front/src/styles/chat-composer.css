@@ -220,6 +220,28 @@
 .chat-shell[data-desktop] .composer__instruction-toggle { min-height: 26px; padding: 0 8px; border-radius: 999px; font-size: 12px; }
 .chat-shell[data-desktop] .composer__instruction { margin-top: var(--sp-6); padding: var(--sp-8) var(--sp-10); }
 
+@media (max-width: 640px) {
+  .composer__box {
+    --composer-padding: var(--sp-10);
+  }
+  .composer__box .composer__bar {
+    gap: 4px;
+    overflow-x: auto;
+    scrollbar-width: none;
+    margin-inline-end: calc(var(--composer-cut-width) - var(--composer-padding) + 6px);
+    padding-inline-end: 4px;
+  }
+  .composer__box .composer__bar::-webkit-scrollbar { display: none; }
+  .composer__box .composer__bar .chip-btn {
+    flex: 0 0 auto;
+    min-width: 32px;
+    width: 32px;
+    min-height: 32px;
+    height: 32px;
+    padding: 0;
+  }
+}
+
 @media (prefers-reduced-motion: reduce) {
   .composer__surface,
   .composer__surface::before { transition: none; }

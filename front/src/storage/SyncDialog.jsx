@@ -7,7 +7,11 @@ import './sync.css'
 const sizeLabel = size => size < 1024 ** 2 ? Math.ceil(size / 1024) + ' KiB' : (size / 1024 ** 2).toFixed(1) + ' MiB'
 const isBank = file => /\.frameseek\.json$/i.test(file?.name)
 const reason = {
-  incomplete: 'OBS 配置不完整。', invalid: 'OBS 配置无效。', unavailable: 'OBS 暂不可用。', disabled: 'OBS 未启用。',
+  incomplete: '云存储配置不完整。',
+  invalid: '云存储配置无效。',
+  unavailable: '云存储暂不可用。',
+  disabled: '云存储未启用。',
+  unsupported: '当前配置的云存储提供方暂不支持。',
 }
 function save(file) {
   const link = document.createElement('a')
@@ -18,7 +22,7 @@ function save(file) {
 }
 
 // An explicit file only. Opening the dialog never uploads, signs or overwrites anything.
-export default function SyncDialog({ initial, scope, publicDemo, onImport, onClose }) {
+export default function SyncDialog({ initial, scope, publicDemo, onImport, onSignIn, onClose }) {
   const [file, setFile] = useState(initial || null)
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
@@ -29,6 +33,8 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
   const [seconds, setSeconds] = useState(600)
   const [download, setDownload] = useState(null)
   const current = useRef(null)
+  const needsAccount = Boolean(publicDemo && !scope)
+  const cloudLabel = state?.provider_label || '云端存储'
   const run = async work => {
     if (current.current) return
     setError('')
@@ -47,14 +53,15 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
   }
   const reload = () => run(async client => setState(await client.list()))
   useEffect(() => {
-    reload()
+    if (!needsAccount) reload()
     return () => { current.current?.abort(); current.current = null }
-  }, [])
+  }, [needsAccount])
   const upload = () => run(async client => {
     const result = await client.upload(file, state.mode)
     setFile(null)
     setState(prev => ({ ...prev, ...result, items: [result.item, ...prev.items] }))
-    setNotice(result.item.mode === 'obs' ? '已备份到华为云 OBS，校验通过。' :
+    const targetLabel = result.provider_label || cloudLabel
+    setNotice(result.item.mode === 'obs' ? `已备份到${targetLabel}，校验通过。` :
       (reason[result.reason] || '') + (publicDemo ? '已保留站点副本。' : '已保留本机副本。'))
   })
   const receive = item => run(async (client, signal) => {
@@ -74,8 +81,12 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
     })
   }
   return <MaterialDialog title="备份与迁移" onCancel={onClose}>
-    <p>{state ? state.mode === 'obs' ? '已启用华为云 OBS。确认后会上传所选文件，并保留本地副本。'
-      : (reason[state.reason] || '') + (publicDemo ? '备份仅保存在当前账号的站点空间。' : '备份仅保存在本机。') : '正在读取备份位置…'}</p>
+    {needsAccount ? <>
+      <p>网页端云端备份按正式账号严格隔离保存。请先登录或注册正式账号后再上传、拉取或管理个人备份。</p>
+      {onSignIn && <div><button type="button" className="material-accept" onClick={onSignIn}>登录 / 注册正式账号</button></div>}
+    </> : <>
+    <p>{state ? state.mode === 'obs' ? `已启用${cloudLabel}${publicDemo ? '（由站点统一托管，按账号隔离）' : '（由本机自行配置）'}。确认后会上传所选文件，并保留本地副本。`
+      : (reason[state.reason] || '') + (publicDemo ? '备份仅保存在当前账号的站点空间。' : '本地端存储由你自行管理，备份仅保存在本机。') : '正在读取备份位置…'}</p>
     {error && <p className="material-error" role="alert">{error}</p>}
     {notice && <p role="status">{notice}</p>}
     <fieldset className="sync-panel" disabled={busy}>
@@ -91,7 +102,7 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
             : '只备份这个文件。请确认内容适合保存到目标位置。'}</p>
         <div><button onClick={() => setFile(null)}>移除文件</button>
           <button onClick={() => save(file)}>另存到设备</button>
-          <button className="material-accept" disabled={!state} onClick={upload}>{state?.mode === 'obs' ? '确认上传到 OBS' : '确认备份'}</button></div>
+          <button className="material-accept" disabled={!state} onClick={upload}>{state?.mode === 'obs' ? `确认上传到${cloudLabel}` : '确认备份'}</button></div>
       </section> : <label>选择导出的题库、笔记、PDF 或图片，最多 32 MiB
         <input aria-label="选择备份文件" type="file" accept=".frameseek.json,.md,.zip,.pdf,.png,.jpg,.jpeg,.webp" onChange={event => {
           const picked = event.target.files[0]
@@ -113,13 +124,13 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
       <section className="sync-items">
         {state?.items?.length === 0 && <p>还没有备份。</p>}
         {state?.items?.map(item => <div key={item.id}>
-          <span>{item.name}<small>{item.mode === 'obs' ? 'OBS' : publicDemo ? '站点' : '本机'} · {sizeLabel(item.size)} · {new Date(item.created).toLocaleString()}</small></span>
+          <span>{item.name}<small>{item.mode === 'obs' ? cloudLabel : publicDemo ? '站点' : '本机'} · {sizeLabel(item.size)} · {new Date(item.created).toLocaleString()}</small></span>
           <button onClick={() => receive(item)}>拉取</button>
           {item.mode === 'obs' && <button onClick={() => run(async client => {
             const result = await client.share(item.id, seconds)
             if (result.local_only) {
               setShare(result.token)
-              setNotice('本机地址无法外发。请在连接同一 OBS 存储的设备上使用限时领取码。')
+              setNotice('本机地址无法外发。请在连接同一云端存储的设备上使用限时领取码。')
             } else {
               if (!result.url.startsWith('/api/storage/shared#')) throw new Error('分享地址无效。')
               setShare(new URL(apiUrl(result.url), window.location.href).href)
@@ -133,5 +144,6 @@ export default function SyncDialog({ initial, scope, publicDemo, onImport, onClo
         <button disabled={!token.trim()} onClick={() => receive({ token: token.trim().split('#').pop() })}>领取文件</button>
       </div>
     </fieldset>
+    </>}
   </MaterialDialog>
 }

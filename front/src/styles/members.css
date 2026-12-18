@@ -7,6 +7,28 @@
 }
 .member-dialog__head { display: flex; align-items: center; justify-content: space-between; }
 .member-dialog__head strong { font-size: var(--fs-body); }
+.member-dialog__tabs {
+  display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  border-radius: var(--radius-md);
+}
+.member-dialog__tab {
+  padding: 7px 10px; border: 0; border-radius: calc(var(--radius-md) - 2px);
+  background: transparent; color: var(--text-secondary);
+  font: inherit; font-size: var(--fs-body-sm); font-weight: 500; cursor: pointer;
+  transition: background 0.15s ease, color 0.15s ease;
+}
+.member-dialog__tab--active {
+  background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
+  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 12%, transparent);
+}
+.member-dialog__divider {
+  display: flex; align-items: center; gap: var(--sp-8);
+  color: var(--text-tertiary); font-size: var(--fs-caption);
+}
+.member-dialog__divider::before, .member-dialog__divider::after {
+  content: ''; flex: 1; height: 1px; background: var(--border-default);
+}
 .member-dialog__hint { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); line-height: 1.6; }
 .member-dialog__actions { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); margin-top: var(--sp-4); }
 .member-dialog__switch { display: flex; flex-wrap: wrap; gap: var(--sp-12); }
@@ -56,3 +78,31 @@
 }
 .profile__link:hover { color: var(--text-secondary); }
 .profile__out { align-self: flex-start; }
+
+.member-dialog .field__label {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+}
+
+.member-dialog__toggle-pw {
+  border: 0;
+  background: transparent;
+  color: var(--ink-muted, var(--muted));
+  font-size: 12px;
+  cursor: pointer;
+  padding: 2px 4px;
+}
+
+.member-dialog__toggle-pw:hover {
+  color: var(--ink);
+}
+
+@media (max-width: 640px) {
+  .member-dialog {
+    width: min(100vw - 24px, 420px);
+    max-height: calc(100dvh - 24px);
+    overflow-y: auto;
+  }
+}
