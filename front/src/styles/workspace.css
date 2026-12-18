@@ -344,17 +344,47 @@
 .paste-cookie { display: flex; flex-direction: column; gap: var(--sp-8); align-items: flex-start; }
 .paste-cookie textarea { width: 100%; resize: vertical; padding: var(--sp-8); border: var(--border-hairline); border-radius: var(--radius-sm); background: var(--bg-canvas, var(--bg-surface)); font-family: var(--font-mono); font-size: var(--fs-mono-sm); color: var(--text-primary); }
 
-/* Phones: topbar buttons become icons on one row, answers take the full width (no avatars),
+/* Phones: single-row slim topbar so chat keeps maximum vertical space, answers take full width (no avatars),
    and the timeline header keeps to one line. */
 @media (max-width: 640px) {
-  .app { padding: var(--sp-8) var(--sp-12) var(--sp-12); }
-  .topbar__right { gap: var(--sp-6); margin-left: auto; }
-  .topbar__right .btn { font-size: 0; gap: 0; padding: 0 var(--sp-8); min-height: 32px; } /* labels stay for screen readers */
-  .topbar__right .btn--demo { font-size: var(--fs-caption); gap: var(--sp-4); }
-  .topbar__right .btn--more { min-width: 32px; justify-content: center; }
+  .app { padding: 6px 8px 6px; gap: 6px; }
+  .topbar {
+    flex-wrap: nowrap;
+    min-height: 40px;
+    padding: 4px 10px;
+    gap: 6px;
+    border-radius: 10px;
+  }
+  .topbar .brand { gap: 6px; flex: none; }
+  .topbar .brand__mark { width: 24px; height: 18px; }
+  .topbar .brand__sub { display: none; }
+  .topbar:has(.topbar__title) .brand__name { display: none; }
+  .topbar__title {
+    flex: 1 1 0;
+    min-width: 0;
+    margin: 0;
+    padding: 3px 8px;
+    font-size: 12.5px;
+    line-height: 1.3;
+    text-align: left;
+  }
+  .topbar__right { gap: 4px; margin-left: auto; flex: none; }
+  .topbar__right .btn {
+    font-size: 0;
+    gap: 0;
+    padding: 0;
+    width: 30px;
+    min-width: 30px;
+    height: 30px;
+    min-height: 30px;
+    justify-content: center;
+  } /* labels stay for screen readers */
+  .topbar:has(.topbar__title) .topbar__right .btn--search { display: none; }
+  .topbar__right .btn--demo { width: auto; padding: 0 8px; font-size: var(--fs-caption); gap: 4px; }
+  .topbar__right .btn--more { min-width: 30px; justify-content: center; }
   .topbar__right .btn--more > span { font-size: var(--fs-body-sm); line-height: 1; }
-  .stepper { order: 3; width: 100%; justify-content: center; }
-  .layer--chat { padding: var(--sp-12) var(--sp-8) var(--sp-8); }
+  .stepper { display: none; }
+  .layer--chat { padding: 4px 6px 4px; }
   .msg .avatar { display: none; }
   .bubble--user { max-width: 90%; }
   .bubble--assistant { padding: var(--sp-10) var(--sp-12); }
