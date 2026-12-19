@@ -517,3 +517,90 @@ def test_swarm_prefilter_skips_irrelevant_shards_and_preserves_silent_shards(tmp
     assert plan_out["data"]["skipped_shards"] == 2
     # Shards 1 & 2 skipped; silent Shard 3 and matching Shard 4 executed!
     assert sorted(called_shards) == ["3/4", "4/4"]
+
+
+def test_swarm_progress_ignores_vision_subcalls_duplicates_and_skipped_shards():
+    """Issue #307: only active shard call_ids count toward completed shard progress."""
+    from modules.agent.swarm_run import SwarmShardProgress
+
+    tracker = SwarmShardProgress(
+        ["swarm_w1", "swarm_w2", "swarm_w3", "swarm_w4"],
+        total_shards=6,
+        skipped_shards=2,
+    )
+    replay_ids = [
+        "swarm_w2",
+        "swarm_w4",
+        "swarm_w1_m0-vision",
+        "swarm_w1",
+        "swarm_w3_m1-vision",
+        "swarm_w3",
+    ]
+    counts: list[int] = []
+    emitted_steps: list[dict] = []
+    for cid in replay_ids:
+        ev = tracker.observe({"type": "tool_call.completed", "call_id": cid})
+        counts.append(tracker.completed)
+        if ev is not None:
+            emitted_steps.append(ev)
+
+    assert counts == [1, 2, 2, 3, 3, 4]
+    assert len(emitted_steps) == 4
+    assert all(ev["task_progress"]["completed_shards"] <= 4 for ev in emitted_steps)
+    assert emitted_steps[-1]["task_progress"] == {
+        "completed_shards": 4,
+        "active_shards": 4,
+        "skipped_shards": 2,
+        "total_shards": 6,
+    }
+    assert emitted_steps[-1]["coverage_status"] == "pending_consolidation"
+
+    # Duplicate completions and skipped/non-active shard IDs must not increment progress.
+    assert tracker.observe({"type": "tool_call.completed", "call_id": "swarm_w1"}) is None
+    assert tracker.observe({"type": "tool_call.completed", "call_id": "swarm_w5"}) is None
+    assert tracker.observe({"type": "tool_call.completed", "call_id": "swarm_w6"}) is None
+    assert tracker.observe({"type": "tool_call.started", "call_id": "swarm_w1"}) is None
+    assert tracker.completed == 4
+
+
+def test_swarm_runtime_progress_keeps_vision_subcalls_visible_without_overcounting(tmp_path: Path, monkeypatch):
+    """End-to-end #307 regression: VisionRouter emits swarm_w*_m0-vision sub-calls without inflating shard count."""
+    from modules.llm.vision import VisionRouter
+
+    monkeypatch.setenv("AGENT_MODE", "swarm")
+    monkeypatch.setenv("SWARM_SHARDS", "2")
+    job = make_long_job(tmp_path, duration=200.0, n_slots=12)
+
+    def text_handler(request: httpx.Request) -> httpx.Response:
+        body = json.loads(request.content)
+        sys_prompt = body["messages"][0]["content"]
+        if "独立验证与汇总代理" in sys_prompt:
+            return httpx.Response(200, text=text_sse("全片在 00:15 处有关键演示 [画面 00:15]。"))
+        return httpx.Response(200, text=text_sse("- [画面 00:15] 观察到操作界面。"))
+
+    def vision_handler(request: httpx.Request) -> httpx.Response:
+        return httpx.Response(200, text=text_sse("画面显示 Blender 几何节点操作界面。"))
+
+    text_client = ChatClient(LLMConfig("https://api.deepseek.com", "deepseek-chat", "test"),
+                             transport=httpx.MockTransport(text_handler))
+    vision_client = ChatClient(LLMConfig("https://api.vision.test", "qwen-vl", "test"),
+                               transport=httpx.MockTransport(vision_handler))
+    router = VisionRouter(text_client, vision_client)
+    events = collect(run_agent(job, router, "总结全片的关键步骤", web=False, papers=False))
+
+    assert events[-1]["type"] == "run.completed"
+    # VisionRouter emits real swarm_w1_m0-vision & swarm_w2_m0-vision sub-calls and keeps them visible!
+    subcall_completions = sorted(
+        e["call_id"] for e in events
+        if e["type"] == "tool_call.completed" and str(e.get("call_id", "")).endswith("-vision")
+    )
+    assert subcall_completions == ["swarm_w1_m0-vision", "swarm_w2_m0-vision"]
+    # Shard progress updates count strictly 1/2 -> 2/2 and never count vision sub-calls
+    shard_progress_events = [
+        e for e in events
+        if e["type"] == "progress.update" and "task_progress" in e
+    ]
+    assert [e["task_progress"]["completed_shards"] for e in shard_progress_events] == [1, 2]
+    assert all(e["task_progress"]["active_shards"] == 2 for e in shard_progress_events)
+    assert all(e["coverage_status"] == "pending_consolidation" for e in shard_progress_events)
+

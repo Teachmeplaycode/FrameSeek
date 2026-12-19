@@ -131,6 +131,58 @@ def swarm_max_shards() -> int:
     return min(6, settings_int("SWARM_SHARDS", DEFAULT_SWARM_MAX_SHARDS, minimum=2))
 
 
+class SwarmShardProgress:
+    """Track active swarm shard task completions separately from visual sub-calls and material coverage."""
+
+    def __init__(
+        self,
+        active_call_ids: list[str] | set[str],
+        *,
+        total_shards: int | None = None,
+        skipped_shards: int = 0,
+    ) -> None:
+        self._active_ids: frozenset[str] = frozenset(str(cid) for cid in active_call_ids if cid)
+        self._completed_ids: set[str] = set()
+        self.total_shards: int = total_shards if total_shards is not None else len(self._active_ids)
+        self.skipped_shards: int = max(0, int(skipped_shards))
+
+    @property
+    def total(self) -> int:
+        return len(self._active_ids)
+
+    @property
+    def completed(self) -> int:
+        return len(self._completed_ids)
+
+    def observe(self, ev: dict) -> dict | None:
+        if ev.get("type") != "tool_call.completed":
+            return None
+        call_id = str(ev.get("call_id", ""))
+        if call_id not in self._active_ids or call_id in self._completed_ids:
+            return None
+        self._completed_ids.add(call_id)
+        done = len(self._completed_ids)
+        total = max(1, len(self._active_ids))
+        pct = min(72, 18 + round(done / total * 52))
+        step = f"蜂群分片任务已完成 {done}/{len(self._active_ids)}（有效材料覆盖待汇总）"
+        return {
+            "type": "progress.update",
+            "step": step,
+            "percent": pct,
+            "task_progress": {
+                "completed_shards": done,
+                "active_shards": len(self._active_ids),
+                "skipped_shards": self.skipped_shards,
+                "total_shards": self.total_shards,
+            },
+            "coverage_status": "pending_consolidation",
+        }
+
+
+def _shard_call_id(shard_index: int) -> str:
+    return f"swarm_w{shard_index}"
+
+
 def swarm_worker_rounds() -> int:
     return min(4, settings_int("SWARM_WORKER_ROUNDS", DEFAULT_WORKER_ROUNDS, minimum=1))
 
@@ -853,7 +905,7 @@ async def run_swarm_agent(
 
     async def _run_shard_worker(shard: ShardSpec) -> None:
         nonlocal steps, tool_calls
-        w_cid = f"swarm_w{shard.index}"
+        w_cid = _shard_call_id(shard.index)
         steps += 1
         event_queue.put_nowait(tool_ev(w_cid, "started", tool_name="swarm.worker"))
         event_queue.put_nowait(tool_ev(w_cid, "input", input={"kind": "params", "params": {
@@ -1041,17 +1093,16 @@ async def run_swarm_agent(
             event_queue.put_nowait(None)
 
     driver = asyncio.create_task(_drive_workers())
-    finished_workers = 0
+    shard_progress = SwarmShardProgress(
+        [_shard_call_id(s.index) for s in active_shards],
+        total_shards=len(shards),
+        skipped_shards=len(skipped_shards),
+    )
     try:
         while (ev := await event_queue.get()) is not None:
-            if ev.get("type") == "tool_call.completed" and str(ev.get("call_id", "")).startswith("swarm_w"):
-                finished_workers += 1
-                pct = min(72, 18 + round(finished_workers / max(1, len(active_shards)) * 52))
-                yield {
-                    "type": "progress.update",
-                    "step": f"蜂群并行预览已完成 {finished_workers}/{len(active_shards)} 个活跃分片",
-                    "percent": pct,
-                }
+            progress_ev = shard_progress.observe(ev)
+            if progress_ev is not None:
+                yield progress_ev
             yield ev
         await driver
 
