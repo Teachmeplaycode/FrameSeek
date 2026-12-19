@@ -44,23 +44,43 @@ class Recheck:
     materials: tuple[Material, ...] = ()
 
 
+def _tool_time(value) -> float | None:
+    if value is None or isinstance(value, bool):
+        return None
+    if isinstance(value, (int, float)):
+        return float(value) if math.isfinite(value) else None
+    if isinstance(value, str):
+        try:
+            v = float(value)
+            return v if math.isfinite(v) else None
+        except ValueError:
+            try:
+                return seconds(value)
+            except Exception:
+                return None
+    return None
+
+
 def _tool_frame_materials(data: dict) -> list[Material]:
     frames = data.get("frames") or ()
     if not frames:
         return []
     secs = data.get("secs")
-    default_t = data.get("timestamp")
+    if not isinstance(secs, list):
+        secs = data.get("times")
+    default_t = _tool_time(data.get("timestamp"))
     if default_t is None:
-        default_t = data.get("start")
+        default_t = _tool_time(data.get("start"))
     out: list[Material] = []
     for i, url in enumerate(frames):
         if not isinstance(url, str) or not url:
             continue
-        t = secs[i] if isinstance(secs, list) and i < len(secs) and secs[i] is not None else default_t
+        t = _tool_time(secs[i]) if isinstance(secs, list) and i < len(secs) else None
+        if t is None:
+            t = default_t
         if t is None:
             continue
-        t_f = float(t)
-        out.append(Material("raw_frame", t_f, t_f, "", url))
+        out.append(Material("raw_frame", t, t, "", url))
     return out
 
 
@@ -115,15 +135,28 @@ def _rows(job):
 
 
 def _resolve_job_frame_path(job, ref: str):
-    """Map a tool-returned frame URL (/api/link-jobs/{id}/{dir}/{name}) to a file under job.root."""
+    """Map a tool-returned frame URL (/api/link-jobs/{id}/...) to a file under job.root."""
     if not ref or not getattr(job, "root", None):
         return None
     root = job.root.resolve()
-    m = re.search(r"/(frames|extra|crops|replays)/([^/?#]+)$", ref)
+    clean = ref.split("?", 1)[0].split("#", 1)[0]
+    m = re.fullmatch(
+        r"(?:/api/link-jobs/([^/]+)/)?(?:(frames|extra|crops)/([^/]+)|(replay)/([^/]+)/([^/]+))",
+        clean,
+    )
     if not m:
         return None
-    candidate = (root / m.group(1) / m.group(2)).resolve()
-    if not candidate.is_relative_to(root) or not candidate.is_file():
+    if m.group(1) and getattr(job, "id", None) and m.group(1) != str(job.id):
+        return None
+    if m.group(2):
+        top, parts = m.group(2), (m.group(3),)
+    else:
+        top, parts = m.group(4), (m.group(5), m.group(6))
+    if any(p in ("", ".", "..") for p in parts):
+        return None
+    subdir = (root / top).resolve()
+    candidate = subdir.joinpath(*parts).resolve()
+    if not candidate.is_relative_to(subdir) or not candidate.is_relative_to(root) or not candidate.is_file():
         return None
     return candidate
 
@@ -251,8 +284,8 @@ INFER = re.compile(r"推断|推测|猜测|可能|大概|或许|我认为|据此�
 DIALOGUE = re.compile(r"台词|对白|原声|说[道了话：]|旁白|喊道|听到")
 MOTION = re.compile(r"(?:镜头)?(?:向[左右上下])?(?:平移|移动|摇移|推进|拉远|静止|运动|转动)")
 NOISE = re.compile(
-    r"^(?:视频中?|画面中?|片中|剧中|作品中|旁白|字幕|屏幕上?|标题|原声|内容|这里|这一段|"
-    r"解说|历史上|史实|随后|接着|先|再|最后|提到|讲述|讲到|讲|介绍|说到|说|显示|写着|出现|的是|了|为|是|在)+"
+    r"^(?:视频中?|画面中?|片中|剧中|作品中|旁白|台词|对白|字幕|屏幕上?|标题|原声|内容|这里|这一段|"
+    r"解说|历史上|史实|随后|接着|先|再|最后|提到|讲述|讲到|讲|介绍|说道|说到|说|显示|写着|出现|的是|了|为|是|在)+"
 )
 NEGATIVE = re.compile(r"并未|并非|并不|没有|尚未|未曾|未|不曾|不是|不|否认|never|not", re.I)
 
@@ -401,9 +434,12 @@ def _evaluate(job, fragment, rows, version, claim_id, extractive):
         result["evidence_types"] = sorted(set(result["evidence_types"]) | types)
         result["source_types"] = sorted(set(result["source_types"]) |
                                         {"frame" if m.kind == "raw_frame" else m.kind for m in local})
+        dialogue_kinds = CHANNELS["speech"] | {"source"}
+        if kind == "screentext":
+            dialogue_kinds = dialogue_kinds | {"screentext"}
         eligible = [m for m in local if m.text.strip()
                     and (m.kind != "heatmap" or MOTION.fullmatch(_norm(phrase)))
-                    and (extractive or not DIALOGUE.search(phrase) or m.kind in CHANNELS["speech"] | {"source"})]
+                    and (extractive or not DIALOGUE.search(phrase) or m.kind in dialogue_kinds)]
         if not eligible:
             result["material_refs"].extend(m.ref for m in local[:4])
             return finish("insufficient", "missing_or_weak_material")

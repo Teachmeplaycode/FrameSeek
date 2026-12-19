@@ -355,3 +355,80 @@ def test_extra_and_crop_frames_inspected_by_active_tools_resolve_vision_cache(jo
     assert not report["blocked"], report
     assert [c["verdict"] for c in report["claims"]] == ["supported", "supported"]
 
+
+def test_replay_nested_paths_and_times_resolve_vision_cache_with_containment(job, tmp_path):
+    from modules.agent.claim_verifier import _resolve_job_frame_path
+    from modules.agent.run import encode_jpeg
+
+    plan_key = "0001200-0001400-4"
+    replay_dir = job.root / "replay" / plan_key
+    replay_dir.mkdir(parents=True, exist_ok=True)
+    f0 = replay_dir / "00.jpg"
+    f1 = replay_dir / "01.jpg"
+    f0.write_bytes(b"\xff\xd8replay-frame-12\xff\xd9")
+    f1.write_bytes(b"\xff\xd8replay-frame-14\xff\xd9")
+    h0 = sha256(("data:image/jpeg;base64," + encode_jpeg(f0)).encode()).hexdigest()
+    h1 = sha256(("data:image/jpeg;base64," + encode_jpeg(f1)).encode()).hexdigest()
+    (job.root / VISION_CACHE_FILE).write_text(json.dumps({
+        f"vl:{h0}": "绿色进度条",
+        f"vl:{h1}": "红色警告弹窗",
+    }), encoding="utf-8")
+
+    # Containment and job-id checks
+    outside = tmp_path / "outside.jpg"
+    outside.write_bytes(b"secret")
+    escape_link = replay_dir / "escape.jpg"
+    escape_link.symlink_to(outside)
+    assert _resolve_job_frame_path(job, f"/api/link-jobs/{job.id}/replay/{plan_key}/01.jpg") == f1.resolve()
+    assert _resolve_job_frame_path(job, f"/api/link-jobs/{job.id}/replay/{plan_key}/escape.jpg") is None
+    assert _resolve_job_frame_path(job, f"/api/link-jobs/{job.id}/replay/../outside.jpg") is None
+    assert _resolve_job_frame_path(job, f"/api/link-jobs/other-job/replay/{plan_key}/01.jpg") is None
+
+    async def events():
+        yield {"type": "tool_call.started", "call_id": "r1", "tool_name": "player.rewind_slowmo"}
+        yield {"type": "tool_call.output", "call_id": "r1", "exit_code": 0, "data": {
+            "start": 12.0, "end": 14.0, "fps": 1.0, "times": [12.0, 14.0],
+            "frames": [
+                f"/api/link-jobs/{job.id}/replay/{plan_key}/00.jpg",
+                f"/api/link-jobs/{job.id}/replay/{plan_key}/01.jpg",
+            ],
+        }}
+        yield {"type": "assistant.message.delta",
+               "delta": "红色警告弹窗 [画面 00:14]。红色警告弹窗 [画面 00:12]。"}
+        yield {"type": "run.completed"}
+
+    output = collect(evidence.with_evidence(events(), job))
+    c_ok, c_wrong = output[-1]["claim_verification"]["claims"]
+    assert c_ok["verdict"] == "supported"
+    assert c_wrong["assessment"] == "contradicted"
+
+
+def test_attributed_dialogue_accepts_explicit_screentext_citation_but_excludes_heatmap(job):
+    job.transcript = Transcript("disabled")
+    job.screentext = ScreenText("done", segments=[
+        Caption(5.0, 6.0, "你好", "bottom"),
+        Caption(7.0, 8.0, "明天可能下雨", "bottom"),
+    ])
+
+    ok_narrator = verify_answer_claims(job, "旁白「你好」 [画面文字 00:05]。")
+    assert not ok_narrator["blocked"], ok_narrator
+    assert ok_narrator["claims"][0]["verdict"] == "supported"
+
+    ok_dialogue = verify_answer_claims(job, "台词「你好」 [画面文字 00:05]。")
+    assert not ok_dialogue["blocked"], ok_dialogue
+    assert ok_dialogue["claims"][0]["verdict"] == "supported"
+
+    ok_modal = verify_answer_claims(job, "旁白「明天可能下雨」 [画面文字 00:07]。")
+    assert not ok_modal["blocked"], ok_modal
+    assert ok_modal["claims"][0]["perspective"] != "inference"
+
+    # Must still reject misattributed [原声] when ASR is absent and reject heatmaps.
+    wrong_channel = verify_answer_claims(job, "旁白「你好」 [原声 00:05]。")
+    assert wrong_channel["blocked"]
+    assert wrong_channel["claims"][0]["assessment"] == "insufficient"
+
+    heat = Material("heatmap", 4.0, 6.0, "你好", "motion/trail.jpg")
+    wrong_heat = verify_answer_claims(job, "旁白「你好」 [画面 00:05]。", materials=[heat])
+    assert wrong_heat["blocked"]
+    assert wrong_heat["claims"][0]["assessment"] == "insufficient"
+
