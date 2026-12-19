@@ -288,6 +288,19 @@ NOISE = re.compile(
     r"解说|历史上|史实|随后|接着|先|再|最后|提到|讲述|讲到|讲|介绍|说道|说到|说|显示|写着|出现|的是|了|为|是|在)+"
 )
 NEGATIVE = re.compile(r"并未|并非|并不|没有|尚未|未曾|未|不曾|不是|不|否认|never|not", re.I)
+CLAUSE_SPLIT = re.compile(r"[。！？!?；;，,\n]+")
+DENIAL_CUE = re.compile(r"不实|不属实|不成立|虚假|虚构|谣言|假的|假消息|错误|错的|误传|辟谣|证伪|false|fake|debunked", re.I)
+TRAILING_DENIAL = re.compile(
+    r"^(?:(?:这[一种]?|那[一种]?|该)?的?(?:说法|传言|传闻|消息|结论|观点|报道|主张|一说|事情?|一事))?"
+    r"(?:其实|实际上|根本|完全|纯属|显然|明显|也|都){0,3}"
+    r"(?:(?:被|遭|遭到|受到)(?:否认|否定|辟谣|证伪)|"
+    r"(?:并?[不未没非]|尚[未不]|从[未不]|无|毫无|绝非|纯属|属|为|是)?"
+    r"(?:不实|不属实|不成立|不正确|不对|不准确|不存在|并非事实|不是事实|不是真的|非事实|"
+    r"并未发生|没有发生|未发生|没发生|从未发生|没有依据|无依据|没有根据|无根据|毫无根据|"
+    r"虚假|虚构|谣言|假的|假消息|错误|错的|误传|并不存在|并没有$|并未$|"
+    r"isnottrue|isfalse|isfake|iswrong|isincorrect|neverhappened|didnthappen|didnothappen|wasdenied|wasdebunked))",
+    re.I,
+)
 
 
 QUOTED = re.compile(r"「[^」\n]*」|“[^”\n]*”|\"[^\"\n]*\"|『[^』\n]*』")
@@ -324,6 +337,8 @@ def _aligned(text, raw):
         hay_nums = set(_numbers(raw))
         if any(num not in hay_nums for num in needle_nums):
             return False
+    if _negated(text, raw):
+        return False
     if needle == hay:
         return True
     needle = NOISE.sub("", needle) or needle
@@ -357,12 +372,27 @@ def _perspective(text, kinds):
 def _negated(phrase, raw):
     needle = NOISE.sub("", _norm(phrase))
     hay = _norm(raw)
-    if not needle or NEGATIVE.search(needle):
+    if not needle or NEGATIVE.search(needle) or DENIAL_CUE.search(needle):
+        return False
+    matched_clause = False
+    for clause in CLAUSE_SPLIT.split(raw):
+        chay = _norm(clause)
+        pos = chay.find(needle)
+        if pos < 0:
+            continue
+        matched_clause = True
+        if pos > 0 and NEGATIVE.search(chay[max(0, pos - 4):pos]):
+            return True
+        if TRAILING_DENIAL.match(chay[pos + len(needle):]):
+            return True
+    if matched_clause:
         return False
     pos = hay.find(needle)
     if pos < 0:
         return needle in NEGATIVE.sub("", hay)
-    return pos > 0 and bool(NEGATIVE.search(hay[max(0, pos-4):pos]))
+    return (pos > 0 and bool(NEGATIVE.search(hay[max(0, pos - 4):pos]))) or bool(
+        TRAILING_DENIAL.match(hay[pos + len(needle):])
+    )
 
 
 def _matching_rows(phrase, eligible, extractive):
@@ -387,9 +417,10 @@ def _matching_rows(phrase, eligible, extractive):
 
 
 def _evaluate(job, fragment, rows, version, claim_id, extractive):
-    cites = _citations(fragment)
+    parsed = parse(fragment)
+    cites = parsed or _citations(fragment)
     text = MARKER.sub("", fragment).strip(" -*#\t")
-    if not extractive:
+    if not extractive and not parsed:
         text = SPAN.sub("", text)
     kinds = {i["kind"] for i in cites}
     perspective = "video_order" if extractive else _perspective(text, kinds)

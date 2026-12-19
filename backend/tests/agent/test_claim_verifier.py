@@ -432,3 +432,44 @@ def test_attributed_dialogue_accepts_explicit_screentext_citation_but_excludes_h
     assert wrong_heat["blocked"]
     assert wrong_heat["claims"][0]["assessment"] == "insufficient"
 
+
+def test_factual_clock_values_are_preserved_when_citations_are_removed(job):
+    job.transcript.segments.extend([
+        Segment(5.0, 7.0, "会议在10:00开始"),
+        Segment(10.0, 12.0, "会议开始"),
+    ])
+    ok = verify_answer_claims(job, "会议在10:00开始 [原声 00:05]。")
+    assert not ok["blocked"], ok
+    assert ok["claims"][0]["verdict"] == "supported"
+
+    wrong_time = verify_answer_claims(job, "会议在10:05开始 [原声 00:05]。")
+    assert wrong_time["blocked"]
+
+    unsupported_time = verify_answer_claims(job, "会议10:00开始 [原声 00:10]。")
+    assert unsupported_time["blocked"]
+
+    # Bare span fallback (no bracketed marker) still extracts the citation clock.
+    bare = verify_answer_claims(job, "秦国统一六国 524:51。")
+    assert not bare["blocked"], bare
+
+
+def test_trailing_denials_block_affirmative_claims_without_false_positives(job):
+    job.transcript.segments.extend([
+        Segment(5.0, 7.0, "秦国统一六国的说法不实"),
+        Segment(10.0, 12.0, "秦国统一六国是谣言"),
+        Segment(15.0, 17.0, "秦国统一六国并不存在"),
+        Segment(20.0, 22.0, "秦国统一六国被辟谣"),
+        Segment(25.0, 27.0, "秦国统一六国，齐国没有统一"),
+        Segment(30.0, 32.0, "秦国统一六国后不再分裂"),
+    ])
+    for stamp in ("00:05", "00:10", "00:15", "00:20"):
+        res = verify_answer_claims(job, f"秦国统一六国 [原声 {stamp}]。")
+        assert res["blocked"], (stamp, res)
+        assert res["claims"][0]["assessment"] == "contradicted", (stamp, res)
+        assert res["claims"][0]["reason"] == "negated_in_material", (stamp, res)
+
+    assert not verify_answer_claims(job, "秦国统一六国的说法不实 [原声 00:05]。")["blocked"]
+    assert not verify_answer_claims(job, "秦国统一六国是谣言 [原声 00:10]。")["blocked"]
+    assert not verify_answer_claims(job, "秦国统一六国 [原声 00:25]。")["blocked"]
+    assert not verify_answer_claims(job, "秦国统一六国 [原声 00:30]。")["blocked"]
+
