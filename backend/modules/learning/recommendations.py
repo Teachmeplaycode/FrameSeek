@@ -75,7 +75,7 @@ async def video_candidates(attempt: Attempt, job: FrameJob, *, current: bool = F
         return []
     if not isinstance(job.video.title, str) or not isinstance(job.video.canonical_url, str):
         return []
-    result = await AgentTools(job).search_transcript(attempt.topic, expanded_keywords=" ".join(focus))
+    result = await AgentTools(job, enable_multimodal_embedding=False).search_transcript(attempt.topic, expanded_keywords=" ".join(focus))
     clips = transcript_candidates(job.id, job.video.title, result.data.get("hits", []),
                                   current=current, url=job.video.canonical_url)
     duration = job.video.playable_duration if job.video.playable_duration is not None else job.video.duration

@@ -158,7 +158,7 @@ ACTIVE_VIDEO_DEFINITIONS = [
     }},
     {"type": "function", "function": {
         "name": "scout_timeline",
-        "description": "零图像开销在全片或指定时段的语音转写、屏幕文字、章节与切镜点中检索关键词或概览路标，返回高相关时间窗。",
+        "description": "在全片或指定时段检索字幕、章节与已抽关键帧索引，返回候选时间窗。向量候选必须回看原画面核实。",
         "parameters": {
             "type": "object",
             "properties": {
@@ -818,7 +818,7 @@ class ActiveVideoTools:
 
     async def scout_timeline(self, query: str = "", start_sec=None, end_sec=None,
                              top_k: int = 8, target_uncertainty: str = "") -> "ToolResult":
-        """Zero-image-cost timeline scout across ASR speech, screen OCR captions, chapters, and shot cuts."""
+        """Locate candidate windows without recording frames as viewed."""
         from modules.chapters import load as load_chapters
         from . import text_search
         from .tools import ToolResult, clamp, parse_time
@@ -902,7 +902,14 @@ class ActiveVideoTools:
             if ch_blob:
                 corpus.append((cs, min(ce, cs + 4.0), ch_blob, "chapter", f"[{clock(cs)}–{clock(ce)}] 〔章节〕{ch.get('title', '')}"))
 
-        from .search_engine import SearchHit, SparseKeyframeIndex, rrf_fuse
+        from .multimodal_embedding import vector_candidates
+        from .search_engine import SparseKeyframeIndex, fuse_candidates
+
+        left, right = self.window_bounds or (a, b)
+        vectors = await vector_candidates(
+            self.job, q_clean, texts, start=max(a, left), end=min(b, right),
+            enable_multimodal_embedding=self.base.enable_multimodal_embedding,
+        )
 
         kf_index_full = SparseKeyframeIndex.from_job(self.job)
         kf_entries_in_range = [e for e in kf_index_full.entries if a - 0.2 <= e.time <= b + 0.2]
@@ -917,24 +924,14 @@ class ActiveVideoTools:
         ) if corpus else []
 
         ranked_clusters: list[dict] = []
-        if len(kf_index) > 0:
-            asr_hits = [
-                SearchHit(
-                    start=h.start,
-                    end=max(h.start, h.end),
-                    text=h.text,
-                    source=h.source,
-                    score=h.score,
-                    raw_score=h.score,
-                    channels=("asr",),
-                    meta={"payload": str(h.payload), "neighbors": list(h.suppressed_neighbors)},
-                )
-                for h in ranked_hits
-            ]
+        if len(kf_index) > 0 or vectors:
             kf_hits = kf_index.search(q_clean, top_k=k * 2)
-            fused_hits = rrf_fuse([("asr", asr_hits), ("keyframe", kf_hits)], top_k=k)
+            fused_hits = fuse_candidates(ranked_hits, kf_hits, vectors, top_k=k)
             for hit in fused_hits:
-                if hit.source == "keyframe":
+                if hit.source == "vector_candidate":
+                    snippets = ["〔向量候选〕须回看原画面核验，不能作为结论。"]
+                    w_start, w_end = hit.start, hit.end
+                elif hit.source == "keyframe":
                     snippets = [f"[{fine_clock(hit.start)}] 〔关键帧〕{hit.text}"]
                     w_start, w_end = hit.start, max(hit.start, hit.end)
                 else:
@@ -953,6 +950,8 @@ class ActiveVideoTools:
                     "score": round(hit.score, 4),
                     "snippets": snippets,
                     "channels": list(hit.channels),
+                    **({"source": hit.source, "requires_raw_verification": True}
+                       if hit.source == "vector_candidate" else {}),
                 })
         else:
             for hit in ranked_hits:
@@ -974,14 +973,17 @@ class ActiveVideoTools:
 
         if not ranked_clusters:
             msg = (
-                f"【零图像开销 · 时间轴探路】在 {fine_clock(a)}–{fine_clock(b)} 的语音转写、屏幕文字与章节中未找到「{q_clean}」。"
+                f"【时间轴探路】在 {fine_clock(a)}–{fine_clock(b)} 的语音转写、屏幕文字与章节中未找到「{q_clean}」。"
                 f"（ASR/OCR 可能有同音异字，可换同义词重试，或直接用 step_forward 浏览画面。）"
             )
             return ToolResult(msg, f"探路「{q_clean[:12]}」· 0 处", 0, images=[], data={"query": q_clean, "start": a, "end": b, "candidates": []})
 
         top_clusters = sorted(ranked_clusters, key=lambda c: c["start"])
 
-        out_lines = [f"【零图像开销 · 时间轴探路】检索「{q_clean}」命中 {len(top_clusters)} 个候选时间窗（消耗图像 0 帧）："]
+        out_lines = [
+            f"【向量辅助 · 时间轴探路】检索「{q_clean}」命中 {len(top_clusters)} 个候选时间窗（未核验原画面）："
+            if vectors else f"【时间轴探路】检索「{q_clean}」命中 {len(top_clusters)} 个候选时间窗（原画面核验消耗图像 0 帧）："
+        ]
         for idx, cl in enumerate(top_clusters, 1):
             near_cuts = [c for c in all_cuts if cl["start"] - 1.5 <= c <= cl["end"] + 1.5]
             ch_title = _chapter_for((cl["start"] + cl["end"]) / 2.0)
@@ -1002,10 +1004,11 @@ class ActiveVideoTools:
                 f"{idx}. 候选窗 {fine_clock(cl['start'])}–{fine_clock(cl['end'])}（{' | '.join(meta_bits)}）：\n   "
                 + "\n   ".join(cl["snippets"])
             )
-        out_lines.append("注意：探路结果仅来自语音/字幕文本，尚未查看对应画面；若需引用 [画面 mm:ss] 或确认视觉细节，请先快进或回看该时段。")
+        out_lines.append("注意：候选时间窗尚未核验原画面；若需引用 [画面 mm:ss] 或确认视觉细节，请先快进或回看该时段。")
 
         self.state.scout_candidates = [
-            {"start": c["start"], "end": c["end"], "score": c["score"], "snippets": c["snippets"][:2]}
+            {"start": c["start"], "end": c["end"], "score": c["score"], "snippets": c["snippets"][:2],
+             **({"source": c["source"], "requires_raw_verification": True} if c.get("requires_raw_verification") else {})}
             for c in ranked_clusters
         ][:16]
         return ToolResult(

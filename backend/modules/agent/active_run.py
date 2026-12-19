@@ -90,7 +90,7 @@ def build_online_system_prompt(offered_names: set[str], *, instruments_on: bool 
     if "pause_at" in offered_names:
         bullets.append("   - `pause_at`：在关键界面、公式或定格瞬间暂停拉取高清原帧；")
     if "scout_timeline" in offered_names:
-        bullets.append("   - `scout_timeline`：零图像开销在转写、字幕、章节与切镜点中检索关键词或概览路标，配合 `fast_forward` 精准空降；")
+        bullets.append("   - `scout_timeline`：在转写、字幕、章节与关键帧索引中定位候选，向量候选须核验原画面，配合 `fast_forward` 精准空降；")
     if "fast_forward" in offered_names:
         bullets.append("   - `fast_forward`：跳过无关寒暄/等待段或直达探路目标时段（返回切镜与语音速览，可随时回溯）；")
     if "rewind_and_slowmo" in offered_names:
