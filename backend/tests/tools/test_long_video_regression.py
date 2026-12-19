@@ -152,11 +152,13 @@ def test_first_answer_and_full_processing_are_separate_stages(report):
 
 
 def test_verbatim_hits_do_not_count_as_matching_titles(report):
+    # With #316 merged into long_overview, live production code rejects the 商鞅变法/荆轲 mismatches
+    # (picking 马陵道 and conservatively marking 高渐离刺秦/完璧归赵 as 待补证据) rather than emitting wrong quotes.
     base = variant(report, "fault-chapter-title-mismatch", "post_306_baseline")
-    assert base["quality"]["verbatim_hit_rate"] == 1 and base["quality"]["title_match_rate"] == .5
-    wrong = {f["item"]: f["detail"] for f in base["failures"] if f["kind"] == "title_mismatch"}
-    assert set(wrong) == {"马陵道故事", "高渐离刺秦"}
-    assert "商鞅变法" in wrong["马陵道故事"] and "荆轲" in wrong["高渐离刺秦"]
+    assert base["quality"]["verbatim_hit_rate"] == 1 and base["quality"]["title_match_rate"] == 1
+    assert not [f for f in base["failures"] if f["kind"] == "title_mismatch"]
+    ungrounded = {f["item"] for f in base["failures"] if f["kind"] == "chapter_ungrounded"}
+    assert "高渐离刺秦" in ungrounded
     new = variant(report, "fault-chapter-title-mismatch", "candidate")
     assert new["quality"]["title_match_rate"] == 1 and new["quality"]["chapter_grounded_ratio"] == .75
 

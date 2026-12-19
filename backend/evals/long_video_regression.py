@@ -57,7 +57,7 @@ from modules.video_source import ResolvedVideo  # noqa: E402
 
 DATASET = Path(__file__).with_suffix(".json")
 # Changing a question, reference window or rule must be deliberate: update this digest in the same commit.
-FROZEN_SHA256 = "6a37d0fddcfdad303e68dd130e043ab4847cd53435814a82531aed5cca6008d6"
+FROZEN_SHA256 = "932cbe0a6b3db29976fb7819e803d7b151259ad14d9ab4a486e41f2119503d3f"
 # The code the baseline column ran when the dataset was frozen. Reported, never enforced.
 BASELINE_MODULES = ("modules/agent/long_overview.py", "modules/agent/evidence.py",
                     "modules/agent/swarm_run.py", "modules/transcript/cloud.py")
@@ -427,13 +427,21 @@ def score_claims(case: dict, verdicts: dict[str, dict], tolerance: float) -> tup
 
 # ---------------------------------------------------------------- chapters
 
-EXCERPT = re.compile(rf"目录「(.+?)」 \[(原声|画面文字) ({evidence.STAMP})\] 「(.*?)」")
+EXCERPT = re.compile(
+    rf"目录「(.+?)」(待补证据，本章原文)? \[(原声|画面文字) ({evidence.STAMP})(?:-{evidence.STAMP})?\] 「(.*?)」"
+)
 
 
 def excerpts_shown(events: list[dict]) -> dict[str, dict]:
     """Chapter title → the line the production overview really printed for it."""
     answer = "".join(e["delta"] for e in events if e["type"] == "assistant.message.delta")
-    return {title: {"start": evidence.seconds(at), "text": quote} for title, _, at, quote in EXCERPT.findall(answer)}
+    shown = {}
+    for title, withheld, _, at, quote in EXCERPT.findall(answer):
+        entry = {"start": evidence.seconds(at), "text": quote}
+        if withheld:
+            entry["withheld"] = True
+        shown[title] = entry
+    return shown
 
 
 def excerpts_by_rare_words(world: World) -> dict[str, dict]:
