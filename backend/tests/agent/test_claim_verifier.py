@@ -473,3 +473,89 @@ def test_trailing_denials_block_affirmative_claims_without_false_positives(job):
     assert not verify_answer_claims(job, "秦国统一六国 [原声 00:25]。")["blocked"]
     assert not verify_answer_claims(job, "秦国统一六国 [原声 00:30]。")["blocked"]
 
+
+def test_forward_playback_tools_collect_extra_frames_with_returned_secs_only(job):
+    from modules.agent.run import encode_jpeg
+
+    extra_dir = job.root / "extra"
+    extra_dir.mkdir(parents=True, exist_ok=True)
+    step_img = extra_dir / "step_4.jpg"
+    ff_img = extra_dir / "ff_29.jpg"
+    step_img.write_bytes(b"\xff\xd8step-frame-4\xff\xd9")
+    ff_img.write_bytes(b"\xff\xd8ff-frame-29\xff\xd9")
+    h_step = sha256(("data:image/jpeg;base64," + encode_jpeg(step_img)).encode()).hexdigest()
+    h_ff = sha256(("data:image/jpeg;base64," + encode_jpeg(ff_img)).encode()).hexdigest()
+    (job.root / VISION_CACHE_FILE).write_text(json.dumps({
+        f"vl:{h_step}": "白色菜单展开",
+        f"vl:{h_ff}": "蓝色完成图标",
+    }), encoding="utf-8")
+
+    async def events():
+        yield {"type": "tool_call.started", "call_id": "s1", "tool_name": "player.step_forward"}
+        yield {"type": "tool_call.output", "call_id": "s1", "exit_code": 0, "data": {
+            "start": 0.0, "end": 10.0, "secs": [4.0],
+            "frames": [f"/api/link-jobs/{job.id}/extra/step_4.jpg"],
+        }}
+        yield {"type": "tool_call.started", "call_id": "f1", "tool_name": "player.fast_forward"}
+        yield {"type": "tool_call.output", "call_id": "f1", "exit_code": 0, "data": {
+            "start": 10.0, "end": 30.0, "secs": [29.0],
+            "frames": [f"/api/link-jobs/{job.id}/extra/ff_29.jpg"],
+        }}
+        yield {"type": "assistant.message.delta",
+               "delta": "白色菜单展开 [画面 00:04]。蓝色完成图标 [画面 00:29]。蓝色完成图标 [画面 00:10]。"}
+        yield {"type": "run.completed"}
+
+    output = collect(evidence.with_evidence(events(), job))
+    c_step, c_ff, c_skipped = output[-1]["claim_verification"]["claims"]
+    assert c_step["verdict"] == "supported"
+    assert c_ff["verdict"] == "supported"
+    assert c_skipped["assessment"] == "insufficient"
+
+
+def test_active_tool_ocr_preserves_screentext_provenance_for_pause_and_calibrate(job):
+    job.screentext = ScreenText("disabled")
+
+    async def events():
+        yield {"type": "tool_call.started", "call_id": "p1", "tool_name": "player.pause_at"}
+        yield {"type": "tool_call.output", "call_id": "p1", "exit_code": 0, "data": {
+            "timestamp": 5.0, "start": 5.0, "end": 5.0,
+            "frames": [f"/api/link-jobs/{job.id}/extra/p5.jpg"],
+            "ocr_lines": ["「导出按钮」（置信度 0.98，bbox=[0,0,1,1]）"],
+        }}
+        yield {"type": "tool_call.started", "call_id": "c1", "tool_name": "perception.calibrate"}
+        yield {"type": "tool_call.output", "call_id": "c1", "exit_code": 0, "data": {
+            "mode": "screen_ocr", "start": 7.0, "end": 9.0,
+            "images": [f"/api/link-jobs/{job.id}/extra/c8.jpg"],
+            "ocr_lines": ["[00:08] 「确认提交」（置信度 0.95）"],
+        }}
+        yield {"type": "assistant.message.delta",
+               "delta": "导出按钮 [画面文字 00:05]。确认提交 [画面文字 00:08]。"}
+        yield {"type": "run.completed"}
+
+    output = collect(evidence.with_evidence(events(), job))
+    report = output[-1]["claim_verification"]
+    assert not report["blocked"], report
+    assert [c["verdict"] for c in report["claims"]] == ["supported", "supported"]
+    checked = next(e for e in output if e["type"] == "evidence.checked")
+    assert all(item["ok"] for item in checked["items"]), checked
+
+
+def test_first_whole_video_uncited_answer_is_verified_and_marked_unverified(job, monkeypatch):
+    monkeypatch.setenv("INTENT_LLM_FALLBACK", "off")
+    job.transcript.segments.append(Segment(5.0, 8.0, "蓝色汽车"))
+
+    class Client:
+        config = SimpleNamespace(model="offline", tools_supported=False)
+
+        async def stream(self, messages, usage, **kwargs):
+            usage.prompt_tokens, usage.completion_tokens, usage.finish_reason = 10, 10, "stop"
+            yield "红色汽车。"
+
+    stream = run_agent(job, Client(), "视频里出现了什么车？", web=False, papers=False)
+    events = collect(evidence.with_evidence(stream, job))
+    done = events[-1]
+    assert done["type"] == "run.completed"
+    assert done.get("is_followup") is False
+    assert done["claim_verification"]["blocked"] is True
+    assert "".join(e["delta"] for e in events if e["type"] == "assistant.message.delta") == "红色汽车（未证实）。"
+

@@ -100,7 +100,8 @@ def _frame_slack(times: list[float]) -> float:
     return max(MIN_FRAME_SLACK, gaps[len(gaps) // 2] * 0.6)
 
 
-def check(job: FrameJob, items: list[dict], looked: list[tuple[float, float]], urls: set[str]) -> list[dict]:
+def check(job: FrameJob, items: list[dict], looked: list[tuple[float, float]], urls: set[str],
+          *, ocr_spans: list[tuple[float, float]] = ()) -> list[dict]:
     """Each citation with ok and, when not, the reason (in the user's words)."""
     duration = float(job.video.duration or 0)
     frames = sorted(s.time for s in job.slots if s.status == "ok")
@@ -129,7 +130,9 @@ def check(job: FrameJob, items: list[dict], looked: list[tuple[float, float]], u
             in_gap = any(a <= start and end <= b for a, b in gaps) and not second_look
             near_frame = second_look or (not in_gap and any(abs(t - start) <= slack or start <= t <= end for t in frames))
             said = _overlaps(speech, start, end, SLACK)
-            shown = _overlaps(screen, start, end, SLACK)
+            shown = _overlaps(screen, start, end, SLACK) or any(
+                a - SLACK <= end and b + SLACK >= start for a, b in ocr_spans
+            )
             if in_gap and kind in ("frame", "moment"):
                 reason = "这段视频没有取到画面"
             elif kind == "frame" and not near_frame:
@@ -181,8 +184,13 @@ async def with_evidence(events: AsyncGenerator[dict, None], job: FrameJob, quest
     observations: dict[str, list[str]] = {}
     started: dict[str, str] = {}
     looked: list[tuple[float, float]] = []
+    ocr_spans: list[tuple[float, float]] = []
     urls: set[str] = {m.group(0).rstrip(".,;:") for m in URL.finditer(question or "")}
     urls.add(job.video.canonical_url)
+
+    def _run_check(items: list[dict]) -> list[dict]:
+        return check(job, items, looked, urls, ocr_spans=ocr_spans) if ocr_spans else check(job, items, looked, urls)
+
     async with aclosing(events):
         async for event in events:
             kind = event.get("type")
@@ -200,7 +208,7 @@ async def with_evidence(events: AsyncGenerator[dict, None], job: FrameJob, quest
                 observations.setdefault(event["id"], []).append(event["delta"])
             elif kind == "assistant.observation.completed":
                 draft = "".join(observations.pop(event["id"], []))
-                items = check(job, parse(draft), looked, urls)
+                items = _run_check(parse(draft))
                 event = {**event, "evidence": {"items": items, "summary": summary(items)}}
             elif kind == "tool_call.started":
                 pending = True
@@ -214,6 +222,7 @@ async def with_evidence(events: AsyncGenerator[dict, None], job: FrameJob, quest
                 inspected = tool_materials(name, event)
                 readings.extend(inspected)
                 looked.extend((row.start, row.end) for row in inspected if row.kind == "raw_frame")
+                ocr_spans.extend((row.start, row.end) for row in inspected if row.kind == "screentext")
                 urls |= {m.group(0).rstrip(".,;:") for m in URL.finditer(event.get("stdout") or "")}
                 if name in ACTIVE_LOOKED and (span := _active_frame_span(name, event)) is not None:
                     looked.append(span)
@@ -221,11 +230,14 @@ async def with_evidence(events: AsyncGenerator[dict, None], job: FrameJob, quest
                 answer = "".join(text)
                 report = event.get("claim_verification")
                 path = event.get("claim_path", "followup")
-                if report is None and (MARKER.search(answer) or SPAN.search(answer)
-                                       or EXTERNAL.search(answer) or INFER.search(answer)
-                                       or path in ("auto_overview", "local_query", "swarm")
-                                       or event.get("is_followup") or recheck_fn
-                                       or (event.get("agent_state") or {}).get("stages_agreed") is True):
+                if report is None and answer and (
+                    "claim_path" in event
+                    or MARKER.search(answer) or SPAN.search(answer)
+                    or EXTERNAL.search(answer) or INFER.search(answer)
+                    or path in ("auto_overview", "local_query", "swarm")
+                    or event.get("is_followup") or recheck_fn
+                    or (event.get("agent_state") or {}).get("stages_agreed") is True
+                ):
                     report = await asyncio.to_thread(verify_answer_claims, job, answer, path=path,
                                                      materials=readings, recheck_fn=recheck_fn,
                                                      max_rechecks=max_rechecks)
@@ -233,7 +245,7 @@ async def with_evidence(events: AsyncGenerator[dict, None], job: FrameJob, quest
                     event = {**event, "claim_verification": report}
                 if answer:
                     yield {"type": "assistant.message.delta", "delta": answer}
-                items = check(job, parse(answer), looked, urls)
+                items = _run_check(parse(answer))
                 if items:
                     counts = summary(items)
                     if report is not None:

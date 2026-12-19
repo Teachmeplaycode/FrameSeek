@@ -61,7 +61,7 @@ def _tool_time(value) -> float | None:
     return None
 
 
-def _tool_frame_materials(data: dict) -> list[Material]:
+def _tool_frame_materials(data: dict, *, allow_start_fallback: bool = True) -> list[Material]:
     frames = data.get("frames") or ()
     if not frames:
         return []
@@ -69,7 +69,7 @@ def _tool_frame_materials(data: dict) -> list[Material]:
     if not isinstance(secs, list):
         secs = data.get("times")
     default_t = _tool_time(data.get("timestamp"))
-    if default_t is None:
+    if default_t is None and allow_start_fallback:
         default_t = _tool_time(data.get("start"))
     out: list[Material] = []
     for i, url in enumerate(frames):
@@ -96,9 +96,15 @@ def tool_materials(name: str, event: dict) -> list[Material]:
     if name == "player.pause_at" and data.get("frames") and data.get("timestamp") is not None:
         # pause_at can land on a nearby cached frame. Only trust the returned time.
         t = float(data["timestamp"])
-        ocr_rows = [Material("raw_frame", t, t, m[1], data["frames"][0])
-                    for line in data.get("ocr_lines", ()) if (m := re.match(r"「(.+)」（置信度", line))]
+        ocr_rows: list[Material] = []
+        for line in data.get("ocr_lines", ()):
+            if m := re.match(r"「(.+)」（置信度", line):
+                ocr_rows.append(Material("raw_frame", t, t, m[1], data["frames"][0]))
+                ocr_rows.append(Material("screentext", t, t, m[1], data["frames"][0]))
         return ocr_rows + _tool_frame_materials(data)
+    if name in ("player.step_forward", "player.fast_forward"):
+        # Only trust per-frame returned timestamps (`secs`), never the requested playback interval (`start`).
+        return _tool_frame_materials(data, allow_start_fallback=False)
     if name in ("player.crop_zoom", "frames.view", "frames.replay", "player.rewind_slowmo"):
         return _tool_frame_materials(data)
     if name not in ("frames.motion", "perception.calibrate"):
@@ -110,6 +116,7 @@ def tool_materials(name: str, event: dict) -> list[Material]:
             if match:
                 t = seconds(match[1])
                 readings.append(Material("raw_frame", t, t, match[2], f"{ref}@{t}"))
+                readings.append(Material("screentext", t, t, match[2], f"{ref}@{t}"))
         return readings
     if data.get("images") and "start" in data and "end" in data:
         return [Material("heatmap", data["start"], data["end"], data.get("camera", ""), ref)]
