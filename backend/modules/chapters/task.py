@@ -7,13 +7,14 @@ summary}], "message": "..."}.
 """
 from __future__ import annotations
 
+import asyncio
 import json
 from collections.abc import Awaitable, Callable, Iterable
 from dataclasses import dataclass, field
 from pathlib import Path
 from threading import Lock
 
-from . import split
+from . import semantic, split
 from ..frames.preview import picture_data
 
 FILE = "chapters.json"
@@ -214,8 +215,12 @@ def _parse(lines: str, n: int) -> list[tuple[str, str]]:
 
 async def run_chapters(root: Path, transcript, screen, cuts_record: dict | None,
                        duration: float, *, complete: Completer | None = None, cache: bool = True,
-                       pictures: Iterable[tuple[float, Path]] = (), prepared: ChapterInputs | None = None) -> dict:
-    """Split, title and summarise; cache to chapters.json. Never raises."""
+                       pictures: Iterable[tuple[float, Path]] = (), prepared: ChapterInputs | None = None,
+                       previous: dict | None = None) -> dict:
+    """Split, title, summarise and index; cache to chapters.json. Never raises.
+
+    `previous` is the record being replaced: ids of chapters that stay are taken from it.
+    """
     prepared = prepared or prepare_inputs(transcript, screen, cuts_record, duration, pictures)
     chunks, visuals = prepared.chunks, prepared.pictures
     if not chunks:
@@ -252,4 +257,6 @@ async def run_chapters(root: Path, transcript, screen, cuts_record: dict | None,
               "generated_chapters": sorted(evidence - set(incomplete)),
               "chosen_images": prepared.chosen_images,
               "summary": summary or _clip(" ".join(c.summary for c in chapters), 300)}
+    record = await asyncio.to_thread(semantic.attach, record, transcript, screen, (cuts_record or {}).get("cuts"),
+                                     previous=previous)
     return write_record(root, record) if cache else record

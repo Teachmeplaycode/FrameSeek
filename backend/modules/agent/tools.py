@@ -662,6 +662,8 @@ class AgentTools:
             return ToolResult("这个视频没有生成章节。", "无章节")
         lines = [f"{i + 1}. [{clock(c['start'])}–{clock(c['end'])}] {c['title']}（{c['summary']}）"
                  for i, c in enumerate(chs)]
+        # Sub-segments stay in the chapters endpoint; a long video's would swell every stored tool event.
+        chs = [{k: v for k, v in c.items() if k != "subsegments"} for c in chs]
         return ToolResult("\n".join(lines), f"{len(chs)} 章", len(chs), data={"chapters": chs})
 
     # ---- frames ---------------------------------------------------------------------------
