@@ -457,7 +457,7 @@ input:disabled {
 }
 
 input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']),
-textarea,
+textarea:not(.answer-editor__input),
 select {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
@@ -467,7 +467,7 @@ select {
 }
 
 input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']):focus,
-textarea:focus,
+textarea:not(.answer-editor__input):focus,
 select:focus {
   border-color: var(--blue);
   outline: none;
@@ -2098,7 +2098,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   font-size: 13px;
 }
 
-.essay-box textarea {
+.essay-box > textarea {
   min-height: 200px;
   padding: 16px 18px;
   font-size: 16px;
@@ -4321,7 +4321,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   font-size: 12.5px;
 }
 
-.mistake-card__note {
+.mistake-card__note:not(.answer-editor) {
   min-height: 58px;
   padding: 10px 12px;
   font-size: 14px;

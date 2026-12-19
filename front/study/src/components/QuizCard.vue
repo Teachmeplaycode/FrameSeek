@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Check, Circle, Columns2, PenLine, Pin, PinOff, Rows2 } from 'lucide-vue-next'
+import { Check, Circle, Columns2, Pin, PinOff, Rows2 } from 'lucide-vue-next'
 import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -15,6 +15,7 @@ import ReadingPassage from './ReadingPassage.vue'
 import MathText from './MathText.vue'
 import MathAnswerFields from './MathAnswerFields.vue'
 import AnswerAssist from './AnswerAssist.vue'
+import AnswerTextEditor from './AnswerTextEditor.vue'
 import EssayPaper from './EssayPaper.vue'
 import AnswerTabs from './AnswerTabs.vue'
 import AnswerGrid from './AnswerGrid.vue'
@@ -30,11 +31,13 @@ const props = defineProps<{
   assetUrl?: string
   figureUrls?: Record<string, string>
   locked?: boolean
+  shortcutHint?: string
 }>()
 
 const emit = defineEmits<{
   answer: [questionId: string, value: string | string[]]
   busy: [value: boolean]
+  submit: []
 }>()
 
 const scratchOpen = defineModel<boolean>('scratchOpen', { default: false })
@@ -135,8 +138,22 @@ function isSelected(value: string, index: number) {
   return multiple.value && Array.isArray(props.value) ? props.value.includes(value) : selectedText.value === value
 }
 
-function setText(event: Event) {
-  write((event.target as HTMLTextAreaElement).value)
+const usesUnifiedTextEditor = computed(() => !choice.value && !inlinePassage.value
+  && !['true_false', 'cloze', 'blank', 'vocabulary', 'passage_cloze'].includes(props.question.type))
+const canTransferScratch = computed(() => usesUnifiedTextEditor.value || Boolean(mathType.value || visualOnly.value || drawAnswer.value))
+
+function transferFromScratch(text: string) {
+  if (!text.trim() || !canTransferScratch.value) return
+  if (mathType.value || visualOnly.value || drawAnswer.value) {
+    const current = Array.isArray(editable.value) ? [...editable.value] : ['', String(editable.value ?? ''), '']
+    const existing = (current[1] ?? '').trimEnd()
+    current[1] = existing ? `${existing}\n${text}` : text
+    write(current)
+  } else {
+    const existing = selectedText.value.trimEnd()
+    write(existing ? `${existing}\n${text}` : text)
+  }
+  scratchOpen.value = false
 }
 
 function setBlank(index: number, event: Event) {
@@ -206,7 +223,8 @@ function blankIndex(part: string): number {
       </div>
       <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
       <AnswerTabs v-model="scratchOpen" class="answer-layout__response" :question-id="question.id"
-        :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)" @busy="emit('busy', $event)">
+        :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)"
+        :can-transfer-scratch="canTransferScratch" @busy="emit('busy', $event)" @transfer-scratch="transferFromScratch">
         <template v-if="inlinePassage" #context>
           <p class="cloze-context">{{ question.stem }}</p>
         </template>
@@ -218,8 +236,10 @@ function blankIndex(part: string): number {
           :allow-drawing="drawAnswer"
           :model-value="editable"
           :disabled="store.submitting"
+          :shortcut-hint="shortcutHint"
           @update:model-value="write"
           @busy="emit('busy', $event)"
+          @submit="emit('submit')"
         />
 
         <template v-else>
@@ -308,15 +328,26 @@ function blankIndex(part: string): number {
 
           <EssayPaper v-else-if="question.type === 'writing'" :model-value="selectedText"
             :language="question.answerLanguage" :stem="question.stem" :disabled="store.submitting"
-            @update:model-value="write" @keydown="onEssayKey" />
-          <label v-else class="essay-box">
-            <span><PenLine :size="16" /> {{ question.type === 'translation' ? '输入你的译文' : '输入你的答案' }}</span>
-            <textarea :value="selectedText" :disabled="store.submitting" :rows="question.type === 'translation' ? 5 : 8" @input="setText" @keydown="onEssayKey" />
-          </label>
+            :shortcut-hint="shortcutHint" @update:model-value="write" @keydown="onEssayKey" @submit="emit('submit')" />
+          <AnswerTextEditor
+            v-else
+            :model-value="selectedText"
+            :label="question.type === 'translation' ? '输入你的译文' : '输入你的答案'"
+            :placeholder="question.type === 'translation' ? '在此输入流畅准确的译文…' : '分点写出你的分析、关键步骤或结论…'"
+            :rows="question.type === 'translation' ? 5 : 7"
+            :disabled="store.submitting"
+            :limit="REVIEW_LIMIT"
+            :shortcut-hint="shortcutHint"
+            show-tools
+            :show-symbols="question.type !== 'translation'"
+            @update:model-value="write"
+            @keydown="onEssayKey"
+            @submit="emit('submit')"
+          />
 
           <AnswerAssist v-if="assistEligible" ref="assist" :question="question" :value="value" @insert="insertSuggestion" />
         </template>
-        <p v-if="oversized && question.type !== 'writing'" class="error-line" role="alert">
+        <p v-if="oversized && !usesUnifiedTextEditor && !(mathType || visualOnly || drawAnswer)" class="error-line" role="alert">
           作答超过 {{ REVIEW_LIMIT }} 字符送评上限。请精简后再交卷，当前内容已保留。
         </p>
         <slot />
@@ -383,7 +414,7 @@ function blankIndex(part: string): number {
   .answer-layout--side h2 { font-size: 1.06rem; font-weight: 500; line-height: 1.9; text-wrap: wrap; }
   .answer-layout--side .answer-layout__response { display: grid; }
   .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
-  .answer-layout--side .essay-box textarea { min-height: clamp(200px, 48dvh, 660px); }
+  .answer-layout--side :deep(.answer-editor__input) { min-height: clamp(200px, 44dvh, 580px); }
   .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
   .condition-controls .condition-switch { display: inline-flex; }
 }

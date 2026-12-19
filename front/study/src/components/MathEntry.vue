@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, useId, watch } from 'vue'
 import { MathfieldElement } from 'mathlive'
 import 'mathlive/fonts.css'
 import { Slice, type Node as DocNode } from 'prosemirror-model'
@@ -11,8 +11,9 @@ import { closeHistory, history, redo, undo } from 'prosemirror-history'
 import { keymap } from 'prosemirror-keymap'
 import { answerSchema, readAnswer, typesetEnteredMath, writeAnswer } from '../services/questions/mathDocument'
 
-const props = defineProps<{ modelValue: string; label: string; maxlength: number; disabled?: boolean }>()
-const emit = defineEmits<{ 'update:modelValue': [value: string] }>()
+const props = defineProps<{ modelValue: string; label: string; maxlength: number; disabled?: boolean; shortcutHint?: string }>()
+const emit = defineEmits<{ 'update:modelValue': [value: string]; submit: [] }>()
+const charCount = computed(() => Array.from(props.modelValue ?? '').length)
 const templates = [
   { name: '分数', symbol: 'fraction', input: '\\frac{#0}{#?}' },
   { name: '根号', symbol: '√', input: '\\sqrt{#0}' },
@@ -284,7 +285,16 @@ onMounted(() => {
           const tr = typesetEnteredMath(state)
           return tr.docChanged ? tr : null
         },
-      }), keymap({ 'Mod-z': undo, 'Shift-Mod-z': redo, 'Mod-y': redo }), keymap(baseKeymap)],
+      }), keymap({
+        'Mod-z': undo,
+        'Shift-Mod-z': redo,
+        'Mod-y': redo,
+        'Mod-Enter': () => {
+          if (props.disabled) return false
+          emit('submit')
+          return true
+        },
+      }), keymap(baseKeymap)],
     }),
     editable: () => !props.disabled,
     attributes,
@@ -376,44 +386,51 @@ onBeforeUnmount(() => { editor?.destroy(); editor = undefined })
     </div>
     <div ref="surface" class="math-entry__surface" />
     <button v-if="editingMath" type="button" class="math-entry__return" @mousedown.prevent @click="returnToText">返回正文 <span aria-hidden="true">↗</span></button>
+    <div class="math-entry__footer">
+      <span>{{ charCount }} 字符 · 输入 $...$ 自动排版公式</span>
+      <span v-if="shortcutHint && !disabled" class="math-entry__hint">{{ shortcutHint }}</span>
+    </div>
     <small v-if="issue" role="alert" class="error-line">{{ issue }}</small>
   </section>
 </template>
 
 <style scoped>
-.math-entry { min-width: 0; border: 1px solid var(--line-strong); background: var(--panel-solid); border-radius: var(--radius-sm); color: var(--ink); position: relative; }
-.math-entry:focus-within { border-color: var(--ink); }
-.math-entry__header { padding: 5px 10px 5px 14px; border-bottom: 1px solid var(--line); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
-.math-entry__header > span { color: var(--muted); font-size: 13px; font-weight: 600; }
+.math-entry { min-width: 0; border: 1px solid var(--line-strong); background: var(--panel-solid); border-radius: var(--radius, 10px); color: var(--ink); position: relative; overflow: hidden; transition: border-color 140ms ease, box-shadow 140ms ease; }
+.math-entry:focus-within { border-color: var(--study-control-edge, var(--blue, var(--ink))); box-shadow: 0 0 0 3px color-mix(in srgb, var(--study-control-edge, var(--blue, currentColor)) 14%, transparent); }
+.math-entry__header { padding: 6px 10px 6px 14px; border-bottom: 1px solid var(--line); background: var(--soft, rgba(24, 24, 27, 0.025)); display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: 2px 8px; }
+.math-entry__header > span { color: var(--muted); font-size: 12.5px; font-weight: 600; }
 .math-entry__tools { display: flex; align-items: center; flex-wrap: wrap; gap: 2px; }
-.math-entry button { color: var(--ink); border: 0; border-radius: 4px; background: transparent; cursor: pointer; transition: color 135ms, background-color 135ms; }
-.math-entry__tools button { min-width: 32px; min-height: 31px; padding: 2px 5px; font: 18px/1 Georgia, serif; }
+.math-entry button { color: var(--ink); border: 0; border-radius: 6px; background: transparent; cursor: pointer; transition: color 135ms, background-color 135ms; }
+.math-entry__tools button { min-width: 30px; min-height: 28px; padding: 2px 5px; font: 17px/1 Georgia, serif; }
 .math-entry__tools .math-entry__more { padding: 4px 8px; font: 500 12px/1.2 inherit; color: var(--muted); border: 1px solid var(--line); margin-left: 4px; }
-.math-entry__tools .math-entry__more[aria-expanded='true'] { color: var(--paper); background: var(--ink); border-color: var(--ink); }
+.math-entry__tools .math-entry__more[aria-expanded='true'] { color: var(--study-accent-ink, var(--paper)); background: var(--study-accent, var(--ink)); border-color: var(--study-accent, var(--ink)); }
 .math-entry__palette { padding: 8px 12px 10px; border-bottom: 1px solid var(--line); background: var(--soft, rgba(24, 24, 27, 0.025)); display: grid; gap: 8px; }
 .math-entry__tabs { display: flex; flex-wrap: wrap; gap: 4px; }
 .math-entry__tabs button { padding: 3px 9px; font: 500 12px/1.4 inherit; color: var(--muted); border-radius: 999px; }
-.math-entry__tabs button.active { color: var(--paper); background: var(--ink); }
+.math-entry__tabs button.active { color: var(--study-accent-ink, var(--paper)); background: var(--study-accent, var(--ink)); }
 .math-entry__grid { display: flex; flex-wrap: wrap; gap: 4px; }
 .math-entry__grid button { min-width: 38px; min-height: 30px; padding: 4px 8px; font: 14px/1.2 Georgia, serif; border: 1px solid var(--line); background: var(--panel-solid); }
 .math-entry__fraction { display: inline-grid; min-width: 13px; vertical-align: middle; text-align: center; font: italic 12px/1 Georgia, serif; }
 .math-entry__fraction i:first-child { border-bottom: 1px solid currentColor; }
-.math-entry button:hover:not(:disabled), .math-entry button:focus-visible { color: var(--paper); background: var(--ink); }
+.math-entry button:hover:not(:disabled), .math-entry button:focus-visible { color: var(--study-accent-ink, var(--paper)); background: var(--study-accent, var(--ink)); }
 .math-entry button:disabled { opacity: .4; cursor: default; }
-.math-entry__surface :deep(.ProseMirror) { outline: none; padding: 12px 14px; min-height: 100px; color: var(--ink); font: inherit; font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; }
-.math-entry__surface :deep(.ProseMirror p) { margin: 0; min-height: 1.8em; }
-.math-entry__surface :deep(.ProseMirror:has(>p:only-child >br:only-child)::before) { content: attr(data-placeholder); position: absolute; color: var(--muted); pointer-events: none; }
+.math-entry__surface :deep(.ProseMirror) { outline: none; padding: 14px 16px; min-height: 156px; color: var(--ink); font: inherit; font-size: clamp(15px, 1.55vw, 16px); line-height: 1.82; overflow-wrap: anywhere; }
+.math-entry__surface :deep(.ProseMirror p) { margin: 0; min-height: 1.82em; }
+.math-entry__surface :deep(.ProseMirror:has(>p:only-child >br:only-child)::before) { content: attr(data-placeholder); position: absolute; color: var(--faint, var(--muted)); pointer-events: none; }
 .math-entry__surface :deep(.answer-formula) { display: inline-block; max-width: 100%; vertical-align: middle; }
 .math-entry__surface :deep(math-field) { display: inline-block; max-width: 100%; margin: 0 1px; padding: 0; border: 0; border-radius: 4px; outline: none; background: transparent; color: inherit; font-size: 1.1em; vertical-align: middle; --primary: var(--ink); --caret-color: var(--ink); --selection-background-color: var(--line); --placeholder-color: var(--muted); }
 .math-entry__surface :deep(math-field:focus-within) { background: var(--soft); }
 .math-entry__surface :deep(math-field::part(container)) { padding: 2px; }
 .math-entry__surface :deep(math-field::part(menu-toggle)), .math-entry__surface :deep(math-field::part(virtual-keyboard-toggle)) { display: none; }
-.math-entry__return { display: block; margin: 0 9px 6px auto; padding: 4px 7px; font: inherit; font-size: 12px; }
-.math-entry > small { display: block; padding: 0 14px 8px; }
+.math-entry__return { display: block; margin: 0 10px 6px auto; padding: 4px 8px; font: inherit; font-size: 12px; }
+.math-entry__footer { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 4px 12px; padding: 6px 14px; border-top: 1px solid var(--line); background: var(--soft, rgba(24, 24, 27, 0.02)); color: var(--muted); font-size: 12px; line-height: 1.4; font-variant-numeric: tabular-nums; }
+.math-entry__hint { color: var(--faint, var(--muted)); }
+.math-entry > small { display: block; padding: 8px 14px; border-top: 1px solid color-mix(in srgb, var(--alert, #e5482a) 28%, transparent); background: color-mix(in srgb, var(--alert, #e5482a) 10%, transparent); }
+@media (max-width: 640px) { .math-entry__hint { display: none; } }
 @media (pointer: coarse) {
   .math-entry__tools button { min-width: 35px; min-height: 44px; }
   .math-entry__return { min-height: 40px; }
   .math-entry__surface :deep(math-field:focus-within::part(virtual-keyboard-toggle)) { display: inline-flex; }
 }
-@media (prefers-reduced-motion: reduce) { .math-entry button { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .math-entry, .math-entry button { transition: none; } }
 </style>

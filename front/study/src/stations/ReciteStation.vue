@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Check, Eye, HelpCircle, Lightbulb, ListFilter, Loader2, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import StudyFilter from '../components/StudyFilter.vue'
 import MathText from '../components/MathText.vue'
+import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import { useReviewStore } from '../stores/review'
 import { requestAssist } from '../services/assist/answerAssist'
 import { previewIntervals } from '../services/knowledge/recall'
@@ -600,13 +601,17 @@ onBeforeUnmount(() => {
 
       <!-- MODE 3: FULL WRITE / DICTATION -->
       <template v-else>
-        <textarea
+        <AnswerTextEditor
           v-model="written"
-          class="recite-textarea"
-          rows="5"
+          label="默写内容"
+          aria-label="默写内容"
+          :rows="5"
           :readonly="revealed"
           placeholder="凭记忆默写核心定义、关键条件或表达句式…"
-          aria-label="默写内容"
+          :shortcut-hint="!revealed ? `${modKey}+Enter 核对原文` : ''"
+          show-tools
+          show-symbols
+          @submit="reveal()"
         />
         <div v-if="revealed" class="recite-compare">
           <span class="recite-compare__label">标准原文核对</span>
@@ -1154,24 +1159,6 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- Write Mode & Coach ---------- */
-.recite-textarea {
-  width: 100%;
-  min-height: 140px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-  color: var(--ink);
-  font-size: 14.5px;
-  line-height: 1.7;
-  resize: vertical;
-}
-
-.recite-textarea:focus {
-  outline: 1.5px solid var(--ink);
-  background: var(--panel-solid);
-}
-
 .recite-compare {
   padding-top: 14px;
   border-top: 1px solid var(--line);

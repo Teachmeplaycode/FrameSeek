@@ -1,13 +1,21 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { ChartGantt, PencilRuler, StickyNote, Table2 } from 'lucide-vue-next'
+import { ArrowUpRight, ChartGantt, PencilRuler, StickyNote, Table2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import type { AnswerWorkspace } from '../types'
+import AnswerTextEditor from './AnswerTextEditor.vue'
 import DrawingPad from './DrawingPad.vue'
 import AnswerGrid from './AnswerGrid.vue'
 
-const props = defineProps<{ questionId: string; defaultTool?: AnswerWorkspace['scratchTool'] }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const props = defineProps<{
+  questionId: string
+  defaultTool?: AnswerWorkspace['scratchTool']
+  canTransfer?: boolean
+}>()
+const emit = defineEmits<{
+  busy: [value: boolean]
+  transfer: [text: string]
+}>()
 const store = useReviewStore()
 const workspace = computed(() => store.answerWorkspaces[props.questionId] ?? {})
 const tools = {
@@ -18,9 +26,15 @@ const tools = {
 }
 const selected = computed(() => workspace.value.scratchTool ?? props.defaultTool ?? 'notes')
 const drawing = ref(false)
+const notesText = computed(() => workspace.value.notes ?? '')
 
 function save(patch: Partial<AnswerWorkspace>) { store.updateWorkspace(props.questionId, patch) }
 function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
+function transferNotes() {
+  const text = notesText.value.trim()
+  if (!text || !props.canTransfer || store.submitting) return
+  emit('transfer', text)
+}
 </script>
 
 <template>
@@ -38,8 +52,34 @@ function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
       :disabled="store.submitting" @update:model-value="save({ timeline: $event })" />
     <DrawingPad v-else-if="selected === 'drawing'" :model-value="workspace.sketch || ''" :disabled="store.submitting"
       @update:model-value="save({ sketch: $event })" @busy="setBusy" />
-    <textarea v-else rows="10" placeholder="随手记录思路…" aria-label="草稿便笺" :value="workspace.notes" :disabled="store.submitting"
-      @input="save({ notes: ($event.target as HTMLTextAreaElement).value })" />
+    <AnswerTextEditor
+      v-else
+      class="scratchpad__editor"
+      :model-value="notesText"
+      label="草稿便笺"
+      aria-label="草稿便笺"
+      placeholder="随手记录思路、中间公式或要点…"
+      :rows="9"
+      :disabled="store.submitting"
+      show-tools
+      show-symbols
+      @update:model-value="save({ notes: $event })"
+    >
+      <template #toolbar-extra>
+        <button
+          v-if="canTransfer && notesText.trim() && !store.submitting"
+          type="button"
+          class="scratchpad__transfer"
+          aria-label="填入正式答案"
+          title="将草稿内容追加到正式答案并切回作答区"
+          @mousedown.prevent
+          @click="transferNotes"
+        >
+          <ArrowUpRight :size="14" aria-hidden="true" />
+          <span>填入正式答案</span>
+        </button>
+      </template>
+    </AnswerTextEditor>
   </div>
 </template>
 
@@ -60,16 +100,27 @@ function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
 }
 .scratchpad__tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: .5rem; }
 .scratchpad > .answer-grid { margin-top: 0; }
-textarea {
-  display: block;
-  width: 100%;
-  flex: 1 1 auto;
-  height: clamp(12rem, 40dvh, 32rem);
-  min-height: 8rem;
-  padding: 1rem;
+.scratchpad__editor { flex: 1 1 auto; }
+.scratchpad__editor :deep(.answer-editor__input) { min-height: clamp(11rem, 34dvh, 26rem); }
+.scratchpad__transfer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
   border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  line-height: 1.75;
-  resize: vertical;
+  border-radius: 6px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.scratchpad__transfer:hover,
+.scratchpad__transfer:focus-visible {
+  background: var(--study-accent, var(--ink));
+  border-color: var(--study-accent, var(--ink));
+  color: var(--study-accent-ink, var(--paper));
+  outline: none;
 }
 </style>

@@ -4,6 +4,7 @@ import { ImageMinus, ImagePlus, ImageUp, Loader2 } from 'lucide-vue-next'
 import type { MathQuestionType, MathResponse } from '../types'
 import { readMathPhoto } from '../services/questions/mathPhoto'
 import { isMathImage, mathResponse } from '../services/questions/mathResponse'
+import AnswerTextEditor from './AnswerTextEditor.vue'
 import DrawingPad from './DrawingPad.vue'
 
 const MathEntry = defineAsyncComponent(() => import('./MathEntry.vue'))
@@ -13,11 +14,13 @@ const props = defineProps<{
   allowDrawing?: boolean
   modelValue?: string | string[]
   disabled?: boolean
+  shortcutHint?: string
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: MathResponse]
   busy: [value: boolean]
+  submit: []
 }>()
 
 const input = ref<HTMLInputElement | null>(null)
@@ -81,12 +84,21 @@ onBeforeUnmount(() => {
 <template>
   <div class="math-answer-fields">
     <MathEntry v-if="type === 'calculation' || type === 'proof'" :label="notesLabel"
-      :model-value="response[1]" :disabled="disabled" :maxlength="12000" @update:model-value="update(1, $event)" />
-    <label v-else-if="!isDrawing" class="field">
-      <span>{{ notesLabel }}</span>
-      <textarea :value="response[1]" rows="5" maxlength="12000" :disabled="disabled" spellcheck="false"
-        @input="update(1, ($event.target as HTMLTextAreaElement).value)" />
-    </label>
+      :model-value="response[1]" :disabled="disabled" :maxlength="12000" :shortcut-hint="shortcutHint"
+      @update:model-value="update(1, $event)" @submit="emit('submit')" />
+    <AnswerTextEditor v-else-if="!isDrawing"
+      :model-value="response[1]"
+      :label="notesLabel"
+      :disabled="disabled"
+      :rows="6"
+      :limit="12000"
+      :shortcut-hint="shortcutHint"
+      placeholder="写出关键步骤、思路或结论…"
+      show-tools
+      show-symbols
+      @update:model-value="update(1, $event)"
+      @submit="emit('submit')"
+    />
 
     <DrawingPad
       v-if="showBoard && !photo"
@@ -114,10 +126,19 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
 
-    <label v-if="isDrawing" class="field">
-      <span>作图说明（可选）</span>
-      <textarea :value="response[1]" rows="3" :disabled="disabled" maxlength="12000" spellcheck="false" @input="update(1, ($event.target as HTMLTextAreaElement).value)" />
-    </label>
+    <AnswerTextEditor v-if="isDrawing"
+      :model-value="response[1]"
+      label="作图说明（可选）"
+      :disabled="disabled"
+      :rows="3"
+      :limit="12000"
+      :shortcut-hint="shortcutHint"
+      placeholder="补充说明图形要点、标注或比例关系…"
+      compact
+      show-symbols
+      @update:model-value="update(1, $event)"
+      @submit="emit('submit')"
+    />
   </div>
 </template>
 

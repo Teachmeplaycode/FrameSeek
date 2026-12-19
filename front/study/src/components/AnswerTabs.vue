@@ -6,8 +6,16 @@ import { hasScratchContent } from '../services/quiz/scratchContent'
 import type { AnswerWorkspace } from '../types'
 import AnswerScratchpad from './AnswerScratchpad.vue'
 
-const props = defineProps<{ questionId: string; defaultTool?: AnswerWorkspace['scratchTool']; disabled: boolean }>()
-const emit = defineEmits<{ busy: [value: boolean] }>()
+const props = defineProps<{
+  questionId: string
+  defaultTool?: AnswerWorkspace['scratchTool']
+  disabled: boolean
+  canTransferScratch?: boolean
+}>()
+const emit = defineEmits<{
+  busy: [value: boolean]
+  transferScratch: [text: string]
+}>()
 const scratch = defineModel<boolean>({ required: true })
 const id = useId()
 const store = useReviewStore()
@@ -66,7 +74,7 @@ function navigate(event: KeyboardEvent) {
     <div v-show="scratch" :id="id + '-pad'" role="tabpanel" :aria-labelledby="id + '-scratch'">
       <slot name="context" />
       <AnswerScratchpad v-if="visited || scratch" :question-id="questionId" :default-tool="defaultTool"
-        @busy="emit('busy', $event)" />
+        :can-transfer="canTransferScratch" @busy="emit('busy', $event)" @transfer="emit('transferScratch', $event)" />
     </div>
   </div>
 </template>

@@ -29,6 +29,9 @@ import { canRequestLanguageReview, needsLanguageReview } from '../services/judge
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
+import { modKeyLabel } from '../services/platform'
+
+const modKey = modKeyLabel()
 
 const store = useReviewStore()
 const currentQuestion = computed(() => store.quizQuestions[store.activeQuestionIndex])
@@ -172,6 +175,31 @@ function goNext() {
 }
 
 const isLastQuestion = computed(() => total.value > 0 && store.activeQuestionIndex >= total.value - 1)
+const progressPercent = computed(() => total.value ? Math.min(100, (store.answeredCount / total.value) * 100) : 0)
+const editorShortcutHint = computed(() => {
+  if (instantMode.value) {
+    if (currentInstantResult.value) return isLastQuestion.value ? `${modKey}+Enter 交卷` : `${modKey}+Enter 下一题`
+    return `${modKey}+Enter 判这一题`
+  }
+  return isLastQuestion.value ? `${modKey}+Enter 交卷` : `${modKey}+Enter 下一题`
+})
+
+function onEditorSubmit() {
+  if (locked.value || !currentQuestion.value) return
+  if (instantMode.value) {
+    if (currentInstantResult.value) {
+      if (isLastQuestion.value) submit()
+      else goNext()
+      return
+    }
+    if (currentAnswered.value && !currentChecking.value && !answerTooLong(currentQuestion.value, store.answers[currentQuestion.value.id])) {
+      void store.checkQuestionNow(currentQuestion.value.id)
+    }
+    return
+  }
+  if (isLastQuestion.value) submit()
+  else goNext()
+}
 
 function isDone(index: number): boolean {
   const question = store.quizQuestions[index]
@@ -240,6 +268,38 @@ function onKey(event: KeyboardEvent) {
   }
   if (event.key === 'ArrowRight') store.nextQuestion()
   if (event.key === 'ArrowLeft') store.previousQuestion()
+  if (event.key === 'Enter' && instantMode.value && currentInstantResult.value) {
+    event.preventDefault()
+    if (isLastQuestion.value) submit()
+    else goNext()
+    return
+  }
+  const q = currentQuestion.value
+  if (!q || scratchOpen.value || isVisualOnlyQuestion(q) || orderedChoice(q)) return
+  const key = event.key.toLowerCase()
+  if (q.type === 'true_false') {
+    if (key === '1' || key === 't' || key === 'y') {
+      event.preventDefault()
+      onAnswer(q.id, '√')
+    } else if (key === '2' || key === 'f' || key === 'n') {
+      event.preventDefault()
+      onAnswer(q.id, '×')
+    }
+    return
+  }
+  if (isChoiceQuestion(q) && q.options.length) {
+    const idx = /^[1-8]$/.test(key) ? Number(key) - 1 : /^[a-h]$/.test(key) ? key.charCodeAt(0) - 97 : -1
+    const opt = idx >= 0 ? q.options[idx] : undefined
+    if (!opt) return
+    event.preventDefault()
+    const isMulti = /^[A-H]{2,}$/.test(q.answer)
+    if (isMulti) {
+      const current = Array.isArray(store.answers[q.id]) ? [...(store.answers[q.id] as string[])] : []
+      onAnswer(q.id, current.includes(opt.label) ? current.filter((item) => item !== opt.label) : [...current, opt.label])
+    } else {
+      onAnswer(q.id, opt.label)
+    }
+  }
 }
 
 onMounted(() => window.addEventListener('keydown', onKey))
@@ -300,6 +360,9 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
+      <div v-if="total > 0" class="quiz-progress" aria-hidden="true">
+        <div class="quiz-progress__fill" :style="{ width: `${progressPercent}%` }" />
+      </div>
       <div v-if="store.answerReviewProgress" class="banner" role="status">
         AI 判题 {{ store.answerReviewProgress.completed }}/{{ store.answerReviewProgress.total }}
       </div>
@@ -346,8 +409,10 @@ onBeforeUnmount(() => {
             :value="store.answers[currentQuestion.id]"
             :asset-url="currentQuestion.visual ? store.assetUrls[currentQuestion.visual.assetId] : undefined"
             :figure-urls="store.assetUrls"
+            :shortcut-hint="editorShortcutHint"
             @answer="onAnswer"
             @busy="editingAnswerImage = $event"
+            @submit="onEditorSubmit"
           >
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button
@@ -511,6 +576,17 @@ onBeforeUnmount(() => {
   padding: 8px var(--gutter);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
+}
+.quiz-progress {
+  height: 2px;
+  width: 100%;
+  background: color-mix(in srgb, var(--line) 70%, transparent);
+  overflow: hidden;
+}
+.quiz-progress__fill {
+  height: 100%;
+  background: var(--study-accent, var(--blue));
+  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
 }
 .quiz-bar__actions { margin-left: auto; }
 .quiz-bar__actions .quiz-mode-switch { margin-right: 8px; }
