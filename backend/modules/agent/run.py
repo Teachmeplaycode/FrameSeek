@@ -12,7 +12,6 @@ from functools import lru_cache
 from pathlib import Path
 import os
 import re
-import time
 from collections.abc import AsyncGenerator, AsyncIterator
 from contextlib import aclosing
 
@@ -28,6 +27,7 @@ from . import commands, experience, intent, locate, long_overview, progressive, 
 from ..frames import images as picture_sets
 from modules.config.settings import DEFAULT_AGENT_MODE, settings, settings_int
 from ..llm.vision import VisionRouter
+from .answer_usage import AnswerUsage, token_text
 from .model_steps import stream_with_model_steps
 from .state import requires_full_video_pass
 from .tools import TRACE_NAMES, AgentTools, ToolResult, definitions, fine_clock, parse_time, sort_timed_images
@@ -648,7 +648,7 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
     if isinstance(client, VisionRouter) and getattr(job, "root", None) is not None:
         client.cache_dir = Path(job.root)
 
-    started = time.perf_counter()
+    meter = AnswerUsage()
     base_mode = active_mode()
     mode = "swarm" if swarm is True else (DEFAULT_AGENT_MODE if swarm is False and base_mode == "swarm" else base_mode)
     is_auto_overview = question.strip() == IMPORT_OVERVIEW_PROMPT
@@ -686,19 +686,20 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
             yield {"type": "progress.update", "step": "识别当前问题"}
             route = await intent.classify(question, decider, context=intent.context_for(
                 job.video.title, description=job.video.description, history=history or []))
+            meter.record(getattr(route, "usage", None))
         if route is None or route.kind in ("content", "tutorial"):
             if mode == "swarm":
                 from .swarm_run import run_swarm_agent
                 active_events = run_swarm_agent(
                     job, client, question, frames=frames, history=history,
                     decider=decider, web=web, papers=papers, framed=framed, images=images, command=command,
-                    routing_usage=route.usage if route else None,
+                    meter=meter,
                 )
             else:
                 active_events = run_active_agent(
                     job, client, question, mode=mode, frames=frames, history=history,
                     decider=decider, web=web, papers=papers, framed=framed, images=images, command=command,
-                    routing_usage=route.usage if route else None,
+                    meter=meter,
                 )
             async with aclosing(active_events):
                 async for event in active_events:
@@ -769,7 +770,9 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
             async for event in events:
                 yield event
         if reading.remaining:
-            yield {"type": "run.error", "code": "material_stalled", "retryable": True, "model": client.config.model,
+            for observed in reading.usage:
+                meter.record(observed)
+            yield {"type": "run.error", "code": "material_stalled", "retryable": True, **meter.fields(client.config.model),
                    "message": "、".join(reading.remaining) + "长时间未更新，已保留阶段发现。素材处理完成后可以重新生成。"}
             return
     else:
@@ -945,43 +948,8 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
         messages[-1]["content"].append({"type": "text", "text": final_note})
         messages[1]["content"].extend(await asyncio.to_thread(checked_material))
     output_limit = min(max_output(), response_plan.SUMMARY_OUTPUT_TOKENS) if summary else max_output()
-    prompt_tokens = completion_tokens = cached_tokens = 0
-    usage_complete = {"prompt": True, "completion": True}
-    fallback_from = fallback_to = ""
-
-    def add_usage(prompt, completion, cached=None, *, used_fallback_from: str = "", used_fallback_to: str = ""):
-        nonlocal prompt_tokens, completion_tokens, cached_tokens, fallback_from, fallback_to
-        cached_tokens += cached or 0
-        if prompt is None:
-            usage_complete["prompt"] = False
-        else:
-            prompt_tokens += prompt
-        if completion is None:
-            usage_complete["completion"] = False
-        else:
-            completion_tokens += completion
-        if used_fallback_to:
-            fallback_from = used_fallback_from or fallback_from or model
-            fallback_to = used_fallback_to
-
-    def record_usage(u: Usage):
-        add_usage(
-            u.prompt_tokens,
-            u.completion_tokens,
-            u.cached_tokens,
-            used_fallback_from=u.fallback_from,
-            used_fallback_to=u.fallback_to,
-        )
-
-    def total_usage():
-        # Null means the authoritative total is unknown; retain partial known counts separately.
-        return {"prompt": prompt_tokens if usage_complete["prompt"] else None,
-                "completion": completion_tokens if usage_complete["completion"] else None,
-                "cached": cached_tokens, "known_prompt": prompt_tokens, "known_completion": completion_tokens,
-                "complete": all(usage_complete.values())}
-
     for observed_usage in reading.usage:
-        record_usage(observed_usage)
+        meter.record(observed_usage)
 
     tool_calls = reading.tool_calls
     usage = Usage()
@@ -1000,10 +968,7 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
                  await intent.classify(question, decider, context=intent.context_for(
                      job.video.title, description=job.video.description, history=history or [],
                      selected_times=[s.time for s in chosen] if frames else [], ranges=ranges or [])))
-    route_usage = getattr(route, "usage", None)
-    if route_usage is not None:
-        # Once per route attempt, regardless of whether it classified or fell back to keywords.
-        add_usage(route_usage.get("prompt_tokens"), route_usage.get("completion_tokens"))
+        meter.record(getattr(route, "usage", None))
     offered = {d["function"]["name"] for d in allowed_tools(job, web, papers, audience)}
     # 「给我最终节点图，我抄作业」 asks for that skill whatever the question's kind
     wanted = "copy_result" if recipe.enabled() and recipe.WANTS.search(question) and not picture_sets.is_images(job.video) else route.skill
@@ -1116,16 +1081,16 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
                 # The server closed the stream without a word (a busy DeepSeek does this after ~10 minutes).
                 raise LLMError("empty", "模型没有返回任何内容，请稍后重试", True)
         except LLMError as err:
-            record_usage(usage)
+            meter.record(usage)
             yield tool(call_id, "output", stderr=err.message, exit_code=1)
             yield tool(call_id, "completed", result_count=0)
             yield {"type": "run.error", "code": err.code, "message": err.message, "retryable": err.retryable,
-                   "model": fallback_to or model, "usage": total_usage()}
+                   **meter.fields(model)}
             return
-        record_usage(usage)
+        meter.record(usage)
         asked = usage.tool_calls
         yield tool(call_id, "output", stdout=(
-            f"输入 {usage.prompt_tokens} · 输出 {usage.completion_tokens} tokens\n"
+            f"{token_text(usage)}\n"
             + (f"请求工具：{'、'.join(c.name for c in asked)}" if asked else f"finish_reason={usage.finish_reason}")),
             exit_code=2 if usage.finish_reason == "length" else 0)
         yield tool(call_id, "completed", result_count=len(chosen) + len(zoomed))  # images it looked at
@@ -1220,28 +1185,12 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
                 text.append(delta)
                 yield {"type": "assistant.message.delta", "delta": delta}
         except LLMError:
-            record_usage(usage)
+            meter.record(usage)
             break  # what was written stands; the note below says it was cut off
-        record_usage(usage)
+        meter.record(usage)
 
-    totals = total_usage()
-    shown_prompt = totals["prompt"] if totals["prompt"] is not None else f"未知（已知 {prompt_tokens}）"
-    shown_completion = totals["completion"] if totals["completion"] is not None else f"未知（已知 {completion_tokens}）"
-    tokens = f"输入 {shown_prompt} · 输出 {shown_completion} tokens"
     if usage.finish_reason == "length":
         yield {"type": "assistant.message.delta", "delta": "\n\n（回答达到长度上限，已截断）"}
     extra = f" · 调用工具 {tool_calls} 次" if tool_calls else ""
-    effective_model = fallback_to or model
-    model_label = f"{fallback_from} → {fallback_to}（本地回退云端）" if fallback_to else model
-    completed = {
-        "type": "run.completed",
-        "steps": steps,
-        "elapsed_ms": round((time.perf_counter() - started) * 1000),
-        "model": effective_model,
-        "usage": totals,
-        "tool_calls": tool_calls,
-        "summary": f"分析 {len(chosen)} 帧 · {len(lines)} 行语音{extra} · {model_label} · {tokens}",
-    }
-    if fallback_to:
-        completed["fallback"] = {"from": fallback_from, "to": fallback_to}
-    yield completed
+    yield meter.completed(model, f"分析 {len(chosen)} 帧 · {len(lines)} 行语音{extra}",
+                          steps=steps, tool_calls=tool_calls)

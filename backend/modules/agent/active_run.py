@@ -19,7 +19,6 @@ import asyncio
 import json
 import math
 import re
-import time
 from collections.abc import AsyncGenerator
 from contextlib import aclosing
 from dataclasses import dataclass
@@ -35,6 +34,7 @@ from modules.config.settings import settings, video_agent_mode
 
 from . import progressive
 from .active_tools import ACTIVE_TRACE_NAMES, ActiveVideoTools, default_step_duration
+from .answer_usage import AnswerUsage, token_text
 from .model_steps import stream_with_model_steps
 from .state import (
     DEFAULT_EARLY_STOP_MIN_DURATION,
@@ -566,6 +566,7 @@ async def _detect_conflict(
     state: VideoAgentState,
     *,
     history: list[dict] | None = None,
+    meter: AnswerUsage | None = None,
 ) -> dict:
     """Compare Stage 1 impression draft vs Stage 2A holistic review and locate conflict window if they diverge."""
     choice1 = extract_choice(state.stage1_draft_answer)
@@ -613,9 +614,14 @@ async def _detect_conflict(
         {"role": "user", "content": prompt},
     ]
     usage = Usage()
-    with exact():
-        async with aclosing(client.stream(messages, usage, max_tokens=512)) as stream:
-            raw = "".join([delta async for delta in stream])
+    try:
+        with exact():
+            async with aclosing(client.stream(messages, usage, max_tokens=512)) as stream:
+                raw = "".join([delta async for delta in stream])
+    finally:
+        # Local agreements skip this request. A failed stream can still report partial usage.
+        if meter is not None:
+            meter.record(usage)
     parsed: dict = {}
     m = JSON_BLOCK_RE.search(raw)
     if m:
@@ -688,6 +694,7 @@ async def run_active_agent(
     images: list | None = None,
     command: str | None = None,
     routing_usage: dict | None = None,
+    meter: AnswerUsage | None = None,
 ) -> AsyncGenerator[dict, None]:
     """Execute Online Sequential ReAct Perception (+ Offline Holistic Full-Video Review when `mode == 'two_stage'`)."""
     from .run import (
@@ -711,7 +718,8 @@ async def run_active_agent(
 
     if isinstance(client, VisionRouter) and getattr(job, "root", None) is not None:
         client.cache_dir = Path(job.root)
-    started = time.perf_counter()
+    meter = meter or AnswerUsage()
+    meter.record(routing_usage)
     steps = 0
     tool_calls = 0
     model = client.config.model
@@ -746,25 +754,6 @@ async def run_active_agent(
                         event["frames"] = frames
                     yield event
 
-    prompt_tokens = completion_tokens = cached_tokens = 0
-    usage_complete = {"prompt": True, "completion": True}
-    fallback_from: str | None = None
-    fallback_to: str | None = None
-
-    def record_fallback(usage_obj: Usage | dict | None) -> None:
-        nonlocal fallback_from, fallback_to
-        if usage_obj is None:
-            return
-        if isinstance(usage_obj, dict):
-            fb_from = usage_obj.get("fallback_from")
-            fb_to = usage_obj.get("fallback_to")
-        else:
-            fb_from = getattr(usage_obj, "fallback_from", None)
-            fb_to = getattr(usage_obj, "fallback_to", None)
-        if fb_to:
-            fallback_from = fb_from or fallback_from or model
-            fallback_to = fb_to
-
     async def collect_model(messages, usage, call_id, chunks, *, tools=None, tool_choice=None):
         extra = {"tool_choice": tool_choice} if tool_choice is not None else {}
         try:
@@ -777,50 +766,12 @@ async def run_active_agent(
                     else:
                         yield item
         finally:
-            record_fallback(usage)
+            # Settle even a prefetched review cancelled by the first pass failing.
+            meter.record(usage)
 
-    def add_usage(prompt, completion, cached=None):
-        nonlocal prompt_tokens, completion_tokens, cached_tokens
-        cached_tokens += cached or 0
-        if prompt is None:
-            usage_complete["prompt"] = False
-        else:
-            prompt_tokens += prompt
-        if completion is None:
-            usage_complete["completion"] = False
-        else:
-            completion_tokens += completion
-
-    if routing_usage is not None:
-        add_usage(routing_usage.get("prompt_tokens"), routing_usage.get("completion_tokens"))
-        record_fallback(routing_usage)
-
-    def completed_event(summary_prefix: str, *, totals: dict | None = None) -> dict:
-        effective_model = fallback_to or model
-        model_label = f"{fallback_from or model} → {fallback_to}（本地回退云端）" if fallback_to else model
-        event = {
-            "type": "run.completed",
-            "steps": steps,
-            "elapsed_ms": round((time.perf_counter() - started) * 1000),
-            "model": effective_model,
-            "usage": totals if totals is not None else total_usage(),
-            "tool_calls": tool_calls,
-            "agent_state": state.as_summary_dict(),
-            "summary": f"{summary_prefix} · {model_label}",
-        }
-        if fallback_to:
-            event["fallback"] = {"from": fallback_from or model, "to": fallback_to}
-        return event
-
-    def total_usage():
-        return {
-            "prompt": prompt_tokens if usage_complete["prompt"] else None,
-            "completion": completion_tokens if usage_complete["completion"] else None,
-            "cached": cached_tokens,
-            "known_prompt": prompt_tokens,
-            "known_completion": completion_tokens,
-            "complete": all(usage_complete.values()),
-        }
+    def completed_event(summary_prefix: str) -> dict:
+        return meter.completed(model, summary_prefix, steps=steps, tool_calls=tool_calls,
+                               agent_state=state.as_summary_dict())
 
     initial_material = progressive.Material.from_job(job)
     async for event in wait_for_material(job, requested=frames, images=images):
@@ -993,16 +944,14 @@ async def run_active_agent(
                 if not split_cot_and_answer(round_text)[1] and not usage.tool_calls:
                     raise LLMError("empty", "模型没有返回可用内容", True)
             except LLMError as err:
-                add_usage(usage.prompt_tokens, usage.completion_tokens, usage.cached_tokens)
                 if err.retryable and err.code != "rate_limited" and attempt == 0:
                     yield {"type": "progress.update", "step": "模型响应中断，重试当前观看步骤", "percent": pct}
                     continue
                 yield tool_ev(m_cid, "output", stderr=err.message, exit_code=1)
                 yield tool_ev(m_cid, "completed", result_count=0)
                 yield {"type": "run.error", "code": err.code, "message": err.message,
-                       "retryable": err.retryable, "model": model, "usage": total_usage()}
+                       "retryable": err.retryable, **meter.fields(model)}
                 return
-            add_usage(usage.prompt_tokens, usage.completion_tokens, usage.cached_tokens)
             break
 
         # A retrieved image can be evicted before its first model request. Only completed
@@ -1015,7 +964,7 @@ async def run_active_agent(
             m_cid,
             "output",
             stdout=(
-                f"输入 {usage.prompt_tokens} · 输出 {usage.completion_tokens} tokens\n"
+                f"{token_text(usage)}\n"
                 + (f"请求工具：{'、'.join(c.name for c in asked)}" if asked else f"finish_reason={usage.finish_reason}")
             ),
             exit_code=0,
@@ -1242,9 +1191,8 @@ async def run_active_agent(
                 yield event
         steps += reading.steps
         if reading.remaining:
-            yield {"type": "run.error", "code": "material_stalled", "retryable": True, "model": model,
-                   "message": "、".join(reading.remaining) + "长时间未更新，已保留阶段发现。素材处理完成后可以重新生成。",
-                   "usage": total_usage()}
+            yield {"type": "run.error", "code": "material_stalled", "retryable": True, **meter.fields(model),
+                   "message": "、".join(reading.remaining) + "长时间未更新，已保留阶段发现。素材处理完成后可以重新生成。"}
             return
 
     if initial_material.waiting and not two_stage:
@@ -1345,14 +1293,12 @@ async def run_active_agent(
                     s1_ans = LEAKED
             except LLMError as err:
                 await stop_stage2a_prefetch()
-                add_usage(s1_usage.prompt_tokens, s1_usage.completion_tokens, s1_usage.cached_tokens)
                 if two_stage:
                     yield tool_ev("stage1", "output", stderr=err.message, exit_code=1)
                     yield tool_ev("stage1", "completed", result_count=0)
                 yield {"type": "run.error", "code": err.code, "message": err.message,
-                       "retryable": err.retryable, "model": model, "usage": total_usage()}
+                       "retryable": err.retryable, **meter.fields(model)}
                 return
-            add_usage(s1_usage.prompt_tokens, s1_usage.completion_tokens, s1_usage.cached_tokens)
 
         state.stage1_reasoning = s1_summary
         state.stage1_draft_answer = s1_ans
@@ -1393,21 +1339,17 @@ async def run_active_agent(
                         async for event in events:
                             yield event
                 except LLMError:
-                    add_usage(s1_usage.prompt_tokens, s1_usage.completion_tokens, s1_usage.cached_tokens)
                     break
-                add_usage(s1_usage.prompt_tokens, s1_usage.completion_tokens, s1_usage.cached_tokens)
                 _, previous = split_cot_and_answer("".join(chunks))
                 if previous and not TOOL_MARKUP.search(previous):
                     state.final_answer += previous
                     yield {"type": "assistant.message.delta", "delta": previous}
                 else:
                     break
-            totals = total_usage()
             stop_tag = "（高置信免二次盲审）" if skip_s2 else ("（局部证据足够）" if state.early_stopped else "")
             yield completed_event(
                 f"顺序观看 {len(state.memory_chain)} 条观察{stop_tag} · 证据池 {len(state.evidence_pool)} 条"
                 f" · 调用工具 {tool_calls} 次",
-                totals=totals,
             )
             return
 
@@ -1443,7 +1385,6 @@ async def run_active_agent(
         if not s2_ans or TOOL_MARKUP.search(s2_ans):
             raise LLMError("empty", "复核模型未返回可用总结", True)
     except LLMError as err:
-        add_usage(s2_u.prompt_tokens, s2_u.completion_tokens, s2_u.cached_tokens)
         yield tool_ev("stage2a", "output", stderr=err.message, exit_code=1,
                       warning="全片复核未完成，使用第一遍的观察结果")
         yield tool_ev("stage2a", "completed", result_count=0)
@@ -1454,7 +1395,6 @@ async def run_active_agent(
     finally:
         await stop_stage2a_prefetch()
 
-    add_usage(s2_u.prompt_tokens, s2_u.completion_tokens, s2_u.cached_tokens)
     state.stage2_blind_reasoning = s2_summary
     state.stage2_blind_answer = s2_ans
     yield tool_ev(
@@ -1474,11 +1414,7 @@ async def run_active_agent(
         "phases": "顺序取证、全片复核",
     }})
     try:
-        diff = await _detect_conflict(client, question, state, history=past)
-        if diff.get("usage"):
-            u_diff: Usage = diff["usage"]
-            add_usage(u_diff.prompt_tokens, u_diff.completion_tokens, u_diff.cached_tokens)
-            record_fallback(u_diff)
+        diff = await _detect_conflict(client, question, state, history=past, meter=meter)
     except LLMError:
         c1 = extract_choice(state.stage1_draft_answer)
         c2 = extract_choice(state.stage2_blind_answer)
@@ -1611,7 +1547,6 @@ async def run_active_agent(
                         yield event
         except LLMError:
             arb_chunks.clear()
-        add_usage(arb_usage.prompt_tokens, arb_usage.completion_tokens, arb_usage.cached_tokens)
         _, arb_answer = split_cot_and_answer("".join(arb_chunks))
         if not arb_answer or TOOL_MARKUP.search(arb_answer):
             yield {"type": "progress.update", "step": "定点复核总结未完成，保留全片复核结果", "percent": 98}
@@ -1619,9 +1554,6 @@ async def run_active_agent(
         state.final_answer = arb_answer
         yield {"type": "assistant.message.delta", "delta": arb_answer}
 
-    totals = total_usage()
-    shown_p = totals["prompt"] if totals["prompt"] is not None else prompt_tokens
-    shown_c = totals["completion"] if totals["completion"] is not None else completion_tokens
     stop_tag = "（POHUR早停）" if state.early_stopped else ""
     if state.stages_agreed:
         verdict_tag = "两次总结一致"
@@ -1629,21 +1561,7 @@ async def run_active_agent(
         verdict_tag = f"冲突复核裁决（{fine_clock(state.conflict_window[0])}–{fine_clock(state.conflict_window[1])}）"
     else:
         verdict_tag = "差异对照未完成"
-    effective_model = fallback_to or model
-    model_label = f"{fallback_from or model} → {fallback_to}（本地回退云端）" if fallback_to else model
-    completed = {
-        "type": "run.completed",
-        "steps": steps,
-        "elapsed_ms": round((time.perf_counter() - started) * 1000),
-        "model": effective_model,
-        "usage": totals,
-        "tool_calls": tool_calls,
-        "agent_state": state.as_summary_dict(),
-        "summary": (
-            f"逐步观看 {len(state.memory_chain)} 段{stop_tag} · 全片复习+证据池 {len(state.evidence_pool)} 条 · {verdict_tag}"
-            f" · 工具 {tool_calls} 次 · {model_label} · 输入 {shown_p} · 输出 {shown_c} tokens"
-        ),
-    }
-    if fallback_to:
-        completed["fallback"] = {"from": fallback_from or model, "to": fallback_to}
-    yield completed
+    yield completed_event(
+        f"逐步观看 {len(state.memory_chain)} 段{stop_tag} · 全片复习+证据池 {len(state.evidence_pool)} 条 · {verdict_tag}"
+        f" · 工具 {tool_calls} 次"
+    )

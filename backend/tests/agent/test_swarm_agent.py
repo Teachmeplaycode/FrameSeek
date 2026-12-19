@@ -309,6 +309,10 @@ def test_swarm_verifier_runs_tiebreaker_on_flagged_conflict_and_throttles_429(tm
 
     assert events[-1]["type"] == "run.completed"
     assert rate_limited_once is True
+    # The 429 had no usage. The successful retry cannot make the partial totals authoritative.
+    assert events[-1]["usage"]["prompt"] is None
+    assert events[-1]["usage"]["known_prompt"] > 0
+    assert "输入 未知（已知" in events[-1]["summary"]
     assert any("速率限制" in e.get("step", "") for e in events if e["type"] == "progress.update")
     assert len(replay_spans) == 1 and replay_spans[0] == (98.5, 101.5)
     assert events[-1]["agent_state"]["stages_agreed"] is False

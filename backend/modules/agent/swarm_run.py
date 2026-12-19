@@ -41,6 +41,7 @@ from .active_run import (
     stream_cot_enabled,
 )
 from .active_tools import ACTIVE_VIDEO_DEFINITIONS, ActiveVideoTools, _shot_cuts_in_window, _window_text_slice
+from .answer_usage import AnswerUsage
 from .model_steps import stream_with_model_steps
 from .state import (
     CLOCK_STAMP,
@@ -621,6 +622,7 @@ async def run_swarm_agent(
     images: list | None = None,
     command: str | None = None,
     routing_usage: dict | None = None,
+    meter: AnswerUsage | None = None,
 ) -> AsyncGenerator[dict, None]:
     """Execute parallel shard preview + shared board deduplication + zero-pixel/tie-breaker `@verifier`."""
     from .response_plan import balanced_lines, rows
@@ -643,13 +645,15 @@ async def run_swarm_agent(
         wait_for_material,
     )
 
+    meter = meter or AnswerUsage()
+    meter.record(routing_usage)
     vid_dur = float(job.video.duration or 0.0)
     shards = plan_shards(job, vid_dur)
     if len(shards) < 2:
         fallback_events = run_active_agent(
             job, client, question, mode="sequential", frames=frames, history=history,
             decider=decider, web=web, papers=papers, framed=framed, images=images,
-            command=command, routing_usage=routing_usage,
+            command=command, meter=meter,
         )
         async with aclosing(fallback_events):
             async for ev in fallback_events:
@@ -658,7 +662,6 @@ async def run_swarm_agent(
 
     if isinstance(client, VisionRouter) and getattr(job, "root", None) is not None:
         client.cache_dir = Path(job.root)
-    started = time.perf_counter()
     steps = 0
     tool_calls = 0
     model = client.config.model
@@ -666,55 +669,8 @@ async def run_swarm_agent(
     live_observations = stream_cot_enabled()
     is_global_q = requires_full_video_pass(question)
 
-    prompt_tokens = completion_tokens = cached_tokens = 0
-    usage_complete = {"prompt": True, "completion": True}
-    fallback_from: str | None = None
-    fallback_to: str | None = None
-
     def tool_ev(call_id: str, kind: str, **payload) -> dict:
         return {"type": f"tool_call.{kind}", "call_id": call_id, **payload}
-
-    def add_usage(prompt, completion, cached=None, *, fb_from: str | None = None, fb_to: str | None = None) -> None:
-        nonlocal prompt_tokens, completion_tokens, cached_tokens, fallback_from, fallback_to
-        cached_tokens += cached or 0
-        if prompt is None:
-            usage_complete["prompt"] = False
-        else:
-            prompt_tokens += prompt
-        if completion is None:
-            usage_complete["completion"] = False
-        else:
-            completion_tokens += completion
-        if fb_to:
-            fallback_from = fb_from or fallback_from or model
-            fallback_to = fb_to
-
-    def record_usage(u: Usage) -> None:
-        add_usage(
-            u.prompt_tokens,
-            u.completion_tokens,
-            u.cached_tokens,
-            fb_from=getattr(u, "fallback_from", None),
-            fb_to=getattr(u, "fallback_to", None),
-        )
-
-    def total_usage() -> dict:
-        return {
-            "prompt": prompt_tokens if usage_complete["prompt"] else None,
-            "completion": completion_tokens if usage_complete["completion"] else None,
-            "cached": cached_tokens,
-            "known_prompt": prompt_tokens,
-            "known_completion": completion_tokens,
-            "complete": all(usage_complete.values()),
-        }
-
-    if routing_usage is not None:
-        add_usage(
-            routing_usage.get("prompt_tokens"),
-            routing_usage.get("completion_tokens"),
-            fb_from=routing_usage.get("fallback_from"),
-            fb_to=routing_usage.get("fallback_to"),
-        )
 
     async for event in wait_for_material(job, requested=frames, images=images):
         yield event
@@ -832,10 +788,8 @@ async def run_swarm_agent(
                             chunks.append(item)
                         else:
                             event_queue.put_nowait(item)
-                record_usage(usage)
                 return "".join(chunks), usage
             except LLMError as err:
-                record_usage(usage)
                 if err.code == "rate_limited":
                     new_lim = await throttle.note_rate_limit()
                     event_queue.put_nowait({
@@ -848,6 +802,7 @@ async def run_swarm_agent(
                     continue
                 raise
             finally:
+                meter.record(usage)
                 await throttle.release()
         raise LLMError("busy", "分片预览请求重试后仍未响应", True)
 
@@ -1062,8 +1017,7 @@ async def run_swarm_agent(
                 "code": first_err.code,
                 "message": first_err.message,
                 "retryable": first_err.retryable,
-                "model": fallback_to or model,
-                "usage": total_usage(),
+                **meter.fields(model),
             }
             return
 
@@ -1284,17 +1238,16 @@ async def run_swarm_agent(
                         continue
                     yield {"type": "assistant.message.delta", "delta": item}
         except LLMError as err:
-            record_usage(final_usage)
+            meter.record(final_usage)
             yield {
                 "type": "run.error",
                 "code": err.code,
                 "message": err.message,
                 "retryable": err.retryable,
-                "model": fallback_to or model,
-                "usage": total_usage(),
+                **meter.fields(model),
             }
             return
-        record_usage(final_usage)
+        meter.record(final_usage)
 
         _, final_text = split_cot_and_answer("".join(raw_chunks))
         if TOOL_MARKUP.search(final_text):
@@ -1324,19 +1277,12 @@ async def run_swarm_agent(
                         else:
                             yield item
             except LLMError:
-                record_usage(cont_u)
+                meter.record(cont_u)
                 break
-            record_usage(cont_u)
+            meter.record(cont_u)
             previous = "".join(cont_chunks)
             board.state.final_answer += previous
 
-        totals = total_usage()
-        shown_p = totals["prompt"] if totals["prompt"] is not None else prompt_tokens
-        shown_c = totals["completion"] if totals["completion"] is not None else completion_tokens
-        effective_model = fallback_to or model
-        model_label = f"{fallback_from or model} → {fallback_to}（本地回退云端）" if fallback_to else model
-        if worker_model_name != model:
-            model_label = f"{model_label}（子代理 {worker_model_name}）"
         verdict_note = (
             f"冲突复核（{fine_clock(board.state.conflict_window[0])}–{fine_clock(board.state.conflict_window[1])}）"
             if board.state.conflict_window else "纯文本核验一致"
@@ -1346,23 +1292,12 @@ async def run_swarm_agent(
             f"蜂群并行 {completed_shards}/{len(active_shards)} 活跃片（总 {len(shards)} 片，预筛跳过 {len(skipped_shards)} 片，并发 {concurrency_limit}）"
             if skipped_shards else f"蜂群并行 {completed_shards}/{len(shards)} 片（并发 {concurrency_limit}）"
         )
-        cache_note = f"（命中缓存 {cached_tokens}）" if cached_tokens else ""
-        completed = {
-            "type": "run.completed",
-            "steps": steps,
-            "elapsed_ms": round((time.perf_counter() - started) * 1000),
-            "model": effective_model,
-            "usage": totals,
-            "tool_calls": tool_calls,
-            "agent_state": board.state.as_summary_dict(),
-            "summary": (
-                f"{shard_note} · 看板观察 {len(board.state.memory_chain)} 条 · 证据池 {len(board.state.evidence_pool)} 条"
-                f" · {verdict_note} · {model_label} · 输入 {shown_p}{cache_note} · 输出 {shown_c} tokens"
-            ),
-        }
-        if fallback_to:
-            completed["fallback"] = {"from": fallback_from or model, "to": fallback_to}
-        yield completed
+        yield meter.completed(
+            model,
+            f"{shard_note} · 看板观察 {len(board.state.memory_chain)} 条 · 证据池 {len(board.state.evidence_pool)} 条"
+            f" · {verdict_note}",
+            steps=steps, tool_calls=tool_calls, agent_state=board.state.as_summary_dict(), worker_model=worker_model_name,
+        )
     finally:
         if not driver.done():
             driver.cancel()

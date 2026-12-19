@@ -838,6 +838,7 @@ def test_prefetched_review_streams_progress_and_closes_with_run(tmp_path, monkey
             if call_id == "stage1":
                 await asyncio.wait_for(review_started.wait(), timeout=3)
                 if stop_after == "stage1-error":
+                    usage.prompt_tokens, usage.completion_tokens = 17, 2
                     raise LLMError("upstream", "第一遍失败", True)
                 yield "【初版结论】第一遍观察标记"
                 return
@@ -845,6 +846,7 @@ def test_prefetched_review_streams_progress_and_closes_with_run(tmp_path, monkey
             assert call_id == "stage2a"
             assert "第一遍观察标记" not in str(messages)
             try:
+                usage.prompt_tokens = 31
                 review_started.set()
                 yield {"type": "tool_call.input", "call_id": "stage2a-vision"}
                 await asyncio.Event().wait()
@@ -863,6 +865,10 @@ def test_prefetched_review_streams_progress_and_closes_with_run(tmp_path, monkey
             async for event in events:
                 if (event["type"], event.get("call_id")) == stop_event:
                     assert review_closed.is_set() == (stop_after == "stage1-error")
+                    if stop_after == "stage1-error":
+                        assert event["usage"]["prompt"] == 48
+                        assert event["usage"]["completion"] is None
+                        assert event["usage"]["known_completion"] == 2
                     break
             else:
                 pytest.fail(f"missing event {stop_event}")
@@ -1017,6 +1023,7 @@ def test_end_to_end_pohur_early_stop_on_long_localized_video(tmp_path: Path, mon
     assert events[-1]["type"] == "run.completed"
     st_dict = events[-1]["agent_state"]
     assert st_dict["early_stopped"] is True
+    assert "输入 " in events[-1]["summary"] and "输出 " in events[-1]["summary"]
     assert st_dict["cursor_sec"] < 30.0  # Stopped at 7.5s instead of stepping to 30.0s!
     assert st_dict["pohur"]["open_uncertainties"] == []
     assert st_dict["stages_agreed"] is True
@@ -1029,7 +1036,8 @@ def test_end_to_end_pohur_early_stop_on_long_localized_video(tmp_path: Path, mon
     assert checked["summary"]["failed"] == 0
 
 
-def test_two_stage_conflict_triggers_targeted_tiebreaker(tmp_path: Path, monkeypatch):
+@pytest.mark.parametrize("comparison", ["success", "unavailable", "interrupted"])
+def test_two_stage_conflict_triggers_targeted_tiebreaker(tmp_path: Path, monkeypatch, comparison):
     monkeypatch.setenv("AGENT_MODE", "two_stage")
     monkeypatch.setenv("ACTIVE_STREAM_COT", "off")
     job = make_video_job(tmp_path, duration=6.0, n_slots=6)
@@ -1067,6 +1075,13 @@ def test_two_stage_conflict_triggers_targeted_tiebreaker(tmp_path: Path, monkeyp
                 "【思考过程】全片复习结合语音记录写明按了三次。\n【初版结论】按了三次 [原声 00:04]。\n答案：C"
             ))
         if n == 4:
+            if comparison == "unavailable":
+                return httpx.Response(503)
+            if comparison == "interrupted":
+                return httpx.Response(200, text=sse_body(
+                    {"choices": [], "usage": {"prompt_tokens": 17, "prompt_cache_hit_tokens": 5}},
+                    {"error": {"message": "interrupted"}},
+                ))
             return httpx.Response(200, text=text_sse(json.dumps({
                 "agree": False,
                 "start_sec": 3.2,
@@ -1088,8 +1103,24 @@ def test_two_stage_conflict_triggers_targeted_tiebreaker(tmp_path: Path, monkeyp
     assert events[-1]["type"] == "run.completed"
     state_summary = events[-1]["agent_state"]
     assert state_summary["stages_agreed"] is False
-    assert state_summary["conflict_window"] == [3.2, 5.6]
-    assert len(replay_calls) == 1 and replay_calls[0][0] == 3.2 and replay_calls[0][1] == 5.6
+    assert len(seen_requests) == 5
+    assert len(replay_calls) == 1
+    assert list(replay_calls[0][:2]) == state_summary["conflict_window"]
+
+    # Four other calls report 860 input and 115 output tokens altogether.
+    usage = events[-1]["usage"]
+    if comparison == "success":
+        assert state_summary["conflict_window"] == [3.2, 5.6]
+        assert usage["complete"] and (usage["prompt"], usage["completion"]) == (1080, 145)
+    else:
+        assert usage["complete"] is False and usage["completion"] is None
+        assert usage["known_completion"] == 115
+        assert "输出 未知（已知 115）" in events[-1]["summary"]
+        if comparison == "unavailable":
+            assert usage["prompt"] is None and usage["known_prompt"] == 860
+            assert "输入 未知（已知 860）" in events[-1]["summary"]
+        else:
+            assert usage["prompt"] == 877 and usage["cached"] == 5
 
     started_tools = [e["tool_name"] for e in events if e["type"] == "tool_call.started" and e["call_id"].startswith("tool")]
     assert "player.step_forward" in started_tools
