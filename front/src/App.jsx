@@ -953,7 +953,7 @@ export default function App() {
           <div className="brand">
             <SnakeMark className="brand__mark" state={brandMarkState} />
             <Wordmark className="brand__name" />
-            <span className="brand__sub">{BRAND.product}</span>
+            {BRAND.product ? <span className="brand__sub">{BRAND.product}</span> : null}
           </div>
         )}
         {desktopLayout ? (desktopTitle ? (

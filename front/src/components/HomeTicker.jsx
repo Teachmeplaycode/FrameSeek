@@ -4,10 +4,10 @@ import bilibiliLogo from '../assets/social/bilibili.svg'
 import '../styles/home-ticker.css'
 
 const FEATURES = [
-  '万物皆教程，视频一键转图文',
-  '自动生成知识笔记与背诵题库',
-  '逐帧提取关键画面与操作步骤',
-  '点击任意步骤，直达原片那一秒',
+  '以帧寻真，万物皆可寻',
+  '凭描述或截图秒级定位原帧证据',
+  '无字幕长视频也能主动补看寻迹',
+  '点击任意时间标签，直达原片那一秒',
 ]
 
 export default function HomeTicker() {
