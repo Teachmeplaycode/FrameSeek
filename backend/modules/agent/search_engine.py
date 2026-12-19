@@ -4,7 +4,7 @@ Shared by `tools.py:search_transcript` and `active_tools.py:scout_timeline`:
 - Primary channel (weight 0.7): original user query tokenized into stopword-filtered CJK N-grams + Latin/numbers.
 - Secondary channel (weight 0.3): optional expanded keywords/synonyms.
 - Sparse-keyframe channel: lightweight index over ALREADY-EXTRACTED keyframes (zero extra ffmpeg decode).
-- Fusion: Reciprocal Rank Fusion `1 / (k + rank)` over ASR Top-10 + Sparse-Keyframe Top-10, followed by
+- Fusion: Reciprocal Rank Fusion `1 / (k + rank)` over ASR, sparse keyframes and optional vector candidates (top 10 each), followed by
   `APART = 6.0s` temporal NMS. Never uses per-channel max-normalization linear blending, so low-IDF
   generic ASR noise cannot drown out strong sparse-keyframe hits.
 """
@@ -16,7 +16,9 @@ import json
 import math
 from pathlib import Path
 import re
-from typing import Callable, Iterable, Sequence, TypeVar
+from typing import Callable, Sequence, TypeVar
+
+from . import text_search
 
 PRIMARY_QUERY_WEIGHT = 0.7
 EXPANDED_QUERY_WEIGHT = 0.3
@@ -460,10 +462,12 @@ def rrf_fuse(
                     matched_cluster["best_raw"] = hit.raw_score
                     matched_cluster["rep"] = hit
                     matched_cluster["start"] = hit.start
+                matched_cluster["earliest"] = min(matched_cluster["earliest"], hit.start)
                 matched_cluster["end"] = max(matched_cluster["end"], hit.end)
             else:
                 clusters.append({
                     "start": hit.start,
+                    "earliest": hit.start,
                     "end": hit.end,
                     "rrf_score": rrf_add,
                     "best_raw": hit.raw_score,
@@ -474,18 +478,35 @@ def rrf_fuse(
     clusters.sort(key=lambda c: (-round(c["rrf_score"], 9), -c["best_raw"], c["start"]))
     fused_hits = [
         SearchHit(
-            start=c["rep"].start,
+            # A stronger, later BM25 representative must not hide the proposed raw frame.
+            start=c["earliest"] if "vector" in c["channels"] else c["rep"].start,
             end=max(c["rep"].end, c["end"]),
-            text=c["rep"].text,
-            source=c["rep"].source,
+            text="" if "vector" in c["channels"] else c["rep"].text,
+            source="vector_candidate" if "vector" in c["channels"] else c["rep"].source,
             score=round(c["rrf_score"], 6),
             raw_score=c["best_raw"],
             channels=tuple(sorted(c["channels"])),
-            meta=dict(c["rep"].meta),
+            meta={"requires_raw_verification": True} if "vector" in c["channels"] else dict(c["rep"].meta),
         )
         for c in clusters
     ]
     return temporal_nms(fused_hits, apart=apart, limit=top_k)
+
+
+def fuse_candidates(
+    ranked_text: Sequence[text_search.SearchHit],
+    keyframes: Sequence[SearchHit],
+    vectors: Sequence[SearchHit],
+    *,
+    top_k: int,
+) -> list[SearchHit]:
+    """Use the same timed-text ranking for both tools and the offline evaluation."""
+    asr = [
+        SearchHit(h.start, max(h.start, h.end), h.text, h.source, h.score, h.score, ("asr",),
+                  {"payload": h.payload, "neighbors": h.suppressed_neighbors})
+        for h in ranked_text
+    ]
+    return rrf_fuse([("asr", asr), ("keyframe", keyframes), ("vector", vectors)], top_k=top_k)
 
 
 def dual_channel_search(

@@ -65,7 +65,7 @@ curl --fail http://127.0.0.1:17080/api/health   # 另开一个终端检查
 
 打包脚本保留文件权限位，将归档内的 UID 和 GID 统一设为 0，并清空用户名和组名。解压时使用 `--no-same-owner`，让文件归当前用户所有。旧包若在华为沙箱中报 `Cannot change ownership`，也可用上述命令解压到新的空目录。
 
-`prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。安装学习组件不改变本机访问限制，公开演示模式仍禁用学习接口。
+`prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。公开演示模式（`PUBLIC_DEMO=1`）已开放学习页与带 `X-Study-Scope` 隔离的学习接口（文档导入/上传仍需登录正式账号，匿名写入返回 401）。
 
 **进程守护**：不要用 `nohup … &` 长期运行，进程异常退出后不会被拉起。平台卡片使用 `platform-start.sh`，由平台负责启动与重启；普通云主机使用 `deploy/huawei/zhenxun.service`（systemd，`Restart=on-failure`，停止时给进行中的回答 45 秒收尾），用法写在文件开头。
 
@@ -153,3 +153,23 @@ backend/.venv/bin/python deploy/huawei/smoke.py --notes
 命令在回环地址启动临时实例，用两个临时账号分别创建同名笔记，验证匿名访问限制、跨账号拒绝、过期保存与删除、历史回看、附件隔离。重启进程后重新登录并核对正文和附件字节。成功时打印三行 PASS。临时目录随后清理。该命令不读取现有服务的会话，不连接外部模型或对象存储，也不修改正在运行的服务。它只验证当前环境的后端，不能证明重建云环境后挂载卷仍保留。
 
 实际 WebUI 要提供网页笔记，需要独立的应用账号和持久化的数据目录。部署前确认平台访问控制、注册策略与容量，使用独立的 `GONGJING_DATA_DIR`，以 `PUBLIC_DEMO=1` 启动账号模式。登录正式账号后才会出现笔记入口。保留原单用户卡片的默认运行方式，不要在共用旧数据目录上直接切换模式。管理员需另行安排备份和恢复演练。
+
+## 公开模式独立自检（`--public`）与部署/升级/回退流程
+
+新版 `PUBLIC_DEMO=1` 对 `/api/videos` 与 `/api/study/recall/api/ocr/import` 要求登录后访问，不能再用旧单人模式的匿名 `smoke.py <video>` 去测运行中的公开实例。请在隔离临时实例中运行：
+
+```bash
+# 1. 公开模式完整自检（匿名拦截、双账号隔离、合成视频上传抽帧/SSE、PDF 原生文本与学习域隔离）
+#    注意：--public 禁止传入 --base，避免触碰线上站点与真实数据；日志不输出 study_scope/密码/Cookie
+backend/.venv/bin/python deploy/huawei/smoke.py --public /tmp/synthetic.mp4
+
+# 2. 托管笔记双账号与重启持久化自检（保留原有 --notes）
+backend/.venv/bin/python deploy/huawei/smoke.py --notes
+```
+
+- **自检范围明示**：`--public` 仅使用无音轨合成视频与合成 PDF，在临时回环进程中验证页面资源、匿名 401、账号与学习域隔离、抽帧、JPEG、SSE 与会话保存；明确打印 `ASR=none, OCR=disabled` 及 `No external models tested`，不代表外部大模型、OCR 或真实口播 ASR 已验证。
+- **可复用部署 / 升级 / 回退步骤**：
+  1. **打包（本机）**：`python3 deploy/huawei/bundle.py`（仅打包 git 跟踪代码，密钥、Cookie、账号配置与运行数据库一律不入包）。
+  2. **备份与升级（目标机）**：解压到带版本号的新目录（`tar --no-same-owner -xzf ...`），保留旧版本目录与持久化 `GONGJING_DATA_DIR`/`GONGJING_CONFIG_DIR` 不覆盖；在新目录执行 `prepare.sh`、运行 `--public` 与 `--notes` 自检通过后，再切换软链/启动脚本指向新目录并重启守护进程。
+  3. **验收（在线）**：先核对 `curl --fail http://127.0.0.1:17080/api/health`（仅检查 `ok`、`public`、`version`，勿把账号、学习域 `study_scope` 或响应中的敏感字段落盘到公共日志），再用独立测试账号核验真实口播视频转写与主模型问答。
+  4. **回退**：若新版验收失败，停止服务并将启动指向切回保留的旧版本目录重启即可；升级前如涉及数据库或对象存储目录变更，先确认快照可用再回切。

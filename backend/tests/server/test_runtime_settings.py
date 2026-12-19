@@ -224,6 +224,10 @@ PROCESS_ONLY = {
     "APP_VERSION": "Version stamped by the image build.",
     "ARCHIVE_DIR": "Operator-selected archive mount and readiness path.",
     "BIND_PLATFORMS": "Member binding policy.",
+    "FRAMESEEK_CATALOG": "Operator-selected snapshot catalogue backend (postgres/rds vs sqlite).",
+    "FRAMESEEK_PG_DSN": "Server-only PostgreSQL DSN for the snapshot catalogue, never a browser setting.",
+    "FRAMESEEK_PG_SERVICE": "Server-only libpq service name for the snapshot catalogue.",
+    "FRAMESEEK_STORAGE_PROVIDER": "Operator-selected cloud storage provider override.",
     "GONGJING_CONFIG_DIR": "Config directory resolved at startup (e.g. packaged desktop app userData).",
     "GONGJING_DATA_DIR": "Storage path resolved at startup.",
     "KEEP_UPLOADS": "Upload retention policy resolved at startup.",
@@ -239,6 +243,7 @@ PROCESS_ONLY = {
     "PUBLIC_PLATFORMS": "Platform allowlist on the public site.",
     "PUBLIC_URL": "Canonical public URL and OAuth redirect origin.",
     "SAMPLE_SESSIONS": "Operator-selected public sample sessions.",
+    "STORAGE_PROVIDER": "Operator-selected cloud storage provider.",
     "VISITOR_SECRET": "Signing secret for public visitor sessions.",
 }
 # The CLI must find Electron's userData directory and port before it has a settings file.

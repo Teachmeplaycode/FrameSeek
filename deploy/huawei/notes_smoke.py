@@ -26,8 +26,12 @@ def server(root):
         "HOME": str(root), "PATH": os.environ["PATH"], "PUBLIC_DEMO": "1",
         "GONGJING_DATA_DIR": str(root / "data"), "GONGJING_CONFIG_DIR": str(root / "config"),
         "REVIEW_RUNTIME_ROOT": str(root / "study"), "PYTHONDONTWRITEBYTECODE": "1",
-        "APP_VERSION": "notes-test-" + secrets.token_hex(12),
+        "APP_VERSION": "smoke-" + secrets.token_hex(12),
+        "PUBLIC_PLATFORMS": "local", "ASR_BACKEND": "off", "VISION_MODE": "off",
+        "DECISION": "off", "BROWSER": "off", "HF_HUB_OFFLINE": "1",
     }
+    if dist := os.environ.get("FRAMESEEK_FRONT_DIST"):
+        env["FRAMESEEK_FRONT_DIST"] = str(Path(dist).resolve())
     command = [sys.executable, "-m", "uvicorn", "cloud_app:app", "--host", "127.0.0.1",
                "--port", str(port), "--no-access-log", "--log-level", "warning"]
     url = f"http://127.0.0.1:{port}"
@@ -41,6 +45,8 @@ def server(root):
                     health = check.get("/api/health").raise_for_status().json()
                     if not health["ok"] or not health["public"] or health["version"] != env["APP_VERSION"]:
                         raise RuntimeError("Unexpected instance")
+                    if health["model"] or health["vision"]:
+                        raise RuntimeError("Unexpected model in isolated service")
                     break
                 except httpx.ConnectError:
                     time.sleep(0.1)

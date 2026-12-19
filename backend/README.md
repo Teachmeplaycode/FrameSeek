@@ -78,6 +78,7 @@ modules/agent/browser.py     浏览器操作：无头 Chromium（Playwright）+ 
 modules/accounts/            平台登录、访客身份、会员和额度
 scripts/                     统一工具入口，含评测、实验、数据准备和运维
 evals/cases.json             回答质量评测集（python -m scripts eval 运行，python -m scripts log_stats 看日志统计）
+evals/long_video_regression.py  长视频离线回归（python -m evals.long_video_regression，见 docs/evals/long-video-regression.md）
 modules/store/               会话存储（SQLite）、搜索、归档和备份
 modules/transcript/          语音转写：audio.py 读音轨 → asr.py 选择转写服务 → task.py 任务与事件
 modules/screentext/          可选的画面文字识别、字幕合并与去水印
@@ -141,6 +142,23 @@ tests/                       按功能分组的单元和集成测试
 - 实测（2026-10-16，2 分钟 AI 短剧）："慢放 01:54 到 01:56，镜头怎么切换"答出 01:55.1 从双人镜头切到单人镜头、背景横幅文字和拆丝带的动作，8 秒、2 万 token。短视频里 2 秒一张的关键帧有时已够用，模型不一定主动复看；长视频才更需要它。
 - 实测（qwen3.5:9b，12 分钟视频，64 帧）：问"哪几个时间点提到 MBTI"，模型调用 `search_transcript`，第一轮 45 秒、第二轮 4 秒（Ollama 复用前缀缓存）。问"06:10 到 06:40 在画哪个部位"，自动抽帧后答出了画面角标上的「眼皮打底」「眼头加深」和红色系，没有自动抽帧时这些都没提到。
 - 同一会话里重复问同一个问题，模型往往照抄上一轮的回答（历史会作为上下文发送），测试改动时要用新会话。
+
+### 可选的千问多模态检索
+
+默认保留 BM25 和稀疏关键帧检索。设置 `MULTIMODAL_EMBEDDING_ENABLED=1` 或在服务端构造 `AgentTools(job, enable_multimodal_embedding=True)`，并配置 `DASHSCOPE_API_KEY`，才能启用[百炼多模态向量 API](https://help.aliyun.com/zh/model-studio/multimodal-embedding-api-reference)。默认模型为 `qwen3-vl-embedding`，默认 1024 维。显式传入 `False` 可单独关闭。任一离线开关 `OFFLINE_MODE=1`、`HF_HUB_OFFLINE=1` 都会阻止该通道发请求和读取向量。限流、超时或返回格式错误时沿用原检索。
+
+开启后，`search_transcript` 和带关键词的 `scout_timeline` 会向北京百炼发送未缓存的查询（最多 1024 字）、最多 60 段语音或画面字幕（每段最多 512 字）及最多 10 张已抽取的关键帧（每张最多 2 MiB），可能产生费用。每批最多 10 项。可在调用前用 [describe_embedding_disclosure](modules/agent/multimodal_embedding.py) 查看预计发送的区间、时间点、请求数与粗估 token 量。该函数只读本地材料，按每字 1 token、每帧 512 token 粗估，实际计费以服务商为准。
+
+```python
+from modules.agent.multimodal_embedding import describe_embedding_disclosure, media_fingerprint, purge_cache
+
+# texts 为 (开始秒, 结束秒, 文本, speech 或 screen) 列表。范围与检索请求保持一致。
+preview = describe_embedding_disclosure(job, query, texts, start=0, end=60, enable_multimodal_embedding=True)
+```
+
+会话目录内的 `.multimodal-embedding.sqlite3` 按用户、媒体指纹、起止秒、模型、维度及内容版本隔离。内容版本包含实际输入摘要，修改 `MULTIMODAL_EMBEDDING_CONTENT_VERSION` 可以强制重建。可调用 `purge_cache(job.root, media_fingerprint=media_fingerprint(job))` 清除此媒体的向量，或用 `purge_cache(job.root, user_scope=owner)` 清除此会话中指定用户的向量（本地单用户为 `local`）。删除会话会一并删除缓存。
+
+向量参与 RRF 排名的窗口带有 `source="vector_candidate"` 和 `requires_raw_verification=True`，需回看原画面。可在 `backend/` 下执行 `python -m evals.multimodal_retrieval_eval`，用固定的合成向量比较三组检索。计时只覆盖本地排序，负例误报表示目标缺失时仍提出了候选。原始问题和改写问题分开报告。这组样例只能验证检索与统计流程，不能证明线上效果提升。
 
 ### 联网与论文检索
 
