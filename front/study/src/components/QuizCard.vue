@@ -340,6 +340,8 @@ function blankIndex(part: string): number {
             :shortcut-hint="shortcutHint"
             show-tools
             :show-symbols="question.type !== 'translation'"
+            :show-preview="question.type !== 'translation'"
+            show-expand
             @update:model-value="write"
             @keydown="onEssayKey"
             @submit="emit('submit')"

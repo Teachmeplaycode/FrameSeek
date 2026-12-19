@@ -96,6 +96,8 @@ onBeforeUnmount(() => {
       placeholder="写出关键步骤、思路或结论…"
       show-tools
       show-symbols
+      show-preview
+      show-expand
       @update:model-value="update(1, $event)"
       @submit="emit('submit')"
     />

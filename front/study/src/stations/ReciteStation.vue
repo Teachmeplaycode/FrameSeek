@@ -611,6 +611,8 @@ onBeforeUnmount(() => {
           :shortcut-hint="!revealed ? `${modKey}+Enter 核对原文` : ''"
           show-tools
           show-symbols
+          show-preview
+          show-expand
           @submit="reveal()"
         />
         <div v-if="revealed" class="recite-compare">

@@ -1,6 +1,16 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { Eraser, List, ListOrdered, PenLine, RotateCcw, Sigma } from 'lucide-vue-next'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import {
+  applyEditorCommand,
+  EditorHistory,
+  insertTextSnippet,
+  type EditorFormatCommand,
+  type SelectionRange,
+} from '../services/editor/answerEditorCommands'
+import { MATH_SYMBOL_GROUPS, type MathSymbolItem } from '../services/questions/mathSymbols'
+import AnswerEditorToolbar from './AnswerEditorToolbar.vue'
+import MathSymbolPalette from './MathSymbolPalette.vue'
+import MathText from './MathText.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -16,6 +26,10 @@ const props = withDefaults(defineProps<{
   limit?: number
   showTools?: boolean
   showSymbols?: boolean
+  showHistory?: boolean
+  showPreview?: boolean
+  showExpand?: boolean
+  showCopy?: boolean
   showClear?: boolean
   ruled?: boolean
   compact?: boolean
@@ -35,6 +49,10 @@ const props = withDefaults(defineProps<{
   limit: 0,
   showTools: false,
   showSymbols: false,
+  showHistory: true,
+  showPreview: false,
+  showExpand: false,
+  showCopy: true,
   showClear: true,
   ruled: false,
   compact: false,
@@ -49,38 +67,34 @@ const emit = defineEmits<{
   submit: []
 }>()
 
-type QuickSymbol = { name: string; label: string; before: string; after?: string }
-
-const QUICK_SYMBOLS: QuickSymbol[] = [
-  { name: '行内公式', label: '$x$', before: '$', after: '$' },
-  { name: '正负号', label: '±', before: '±' },
-  { name: '小于等于', label: '≤', before: '≤' },
-  { name: '大于等于', label: '≥', before: '≥' },
-  { name: '不等于', label: '≠', before: '≠' },
-  { name: '约等于', label: '≈', before: '≈' },
-  { name: '乘号', label: '×', before: '×' },
-  { name: '除号', label: '÷', before: '÷' },
-  { name: '根号', label: '√', before: '√' },
-  { name: '圆周率', label: 'π', before: 'π' },
-  { name: '无穷大', label: '∞', before: '∞' },
-  { name: '箭头', label: '→', before: '→' },
-  { name: '推出', label: '⇒', before: '⇒' },
-  { name: '等价', label: '⇔', before: '⇔' },
-  { name: '因为', label: '∵', before: '∵' },
-  { name: '所以', label: '∴', before: '∴' },
-  { name: '度数', label: '°', before: '°' },
-  { name: 'alpha', label: 'α', before: 'α' },
-  { name: 'beta', label: 'β', before: 'β' },
-  { name: 'theta', label: 'θ', before: 'θ' },
-  { name: 'Delta', label: 'Δ', before: 'Δ' },
-]
-
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const symbolsOpen = ref(false)
+const previewMode = ref(false)
+const expanded = ref(false)
+const copied = ref(false)
 const clearedBackup = ref('')
-const interactive = computed(() => !props.disabled && !props.readonly)
+let copyResetTimer: ReturnType<typeof setTimeout> | undefined
 
 const text = computed(() => props.modelValue ?? '')
+const interactive = computed(() => !props.disabled && !props.readonly)
+
+const history = new EditorHistory({
+  text: props.modelValue ?? '',
+  start: (props.modelValue ?? '').length,
+  end: (props.modelValue ?? '').length,
+})
+const historyTick = ref(0)
+let lastEmitted = props.modelValue ?? ''
+
+const canUndo = computed(() => {
+  void historyTick.value
+  return history.canUndo()
+})
+const canRedo = computed(() => {
+  void historyTick.value
+  return history.canRedo()
+})
+
 const charCount = computed(() => Array.from(text.value).length)
 const effectiveCount = computed(() => Array.from(text.value).filter((char) => /[\p{L}\p{N}]/u.test(char)).length)
 const wordCount = computed(() => text.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0)
@@ -95,103 +109,324 @@ const countText = computed(() => {
 
 const nearLimit = computed(() => Boolean(props.limit && charCount.value > props.limit * 0.85 && charCount.value <= props.limit))
 const overLimit = computed(() => Boolean(props.limit && charCount.value > props.limit))
-const hasToolbar = computed(() => Boolean(
-  (!props.hideTitle && props.label)
-  || props.requirement
-  || (interactive.value && (props.showTools || props.showSymbols || (props.showClear && (text.value.length > 0 || clearedBackup.value.length > 0))))
-))
+
+type InlineSegment = { kind: 'text' | 'bold' | 'italic' | 'code'; value: string }
+type PreviewBlock =
+  | { kind: 'heading'; text: string }
+  | { kind: 'quote'; text: string }
+  | { kind: 'rule' }
+  | { kind: 'ul'; items: string[] }
+  | { kind: 'ol'; items: string[] }
+  | { kind: 'rich'; text: string }
+  | { kind: 'paragraph'; text: string }
+
+function parseInlineSegments(line: string): InlineSegment[] {
+  const out: InlineSegment[] = []
+  const pattern = /(\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|`[^`\n]+?`)/g
+  let cursor = 0
+  for (const match of line.matchAll(pattern)) {
+    const idx = match.index ?? 0
+    if (idx > cursor) out.push({ kind: 'text', value: line.slice(cursor, idx) })
+    const raw = match[0]
+    if (raw.startsWith('**') && raw.endsWith('**') && raw.length > 4) {
+      out.push({ kind: 'bold', value: raw.slice(2, -2) })
+    } else if (raw.startsWith('*') && raw.endsWith('*') && raw.length > 2) {
+      out.push({ kind: 'italic', value: raw.slice(1, -1) })
+    } else if (raw.startsWith('`') && raw.endsWith('`') && raw.length > 2) {
+      out.push({ kind: 'code', value: raw.slice(1, -1) })
+    } else {
+      out.push({ kind: 'text', value: raw })
+    }
+    cursor = idx + raw.length
+  }
+  if (cursor < line.length) out.push({ kind: 'text', value: line.slice(cursor) })
+  return out.length ? out : [{ kind: 'text', value: line }]
+}
+
+const previewBlocks = computed<PreviewBlock[]>(() => {
+  if (!previewMode.value || !text.value.trim()) return []
+  const lines = text.value.replace(/\r\n?/g, '\n').split('\n')
+  const blocks: PreviewBlock[] = []
+  let i = 0
+  while (i < lines.length) {
+    const line = lines[i] ?? ''
+    const trimmed = line.trim()
+    if (!trimmed) {
+      i += 1
+      continue
+    }
+    if (/^```/.test(trimmed)) {
+      const buf = [line]
+      i += 1
+      while (i < lines.length) {
+        buf.push(lines[i] ?? '')
+        if (/^```/.test((lines[i] ?? '').trim())) {
+          i += 1
+          break
+        }
+        i += 1
+      }
+      blocks.push({ kind: 'rich', text: buf.join('\n') })
+      continue
+    }
+    if (trimmed === '$$') {
+      const buf = [line]
+      i += 1
+      while (i < lines.length) {
+        buf.push(lines[i] ?? '')
+        if ((lines[i] ?? '').trim() === '$$') {
+          i += 1
+          break
+        }
+        i += 1
+      }
+      blocks.push({ kind: 'rich', text: buf.join('\n') })
+      continue
+    }
+    if (/^\|.*\|$/.test(trimmed) && i + 1 < lines.length && /^\|[\s:|-]+\|$/.test((lines[i + 1] ?? '').trim())) {
+      const buf = [line]
+      i += 1
+      while (i < lines.length && /^\|.*\|$/.test((lines[i] ?? '').trim())) {
+        buf.push(lines[i] ?? '')
+        i += 1
+      }
+      blocks.push({ kind: 'rich', text: buf.join('\n') })
+      continue
+    }
+    if (/^(-{3,}|\*{3,}|_{3,})$/.test(trimmed)) {
+      blocks.push({ kind: 'rule' })
+      i += 1
+      continue
+    }
+    const heading = trimmed.match(/^#{1,4}\s+(.+)$/)
+    if (heading) {
+      blocks.push({ kind: 'heading', text: heading[1] ?? '' })
+      i += 1
+      continue
+    }
+    if (/^>\s?/.test(trimmed)) {
+      const buf: string[] = []
+      while (i < lines.length && /^>\s?/.test((lines[i] ?? '').trim())) {
+        buf.push((lines[i] ?? '').trim().replace(/^>\s?/, ''))
+        i += 1
+      }
+      blocks.push({ kind: 'quote', text: buf.join('\n') })
+      continue
+    }
+    if (/^[-*+]\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^[-*+]\s+/.test((lines[i] ?? '').trim())) {
+        items.push((lines[i] ?? '').trim().replace(/^[-*+]\s+/, ''))
+        i += 1
+      }
+      blocks.push({ kind: 'ul', items })
+      continue
+    }
+    if (/^\d+[.、)]\s+/.test(trimmed)) {
+      const items: string[] = []
+      while (i < lines.length && /^\d+[.、)]\s+/.test((lines[i] ?? '').trim())) {
+        items.push((lines[i] ?? '').trim().replace(/^\d+[.、)]\s+/, ''))
+        i += 1
+      }
+      blocks.push({ kind: 'ol', items })
+      continue
+    }
+    const para: string[] = [line]
+    i += 1
+    while (i < lines.length) {
+      const nextLine = (lines[i] ?? '').trim()
+      if (!nextLine || /^```|^#{1,4}\s+|^>\s?|^[-*+]\s+|^\d+[.、)]\s+|^(-{3,}|\*{3,}|_{3,})$|^\$\$$/.test(nextLine)) break
+      para.push(lines[i] ?? '')
+      i += 1
+    }
+    blocks.push({ kind: 'paragraph', text: para.join('\n') })
+  }
+  return blocks
+})
+
+function currentSelection(): SelectionRange {
+  const el = textarea.value
+  const current = text.value
+  const start = el ? el.selectionStart : current.length
+  const end = el ? el.selectionEnd : current.length
+  return { text: current, start, end }
+}
 
 function syncHeight() {
   const el = textarea.value
-  if (!el || !props.autoGrow) return
+  if (!el || !props.autoGrow || expanded.value || previewMode.value) return
   el.style.height = 'auto'
   const cap = props.compact ? 260 : 540
   const next = Math.min(cap, Math.max(el.scrollHeight, 0))
   if (next > 0) el.style.height = `${next}px`
 }
 
-onMounted(syncHeight)
-watch(text, (next) => {
-  if (next.length > 0 && clearedBackup.value) clearedBackup.value = ''
-  void nextTick(syncHeight)
-})
-
-function updateValue(next: string, caretStart?: number, caretEnd?: number) {
-  emit('update:modelValue', next)
-  if (caretStart === undefined) return
+function applyRange(next: SelectionRange, opts: { record?: boolean; force?: boolean; focus?: boolean } = {}) {
+  if (opts.record !== false) {
+    history.record(next, { force: opts.force })
+    historyTick.value += 1
+  }
+  lastEmitted = next.text
+  emit('update:modelValue', next.text)
   void nextTick(() => {
     const el = textarea.value
     if (!el) return
-    el.focus({ preventScroll: true })
-    el.setSelectionRange(caretStart, caretEnd ?? caretStart)
+    if (opts.focus !== false && !previewMode.value) {
+      el.focus({ preventScroll: true })
+      el.setSelectionRange(next.start, next.end)
+    }
     syncHeight()
   })
 }
 
+onMounted(syncHeight)
+onBeforeUnmount(() => {
+  clearTimeout(copyResetTimer)
+})
+
+watch(text, (next) => {
+  if (next.length > 0 && clearedBackup.value) clearedBackup.value = ''
+  if (next !== lastEmitted) {
+    lastEmitted = next
+    history.record({ text: next, start: next.length, end: next.length }, { force: true })
+    historyTick.value += 1
+  }
+  void nextTick(syncHeight)
+})
+
+watch([expanded, previewMode], ([isExpanded, isPreview]) => {
+  if (isPreview) symbolsOpen.value = false
+  if (!isExpanded && !isPreview) void nextTick(syncHeight)
+})
+
 function onInput(event: Event) {
-  updateValue((event.target as HTMLTextAreaElement).value)
+  const el = event.target as HTMLTextAreaElement
+  const next: SelectionRange = { text: el.value, start: el.selectionStart, end: el.selectionEnd }
+  history.record(next)
+  historyTick.value += 1
+  lastEmitted = next.text
+  emit('update:modelValue', next.text)
+  void nextTick(syncHeight)
 }
 
-function onKeydown(event: KeyboardEvent) {
-  if (event.isComposing) return
-  if (event.key === 'Enter' && (event.ctrlKey || event.metaKey) && !props.disabled) {
-    event.preventDefault()
-    emit('submit')
-  }
+function runCommand(command: EditorFormatCommand) {
+  if (!interactive.value || previewMode.value) return
+  const next = applyEditorCommand(currentSelection(), command)
+  applyRange(next, { force: true })
 }
 
-function insertSnippet(before: string, after = '') {
+function insertSymbol(item: MathSymbolItem) {
+  if (!interactive.value || previewMode.value) return
+  const next = insertTextSnippet(currentSelection(), item.textBefore, item.textAfter)
+  applyRange(next, { force: true })
+}
+
+function performUndo() {
   if (!interactive.value) return
-  const el = textarea.value
-  const current = text.value
-  const start = el ? el.selectionStart : current.length
-  const end = el ? el.selectionEnd : current.length
-  const selected = current.slice(start, end)
-  const next = current.slice(0, start) + before + selected + after + current.slice(end)
-  const cursor = selected ? start + before.length + selected.length + after.length : start + before.length
-  updateValue(next, cursor, cursor)
+  const previous = history.undo()
+  if (!previous) return
+  historyTick.value += 1
+  applyRange(previous, { record: false })
 }
 
-function insertListPrefix(kind: 'numbered' | 'bullet') {
+function performRedo() {
   if (!interactive.value) return
-  const el = textarea.value
-  const current = text.value
-  const pos = el ? el.selectionStart : current.length
-  const lineStart = current.lastIndexOf('\n', Math.max(0, pos - 1)) + 1
-  const currentLine = current.slice(lineStart, pos)
-
-  const nextPrefix = () => {
-    if (kind === 'bullet') return '- '
-    const prior = current.slice(0, pos).split('\n').reverse().find((line) => /^\s*\d+[.、)]\s*/.test(line))
-    const match = prior?.match(/^\s*(\d+)[.、)]\s*/)
-    const num = match ? Number(match[1]) + 1 : 1
-    return `${num}. `
-  }
-
-  const prefix = nextPrefix()
-  if (!currentLine.trim()) {
-    const next = current.slice(0, lineStart) + prefix + current.slice(pos)
-    const cursor = lineStart + prefix.length
-    updateValue(next, cursor, cursor)
-    return
-  }
-  const inserted = `\n${prefix}`
-  const next = current.slice(0, pos) + inserted + current.slice(pos)
-  const cursor = pos + inserted.length
-  updateValue(next, cursor, cursor)
+  const next = history.redo()
+  if (!next) return
+  historyTick.value += 1
+  applyRange(next, { record: false })
 }
 
 function clearDraft() {
   if (!interactive.value || !text.value) return
   clearedBackup.value = text.value
-  updateValue('', 0, 0)
+  applyRange({ text: '', start: 0, end: 0 }, { force: true })
 }
 
 function undoClear() {
   if (!interactive.value || !clearedBackup.value) return
   const restored = clearedBackup.value
   clearedBackup.value = ''
-  updateValue(restored, restored.length, restored.length)
+  applyRange({ text: restored, start: restored.length, end: restored.length }, { force: true })
+}
+
+async function copyContent() {
+  if (!text.value) return
+  let ok = false
+  try {
+    if (navigator.clipboard?.writeText) {
+      await navigator.clipboard.writeText(text.value)
+      ok = true
+    }
+  } catch {
+    ok = false
+  }
+  if (!ok && textarea.value) {
+    try {
+      const el = textarea.value
+      const prevStart = el.selectionStart
+      const prevEnd = el.selectionEnd
+      el.select()
+      ok = document.execCommand?.('copy') ?? false
+      el.setSelectionRange(prevStart, prevEnd)
+    } catch {
+      ok = false
+    }
+  }
+  if (ok) {
+    copied.value = true
+    clearTimeout(copyResetTimer)
+    copyResetTimer = setTimeout(() => { copied.value = false }, 1600)
+  }
+}
+
+function onKeydown(event: KeyboardEvent) {
+  if (event.isComposing) return
+  const mod = event.ctrlKey || event.metaKey
+  if (event.key === 'Enter' && mod && !props.disabled) {
+    event.preventDefault()
+    emit('submit')
+    return
+  }
+  if (event.key === 'Escape' && expanded.value) {
+    event.preventDefault()
+    event.stopPropagation()
+    expanded.value = false
+    return
+  }
+  if (!interactive.value || previewMode.value || !mod || event.altKey) return
+  const key = event.key.toLowerCase()
+  if (key === 'z' && !event.shiftKey) {
+    if (history.canUndo()) {
+      event.preventDefault()
+      performUndo()
+    }
+    return
+  }
+  if ((key === 'z' && event.shiftKey) || (key === 'y' && !event.shiftKey)) {
+    if (history.canRedo()) {
+      event.preventDefault()
+      performRedo()
+    }
+    return
+  }
+  if (props.showTools && key === 'b' && !event.shiftKey) {
+    event.preventDefault()
+    runCommand('bold')
+    return
+  }
+  if (props.showTools && key === 'i' && !event.shiftKey) {
+    event.preventDefault()
+    runCommand('italic')
+  }
+}
+
+function onExpandedKeydown(event: KeyboardEvent) {
+  if (event.key === 'Escape' && expanded.value && !event.isComposing) {
+    event.preventDefault()
+    event.stopPropagation()
+    expanded.value = false
+  }
 }
 
 defineExpose({
@@ -201,104 +436,67 @@ defineExpose({
 </script>
 
 <template>
+  <div v-if="expanded" class="answer-editor__backdrop" aria-hidden="true" @click="expanded = false" />
   <div
     class="answer-editor"
     :class="{
-      'answer-editor--ruled': ruled,
+      'answer-editor--ruled': ruled && !previewMode,
       'answer-editor--compact': compact,
       'answer-editor--en': lang === 'en',
       'answer-editor--disabled': disabled,
       'answer-editor--readonly': readonly,
       'answer-editor--over': overLimit,
+      'answer-editor--expanded': expanded,
     }"
+    @keydown="onExpandedKeydown"
   >
-    <div v-if="hasToolbar || $slots['toolbar-extra']" class="answer-editor__header">
-      <div class="answer-editor__heading">
-        <span v-if="!hideTitle && label" class="answer-editor__label">
-          <PenLine :size="14" aria-hidden="true" />
-          {{ label }}
-        </span>
-        <span v-if="requirement" class="answer-editor__requirement">题干要求：{{ requirement }}</span>
-      </div>
-      <div v-if="interactive || $slots['toolbar-extra']" class="answer-editor__tools" role="toolbar" aria-label="编辑工具">
-        <template v-if="interactive && showTools">
-          <button
-            type="button"
-            class="answer-editor__tool"
-            aria-label="有序分点"
-            title="插入有序分点（1. 2. 3.）"
-            @mousedown.prevent
-            @click="insertListPrefix('numbered')"
-          >
-            <ListOrdered :size="15" aria-hidden="true" />
-          </button>
-          <button
-            type="button"
-            class="answer-editor__tool"
-            aria-label="无序要点"
-            title="插入无序要点（-）"
-            @mousedown.prevent
-            @click="insertListPrefix('bullet')"
-          >
-            <List :size="15" aria-hidden="true" />
-          </button>
-        </template>
-        <button
-          v-if="interactive && showSymbols"
-          type="button"
-          class="answer-editor__tool answer-editor__tool--text"
-          :aria-expanded="symbolsOpen"
-          aria-label="常用符号与公式"
-          title="展开常用符号与行内公式"
-          @mousedown.prevent
-          @click="symbolsOpen = !symbolsOpen"
-        >
-          <Sigma :size="14" aria-hidden="true" />
-          <span>符号</span>
-        </button>
+    <AnswerEditorToolbar
+      :title="label"
+      :requirement="requirement"
+      :hide-title="hideTitle"
+      :disabled="disabled"
+      :readonly="readonly"
+      :compact="compact"
+      :has-content="text.length > 0"
+      :can-undo="canUndo"
+      :can-redo="canRedo"
+      :can-restore-clear="clearedBackup.length > 0"
+      :show-history="showHistory"
+      :show-format="showTools"
+      :show-symbols="showSymbols"
+      :symbols-open="symbolsOpen"
+      :show-preview="showPreview"
+      :preview-mode="previewMode"
+      :show-expand="showExpand"
+      :expanded="expanded"
+      :show-copy="showCopy"
+      :show-clear="showClear"
+      :copied="copied"
+      @command="runCommand"
+      @undo="performUndo"
+      @redo="performRedo"
+      @toggle-symbols="symbolsOpen = !symbolsOpen"
+      @toggle-preview="previewMode = !previewMode"
+      @toggle-expand="expanded = !expanded"
+      @copy="copyContent"
+      @clear="clearDraft"
+      @restore-clear="undoClear"
+    >
+      <template v-if="$slots['toolbar-extra']" #extra>
         <slot name="toolbar-extra" />
-        <button
-          v-if="interactive && showClear && clearedBackup && !text"
-          type="button"
-          class="answer-editor__tool answer-editor__tool--text answer-editor__tool--restore"
-          aria-label="撤销清空"
-          title="恢复刚才清空的内容"
-          @mousedown.prevent
-          @click="undoClear"
-        >
-          <RotateCcw :size="13" aria-hidden="true" />
-          <span>撤销清空</span>
-        </button>
-        <button
-          v-else-if="interactive && showClear && text"
-          type="button"
-          class="answer-editor__tool"
-          aria-label="清空内容"
-          title="清空当前内容（可撤销）"
-          @mousedown.prevent
-          @click="clearDraft"
-        >
-          <Eraser :size="14" aria-hidden="true" />
-        </button>
-      </div>
-    </div>
+      </template>
+    </AnswerEditorToolbar>
 
-    <div v-if="interactive && showSymbols && symbolsOpen" class="answer-editor__symbols" role="region" aria-label="常用符号面板">
-      <button
-        v-for="item in QUICK_SYMBOLS"
-        :key="item.name"
-        type="button"
-        class="answer-editor__symbol-btn"
-        :aria-label="'插入' + item.name"
-        :title="'插入' + item.name"
-        @mousedown.prevent
-        @click="insertSnippet(item.before, item.after)"
-      >
-        {{ item.label }}
-      </button>
-    </div>
+    <MathSymbolPalette
+      v-if="interactive && showSymbols && symbolsOpen && !previewMode"
+      :groups="MATH_SYMBOL_GROUPS"
+      :disabled="disabled"
+      @select="insertSymbol"
+      @close="symbolsOpen = false"
+    />
 
     <textarea
+      v-show="!previewMode"
       ref="textarea"
       class="answer-editor__input"
       :value="text"
@@ -313,6 +511,57 @@ defineExpose({
       @keydown="onKeydown"
     />
 
+    <div v-if="previewMode" class="answer-editor__preview" role="region" aria-label="作答预览">
+      <p v-if="!previewBlocks.length" class="answer-editor__preview-empty">暂无可预览内容，切回编辑开始作答。</p>
+      <template v-else>
+        <template v-for="(block, bIdx) in previewBlocks" :key="bIdx">
+          <h4 v-if="block.kind === 'heading'" class="ae-prev__heading">
+            <template v-for="(seg, sIdx) in parseInlineSegments(block.text)" :key="sIdx">
+              <strong v-if="seg.kind === 'bold'"><MathText :text="seg.value" :infer="false" /></strong>
+              <em v-else-if="seg.kind === 'italic'"><MathText :text="seg.value" :infer="false" /></em>
+              <code v-else-if="seg.kind === 'code'">{{ seg.value }}</code>
+              <MathText v-else :text="seg.value" :infer="false" />
+            </template>
+          </h4>
+          <blockquote v-else-if="block.kind === 'quote'" class="ae-prev__quote">
+            <MathText :text="block.text" :infer="false" />
+          </blockquote>
+          <hr v-else-if="block.kind === 'rule'" class="ae-prev__rule">
+          <ul v-else-if="block.kind === 'ul'" class="ae-prev__list">
+            <li v-for="(item, iIdx) in block.items" :key="iIdx">
+              <template v-for="(seg, sIdx) in parseInlineSegments(item)" :key="sIdx">
+                <strong v-if="seg.kind === 'bold'"><MathText :text="seg.value" :infer="false" /></strong>
+                <em v-else-if="seg.kind === 'italic'"><MathText :text="seg.value" :infer="false" /></em>
+                <code v-else-if="seg.kind === 'code'">{{ seg.value }}</code>
+                <MathText v-else :text="seg.value" :infer="false" />
+              </template>
+            </li>
+          </ul>
+          <ol v-else-if="block.kind === 'ol'" class="ae-prev__list">
+            <li v-for="(item, iIdx) in block.items" :key="iIdx">
+              <template v-for="(seg, sIdx) in parseInlineSegments(item)" :key="sIdx">
+                <strong v-if="seg.kind === 'bold'"><MathText :text="seg.value" :infer="false" /></strong>
+                <em v-else-if="seg.kind === 'italic'"><MathText :text="seg.value" :infer="false" /></em>
+                <code v-else-if="seg.kind === 'code'">{{ seg.value }}</code>
+                <MathText v-else :text="seg.value" :infer="false" />
+              </template>
+            </li>
+          </ol>
+          <div v-else-if="block.kind === 'rich'" class="ae-prev__rich">
+            <MathText :text="block.text" :infer="false" />
+          </div>
+          <p v-else class="ae-prev__para">
+            <template v-for="(seg, sIdx) in parseInlineSegments(block.text)" :key="sIdx">
+              <strong v-if="seg.kind === 'bold'"><MathText :text="seg.value" :infer="false" /></strong>
+              <em v-else-if="seg.kind === 'italic'"><MathText :text="seg.value" :infer="false" /></em>
+              <code v-else-if="seg.kind === 'code'">{{ seg.value }}</code>
+              <MathText v-else :text="seg.value" :infer="false" />
+            </template>
+          </p>
+        </template>
+      </template>
+    </div>
+
     <div v-if="countText || statusText || shortcutHint || limit" class="answer-editor__footer">
       <div class="answer-editor__stats">
         <span v-if="countText" class="answer-editor__count">{{ countText }}</span>
@@ -321,7 +570,8 @@ defineExpose({
         </span>
         <span v-if="statusText" class="answer-editor__status" role="status">{{ statusText }}</span>
       </div>
-      <span v-if="shortcutHint && !disabled" class="answer-editor__hint">{{ shortcutHint }}</span>
+      <span v-if="expanded" class="answer-editor__hint">Esc 退出放大</span>
+      <span v-else-if="shortcutHint && !disabled" class="answer-editor__hint">{{ shortcutHint }}</span>
     </div>
 
     <p v-if="overLimit" class="answer-editor__alert" role="alert">
@@ -331,10 +581,19 @@ defineExpose({
 </template>
 
 <style scoped>
+.answer-editor__backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgb(0 0 0 / 38%);
+  backdrop-filter: blur(2px);
+}
+
 .answer-editor {
   --editor-line-height: 1.82;
   --editor-rule: color-mix(in srgb, var(--line-strong) 42%, transparent);
-  display: grid;
+  display: flex;
+  flex-direction: column;
   min-width: 0;
   width: 100%;
   border: 1px solid var(--line-strong);
@@ -350,128 +609,22 @@ defineExpose({
   box-shadow: 0 0 0 3px color-mix(in srgb, var(--study-control-edge, var(--blue, currentColor)) 14%, transparent);
 }
 
+.answer-editor--expanded {
+  position: fixed;
+  inset: clamp(10px, 2.2vw, 28px);
+  z-index: 60;
+  width: auto;
+  max-width: 1040px;
+  margin-inline: auto;
+  box-shadow: var(--shadow-lg, 0 24px 60px rgb(0 0 0 / 24%));
+}
+
 .answer-editor--over {
   border-color: var(--alert, #e5482a);
 }
 
 .answer-editor--disabled {
   opacity: 0.72;
-}
-
-.answer-editor__header {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 6px 10px;
-  padding: 6px 10px 6px 14px;
-  border-bottom: 1px solid var(--line);
-  background: var(--soft, rgba(24, 24, 27, 0.025));
-}
-
-.answer-editor--compact .answer-editor__header {
-  padding: 5px 8px 5px 12px;
-}
-
-.answer-editor__heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-width: 0;
-}
-
-.answer-editor__label {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.answer-editor__requirement {
-  color: var(--ink-soft);
-  font-size: 12px;
-  padding: 1px 8px;
-  border-radius: 999px;
-  background: var(--blue-wash, rgba(24, 24, 27, 0.06));
-}
-
-.answer-editor__tools {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 3px;
-  margin-left: auto;
-}
-
-.answer-editor__tool {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: 28px;
-  height: 28px;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font: 500 12px/1 inherit;
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.answer-editor__tool:hover:not(:disabled),
-.answer-editor__tool:focus-visible {
-  background: var(--study-hover, var(--blue-wash));
-  color: var(--ink);
-  outline: none;
-}
-
-.answer-editor__tool[aria-expanded='true'] {
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--paper));
-}
-
-.answer-editor__tool--text {
-  padding: 0 8px;
-}
-
-.answer-editor__tool--restore {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-
-.answer-editor__symbols {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 4px;
-  padding: 8px 12px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-solid, #fff);
-}
-
-.answer-editor__symbol-btn {
-  min-width: 32px;
-  height: 28px;
-  padding: 0 7px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--soft, transparent);
-  color: var(--ink);
-  font: 500 13.5px/1 Georgia, var(--sans, sans-serif);
-  cursor: pointer;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
-}
-
-.answer-editor__symbol-btn:hover,
-.answer-editor__symbol-btn:focus-visible {
-  background: var(--study-accent, var(--ink));
-  border-color: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--paper));
-  outline: none;
 }
 
 .answer-editor__input {
@@ -492,6 +645,15 @@ defineExpose({
   resize: vertical;
   outline: none;
   box-shadow: none;
+}
+
+.answer-editor--expanded .answer-editor__input,
+.answer-editor--expanded .answer-editor__preview {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+  resize: none;
+  overflow: auto;
 }
 
 .answer-editor__input:focus {
@@ -542,6 +704,66 @@ defineExpose({
 .answer-editor--disabled .answer-editor__input {
   cursor: not-allowed;
   resize: none;
+}
+
+.answer-editor__preview {
+  box-sizing: border-box;
+  min-height: 156px;
+  padding: 14px 18px;
+  color: var(--ink);
+  font-size: clamp(15px, 1.55vw, 16px);
+  line-height: 1.82;
+  overflow-wrap: anywhere;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
+.answer-editor__preview-empty {
+  margin: 0;
+  color: var(--faint, var(--muted));
+  font-size: 14px;
+}
+
+.ae-prev__heading {
+  margin: 2px 0 0;
+  font-size: 1.05em;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ae-prev__para {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ae-prev__quote {
+  margin: 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.ae-prev__list {
+  margin: 0;
+  padding-left: 1.35em;
+  display: grid;
+  gap: 4px;
+}
+
+.ae-prev__rule {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.answer-editor__preview code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--soft, rgba(24, 24, 27, 0.06));
+  font-family: var(--mono, monospace);
+  font-size: 0.9em;
 }
 
 .answer-editor__footer {
@@ -599,20 +821,10 @@ defineExpose({
   .answer-editor__hint {
     display: none;
   }
-  .answer-editor__tool {
-    min-width: 34px;
-    height: 34px;
-  }
-  .answer-editor__symbol-btn {
-    min-width: 36px;
-    height: 34px;
-  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .answer-editor,
-  .answer-editor__tool,
-  .answer-editor__symbol-btn {
+  .answer-editor {
     transition: none;
   }
 }

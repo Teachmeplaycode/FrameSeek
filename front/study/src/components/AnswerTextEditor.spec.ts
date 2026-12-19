@@ -45,10 +45,61 @@ describe('AnswerTextEditor', () => {
 
     await wrapper.setProps({ modelValue: 'x+y' })
     ta.setSelectionRange(0, 3)
-    await wrapper.get('button[aria-label="常用符号与公式"]').trigger('click')
-    await wrapper.get('button[aria-label="插入行内公式"]').trigger('click')
+    await wrapper.get('button[aria-label="行内公式"]').trigger('click')
     expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['$x+y$'])
+
+    // Open shared MathSymbolPalette, search for alpha, and insert it
+    await wrapper.setProps({ modelValue: '' })
+    ta.setSelectionRange(0, 0)
+    await wrapper.get('button[aria-label="常用符号与公式"]').trigger('click')
+    await wrapper.get('input[aria-label="搜索符号"]').setValue('alpha')
+    await wrapper.get('button[aria-label="插入alpha"]').trigger('click')
+    expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['α'])
     wrapper.unmount()
+  })
+
+  it('supports formatting, undo/redo, live preview, and fullscreen expand with Escape exit', async () => {
+    const wrapper = mount(AnswerTextEditor, {
+      attachTo: document.body,
+      props: {
+        modelValue: '核心结论',
+        label: '输入你的答案',
+        showTools: true,
+        showSymbols: true,
+        showPreview: true,
+        showExpand: true,
+      },
+    })
+    try {
+      const ta = wrapper.get('textarea').element as HTMLTextAreaElement
+      ta.setSelectionRange(0, 4)
+
+      await wrapper.get('button[aria-label="加粗"]').trigger('click')
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['**核心结论**'])
+      await wrapper.setProps({ modelValue: '**核心结论**' })
+
+      // Undo via toolbar restores original text; Redo re-applies bold
+      await wrapper.get('button[aria-label="撤销"]').trigger('click')
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['核心结论'])
+      await wrapper.setProps({ modelValue: '核心结论' })
+
+      await wrapper.get('button[aria-label="重做"]').trigger('click')
+      expect(wrapper.emitted('update:modelValue')?.at(-1)).toEqual(['**核心结论**'])
+      await wrapper.setProps({ modelValue: '**核心结论**' })
+
+      // Live preview renders bold prose cleanly
+      await wrapper.get('button[aria-label="预览效果"]').trigger('click')
+      expect(wrapper.get('.answer-editor__preview strong').text()).toBe('核心结论')
+      await wrapper.get('button[aria-label="返回编辑"]').trigger('click')
+
+      // Expand & Escape exit
+      await wrapper.get('button[aria-label="专注放大"]').trigger('click')
+      expect(wrapper.find('.answer-editor--expanded').exists()).toBe(true)
+      await wrapper.get('textarea').trigger('keydown', { key: 'Escape' })
+      expect(wrapper.find('.answer-editor--expanded').exists()).toBe(false)
+    } finally {
+      wrapper.unmount()
+    }
   })
 
   it('supports one-click clear with undo recovery and Ctrl/Cmd+Enter submit', async () => {

@@ -83,6 +83,7 @@ function findRequirement(stem: string): string {
       :shortcut-hint="shortcutHint"
       ruled
       show-tools
+      show-expand
       hide-title
       @update:model-value="emit('update:modelValue', $event)"
       @submit="emit('submit')"

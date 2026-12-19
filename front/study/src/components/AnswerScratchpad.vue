@@ -63,6 +63,8 @@ function transferNotes() {
       :disabled="store.submitting"
       show-tools
       show-symbols
+      show-preview
+      show-expand
       @update:model-value="save({ notes: $event })"
     >
       <template #toolbar-extra>

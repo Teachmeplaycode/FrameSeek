@@ -337,6 +337,7 @@ function resetFilters() {
             aria-label="错题笔记"
             :rows="3"
             compact
+            show-tools
             show-symbols
             :status-text="noteStatusText(entry)"
             placeholder="写下当时怎么想的、正确思路是什么，下次复习时最有用"
