@@ -200,7 +200,7 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
       <div className="magazine-hero__brand" data-exit>
         <div className="magazine-hero__brand-layout">
           <div className="magazine-hero__imprint">
-            <strong>{BRAND.product}</strong>
+            {BRAND.product ? <strong>{BRAND.product}</strong> : null}
             <p>{WORKSPACE_CONTENT.evidence.map(line => <span key={line}>{line}</span>)}</p>
           </div>
           <div className="magazine-hero__lettering" aria-hidden="true"><Wordmark /></div>
