@@ -17,7 +17,7 @@ const SWITCHES_KEY = 'composer.switches'
 
 const SWITCHES = [
   { key: 'web', label: '联网', Icon: IconGlobe, title: '允许搜索网页和阅读网页' },
-  { key: 'papers', label: '论文', Icon: IconBook, title: '允许检索学术论文' },
+  { key: 'papers', label: '论文', Icon: IconBook, title: '允许检索学术论文', hidden: true },
   { key: 'swarm', label: '蜂群', Icon: IconSwarm, title: '蜂群并行观看：派多个子代理并行切片预览与跨片核验（长视频更快）', videoOnly: true },
 ]
 
@@ -111,7 +111,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
   const quiz = selectedCommand?.key === QUIZ_COMMAND || (!selectedCommand && quizCommandInput(draft) !== null)
   const slash = /^\/(\S*)$/.exec(draft)
   const query = slash?.[1] || ''
-  const matches = useMemo(() => COMMANDS.filter((c) => c.key.includes(query)
+  const matches = useMemo(() => COMMANDS.filter((c) => !c.hidden && c.key.includes(query)
     && (c.key !== QUIZ_COMMAND || canGenerateQuiz)), [query, canGenerateQuiz])
   const menuOpen = (manualMenu || Boolean(slash)) && matches.length > 0 && !dismissed
 
@@ -333,7 +333,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
                 onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
             </>
           ) : null}
-          {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
+          {!quiz && SWITCHES.filter((item) => !item.hidden && (!pictures || !item.videoOnly)).map(({ key, label, Icon, title }) => {
             const on = Boolean(switches[key])
             return (
               <button key={key} type="button" className="chip-btn" data-on={on || undefined} aria-pressed={on}

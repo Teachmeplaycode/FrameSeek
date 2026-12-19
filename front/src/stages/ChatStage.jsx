@@ -502,9 +502,9 @@ export default function ChatStage({
     </div>
     <Workbench open={benchIsOpen} onOpenChange={setBenchOpen} tab={bench.tab} onTab={setBenchTab} panels={panels}
       desktopLayout={desktop} evidence={workbenchEvidence}
-      hide={[...(pictures ? ['chapters', 'steps', 'compare', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}
+      hide={['compare', ...(pictures ? ['chapters', 'steps', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}
       badges={{ chapters: chapters?.status === 'running' ? 'busy' : chapterList.length || null,
-        steps: busyTabs.steps ? 'busy' : null, compare: busyTabs.compare ? 'busy' : null }} />
+        steps: busyTabs.steps ? 'busy' : null }} />
     </div>
   )
 }
