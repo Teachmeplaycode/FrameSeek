@@ -286,6 +286,7 @@ def _parts(answer):
 
 ORDER = re.compile(r"按播放|按时间|视频先|先讲|先.+再|接着|随后|片头|片尾|最后一条可用记录")
 CONNECTOR = re.compile(r"[、/]|以及|随后|然后|再讲|再说|并且|并|和|与")
+NOUN_CONJUNCTION = re.compile(r"[、]|以及|和|与")
 EXTERNAL = re.compile(r"史实|历史上|历史事实|现实中|实际上|据史料")
 INFER = re.compile(r"推断|推测|猜测|可能|大概|或许|我认为|据此判断")
 DIALOGUE = re.compile(r"台词|对白|原声|说[道了话：]|旁白|喊道|听到")
@@ -452,8 +453,17 @@ def _evaluate(job, fragment, rows, version, claim_id, extractive):
 
     # Each span must independently ground its own part. Never flatten a long
     # gap into a single evidence window or accept a spare unrelated citation.
+    # Avoid splitting conjoined subjects off a shared trailing predicate (e.g. "秦国和齐国统一六国").
     sections = CONNECTOR.split(text)
+    connectors = CONNECTOR.findall(text)
     separate = len(windows) > 1 and len(sections) == len(bindings)
+    if separate:
+        cores = [NOISE.sub("", _norm(s)) or _norm(s) for s in sections]
+        if any(not c for c in cores) or any(
+            NOUN_CONJUNCTION.fullmatch(conn) and len(cores[i + 1]) >= len(cores[i]) + 2
+            for i, conn in enumerate(connectors)
+        ):
+            separate = False
     for n, item in enumerate(bindings):
         kind, a, b = item["kind"], item["start"], item["end"]
         phrase = sections[n] if separate else text

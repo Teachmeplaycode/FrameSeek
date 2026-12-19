@@ -559,3 +559,16 @@ def test_first_whole_video_uncited_answer_is_verified_and_marked_unverified(job,
     assert done["claim_verification"]["blocked"] is True
     assert "".join(e["delta"] for e in events if e["type"] == "assistant.message.delta") == "红色汽车（未证实）。"
 
+
+def test_conjoined_subjects_preserve_shared_predicate_across_citations(job):
+    job.transcript.segments.extend([
+        Segment(5.0, 7.0, "秦国没有统一六国"),
+        Segment(10.0, 12.0, "齐国统一六国"),
+    ])
+    res = verify_answer_claims(job, "秦国和齐国统一六国 [原声 00:05] [原声 00:10]。")
+    assert res["blocked"], res
+    assert res["claims"][0]["assessment"] == "contradicted"
+
+    # Independent balanced assertions still split cleanly across two citations.
+    assert not verify_answer_claims(job, FIXED)["blocked"]
+
