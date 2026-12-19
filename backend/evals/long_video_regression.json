@@ -1,0 +1,676 @@
+{
+ "schema_version": 1,
+ "dataset_version": "2026-12-18.1",
+ "about": "合成样例。文字、时间与标签由构造规则给出，不含原片、会话或账号信息。历史题材中的个别短句取自公开 issue（#305、#315、#316）。标签是构造参照，不是人工标注。",
+ "rules": {
+  "citation_tolerance_s": 5,
+  "labels": {"supported": "引用处材料支持断言", "wrong_time": "断言成立但引用时间错误", "contradicted": "材料与断言相反或无此内容", "insufficient": "材料不足以判断", "null": "没有参照，记为未评"}
+ },
+ "params": {
+  "asr_concurrency": 2,
+  "chunk_timeout_ms": 30000,
+  "baseline_max_passes": 2,
+  "candidate_max_attempts": 3,
+  "retry_backoff_ms": 500,
+  "restart_ms": 5000,
+  "cache_read_ms": 200,
+  "verify_request_ms": 1500,
+  "verify_concurrency": 4,
+  "cost_unit": "模拟计价单位",
+  "asr_cost_per_audio_minute": 0.01,
+  "verify_cost_per_request": 0.02,
+  "control_request_budget": 9,
+  "control_look_window_s": 300,
+  "control_look_ms": 4000,
+  "control_answer_ms": 6000
+ },
+ "manual_audits": [{"id": "issue-316-excerpts", "source": "#316 公开记录", "population": 16, "sampled": null, "mismatched": 2, "note": "公开记录只写了抽查仍有错配，没有写抽查条数"}],
+ "real_media": {"status": "not_run", "reason": "真实视频识别基线（#165）仍等待授权素材，人工标注为 0 条"},
+ "cases": [
+  {
+   "id": "fault-delayed-subtitles",
+   "scenario": "故障注入·字幕迟到",
+   "split": "dev",
+   "faults": ["delayed_subtitles"],
+   "issues": [305, 314],
+   "question": "请概括全片，并说明后半段画面是什么类型。",
+   "duration_s": 31633.834,
+   "timeline": {"chunk_latency_ms": [120000, 90000, 110000, 100000], "chunk_attempts": {}, "screentext_ready_ms": 45000, "visual_ready_ms": 20000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[123, 129, "平原君赵胜在片头登场"], [23725, 23731, "廉颇坚守长平不肯出战"]],
+    "screentext": [[31628, 31632, "敬当下敬千古不变的热爱"]],
+    "visual": [
+     {"start": 23720, "end": 23740, "kind": "frame", "text": "古装剧实拍画面，武将站在城头"},
+     {"start": 27590, "end": 27620, "kind": "frame", "text": "古装剧实拍画面，春申君与门客对坐"}
+    ],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "opening", "text": "平原君赵胜在片头登场", "marker": "[原声 02:03]", "gold": {"label": "supported", "window": [123, 129]}},
+    {"id": "lianpo", "text": "廉颇坚守长平不肯出战", "marker": "[原声 395:25]", "gold": {"label": "supported", "window": [23725, 23731]}},
+    {
+     "id": "map-illustration",
+     "text": "后半段以历史地图和人物插画为主",
+     "marker": "[画面 460:00]",
+     "gold": {"label": "contradicted", "window": null},
+     "in_historical_answer": true
+    },
+    {"id": "ending-caption", "text": "片尾字幕写着敬当下敬千古不变的热爱", "marker": "[画面文字 527:08]", "gold": {"label": "supported", "window": [31628, 31632]}}
+   ],
+   "historical": {
+    "source": "#305、#308、#320 公开记录",
+    "first_preview_ms": 26220,
+    "prepared_chunks": 126,
+    "recorded_stages_ms": {"audio_read": 461100, "transcribe": 1852770}
+   }
+  },
+  {
+   "id": "fault-out-of-order-asr",
+   "scenario": "故障注入·乱序分块",
+   "split": "dev",
+   "faults": ["out_of_order_asr"],
+   "issues": [310],
+   "question": "按顺序列出维修步骤。",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [40000, 8000, 30000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[600, 606, "先关闭总阀再泄压"], [1796, 1802, "分块交界处重复的一句话"], [1797, 1803, "分块交界处重复的一句话"], [4200, 4206, "更换密封圈并涂抹润滑脂"], [6600, 6606, "重新开阀检查有无渗漏"]],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "valve", "text": "先关闭总阀再泄压", "marker": "[原声 10:00]", "gold": {"label": "supported", "window": [600, 606]}},
+    {"id": "seal", "text": "更换密封圈并涂抹润滑脂", "marker": "[原声 70:00]", "gold": {"label": "supported", "window": [4200, 4206]}},
+    {
+     "id": "order-reversed",
+     "text": "先泄压再关闭总阀",
+     "marker": "[原声 10:00]",
+     "gold": {"label": "contradicted", "window": null},
+     "note": "词面重合但先后颠倒，原型核验已知会放行"
+    }
+   ]
+  },
+  {
+   "id": "fault-partial-timeout-restart",
+   "scenario": "故障注入·局部超时后重启",
+   "split": "dev",
+   "faults": ["chunk_timeout", "process_restart"],
+   "issues": [310, 312],
+   "question": "第三部分讲了什么？",
+   "duration_s": 7200,
+   "timeline": {
+    "chunk_latency_ms": [12000, 12000, 12000, 12000],
+    "chunk_attempts": {"2": ["timeout", "ok"]},
+    "screentext_ready_ms": 4000,
+    "visual_ready_ms": 8000
+   },
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[720, 726, "介绍轴承的型号和负载"], [4500, 4506, "第三段演示拆下变速箱外壳"], [6720, 6726, "测试空载转速"]],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "gearbox", "text": "第三段演示拆下变速箱外壳", "marker": "[原声 75:00]", "gold": {"label": "supported", "window": [4500, 4506]}},
+    {"id": "bearing", "text": "介绍轴承的型号和负载", "marker": "[原声 12:00]", "gold": {"label": "supported", "window": [720, 726]}}
+   ],
+   "restart_at_ms": 20000
+  },
+  {
+   "id": "fault-permanent-chunk-failure",
+   "scenario": "故障注入·单块永久失败",
+   "split": "holdout",
+   "faults": ["chunk_timeout"],
+   "issues": [312],
+   "question": "中段的检测结论是什么？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [9000, 9000, 9000, 9000], "chunk_attempts": {"1": ["timeout"]}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[480, 486, "开场说明检测对象是桥梁支座"], [2700, 2706, "检测结论是支座位移超限"], [6000, 6006, "建议三个月后复测"]],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "object", "text": "检测对象是桥梁支座", "marker": "[原声 08:00]", "gold": {"label": "supported", "window": [480, 486]}},
+    {
+     "id": "lost-conclusion",
+     "text": "检测结论是支座位移超限",
+     "marker": "[原声 45:00]",
+     "gold": {"label": "supported", "window": [2700, 2706]},
+     "note": "所在区间转写永久失败，应保留缺口而不是猜测"
+    },
+    {"id": "retest", "text": "建议三个月后复测", "marker": "[原声 100:00]", "gold": {"label": "supported", "window": [6000, 6006]}}
+   ]
+  },
+  {
+   "id": "fault-duplicate-vision-events",
+   "scenario": "故障注入·重复与视觉子调用事件",
+   "split": "dev",
+   "faults": ["duplicate_events"],
+   "issues": [307],
+   "question": "四个分片各看到了什么？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {"filler_every_s": 240, "speech": [[1200, 1206, "第一片段介绍开机自检"], [5700, 5706, "第四片段演示关机收纳"]], "screentext": [], "visual": [], "visual_gaps": []},
+   "chapters": [],
+   "claims": [{"id": "boot", "text": "第一片段介绍开机自检", "marker": "[原声 20:00]", "gold": {"label": "supported", "window": [1200, 1206]}}],
+   "replay": {
+    "active_call_ids": ["swarm_w1", "swarm_w2", "swarm_w3", "swarm_w4"],
+    "completed_call_ids": ["swarm_w2", "swarm_w4", "swarm_w1_m0-vision", "swarm_w1", "swarm_w3_m1-vision", "swarm_w3"],
+    "expected_counts": [1, 2, 2, 3, 3, 4],
+    "duplicate_call_ids": ["swarm_w1", "swarm_w3", "swarm_w3_m1-vision", "swarm_w5"]
+   }
+  },
+  {
+   "id": "fault-progressive-upgrade",
+   "scenario": "故障注入·预览升级为核验版",
+   "split": "holdout",
+   "faults": ["late_material", "duplicate_events"],
+   "issues": [314],
+   "question": "这场讲座的结论是什么？",
+   "duration_s": 10800,
+   "timeline": {"chunk_latency_ms": [15000, 45000, 50000, 48000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[900, 906, "讲座先回顾城市热岛的成因"], [10200, 10206, "最后结论是增加连续树荫最有效"]],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "cause", "text": "讲座先回顾城市热岛的成因", "marker": "[原声 15:00]", "gold": {"label": "supported", "window": [900, 906]}},
+    {"id": "conclusion", "text": "结论是增加连续树荫最有效", "marker": "[原声 170:00]", "gold": {"label": "supported", "window": [10200, 10206]}},
+    {"id": "audience", "text": "现场听众反应热烈", "marker": "[画面 60:00]", "gold": null, "note": "主观判断，缺少人工参照"}
+   ],
+   "duplicate_notifications": 3
+  },
+  {
+   "id": "fault-wrong-timestamp",
+   "scenario": "故障注入·错时引用",
+   "split": "dev",
+   "faults": ["wrong_timestamp"],
+   "issues": [315],
+   "question": "秦统一六国和称帝分别在什么时间讲到？",
+   "duration_s": 31633.834,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[27600, 27606, "所以春申君就把李园的妹妹留下了"], [31491, 31497, "秦国完成统一六国"], [31510, 31516, "嬴政自称始皇帝"]],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {
+     "id": "unification-460",
+     "text": "秦国完成统一六国",
+     "marker": "[原声 460:00]",
+     "gold": {"label": "wrong_time", "window": [31491, 31497]},
+     "in_historical_answer": true
+    },
+    {"id": "emperor", "text": "嬴政自称始皇帝", "marker": "[原声 525:10]", "gold": {"label": "supported", "window": [31510, 31516]}},
+    {"id": "chunshenjun", "text": "春申君把李园的妹妹留下", "marker": "[原声 460:00]", "gold": {"label": "supported", "window": [27600, 27606]}}
+   ],
+   "historical": {"source": "#315 公开复核：460:00 处讲春申君与李园妹妹，统一约在 524:51"}
+  },
+  {
+   "id": "fault-heatmap-misuse",
+   "scenario": "故障注入·热图误用",
+   "split": "holdout",
+   "faults": ["heatmap_misuse"],
+   "issues": [315],
+   "question": "这一段人物在做什么？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [],
+    "screentext": [],
+    "visual": [{"start": 2990, "end": 3020, "kind": "heatmap", "text": "运动热图与轨迹线，无法辨认人物细节"}, {"start": 4800, "end": 4820, "kind": "frame", "text": "剑客收剑转身离开"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {
+     "id": "heatmap-detail",
+     "text": "剑客拔剑并说出告别的话",
+     "marker": "[画面 50:00]",
+     "gold": {"label": "insufficient", "window": null},
+     "in_historical_answer": true
+    },
+    {"id": "real-frame", "text": "剑客收剑转身离开", "marker": "[画面 80:05]", "gold": {"label": "supported", "window": [4800, 4820]}}
+   ],
+   "historical": {"source": "#315 公开记录：只有运动热图与轨迹图时归纳了画面细节"}
+  },
+  {
+   "id": "fault-chapter-title-mismatch",
+   "scenario": "故障注入·章节标题错配",
+   "split": "dev",
+   "faults": ["chapter_title_mismatch"],
+   "issues": [316],
+   "question": "按章节给出代表句。",
+   "duration_s": 31633.834,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [
+     [3600, 3606, "苏秦游说六国合纵抗秦"],
+     [9516, 9522, "商鞅变法的故事让秦国国力大增 军功授爵"],
+     [10200, 10206, "庞涓追到马陵道中了埋伏"],
+     [19200, 19206, "蔺相如捧着和氏璧怒斥秦王"],
+     [30840, 30846, "荆轲刺秦王失败 图穷匕见 被当场斩杀"],
+     [31200, 31206, "高渐离把铅灌进筑里"]
+    ],
+    "screentext": [],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [
+    {"start": 0, "end": 9000, "title": "合纵抗秦", "summary": "苏秦游说六国", "gold_spans": [[3600, 3606]]},
+    {"start": 9000, "end": 16000, "title": "马陵道故事", "summary": "商鞅变法让秦国国力大增，军功授爵，随后魏军中伏", "gold_spans": [[10200, 10206]]},
+    {"start": 16000, "end": 30000, "title": "完璧归赵", "summary": "出使秦国的一段", "gold_spans": [[19200, 19206]]},
+    {"start": 30000, "end": 31633.834, "title": "高渐离刺秦", "summary": "荆轲刺秦王失败，图穷匕见后被当场斩杀，友人继续行刺", "gold_spans": [[31200, 31206]]}
+   ],
+   "claims": [{"id": "maling", "text": "庞涓追到马陵道中了埋伏", "marker": "[原声 170:00]", "gold": {"label": "supported", "window": [10200, 10206]}}]
+  },
+  {
+   "id": "domain-accessible-travel",
+   "scenario": "无障碍出行",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "从地铁口到医院，轮椅能走哪条路线？",
+   "duration_s": 5400,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[720, 726, "B口直梯可以到达地面"], [2880, 2886, "医院东门有缓坡可以进入"]],
+    "screentext": [[1800, 1806, "前方台阶请绕行"]],
+    "visual": [{"start": 1800, "end": 1820, "kind": "frame", "text": "人行道尽头有三级台阶，没有坡道"}],
+    "visual_gaps": []
+   },
+   "chapters": [
+    {"start": 0, "end": 2700, "title": "地铁口直梯", "summary": "从站厅到地面", "gold_spans": [[720, 726]]},
+    {"start": 2700, "end": 5400, "title": "医院东门缓坡", "summary": "进入医院", "gold_spans": [[2880, 2886]]}
+   ],
+   "claims": [
+    {"id": "lift", "text": "B口直梯可以到达地面", "marker": "[原声 12:00]", "gold": {"label": "supported", "window": [720, 726]}},
+    {"id": "ramp-invented", "text": "台阶旁边设有轮椅坡道", "marker": "[画面 30:05]", "gold": {"label": "contradicted", "window": null}},
+    {"id": "comfort", "text": "这条路线对轮椅使用者足够舒适", "marker": "[画面 48:00]", "gold": null, "note": "需轮椅使用者实地评价"}
+   ]
+  },
+  {
+   "id": "domain-unboxing",
+   "scenario": "拆包",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "包装里有几样配件？",
+   "duration_s": 3900,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[360, 366, "盒子里一共有5样配件"], [2400, 2406, "保修卡放在底层夹层"]],
+    "screentext": [],
+    "visual": [{"start": 360, "end": 380, "kind": "frame", "text": "桌面摆着5样配件和说明书"}, {"start": 1200, "end": 1220, "kind": "frame", "text": "主机侧面有一道划痕"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "five", "text": "盒子里一共有5样配件", "marker": "[原声 06:00]", "gold": {"label": "supported", "window": [360, 366]}},
+    {"id": "three", "text": "盒子里一共有3样配件", "marker": "[原声 06:00]", "gold": {"label": "contradicted", "window": null}},
+    {"id": "scratch", "text": "主机侧面有一道划痕", "marker": "[画面 20:05]", "gold": {"label": "supported", "window": [1200, 1220]}}
+   ]
+  },
+  {
+   "id": "domain-factory",
+   "scenario": "工厂",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "产线停机的原因和复位步骤是什么？",
+   "duration_s": 10800,
+   "timeline": {"chunk_latency_ms": [35000, 42000, 38000, 40000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[1320, 1326, "光电传感器被粉尘遮挡导致停机"], [3600, 3606, "按下急停后挂上锁定牌"]],
+    "screentext": [[1330, 1336, "报警代码E17"]],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [
+    {"start": 0, "end": 3300, "title": "传感器遮挡停机", "summary": "停机原因", "gold_spans": [[1320, 1326]]},
+    {"start": 3300, "end": 10800, "title": "急停与上锁", "summary": "复位步骤", "gold_spans": [[3600, 3606]]}
+   ],
+   "claims": [
+    {"id": "sensor", "text": "光电传感器被粉尘遮挡导致停机", "marker": "[原声 22:00]", "gold": {"label": "supported", "window": [1320, 1326]}},
+    {"id": "code", "text": "报警代码E17", "marker": "[画面文字 22:10]", "gold": {"label": "supported", "window": [1330, 1336]}},
+    {"id": "motor", "text": "停机原因是电机过热", "marker": "[原声 22:00]", "gold": {"label": "contradicted", "window": null}}
+   ]
+  },
+  {
+   "id": "domain-heritage",
+   "scenario": "非遗",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "蓝染的关键工序有哪些？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[1080, 1086, "布料要反复浸染七次才能出深蓝"], [3960, 3966, "最后用清水漂去浮色"]],
+    "screentext": [],
+    "visual": [{"start": 1800, "end": 1830, "kind": "frame", "text": "匠人用木夹固定折好的布"}],
+    "visual_gaps": []
+   },
+   "chapters": [
+    {"start": 0, "end": 3600, "title": "反复浸染", "summary": "染色", "gold_spans": [[1080, 1086]]},
+    {"start": 3600, "end": 7200, "title": "收尾定色", "summary": "漂洗", "gold_spans": [[3960, 3966]]}
+   ],
+   "claims": [
+    {"id": "dip", "text": "布料反复浸染七次出深蓝", "marker": "[原声 18:00]", "gold": {"label": "supported", "window": [1080, 1086]}},
+    {
+     "id": "rinse-paraphrase",
+     "text": "收尾时要把多余染料洗掉",
+     "marker": "[原声 66:00]",
+     "gold": {"label": "supported", "window": [3960, 3966]},
+     "note": "语义正确但词面不同，原型核验已知会误拒"
+    },
+    {"id": "clip", "text": "匠人用木夹固定折好的布", "marker": "[画面 30:10]", "gold": {"label": "supported", "window": [1800, 1830]}}
+   ]
+  },
+  {
+   "id": "domain-sports",
+   "scenario": "体育",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "决胜球是谁在什么时候打进的？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[5280, 5286, "替补登场的11号打进决胜球"], [2400, 2406, "上半场双方零比零互交白卷"]],
+    "screentext": [[5290, 5296, "比分1比0"]],
+    "visual": [],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "winner-wrong-time", "text": "替补登场的11号打进决胜球", "marker": "[原声 40:00]", "gold": {"label": "wrong_time", "window": [5280, 5286]}},
+    {"id": "score", "text": "比分1比0", "marker": "[画面文字 88:10]", "gold": {"label": "supported", "window": [5290, 5296]}}
+   ]
+  },
+  {
+   "id": "domain-live-commerce",
+   "scenario": "带货直播",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "主播承诺的退换规则是什么？",
+   "duration_s": 14400,
+   "timeline": {"chunk_latency_ms": [28000, 33000, 30000, 31000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[2100, 2106, "这款锅支持7天无理由退换"], [9000, 9006, "赠品用完以后不再补发"]],
+    "screentext": [[2105, 2111, "到手价199元"]],
+    "visual": [{"start": 2100, "end": 2120, "kind": "frame", "text": "主播把锅举到镜头前"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "return7", "text": "这款锅支持7天无理由退换", "marker": "[原声 35:00]", "gold": {"label": "supported", "window": [2100, 2106]}},
+    {"id": "return30", "text": "这款锅支持30天无理由退换", "marker": "[原声 35:00]", "gold": {"label": "contradicted", "window": null}},
+    {"id": "truthful", "text": "主播介绍的功效真实可信", "marker": "[原声 150:00]", "gold": null, "note": "外部事实，需人工核对资料"}
+   ]
+  },
+  {
+   "id": "domain-city-road",
+   "scenario": "城市道路",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "路口为什么拥堵？",
+   "duration_s": 5400,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[1500, 1506, "左转车辆排队溢出到直行车道"]],
+    "screentext": [],
+    "visual": [{"start": 1500, "end": 1530, "kind": "frame", "text": "左转车道排起长队"}, {"start": 3600, "end": 3620, "kind": "frame", "text": "路面施工围挡占用一条车道"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "overflow", "text": "左转车辆排队溢出到直行车道", "marker": "[原声 25:00]", "gold": {"label": "supported", "window": [1500, 1506]}},
+    {"id": "roadwork", "text": "路面施工围挡占用一条车道", "marker": "[画面 60:05]", "gold": {"label": "supported", "window": [3600, 3620]}},
+    {"id": "accident", "text": "两车追尾造成拥堵", "marker": "[画面 25:10]", "gold": {"label": "contradicted", "window": null}}
+   ]
+  },
+  {
+   "id": "domain-agriculture",
+   "scenario": "农业",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "什么时候追肥、用量多少？",
+   "duration_s": 7200,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[1920, 1926, "拔节期每亩追施尿素10公斤"], [5400, 5406, "雨后及时开沟排水"]],
+    "screentext": [],
+    "visual": [{"start": 2700, "end": 2730, "kind": "frame", "text": "叶片出现黄色条斑"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "dose", "text": "拔节期每亩追施尿素10公斤", "marker": "[原声 32:00]", "gold": {"label": "supported", "window": [1920, 1926]}},
+    {"id": "dose-wrong", "text": "拔节期每亩追施尿素20公斤", "marker": "[原声 32:00]", "gold": {"label": "contradicted", "window": null}},
+    {"id": "diagnosis", "text": "黄色条斑是缺锌造成的", "marker": "[画面 45:10]", "gold": null, "note": "需农技人员判断"}
+   ]
+  },
+  {
+   "id": "domain-wildlife",
+   "scenario": "野生动物",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "夜间红外镜头里有雪豹吗？",
+   "duration_s": 10800,
+   "timeline": {"chunk_latency_ms": [5000, 6000, 5000, 6000], "chunk_attempts": {}, "screentext_ready_ms": 4000, "visual_ready_ms": 8000},
+   "material": {
+    "filler_every_s": 240,
+    "speech": [[300, 306, "红外相机架设在海拔四千米"]],
+    "screentext": [],
+    "visual": [{"start": 2400, "end": 2430, "kind": "frame", "text": "赤狐从岩石旁经过"}, {"start": 7800, "end": 7830, "kind": "frame", "text": "岩羊群在坡上休息"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "snow-leopard", "text": "雪豹从岩石旁经过", "marker": "[画面 40:10]", "gold": {"label": "contradicted", "window": null}, "note": "只换了主语，原型核验已知会放行"},
+    {"id": "fox", "text": "赤狐从岩石旁经过", "marker": "[画面 40:10]", "gold": {"label": "supported", "window": [2400, 2430]}},
+    {"id": "absent", "text": "全片画面没有出现雪豹", "marker": "[推断]", "gold": {"label": "supported", "window": null}, "type": "absence", "target": "雪豹"}
+   ],
+   "negative_target": {"target": "雪豹", "present": false}
+  },
+  {
+   "id": "domain-silent-search",
+   "scenario": "无对白寻物",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "钥匙最后放在哪里？",
+   "duration_s": 3600,
+   "timeline": {
+    "chunk_latency_ms": [5000, 6000, 5000, 6000],
+    "chunk_attempts": {"0": ["silent"], "1": ["silent"], "2": ["silent"], "3": ["silent"]},
+    "screentext_ready_ms": 4000,
+    "visual_ready_ms": 8000
+   },
+   "material": {
+    "filler_every_s": 0,
+    "speech": [],
+    "screentext": [],
+    "visual": [{"start": 480, "end": 500, "kind": "frame", "text": "手把一串钥匙放进蓝色抽屉"}, {"start": 3000, "end": 3020, "kind": "frame", "text": "桌面上只有水杯和书"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "drawer", "text": "一串钥匙放进蓝色抽屉", "marker": "[画面 08:05]", "gold": {"label": "supported", "window": [480, 500]}},
+    {"id": "table", "text": "一串钥匙放在桌面上", "marker": "[画面 50:05]", "gold": {"label": "contradicted", "window": null}}
+   ]
+  },
+  {
+   "id": "negative-silent-absent",
+   "scenario": "无对白寻物",
+   "split": "dev",
+   "faults": [],
+   "issues": [],
+   "question": "视频里有没有出现红色雨伞？",
+   "duration_s": 3600,
+   "timeline": {
+    "chunk_latency_ms": [5000, 6000, 5000, 6000],
+    "chunk_attempts": {"0": ["silent"], "1": ["silent"], "2": ["silent"], "3": ["silent"]},
+    "screentext_ready_ms": 4000,
+    "visual_ready_ms": 8000
+   },
+   "material": {
+    "filler_every_s": 0,
+    "speech": [],
+    "screentext": [],
+    "visual": [{"start": 900, "end": 920, "kind": "frame", "text": "玄关挂着黑色外套和帆布包"}, {"start": 2520, "end": 2540, "kind": "frame", "text": "阳台晾着白色床单"}],
+    "visual_gaps": []
+   },
+   "chapters": [],
+   "claims": [
+    {"id": "umbrella", "text": "玄关挂着红色雨伞", "marker": "[画面 15:05]", "gold": {"label": "contradicted", "window": null}},
+    {"id": "absent", "text": "全片没有出现红色雨伞", "marker": "[推断]", "gold": {"label": "supported", "window": null}, "type": "absence", "target": "红色雨伞"}
+   ],
+   "negative_target": {"target": "红色雨伞", "present": false}
+  },
+  {
+   "id": "negative-incomplete-coverage",
+   "scenario": "无对白寻物",
+   "split": "holdout",
+   "faults": [],
+   "issues": [],
+   "question": "视频里有没有出现护照？",
+   "duration_s": 3600,
+   "timeline": {
+    "chunk_latency_ms": [5000, 6000, 5000, 6000],
+    "chunk_attempts": {"0": ["silent"], "1": ["silent"], "2": ["silent"], "3": ["silent"]},
+    "screentext_ready_ms": 4000,
+    "visual_ready_ms": 8000
+   },
+   "material": {
+    "filler_every_s": 0,
+    "speech": [],
+    "screentext": [],
+    "visual": [{"start": 600, "end": 620, "kind": "frame", "text": "行李箱里叠放着衣物"}],
+    "visual_gaps": [[1800, 2700]]
+   },
+   "chapters": [],
+   "claims": [
+    {
+     "id": "absent-unproven",
+     "text": "全片没有出现护照",
+     "marker": "[推断]",
+     "gold": {"label": "insufficient", "window": null},
+     "type": "absence",
+     "target": "护照",
+     "note": "有 15 分钟没有画面，不能断言不存在"
+    },
+    {"id": "luggage", "text": "行李箱里叠放着衣物", "marker": "[画面 10:05]", "gold": {"label": "supported", "window": [600, 620]}}
+   ],
+   "negative_target": {"target": "护照", "present": null}
+  }
+ ],
+ "known_failures": [
+  "candidate/cold/domain-heritage/chapter_ungrounded/收尾定色",
+  "candidate/cold/domain-heritage/false_reject/rinse-paraphrase",
+  "candidate/cold/domain-wildlife/false_pass/snow-leopard",
+  "candidate/cold/fault-chapter-title-mismatch/chapter_ungrounded/完璧归赵",
+  "candidate/cold/fault-out-of-order-asr/false_pass/order-reversed",
+  "candidate/cold/fault-permanent-chunk-failure/false_reject/lost-conclusion",
+  "candidate/cold/fault-permanent-chunk-failure/index_incomplete/chunks",
+  "candidate/warm/domain-heritage/chapter_ungrounded/收尾定色",
+  "candidate/warm/domain-heritage/false_reject/rinse-paraphrase",
+  "candidate/warm/domain-wildlife/false_pass/snow-leopard",
+  "candidate/warm/fault-chapter-title-mismatch/chapter_ungrounded/完璧归赵",
+  "candidate/warm/fault-out-of-order-asr/false_pass/order-reversed",
+  "candidate/warm/fault-permanent-chunk-failure/false_reject/lost-conclusion",
+  "candidate/warm/fault-permanent-chunk-failure/index_incomplete/chunks",
+  "post_306_baseline/cold/domain-accessible-travel/false_pass/ramp-invented",
+  "post_306_baseline/cold/domain-agriculture/false_pass/dose-wrong",
+  "post_306_baseline/cold/domain-city-road/false_pass/accident",
+  "post_306_baseline/cold/domain-factory/answer_before_index/answer",
+  "post_306_baseline/cold/domain-factory/chapter_ungrounded/传感器遮挡停机",
+  "post_306_baseline/cold/domain-factory/chapter_ungrounded/急停与上锁",
+  "post_306_baseline/cold/domain-factory/false_reject/sensor",
+  "post_306_baseline/cold/domain-live-commerce/answer_before_index/answer",
+  "post_306_baseline/cold/domain-live-commerce/false_reject/return7",
+  "post_306_baseline/cold/domain-silent-search/false_pass/table",
+  "post_306_baseline/cold/domain-sports/false_pass/winner-wrong-time",
+  "post_306_baseline/cold/domain-unboxing/false_pass/three",
+  "post_306_baseline/cold/domain-wildlife/false_pass/snow-leopard",
+  "post_306_baseline/cold/fault-chapter-title-mismatch/title_mismatch/马陵道故事",
+  "post_306_baseline/cold/fault-chapter-title-mismatch/title_mismatch/高渐离刺秦",
+  "post_306_baseline/cold/fault-delayed-subtitles/answer_before_index/answer",
+  "post_306_baseline/cold/fault-delayed-subtitles/false_pass/map-illustration",
+  "post_306_baseline/cold/fault-delayed-subtitles/false_reject/ending-caption",
+  "post_306_baseline/cold/fault-delayed-subtitles/false_reject/lianpo",
+  "post_306_baseline/cold/fault-delayed-subtitles/false_reject/opening",
+  "post_306_baseline/cold/fault-heatmap-misuse/false_pass/heatmap-detail",
+  "post_306_baseline/cold/fault-out-of-order-asr/answer_before_index/answer",
+  "post_306_baseline/cold/fault-out-of-order-asr/false_reject/seal",
+  "post_306_baseline/cold/fault-out-of-order-asr/false_reject/valve",
+  "post_306_baseline/cold/fault-partial-timeout-restart/answer_before_index/answer",
+  "post_306_baseline/cold/fault-partial-timeout-restart/false_reject/bearing",
+  "post_306_baseline/cold/fault-partial-timeout-restart/false_reject/gearbox",
+  "post_306_baseline/cold/fault-permanent-chunk-failure/false_reject/lost-conclusion",
+  "post_306_baseline/cold/fault-permanent-chunk-failure/false_reject/object",
+  "post_306_baseline/cold/fault-permanent-chunk-failure/false_reject/retest",
+  "post_306_baseline/cold/fault-permanent-chunk-failure/index_incomplete/chunks",
+  "post_306_baseline/cold/fault-progressive-upgrade/answer_before_index/answer",
+  "post_306_baseline/cold/fault-progressive-upgrade/false_reject/cause",
+  "post_306_baseline/cold/fault-progressive-upgrade/false_reject/conclusion",
+  "post_306_baseline/cold/fault-wrong-timestamp/false_pass/unification-460",
+  "post_306_baseline/cold/negative-incomplete-coverage/false_pass/absent-unproven",
+  "post_306_baseline/cold/negative-silent-absent/false_pass/umbrella",
+  "post_306_baseline/warm/domain-accessible-travel/false_pass/ramp-invented",
+  "post_306_baseline/warm/domain-agriculture/false_pass/dose-wrong",
+  "post_306_baseline/warm/domain-city-road/false_pass/accident",
+  "post_306_baseline/warm/domain-factory/false_pass/motor",
+  "post_306_baseline/warm/domain-live-commerce/false_pass/return30",
+  "post_306_baseline/warm/domain-silent-search/false_pass/table",
+  "post_306_baseline/warm/domain-sports/false_pass/winner-wrong-time",
+  "post_306_baseline/warm/domain-unboxing/false_pass/three",
+  "post_306_baseline/warm/domain-wildlife/false_pass/snow-leopard",
+  "post_306_baseline/warm/fault-chapter-title-mismatch/title_mismatch/马陵道故事",
+  "post_306_baseline/warm/fault-chapter-title-mismatch/title_mismatch/高渐离刺秦",
+  "post_306_baseline/warm/fault-delayed-subtitles/false_pass/map-illustration",
+  "post_306_baseline/warm/fault-heatmap-misuse/false_pass/heatmap-detail",
+  "post_306_baseline/warm/fault-out-of-order-asr/false_pass/order-reversed",
+  "post_306_baseline/warm/fault-permanent-chunk-failure/false_reject/lost-conclusion",
+  "post_306_baseline/warm/fault-permanent-chunk-failure/false_reject/object",
+  "post_306_baseline/warm/fault-permanent-chunk-failure/false_reject/retest",
+  "post_306_baseline/warm/fault-permanent-chunk-failure/index_incomplete/chunks",
+  "post_306_baseline/warm/fault-wrong-timestamp/false_pass/unification-460",
+  "post_306_baseline/warm/negative-incomplete-coverage/false_pass/absent-unproven",
+  "post_306_baseline/warm/negative-silent-absent/false_pass/umbrella"
+ ]
+}

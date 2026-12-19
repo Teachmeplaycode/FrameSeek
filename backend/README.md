@@ -78,6 +78,7 @@ modules/agent/browser.py     浏览器操作：无头 Chromium（Playwright）+ 
 modules/accounts/            平台登录、访客身份、会员和额度
 scripts/                     统一工具入口，含评测、实验、数据准备和运维
 evals/cases.json             回答质量评测集（python -m scripts eval 运行，python -m scripts log_stats 看日志统计）
+evals/long_video_regression.py  长视频离线回归（python -m evals.long_video_regression，见 docs/evals/long-video-regression.md）
 modules/store/               会话存储（SQLite）、搜索、归档和备份
 modules/transcript/          语音转写：audio.py 读音轨 → asr.py 选择转写服务 → task.py 任务与事件
 modules/screentext/          可选的画面文字识别、字幕合并与去水印
