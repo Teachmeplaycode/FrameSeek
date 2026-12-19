@@ -263,8 +263,11 @@ def _align(terms: Terms, solid_title: str, text: str) -> Alignment:
     total = len(terms.people) + len(terms.topics) + len(terms.events) + len(terms.objects)
     score = round((len(people) + len(topics) + len(events) + len(objects)) / total, 3)
     # An event word alone (之战, 刺) fits many stories: whatever the title names must be there too.
+    # And when the title explicitly names an event (商鞅变法, 高渐离刺秦), matching only the person
+    # in a different event (商鞅被车裂, 高渐离击筑) must not verify the quote.
     named = people if terms.people else topics if terms.topics else events
-    if named and score >= MIN_COVERAGE:
+    events_ok = (not terms.events) or bool(events)
+    if named and events_ok and score >= MIN_COVERAGE:
         return Alignment("aligned", score)
     return Alignment("partial" if named else "none", score)
 

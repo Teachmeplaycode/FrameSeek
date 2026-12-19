@@ -44,6 +44,26 @@ class Recheck:
     materials: tuple[Material, ...] = ()
 
 
+def _tool_frame_materials(data: dict) -> list[Material]:
+    frames = data.get("frames") or ()
+    if not frames:
+        return []
+    secs = data.get("secs")
+    default_t = data.get("timestamp")
+    if default_t is None:
+        default_t = data.get("start")
+    out: list[Material] = []
+    for i, url in enumerate(frames):
+        if not isinstance(url, str) or not url:
+            continue
+        t = secs[i] if isinstance(secs, list) and i < len(secs) and secs[i] is not None else default_t
+        if t is None:
+            continue
+        t_f = float(t)
+        out.append(Material("raw_frame", t_f, t_f, "", url))
+    return out
+
+
 def tool_materials(name: str, event: dict) -> list[Material]:
     """Decode successful tool outputs only. A requested range proves nothing."""
     if event.get("exit_code") != 0:
@@ -55,9 +75,12 @@ def tool_materials(name: str, event: dict) -> list[Material]:
         return [Material("source", 0, 0, body, data["url"])]
     if name == "player.pause_at" and data.get("frames") and data.get("timestamp") is not None:
         # pause_at can land on a nearby cached frame. Only trust the returned time.
-        t = data["timestamp"]
-        return [Material("raw_frame", t, t, m[1], data["frames"][0])
-                for line in data.get("ocr_lines", ()) if (m := re.match(r"「(.+)」（置信度", line))]
+        t = float(data["timestamp"])
+        ocr_rows = [Material("raw_frame", t, t, m[1], data["frames"][0])
+                    for line in data.get("ocr_lines", ()) if (m := re.match(r"「(.+)」（置信度", line))]
+        return ocr_rows + _tool_frame_materials(data)
+    if name in ("player.crop_zoom", "frames.view", "frames.replay", "player.rewind_slowmo"):
+        return _tool_frame_materials(data)
     if name not in ("frames.motion", "perception.calibrate"):
         return []
     if data.get("mode") == "screen_ocr":
@@ -91,8 +114,22 @@ def _rows(job):
                 yield Material(kind, start, end, text, f"{job.id}/{kind}/{i}")
 
 
-def _frames(job, windows):
-    """Bind a VisionRouter inspection to the exact bytes of an original frame."""
+def _resolve_job_frame_path(job, ref: str):
+    """Map a tool-returned frame URL (/api/link-jobs/{id}/{dir}/{name}) to a file under job.root."""
+    if not ref or not getattr(job, "root", None):
+        return None
+    root = job.root.resolve()
+    m = re.search(r"/(frames|extra|crops|replays)/([^/?#]+)$", ref)
+    if not m:
+        return None
+    candidate = (root / m.group(1) / m.group(2)).resolve()
+    if not candidate.is_relative_to(root) or not candidate.is_file():
+        return None
+    return candidate
+
+
+def _frames(job, windows, extra_materials: Iterable[Material] = ()):
+    """Bind a VisionRouter inspection to the exact bytes of an original or tool-inspected frame."""
     from .run import encode_jpeg
 
     try:
@@ -102,20 +139,40 @@ def _frames(job, windows):
     descriptions = {}
     if isinstance(cache, dict):
         descriptions = {k.rsplit(":", 1)[-1]: v for k, v in cache.items() if isinstance(v, str)}
+
+    def _describe(path) -> str:
+        if not descriptions:
+            return ""
+        try:
+            uri = "data:image/jpeg;base64," + encode_jpeg(path)
+        except OSError:
+            return ""
+        return descriptions.get(sha256(uri.encode()).hexdigest(), "")
+
+    seen_refs: set[str] = set()
     for slot in job.slots:
         if slot.status != "ok" or not any(_overlap(a, b, slot.time, slot.time) for a, b in windows):
             continue
         path = job.frame_path(slot.index)
         if not path.is_file():
             continue
-        text = ""
-        if descriptions:
-            try:
-                uri = "data:image/jpeg;base64," + encode_jpeg(path)
-            except OSError:
-                continue
-            text = descriptions.get(sha256(uri.encode()).hexdigest(), "")
-        yield Material("raw_frame", slot.time, slot.time, text, f"{job.id}/frames/{slot.index}.jpg")
+        ref = f"{job.id}/frames/{slot.index}.jpg"
+        seen_refs.add(ref)
+        yield Material("raw_frame", slot.time, slot.time, _describe(path), ref)
+
+    # Also resolve successfully inspected extra/crop frames returned by active viewing tools.
+    for m in extra_materials:
+        if m.kind != "raw_frame" or m.text.strip() or not m.ref or m.ref in seen_refs:
+            continue
+        if not any(_overlap(a, b, m.start, m.end) for a, b in windows):
+            continue
+        path = _resolve_job_frame_path(job, m.ref)
+        if path is None:
+            continue
+        desc = _describe(path)
+        if desc:
+            seen_refs.add(m.ref)
+            yield Material("raw_frame", m.start, m.end, desc, m.ref)
 
 
 def _overlap(a, b, start, end):
@@ -139,24 +196,52 @@ def _snapshot(job, text, extra):
     windows = [(c["start"], c["end"]) for c in _citations(text)
                if c["kind"] in ("frame", "moment") and c["start"] is not None]
     if windows:
-        rows.extend(_frames(job, windows))
+        rows.extend(_frames(job, windows, extra))
     rows.sort(key=lambda m: m.start)
     return rows, sha256(repr(rows).encode()).hexdigest()[:16]
 
 
+FENCE_OPEN = re.compile(r"^[ \t]{0,3}(`{3,}|~{3,})[^\n]*\n?", re.M)
+
+
+def _split_code_fences(answer: str):
+    """Yield (text, is_code) preserving fenced code blocks verbatim so labels never corrupt code."""
+    pos = 0
+    length = len(answer)
+    while pos < length:
+        m = FENCE_OPEN.search(answer, pos)
+        if not m:
+            yield answer[pos:], False
+            return
+        if m.start() > pos:
+            yield answer[pos:m.start()], False
+        fence_char = m.group(1)[0]
+        fence_len = len(m.group(1))
+        close_re = re.compile(rf"^[ \t]{{0,3}}{re.escape(fence_char)}{{{fence_len},}}[ \t]*(?:\n|$)", re.M)
+        close = close_re.search(answer, m.end())
+        end = close.end() if close else length
+        yield answer[m.start():end], True
+        pos = end
+
+
 def _parts(answer):
-    """Keep delimiters, Markdown, adjacent markers and punctuation in quotes intact."""
+    """Keep delimiters, Markdown, fenced code blocks, adjacent markers and punctuation in quotes intact."""
     boundary = re.compile(r"\[[^\]\n]*\]|「[^」\n]*」|“[^”\n]*”|[。！？!?；;\n]|\.(?=\s|$)|[，,]")
-    start = 0
-    for match in boundary.finditer(answer):
-        char = match[0][0]
-        if char in "[「“":
+    for chunk, is_code in _split_code_fences(answer):
+        if is_code:
+            yield chunk, "", True
             continue
-        if char in "，," and not MARKER.search(answer[start:match.start()]):
-            continue
-        yield answer[start:match.start()], match[0]
-        start = match.end()
-    yield answer[start:], ""
+        start = 0
+        for match in boundary.finditer(chunk):
+            char = match[0][0]
+            if char in "[「“":
+                continue
+            if char in "，," and not MARKER.search(chunk[start:match.start()]):
+                continue
+            yield chunk[start:match.start()], match[0], False
+            start = match.end()
+        if start < len(chunk):
+            yield chunk[start:], "", False
 
 
 ORDER = re.compile(r"按播放|按时间|视频先|先讲|先.+再|接着|随后|片头|片尾|最后一条可用记录")
@@ -172,6 +257,22 @@ NOISE = re.compile(
 NEGATIVE = re.compile(r"并未|并非|并不|没有|尚未|未曾|未|不曾|不是|不|否认|never|not", re.I)
 
 
+QUOTED = re.compile(r"「[^」\n]*」|“[^”\n]*”|\"[^\"\n]*\"|『[^』\n]*』")
+SIGNED_NUMBER = re.compile(r"(?<![0-9a-zA-Z.])([+-]?\d+(?:\.\d+)?)(?![0-9.])")
+
+
+def _numbers(text: str) -> list[str]:
+    """Extract normalized signed decimal/integer tokens preserving '-' and '.'."""
+    cleaned = unicodedata.normalize("NFKC", text).replace("\u2212", "-")
+    out: list[str] = []
+    for m in SIGNED_NUMBER.finditer(cleaned):
+        tok = m.group(1)
+        if tok.startswith("+"):
+            tok = tok[1:]
+        out.append(tok)
+    return out
+
+
 def _norm(text):
     return "".join(c for c in unicodedata.normalize("NFKC", text).casefold() if c.isalnum())
 
@@ -180,11 +281,16 @@ def _aligned(text, raw):
     """Require the predicate and entities, not just one shared keyword.
 
     Allow discourse prefixes and common connectors between phrases. Retain
-    names, numbers and polarity. Unknown paraphrases need independent review.
+    names, signed/decimal numbers and polarity. Unknown paraphrases need independent review.
     """
     needle, hay = _norm(text), _norm(raw)
     if not needle or not hay:
         return False
+    needle_nums = _numbers(text)
+    if needle_nums:
+        hay_nums = set(_numbers(raw))
+        if any(num not in hay_nums for num in needle_nums):
+            return False
     if needle == hay:
         return True
     needle = NOISE.sub("", needle) or needle
@@ -205,11 +311,14 @@ def _aligned(text, raw):
 
 
 def _perspective(text, kinds):
-    if "inference" in kinds or INFER.search(text):
+    # Exclude attributed quotations from assistant inference classification:
+    # `旁白「明天可能下雨」 [原声 00:05]` reports what the video said rather than an assistant guess.
+    unquoted = QUOTED.sub("", text)
+    if "inference" in kinds or INFER.search(unquoted):
         return "inference"
-    if EXTERNAL.search(text) or kinds & {"knowledge", "source"}:
+    if EXTERNAL.search(unquoted) or kinds & {"knowledge", "source"}:
         return "external_fact"
-    return "video_order" if ORDER.search(text) else "in_work_claim"
+    return "video_order" if ORDER.search(unquoted) else "in_work_claim"
 
 
 def _negated(phrase, raw):
@@ -364,8 +473,11 @@ def verify_answer_claims(job, answer: str, *, path: str = "followup",
     rows, version = _snapshot(job, answer, extra)
     output, claims = [], []
     attempts = 0
-    parts = ((line, "") for line in answer.splitlines(keepends=True)) if extractive else _parts(answer)
-    for fragment, sep in parts:
+    parts = ((line, "", False) for line in answer.splitlines(keepends=True)) if extractive else _parts(answer)
+    for fragment, sep, is_code in parts:
+        if is_code:
+            output.append(fragment + sep)
+            continue
         original = fragment
         if extractive:
             # Only timed verbatim excerpts, not navigation headings or gap notices.

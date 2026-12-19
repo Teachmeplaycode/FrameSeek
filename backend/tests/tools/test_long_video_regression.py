@@ -165,12 +165,13 @@ def test_verbatim_hits_do_not_count_as_matching_titles(report):
 
 def test_wrong_time_and_heatmap_citations(report):
     for cache in ("cold", "warm"):
+        # Live production checkout now runs #315 claim_verifier and blocks wrong-time & heatmap claims.
         base = variant(report, "fault-wrong-timestamp", "post_306_baseline", cache)
-        assert outcomes(base)["unification-460"] == "false_pass" and base["quality"]["citation_time_accuracy"] < 1
+        assert outcomes(base)["unification-460"] == "correct_reject"
         new = variant(report, "fault-wrong-timestamp", "candidate", cache)
         moved = next(c for c in new["claims"] if c["id"] == "unification-460")
         assert moved["outcome"] == "correct_publish" and moved["revised_marker"] == "[原声 524:51]"
-        assert outcomes(variant(report, "fault-heatmap-misuse", "post_306_baseline", cache))["heatmap-detail"] == "false_pass"
+        assert outcomes(variant(report, "fault-heatmap-misuse", "post_306_baseline", cache))["heatmap-detail"] == "correct_reject"
         assert outcomes(variant(report, "fault-heatmap-misuse", "candidate", cache))["heatmap-detail"] == "correct_reject"
 
 
@@ -307,7 +308,16 @@ def test_gate_fails_when_citations_regress_and_reports_fixes_separately(data, mo
     monkeypatch.setattr(evidence, "check", lambda *a: [{**i, "ok": False, "reason": "坏了"} for i in real(*a)])
     gate = suite.run_suite(data, cache_modes=("warm",))["gate"]
     assert not gate["ok"] and any("/false_reject/" in k for k in gate["new_failures"])
-    assert any("post_306_baseline/warm/fault-wrong-timestamp/false_pass" in k for k in gate["resolved_known_failures"])
+    # Also verify a regression inside claim_verifier (allowing everything through) triggers false_pass failures.
+    monkeypatch.setattr(evidence, "check", real)
+    monkeypatch.setattr(
+        suite.claim_verifier,
+        "verify_answer_claims",
+        lambda job, answer, **kw: {"answer": answer, "blocked": False, "claims": [{"verdict": "supported"}]},
+    )
+    regressed = suite.run_suite(data, cache_modes=("warm",))["gate"]
+    assert not regressed["ok"] and any("fault-wrong-timestamp/false_pass/unification-460" in k for k in regressed["new_failures"])
+    assert any("post_306_baseline/warm/domain-heritage/false_reject/dip" in k for k in regressed["resolved_known_failures"])
 
 
 def test_worktree_code_is_judged_against_a_saved_baseline(data, report, monkeypatch):

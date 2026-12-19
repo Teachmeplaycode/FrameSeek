@@ -44,7 +44,7 @@ BACKEND = Path(__file__).resolve().parents[1]
 if str(BACKEND) not in sys.path:  # direct file execution puts evals/ on the path instead
     sys.path.insert(0, str(BACKEND))
 
-from modules.agent import evidence, long_overview  # noqa: E402
+from modules.agent import claim_verifier, evidence, long_overview  # noqa: E402
 from modules.agent.run import IMPORT_OVERVIEW_PROMPT  # noqa: E402
 from modules.agent.swarm_run import SwarmShardProgress, plan_shards  # noqa: E402
 from modules.chapters import Chapter, save as save_chapters, split  # noqa: E402
@@ -57,7 +57,7 @@ from modules.video_source import ResolvedVideo  # noqa: E402
 
 DATASET = Path(__file__).with_suffix(".json")
 # Changing a question, reference window or rule must be deliberate: update this digest in the same commit.
-FROZEN_SHA256 = "932cbe0a6b3db29976fb7819e803d7b151259ad14d9ab4a486e41f2119503d3f"
+FROZEN_SHA256 = "6cc7c15f6f1b3a9de33476cd42e4dd2d35435e8e7afe22b2b7bc208b68524a8f"
 # The code the baseline column ran when the dataset was frozen. Reported, never enforced.
 BASELINE_MODULES = ("modules/agent/long_overview.py", "modules/agent/evidence.py",
                     "modules/agent/swarm_run.py", "modules/transcript/cloud.py")
@@ -319,10 +319,36 @@ def cited(job, marker: str) -> dict:
 
 
 def gate_nearby(world: World, claim: dict) -> dict:
-    """What the product does today: a citation holds when any material exists near it."""
+    """Legacy pre-#315 check: a citation holds when any material exists near it."""
     item = cited(world.job, claim["marker"])
     return {"decision": "publish" if item["ok"] else "withhold", "start": item["start"], "end": item["end"],
             "kind": item["kind"], "reason": item["reason"], "checks": 0}
+
+
+def gate_production(world: World, claim: dict) -> dict:
+    """Score a fixture claim through the checkout's actual claim_verifier publication gate (#315)."""
+    item = cited(world.job, claim["marker"])
+    visual_materials = []
+    if world.job.coverage()["ok"]:
+        for i, v in enumerate(world.case["material"].get("visual", ())):
+            kind = "raw_frame" if v.get("kind") == "frame" else "heatmap" if v.get("kind") == "heatmap" else None
+            if kind:
+                visual_materials.append(
+                    claim_verifier.Material(kind, v["start"], v["end"], v.get("text", ""), f"fixture/{kind}/{i}")
+                )
+    marker = claim.get("marker", "")
+    text = claim.get("text", "")
+    line = text if (marker and marker in text) else f"{text} {marker}".strip()
+    report = claim_verifier.verify_answer_claims(world.job, line, path="followup", materials=visual_materials)
+    if report["claims"]:
+        c_res = report["claims"][0]
+        ok = bool(item["ok"]) and c_res["verdict"] in claim_verifier.PASS
+        reason = "" if ok else (item["reason"] if not item["ok"] else c_res.get("reason", "unverified"))
+    else:
+        ok = bool(item["ok"])
+        reason = item["reason"]
+    return {"decision": "publish" if ok else "withhold", "start": item["start"], "end": item["end"],
+            "kind": item["kind"], "reason": reason, "checks": 0}
 
 
 NUMBER = re.compile(r"\d+(?:\.\d+)?")
@@ -643,7 +669,7 @@ def run_production(case: dict, data: dict, cache: str) -> tuple[dict, list[dict]
     with tempfile.TemporaryDirectory(prefix="long-video-eval-") as root, heap_peak(peak):
         world = World(case, index, Path(root), warm=cache == "warm", params=params)
         events, now = run_overview(world, 0)
-        verdicts = {c["id"]: gate_nearby(world, c) for c in case["claims"]}
+        verdicts = {c["id"]: gate_production(world, c) for c in case["claims"]}
         shown = excerpts_shown(events)
         args = dict(verdicts=verdicts, shown=shown, preview_ms=now if usable(events) else None, final_ms=now,
                     verified_ms=None, checks=0, unique_rows=unique_count(case))

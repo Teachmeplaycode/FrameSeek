@@ -292,3 +292,66 @@ def test_repaired_claim_does_not_count_as_a_false_pass_of_the_original(job):
     result = verify_answer_claims(job, WRONG, labels={"c1": "contradicted"},
                                   recheck_fn=lambda _: Recheck(FIXED))
     assert result["metrics"]["false_pass_rate"] == 0 and result["metrics"]["support_rate"] == 1
+
+
+def test_fenced_code_blocks_are_never_mutated_with_unverified_labels(job):
+    answer = '示例说明 [原声 460:00]。\n```python\nprint("hello")\nx = 1 + 2\n```\n'
+    result = verify_answer_claims(job, answer)
+    assert '```python\nprint("hello")\nx = 1 + 2\n```' in result["answer"]
+    assert 'print("hello")（未证实）' not in result["answer"]
+    assert '```python（未证实）' not in result["answer"]
+
+
+def test_numeric_decimal_points_and_signs_are_preserved(job):
+    job.transcript.segments.append(Segment(5.0, 8.0, "温度为1.5度，室外温度为-5度"))
+    assert verify_answer_claims(job, "温度为15度 [原声 00:05]。")["blocked"]
+    assert verify_answer_claims(job, "室外温度为5度 [原声 00:05]。")["blocked"]
+    assert not verify_answer_claims(job, "温度为1.5度 [原声 00:05]。")["blocked"]
+    assert not verify_answer_claims(job, "室外温度为-5度 [原声 00:05]。")["blocked"]
+
+
+def test_attributed_quotation_with_modal_word_is_not_misclassified_as_inference(job):
+    job.transcript.segments.append(Segment(5.0, 8.0, "明天可能下雨"))
+    res = verify_answer_claims(job, "旁白「明天可能下雨」 [原声 00:05]。")
+    assert not res["blocked"]
+    assert res["claims"][0]["verdict"] == "supported"
+    assert res["claims"][0]["perspective"] != "inference"
+    assert "[推断]" not in res["answer"]
+
+
+def test_extra_and_crop_frames_inspected_by_active_tools_resolve_vision_cache(job):
+    from hashlib import sha256
+    import json
+    from modules.agent.run import encode_jpeg
+    from modules.llm.vision import VISION_CACHE_FILE
+
+    extra_dir = job.root / "extra"
+    crops_dir = job.root / "crops"
+    extra_dir.mkdir(parents=True, exist_ok=True)
+    crops_dir.mkdir(parents=True, exist_ok=True)
+    pause_img = extra_dir / "pause_12.jpg"
+    crop_img = crops_dir / "crop_12.jpg"
+    pause_img.write_bytes(b"\xff\xd8pause-frame-bytes\xff\xd9")
+    crop_img.write_bytes(b"\xff\xd8crop-frame-bytes\xff\xd9")
+    pause_hash = sha256(("data:image/jpeg;base64," + encode_jpeg(pause_img)).encode()).hexdigest()
+    crop_hash = sha256(("data:image/jpeg;base64," + encode_jpeg(crop_img)).encode()).hexdigest()
+    (job.root / VISION_CACHE_FILE).write_text(json.dumps({
+        f"vl:{pause_hash}": "画面出现蓝色警示牌",
+        f"vl:{crop_hash}": "标签写着电压220V",
+    }), encoding="utf-8")
+
+    async def events():
+        yield {"type": "tool_call.started", "call_id": "p1", "tool_name": "player.pause_at"}
+        yield {"type": "tool_call.output", "call_id": "p1", "exit_code": 0, "data": {
+            "timestamp": 12.0, "frames": [f"/api/link-jobs/{job.id}/extra/pause_12.jpg"], "ocr_lines": []}}
+        yield {"type": "tool_call.started", "call_id": "c1", "tool_name": "player.crop_zoom"}
+        yield {"type": "tool_call.output", "call_id": "c1", "exit_code": 0, "data": {
+            "timestamp": 12.0, "frames": [f"/api/link-jobs/{job.id}/crops/crop_12.jpg"]}}
+        yield {"type": "assistant.message.delta", "delta": "画面出现蓝色警示牌 [画面 00:12]。标签写着电压220V [画面 00:12]。"}
+        yield {"type": "run.completed"}
+
+    output = collect(evidence.with_evidence(events(), job))
+    report = output[-1]["claim_verification"]
+    assert not report["blocked"], report
+    assert [c["verdict"] for c in report["claims"]] == ["supported", "supported"]
+

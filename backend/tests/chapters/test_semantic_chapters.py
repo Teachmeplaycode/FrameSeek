@@ -444,3 +444,18 @@ def test_slow_index_refresh_does_not_restore_a_deleted_or_replaced_record(job, m
     monkeypatch.setattr(semantic, "attach", deleted_meanwhile)
     asyncio.run(service.refresh_index(job, record, service._written(job)))
     assert load(job.root) is None
+
+
+def test_named_event_must_be_present_before_verifying_person_event_title():
+    shangyang = semantic.select_quote("商鞅变法", [semantic.Excerpt(10, 14, "商鞅被车裂")])
+    assert shangyang.status == semantic.CONSERVATIVE
+    assert shangyang.alignment.level != "aligned"
+
+    gaojianli = semantic.select_quote("高渐离刺秦", [semantic.Excerpt(10, 14, "高渐离在秦国宫廷击筑")])
+    assert gaojianli.status == semantic.CONSERVATIVE
+    assert gaojianli.alignment.level != "aligned"
+
+    # When the named event IS present for the named actor, it still verifies cleanly.
+    verified = semantic.select_quote("高渐离刺秦", [semantic.Excerpt(10, 14, "高渐离举筑砸向秦王")])
+    assert verified.status == semantic.VERIFIED
+
