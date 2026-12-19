@@ -11,7 +11,7 @@ Adapts Antigravity's `/swarm` multi-agent architecture to long-video perception 
   3. `SwarmBoard`: append-only shared message board parsing `[全局线索 mm:ss]` / `[边界复核 mm:ss-mm:ss]`
      signals and auto-promoting tool visuals with `span_iou` overlap deduplication;
   4. `@verifier`: runs a zero-pixel, pure-text fast-path when shards agree, or a targeted boundary
-     tie-breaker inspection when shards conflict, streaming the grounded final answer.
+     tie-breaker inspection when shards conflict. Both paths check the final claims before publication.
 """
 from __future__ import annotations
 
@@ -41,6 +41,7 @@ from .active_run import (
     stream_cot_enabled,
 )
 from .active_tools import ACTIVE_VIDEO_DEFINITIONS, ActiveVideoTools, _shot_cuts_in_window, _window_text_slice
+from .claim_verifier import tool_materials, verify_answer_claims
 from .model_steps import stream_with_model_steps
 from .state import (
     CLOCK_STAMP,
@@ -100,6 +101,7 @@ VERIFIER_SYSTEM_PROMPT = """你是帧寻蜂群模式的独立验证与汇总代�
 多个并行子代理已完成各自时间分片的隔离预览，并将带时间戳的客观观察链、取证结果与全局线索汇总至共享看板（重叠区已去重）。
 
 请对照全片看板记录完成跨片时间线对齐并输出最终回答：
+- 每条结论单独成句，尽量引用该段原话。分片一致不代表有证据，热图和轨迹不能支持对白或细节，推断必须标明；
 - 严格对齐全局时间先后顺序；涉及重复计数或镜头运动时，优先采信感知校准读数并剔除分片交界处的重复记录；
 - 每个关键结论后必须标明依据：`[画面 mm:ss]`、`[画面 mm:ss-mm:ss]`、`[原声 mm:ss]`、`[画面文字 mm:ss]`、`[知识]` 或 `[推断]`（时间统一写 `mm:ss`，不使用 emoji）；
 - 若部分时间片未取到画面或取证失败，明确说明未核实的区间；
@@ -673,6 +675,8 @@ async def run_swarm_agent(
     images: list | None = None,
     command: str | None = None,
     routing_usage: dict | None = None,
+    recheck_fn=None,
+    max_rechecks: int = 1,
 ) -> AsyncGenerator[dict, None]:
     """Execute parallel shard preview + shared board deduplication + zero-pixel/tie-breaker `@verifier`."""
     from .response_plan import balanced_lines, rows
@@ -681,6 +685,7 @@ async def run_swarm_agent(
         CONTINUATIONS,
         HISTORY_CHARS,
         HISTORY_MESSAGES,
+        IMPORT_OVERVIEW_PROMPT,
         LEAKED,
         TOOL_MARKUP,
         attached_parts,
@@ -717,6 +722,7 @@ async def run_swarm_agent(
     output_limit = max_output()
     live_observations = stream_cot_enabled()
     is_global_q = requires_full_video_pass(question)
+    readings = []
 
     prompt_tokens = completion_tokens = cached_tokens = 0
     usage_complete = {"prompt": True, "completion": True}
@@ -1034,9 +1040,9 @@ async def run_swarm_agent(
                         visible_args = {k: v for k, v in c_args.items() if k not in {"note", "observation", "remaining_uncertainties"}}
                         event_queue.put_nowait(tool_ev(sub_tid, "input", input={"kind": "params", "params": visible_args}))
                         res = await shard_tools.run(call.name, c_args)
-                        event_queue.put_nowait(tool_ev(
-                            sub_tid, "output", stdout=res.text, data=res.data, exit_code=int(res.error),
-                        ))
+                        inspection = tool_ev(sub_tid, "output", stdout=res.text, data=res.data, exit_code=int(res.error))
+                        readings.extend(tool_materials(trace_name, inspection))
+                        event_queue.put_nowait(inspection)
                         event_queue.put_nowait(tool_ev(sub_tid, "completed", result_count=res.count))
 
                     peer_anchors = board.format_anchors(exclude_shard=shard.index)
@@ -1219,7 +1225,9 @@ async def run_swarm_agent(
             if vres.error:
                 mid_t = round((c_start + c_end) / 2.0, 2)
                 vres = await tie_tools.pause_at(timestamp=mid_t)
-            yield tool_ev(vcid, "output", stdout=vres.text, data=vres.data, exit_code=int(vres.error))
+            inspection = tool_ev(vcid, "output", stdout=vres.text, data=vres.data, exit_code=int(vres.error))
+            readings.extend(tool_materials(ALL_TRACE_NAMES[verify_tool], inspection))
+            yield inspection
             yield tool_ev(vcid, "completed", result_count=vres.count)
             if not vres.error:
                 tie_texts.append(vres.text)
@@ -1311,8 +1319,6 @@ async def run_swarm_agent(
         steps += 1
         final_usage = Usage()
         raw_chunks: list[str] = []
-        streamed_any = False
-        held = ""
         try:
             async with aclosing(stream_with_model_steps(
                 client, synth_messages, final_usage, call_id="swarm_synth", max_tokens=output_limit, tools=None,
@@ -1322,18 +1328,6 @@ async def run_swarm_agent(
                         yield item
                         continue
                     raw_chunks.append(item)
-                    if not streamed_any:
-                        held += item
-                        if len(held) < 32:
-                            continue
-                        if "【初版结论】" in held or not held.lstrip().startswith(("【", "<think", "<analysis")):
-                            _, clean_open = split_cot_and_answer(held)
-                            if clean_open and not TOOL_MARKUP.search(clean_open):
-                                streamed_any = True
-                                yield {"type": "assistant.message.delta", "delta": unverified_banner + clean_open}
-                                held = ""
-                        continue
-                    yield {"type": "assistant.message.delta", "delta": item}
         except LLMError as err:
             record_usage(final_usage)
             yield {
@@ -1350,10 +1344,7 @@ async def run_swarm_agent(
         _, final_text = split_cot_and_answer("".join(raw_chunks))
         if TOOL_MARKUP.search(final_text):
             final_text = LEAKED
-        if not streamed_any and final_text:
-            final_text = unverified_banner + final_text
-            yield {"type": "assistant.message.delta", "delta": final_text}
-        elif streamed_any and unverified_banner:
+        if final_text:
             final_text = unverified_banner + final_text
 
         board.state.final_answer = final_text
@@ -1371,7 +1362,6 @@ async def run_swarm_agent(
                     async for item in stream:
                         if isinstance(item, str):
                             cont_chunks.append(item)
-                            yield {"type": "assistant.message.delta", "delta": item}
                         else:
                             yield item
             except LLMError:
@@ -1380,6 +1370,16 @@ async def run_swarm_agent(
             record_usage(cont_u)
             previous = "".join(cont_chunks)
             board.state.final_answer += previous
+            final_usage = cont_u
+
+        # Agreement selects a synthesis strategy, never a publication verdict.
+        path = "auto_overview" if question.strip() == IMPORT_OVERVIEW_PROMPT else "swarm"
+        report = await asyncio.to_thread(verify_answer_claims, job, board.state.final_answer,
+                                         path=path, materials=readings, recheck_fn=recheck_fn,
+                                         max_rechecks=max_rechecks)
+        board.state.final_answer = report.pop("answer")
+        if board.state.final_answer:
+            yield {"type": "assistant.message.delta", "delta": board.state.final_answer}
 
         totals = total_usage()
         shown_p = totals["prompt"] if totals["prompt"] is not None else prompt_tokens
@@ -1390,8 +1390,10 @@ async def run_swarm_agent(
             model_label = f"{model_label}（子代理 {worker_model_name}）"
         verdict_note = (
             f"冲突复核（{fine_clock(board.state.conflict_window[0])}–{fine_clock(board.state.conflict_window[1])}）"
-            if board.state.conflict_window else "纯文本核验一致"
+            if board.state.conflict_window else "分片未报告冲突"
         )
+        if report["blocked"]:
+            verdict_note += " · 含未证实结论"
         completed_shards = len(active_shards) - len(board.failed_shards)
         shard_note = (
             f"蜂群并行 {completed_shards}/{len(active_shards)} 活跃片（总 {len(shards)} 片，预筛跳过 {len(skipped_shards)} 片，并发 {concurrency_limit}）"
@@ -1406,6 +1408,7 @@ async def run_swarm_agent(
             "usage": totals,
             "tool_calls": tool_calls,
             "agent_state": board.state.as_summary_dict(),
+            "claim_verification": report,
             "summary": (
                 f"{shard_note} · 看板观察 {len(board.state.memory_chain)} 条 · 证据池 {len(board.state.evidence_pool)} 条"
                 f" · {verdict_note} · {model_label} · 输入 {shown_p}{cache_note} · 输出 {shown_c} tokens"

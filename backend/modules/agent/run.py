@@ -119,6 +119,7 @@ SYSTEM_PROMPT = """你是帧寻：陪用户看视频、学东西的助手。用�
 - 画面文字可能有个别错字，仅代表已采样时刻。很多视频的对话就在烧录的字幕里：语音转写缺失或不可靠时，以画面字幕为准，并说明内容来自画面字幕。画面里看不清的就说看不清。
 
 标明依据（用户点开就能核对）：
+- 每条结论单独成句，尽量保留材料中的人名、动作和原话。区分视频播放顺序、作品说法和外部事实，推断必须标 [推断]。热图与轨迹不能证明对白或画面细节。
 - 每个关键结论后面用方括号写明依据的类型和时间：
   [画面 01:19] 关键帧或补看画面里看到的；[原声 01:13-01:24] 语音转写里说的；[画面文字 01:26] 画面上识别出的文字；
   [资料 https://…] 本次检索或打开过的网页、论文（只写工具返回过的链接）；
@@ -662,6 +663,7 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
     ranges = [(parse_time(a), parse_time(b)) for a, b in (requested_ranges or (framed or [])[-1:])]
     ranges = [(min(a, b), max(a, b)) for a, b in ranges if a is not None and b is not None] or None
     whole_video = not (frames or images or ranges or pictures)
+    claim_path = "auto_overview" if is_auto_overview else "followup" if whole_video else "local_query"
     needs_research = bool(RESEARCH_RE.search(question) or OUTSIDE_RE.search(question))
     summary = whole_video and response_plan.is_summary(question) and not RESEARCH_RE.search(question)
     if (mode == "swarm" and whole_video and long_overview.applies(job.video.duration or 0, question, command)):
@@ -702,6 +704,8 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
                 )
             async with aclosing(active_events):
                 async for event in active_events:
+                    if event["type"] == "run.completed" and "claim_verification" not in event:
+                        event = {**event, "claim_path": claim_path, "is_followup": bool(history)}
                     yield event
             return
 
@@ -1235,6 +1239,7 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
     model_label = f"{fallback_from} → {fallback_to}（本地回退云端）" if fallback_to else model
     completed = {
         "type": "run.completed",
+        "claim_path": claim_path, "is_followup": bool(history),
         "steps": steps,
         "elapsed_ms": round((time.perf_counter() - started) * 1000),
         "model": effective_model,

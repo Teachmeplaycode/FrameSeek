@@ -14,6 +14,7 @@ import time
 
 from modules.chapters import load, split
 from . import commands, response_plan
+from .claim_verifier import verify_answer_claims
 from .state import clock
 
 WAIT_SECONDS = 30
@@ -42,9 +43,13 @@ class Excerpt:
     end: float
     text: str
     kind: str
+    merged: bool = False
 
     def quote(self):
-        return f"[{self.kind} {clock(self.start)}] 「{self.text}」"
+        span = clock(self.start)
+        if self.merged:
+            span += "-" + clock(self.end)
+        return f"[{self.kind} {span}] 「{self.text}」"
 
 
 def _plain(text, limit):
@@ -117,7 +122,7 @@ def _representative(rows, title, hint):
         if sum(len(r.text) for r in rows[first:last+2]) > 80:
             break
         last += 1
-    return Excerpt(rows[first].start, rows[last].end, " ".join(r.text for r in rows[first:last+1]), best.kind)
+    return Excerpt(rows[first].start, rows[last].end, " ".join(r.text for r in rows[first:last+1]), best.kind, first != last)
 
 
 def _preview(job, shard, rows, chapters, missing, last):
@@ -202,8 +207,10 @@ async def overview(job, duration):
         heading += " 当前材料不完整，未推断缺失内容。"
         if missing_material(job):
             heading += " 请在材料就绪后重试总结。"
-    yield {"type": "assistant.message.delta", "delta": "\n\n".join([heading, *answer])}
-    yield {"type": "run.completed", "model": "local-extractive", "tool_calls": 0,
+    report = await asyncio.to_thread(verify_answer_claims, job, "\n\n".join([heading, *answer]),
+                                     path="auto_overview", extractive=True)
+    yield {"type": "assistant.message.delta", "delta": report.pop("answer")}
+    yield {"type": "run.completed", "claim_verification": report, "model": "local-extractive", "tool_calls": 0,
            "steps": len(shards), "elapsed_ms": round((time.perf_counter()-started) * 1000),
            "usage": {"known_prompt": 0, "known_completion": 0, "prompt": 0, "completion": 0,
                      "cached": 0, "complete": True},
