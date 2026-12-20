@@ -187,8 +187,45 @@ describe('unified quiz editor & review workflow', () => {
       await wrapper.get('.answer-editor textarea').setValue('公平、高效')
       await wrapper.get('.answer-editor textarea').trigger('keydown', { key: 'Enter', metaKey: true })
       expect(checkSpy).toHaveBeenCalledWith('s1')
+
+      // Pressing Enter on a focused quiz button after instant grading should not hijack button activation.
+      store.jumpToQuestion(0)
+      store.instantChecks.c1 = {
+        question: choiceQ,
+        status: 'correct',
+        score: 1,
+        userAnswer: 'B',
+        expectedAnswer: 'B',
+        detail: '正确',
+      }
+      await flushPromises()
+      const btn = wrapper.find('button')
+      btn.element.focus()
+      const enterOnBtn = new KeyboardEvent('keydown', { key: 'Enter', bubbles: true, cancelable: true })
+      btn.element.dispatchEvent(enterOnBtn)
+      await flushPromises()
+      expect(enterOnBtn.defaultPrevented).toBe(false)
+      expect(store.activeQuestionIndex).toBe(0)
     } finally {
       wrapper.unmount()
     }
+  })
+
+  it('forwards textarea keydown events and keeps TeX multiplication spans intact in preview', async () => {
+    const wrapper = mount(AnswerTextEditor, {
+      props: {
+        modelValue: '公式 $a*b*c$ 与 *斜体*',
+        showPreview: true,
+        showTools: true,
+      },
+    })
+    await wrapper.get('textarea').trigger('keydown', { key: 'Tab' })
+    expect(wrapper.emitted('keydown')?.length).toBe(1)
+
+    await wrapper.get('button[aria-label="预览效果"]').trigger('click')
+    await flushPromises()
+    const italics = wrapper.findAll('.answer-editor__preview em').map((el) => el.text())
+    expect(italics).toEqual(['斜体'])
+    expect(wrapper.get('.answer-editor__preview').text()).not.toContain('$a')
   })
 })

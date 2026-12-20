@@ -64,6 +64,7 @@ const props = withDefaults(defineProps<{
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  keydown: [event: KeyboardEvent]
   submit: []
 }>()
 
@@ -122,13 +123,16 @@ type PreviewBlock =
 
 function parseInlineSegments(line: string): InlineSegment[] {
   const out: InlineSegment[] = []
-  const pattern = /(\*\*[^*\n]+?\*\*|\*[^*\n]+?\*|`[^`\n]+?`)/g
+  // Match explicit TeX and code spans before emphasis so formulas like $a*b*c$ stay intact.
+  const pattern = /(\$\$[^$\n]+?\$\$|\$(?!\s)[^$\n]*[^\s$]\$|\$[^\s$]\$|\\\([^)\n]+?\\\)|\\\[[^\]\n]+?\\\]|`[^`\n]+?`|\*\*[^*\n]+?\*\*|\*[^*\n]+?\*)/g
   let cursor = 0
   for (const match of line.matchAll(pattern)) {
     const idx = match.index ?? 0
     if (idx > cursor) out.push({ kind: 'text', value: line.slice(cursor, idx) })
     const raw = match[0]
-    if (raw.startsWith('**') && raw.endsWith('**') && raw.length > 4) {
+    if (raw.startsWith('$') || raw.startsWith('\\(') || raw.startsWith('\\[')) {
+      out.push({ kind: 'text', value: raw })
+    } else if (raw.startsWith('**') && raw.endsWith('**') && raw.length > 4) {
       out.push({ kind: 'bold', value: raw.slice(2, -2) })
     } else if (raw.startsWith('*') && raw.endsWith('*') && raw.length > 2) {
       out.push({ kind: 'italic', value: raw.slice(1, -1) })
@@ -382,6 +386,8 @@ async function copyContent() {
 
 function onKeydown(event: KeyboardEvent) {
   if (event.isComposing) return
+  emit('keydown', event)
+  if (event.defaultPrevented) return
   const mod = event.ctrlKey || event.metaKey
   if (event.key === 'Enter' && mod && !props.disabled) {
     event.preventDefault()

@@ -273,6 +273,9 @@ function onKey(event: KeyboardEvent) {
   if (event.key === 'ArrowRight') store.nextQuestion()
   if (event.key === 'ArrowLeft') store.previousQuestion()
   if (event.key === 'Enter' && instantMode.value && currentInstantResult.value) {
+    if (event.composedPath().some((target) => target instanceof Element && target.matches(
+      'button, a, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], summary',
+    ))) return
     event.preventDefault()
     if (isLastQuestion.value) submit()
     else goNext()

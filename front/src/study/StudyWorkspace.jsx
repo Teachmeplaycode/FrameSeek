@@ -148,7 +148,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
   const frameVisible = active && showFrame && !settingsOpen
-  latest.current = { onOpenPractice, onOpenNote, onBackupBank, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
+  latest.current = { onOpenPractice, onNavigateStudy, onOpenNote, onBackupBank, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
   useEffect(() => {
     if (!frameVisible) setReview(null)
   }, [frameVisible])
