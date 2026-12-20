@@ -5,6 +5,7 @@ import { useReviewStore } from '../stores/review'
 import { hasScratchContent } from '../services/quiz/scratchContent'
 import type { AnswerWorkspace } from '../types'
 import AnswerScratchpad from './AnswerScratchpad.vue'
+import LiquidPill from './LiquidPill.vue'
 
 const props = defineProps<{
   questionId: string
@@ -52,7 +53,8 @@ function navigate(event: KeyboardEvent) {
 <template>
   <div class="answer-tabs" :class="{ 'answer-tabs--visited': visited }">
     <div ref="bar" class="answer-tabs__bar">
-      <div role="tablist" aria-label="作答区" @keydown="navigate">
+      <div class="answer-tabs__list" role="tablist" aria-label="作答区" @keydown="navigate">
+        <LiquidPill :watch="scratch" radius="999px" :blur="4" />
         <button :id="id + '-answer'" ref="answerTab" type="button" role="tab"
           :aria-controls="id + '-paper'" :aria-selected="!scratch" :tabindex="scratch ? -1 : 0"
           :disabled="disabled" @click="select(false)">
@@ -89,39 +91,48 @@ function navigate(event: KeyboardEvent) {
   justify-content: space-between;
   gap: .5rem;
   flex-wrap: wrap;
+  padding-block: 6px;
   border-bottom: 1px solid var(--line);
   background: var(--panel-solid);
 }
-[role=tablist] { gap: 1.25rem; }
+.answer-tabs__list {
+  position: relative;
+  gap: 2px;
+  padding: 3px;
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--ink) 6%, transparent);
+}
+.answer-tabs__list > :deep(.study-liquid) {
+  --study-liquid-bg: var(--ink);
+  --study-liquid-radius: 999px;
+}
 [role=tab] {
   position: relative;
-  padding: 0 .15rem;
-  min-height: 42px;
+  z-index: 1;
+  padding: 0 .8rem;
+  min-height: 34px;
   gap: .4rem;
+  border-radius: 999px;
   background: transparent;
   color: var(--muted);
   border: none;
-  font-size: .925rem;
+  font-size: .875rem;
   font-weight: 600;
   white-space: nowrap;
+  transition: color 160ms var(--study-ease), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
-[role=tab]:hover, [role=tab][aria-selected=true] { color: var(--ink); }
-[role=tab]::after {
-  content: '';
-  position: absolute;
-  inset: auto 0 -1px;
-  height: 2px;
-  background: currentColor;
-  border-radius: 2px;
-  transform: scaleX(0);
-  transform-origin: right;
-  transition: transform 180ms var(--study-ease);
+[role=tab]:not(:disabled):active { transform: scale(0.96); }
+[role=tab]:hover:not([aria-selected=true]) { color: var(--ink); }
+[role=tab][aria-selected=true] {
+  background: var(--ink);
+  color: var(--paper);
 }
-[role=tab]:last-child::after { transform-origin: left; }
-[role=tab][aria-selected=true]::after { transform: scaleX(1); }
+.answer-tabs__list:has(> .study-liquid) [role=tab][aria-selected=true] {
+  background: transparent;
+}
 .answer-tabs--visited > [role=tabpanel] { animation: fade 160ms var(--study-ease); }
 [role=tab]:focus-visible { outline-offset: -2px; }
-.answer-tabs__dot { position: absolute; right: -.45rem; top: .65rem; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+.answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
 .answer-tabs__notice { color: var(--muted); padding-block: .3rem; font-size: .78rem; }
 [role=tabpanel] { min-width: 0; padding: .9rem 3px 3px; margin-inline: -3px; overflow: auto; }
 </style>

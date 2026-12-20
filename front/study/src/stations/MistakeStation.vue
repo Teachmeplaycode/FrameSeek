@@ -15,6 +15,7 @@ import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
 import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import LiquidPill from '../components/LiquidPill.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -225,6 +226,7 @@ function resetFilters() {
     <div class="mistakes-layout">
       <aside class="mistakes-filters card" aria-label="筛选错题">
         <div class="segmented segmented--wide" role="radiogroup" aria-label="状态">
+          <LiquidPill :watch="`${status}:${openCount}:${resolvedCount}`" />
           <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待巩固 {{ openCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'resolved'" :class="{ active: status === 'resolved' }" @click="status = 'resolved'">已掌握 {{ resolvedCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'all'" :class="{ active: status === 'all' }" @click="status = 'all'">全部</button>

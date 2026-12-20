@@ -6,6 +6,7 @@ import type { AnswerWorkspace } from '../types'
 import AnswerTextEditor from './AnswerTextEditor.vue'
 import DrawingPad from './DrawingPad.vue'
 import AnswerGrid from './AnswerGrid.vue'
+import LiquidPill from './LiquidPill.vue'
 
 const props = defineProps<{
   questionId: string
@@ -40,6 +41,7 @@ function transferNotes() {
 <template>
   <div class="scratchpad">
     <div class="scratchpad__tools" role="group" aria-label="草稿工具">
+      <LiquidPill :watch="selected" radius="8px" :blur="3.8" />
       <button v-for="({ label, icon }, key) in tools" :key="key" type="button" class="quiz-tool"
         :aria-label="label" :title="label" :aria-pressed="selected === key"
         :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">
@@ -100,7 +102,33 @@ function transferNotes() {
   border: 1px solid var(--line-strong);
   border-radius: var(--radius-sm);
 }
-.scratchpad__tools { display: flex; align-items: center; gap: 4px; flex-wrap: wrap; margin-bottom: .5rem; }
+.scratchpad__tools {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  margin-bottom: .5rem;
+}
+.scratchpad__tools > :deep(.study-liquid) {
+  --study-liquid-bg: var(--ink);
+  --study-liquid-radius: 8px;
+}
+.scratchpad__tools .quiz-tool {
+  position: relative;
+  z-index: 1;
+  transition: color 160ms var(--study-ease), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.scratchpad__tools .quiz-tool:not(:disabled):active { transform: scale(0.94); }
+.scratchpad__tools:has(> .study-liquid) .quiz-tool[aria-pressed='true'] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--paper);
+}
 .scratchpad > .answer-grid { margin-top: 0; }
 .scratchpad__editor { flex: 1 1 auto; }
 .scratchpad__editor :deep(.answer-editor__input) { min-height: clamp(11rem, 34dvh, 26rem); }

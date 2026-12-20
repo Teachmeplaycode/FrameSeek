@@ -19,6 +19,7 @@ export interface MathSymbolGroup {
 <script setup lang="ts">
 import { computed, ref, useId, watch } from 'vue'
 import { Search, X } from 'lucide-vue-next'
+import LiquidPill from './LiquidPill.vue'
 
 const props = withDefaults(defineProps<{
   groups: MathSymbolGroup[]
@@ -115,6 +116,7 @@ function onEscape(event: KeyboardEvent) {
   <section class="math-palette" aria-label="符号与公式面板" @keydown.esc="onEscape">
     <div class="math-palette__head">
       <div class="math-palette__tabs" role="tablist" aria-label="符号分类" @keydown="onTabKeydown">
+        <LiquidPill :watch="searching ? '' : activeGroup?.id" radius="999px" :blur="3.8" />
         <button
           v-for="group in groups"
           :id="`${id}-${group.id}`"
@@ -218,6 +220,7 @@ function onEscape(event: KeyboardEvent) {
 }
 
 .math-palette__tabs {
+  position: relative;
   display: flex;
   flex: 1 1 auto;
   flex-wrap: wrap;
@@ -225,13 +228,24 @@ function onEscape(event: KeyboardEvent) {
   min-width: 0;
 }
 
+.math-palette__tabs > :deep(.study-liquid) {
+  --study-liquid-bg: var(--mp-accent);
+  --study-liquid-radius: 999px;
+}
+
 .math-palette__tab,
 .math-palette__close {
+  position: relative;
+  z-index: 1;
   height: 28px;
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  transition: background-color 140ms ease, color 140ms ease;
+  transition: background-color 140ms ease, color 160ms ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.math-palette__tab:active {
+  transform: scale(0.95);
 }
 
 .math-palette__tab {
@@ -247,6 +261,11 @@ function onEscape(event: KeyboardEvent) {
   border-color: var(--mp-edge);
   background: var(--mp-accent);
   color: var(--study-accent-ink, var(--paper));
+}
+
+.math-palette__tabs:has(> .study-liquid) .math-palette__tab[aria-selected='true'] {
+  border-color: transparent;
+  background: transparent;
 }
 
 .math-palette__close {
