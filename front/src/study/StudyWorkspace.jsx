@@ -442,6 +442,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
       }
       if (message.type === 'section-changed' && ['practice', 'knowledge', 'mistakes'].includes(message.view)) {
+        suppressNextNavigateRef.current = message.view
         if (message.view === 'practice') setPracticeFrameOpen(true)
         latest.current.onNavigateStudy?.(message.view)
       }
@@ -523,6 +524,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }, [publicDemo, ready, settingsVersion, post])
 
   const consumedTargetNonce = useRef(null)
+  const suppressNextNavigateRef = useRef(null)
 
   useEffect(() => {
     if (view !== 'practice' || !ready || busy || unsaved || !studyTarget?.importBank ||
@@ -582,7 +584,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   useEffect(() => {
     if (ready && active) {
-      if (view === 'knowledge' || view === 'mistakes') {
+      if (suppressNextNavigateRef.current === view) {
+        suppressNextNavigateRef.current = null
+      } else if (view === 'knowledge' || view === 'mistakes') {
         const shouldUseTarget = studyTarget?.view === view && studyTarget?.studySetId && consumedTargetNonce.current !== studyTarget.nonce
         if (shouldUseTarget) consumedTargetNonce.current = studyTarget.nonce
         post({

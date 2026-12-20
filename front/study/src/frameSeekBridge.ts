@@ -636,6 +636,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (!embedded || !ready || syncingFromHost) return
     const nextSection = sectionFromStore(store)
     if (nextSection && nextSection !== hostSection.value) {
+      if (nextSection === 'practice') {
+        savedPractice = null
+        inExternalView = false
+      }
       hostSection.value = nextSection
       send({ type: 'section-changed', view: nextSection })
     }
