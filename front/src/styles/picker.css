@@ -60,3 +60,10 @@
 /* Inside the workbench's 画面 tab (phones): fills the panel instead of the screen. */
 .picker--embedded { position: relative; inset: auto; z-index: auto; height: 100%; padding: 0; }
 .picker__tile[data-flash] { border-color: var(--accent-active); box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent-active) 45%, transparent); }
+
+.picker__modes:has(button:nth-of-type(3)) button { padding-inline: var(--sp-4); white-space: nowrap; }
+@media (max-width: 390px) {
+  .picker__modes:has(button:nth-of-type(3)) button { font-size: var(--fs-caption); }
+  .picker__head:has(.picker__modes button:nth-of-type(3)) { gap: var(--sp-4); padding-inline: var(--sp-6); }
+  .picker__head .picker__done { padding-inline: var(--sp-10); }
+}

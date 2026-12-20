@@ -538,6 +538,7 @@ VERSION = os.environ.get("APP_VERSION", "dev")  # the commit the image was built
 INSIDE = {"127.0.0.1", "::1"}  # the container itself
 answering: set[str] = set()  # answers still running (run ids), for /api/internal/busy
 agent_runs = AgentRuns()
+object_searches: set[str] = set()
 answering_sessions: dict[str, str] = {}  # run id → saved conversation while its answer is live
 
 
@@ -584,7 +585,7 @@ async def work_in_flight(request: Request):
     imports = sum(1 for job in jobs.values() if job.running or any(
         getattr(getattr(job, part, None), "status", "") == "running" for part in ("transcript", "screentext")))
     background = len(steps_building | reviewing | stuck_building) + len(getattr(chapter_service, "running", ()))
-    background += public_study.active
+    background += public_study.active + len(object_searches)
     return {"busy": bool(imports or answering or background), "imports": imports, "answers": len(answering),
             "background": background}
 
@@ -616,7 +617,10 @@ public_study = PublicStudy(member_service, lambda: visitors.secret(DATA_ROOT),
                            lambda: get_task_llm("quiz"), lambda: vision_enabled())
 app.include_router(create_library_router(lambda: DATA_ROOT / "library" / "library.sqlite3",
                                          lambda: member_service, public_study.scope))
-app.include_router(create_storage_router(lambda: DATA_ROOT / "sync", lambda: member_service, public_study.scope))
+app.include_router(create_storage_router(
+    lambda: DATA_ROOT / "sync", lambda: member_service, public_study.scope,
+    get_job=lambda job_id: get_job(job_id), own_job=lambda job_id: own_job(job_id), searches=object_searches,
+))
 app.include_router(create_note_agent_router(lambda: get_task_llm("chat"), lambda: member_service, public_study.scope))
 app.mount("/api/study/recall", recall_app(DATA_ROOT, public_app=public_study))
 chapter_service = ChapterService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"), cutting, lambda job: find_cuts(job))

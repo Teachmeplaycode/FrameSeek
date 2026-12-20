@@ -264,6 +264,11 @@ export function createLinkJob(url, { task = '', sampling = null, sessionId, sour
 
 /** A link job's snapshot: { job_id, video, running, slots, coverage, transcript, screentext }. */
 export const getLinkJob = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}`, { signal })
+export const findObject = (jobId, query, scope, signal) => linkRequest(`/api/link-jobs/${jobId}/object-search`, {
+  method: 'POST', signal, cache: 'no-store',
+  headers: { 'Content-Type': 'application/json', ...(scope && { 'X-Study-Scope': scope }) },
+  body: JSON.stringify(query),
+})
 export const getLinkTranscript = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/transcript`, { signal })
 
 /** Ask the backend to sample the missing frames again. Returns { retrying, since }. */
