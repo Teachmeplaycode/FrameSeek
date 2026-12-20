@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openStudySection } from './study-nav.js'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -183,7 +184,7 @@ test('two real folders → edit with outline → send one section → protect an
     await expect(page.getByText(/磁盘上的版本已变化/)).toBeVisible()
     await expect(source).toHaveValue('本地未保存草稿')
     await expect(button('保存文件')).toBeDisabled()
-    await button('学习练习').click()
+    await openStudySection(page, 'practice')
     await button('笔记').click()
     await expect(source).toHaveValue('本地未保存草稿')
     expect(await readFile(documents[0], 'utf8')).toBe('外部编辑器更新的正文')

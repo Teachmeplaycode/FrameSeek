@@ -2,6 +2,7 @@ import { tmpdir } from 'node:os'
 import { join } from 'node:path'
 import { test, expect } from '@playwright/test'
 import { MockApi, openSettings } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 const RAIL_SETTINGS_TRIGGER = '.workspace-rail__settings'
 const RECALL_SETTINGS = '/api/study/recall/api/ai/settings'
@@ -422,8 +423,7 @@ test('用途分配中的去一键安装本地模型按钮切换到本地 Ollama 
 
 test('学习工作台右上角设置入口统一打开主设置弹窗', async ({ page }) => {
   await start(page)
-  const rail = page.getByRole('navigation', { name: '工作区导航' })
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   const embed = page.frameLocator('iframe[title="学习工作台"]')
   await embed.getByRole('button', { name: '设置', exact: true }).click()
   const dialog = page.getByRole('dialog', { name: '设置', exact: true })

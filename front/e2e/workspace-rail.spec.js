@@ -1,7 +1,7 @@
 import { expect, test } from '@playwright/test'
 import { MockApi } from './mock-api.js'
 
-const destinations = ['首页', '对话', '个人知识库', '学习练习', '错题本']
+const destinations = ['首页', '对话', '学习巩固']
 
 async function openWorkspace(page) {
   await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
@@ -34,11 +34,16 @@ test('fixed workspace navigation keeps chat and its contextual sidebar available
   await expect(page.locator('.composer')).toBeVisible()
   await page.screenshot({ path: test.info().outputPath('chat-entry.png') })
 
-  for (const name of ['个人知识库', '学习练习', '错题本']) {
-    await rail.getByRole('button', { name }).click()
-    await expect(rail.getByRole('button', { name })).toHaveAttribute('aria-current', 'page')
+  await rail.getByRole('button', { name: '学习巩固' }).click()
+  await expect(rail.getByRole('button', { name: '学习巩固' })).toHaveAttribute('aria-current', 'page')
+  await expect(lesson).toBeHidden()
+  expect(await rail.boundingBox()).toEqual(railBox)
+  const studySwitch = page.getByRole('navigation', { name: '学习模块切换' })
+  for (const mode of ['知识库', '错题本', '出题']) {
+    await studySwitch.getByRole('button', { name: mode, exact: true }).click()
+    await expect(rail.getByRole('button', { name: '学习巩固' })).toHaveAttribute('aria-current', 'page')
+    await expect(studySwitch.getByRole('button', { name: mode, exact: true })).toHaveAttribute('aria-current', 'page')
     await expect(lesson).toBeHidden()
-    expect(await rail.boundingBox()).toEqual(railBox)
   }
 
   await rail.getByRole('button', { name: '对话' }).click()
@@ -55,7 +60,7 @@ test('fixed workspace navigation keeps chat and its contextual sidebar available
 test('rail navigation uses carbon black with white icons on hover, keyboard focus, and selection', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'light' })
   const rail = await openWorkspace(page)
-  const pill = rail.locator('.workspace-rail__blob--lead')
+  const pill = rail.locator('.liquid-goo__blob--lead')
   const home = rail.getByRole('button', { name: '首页', exact: true })
   const homeIcon = home.locator('.workspace-rail__glyph')
   const chat = rail.getByRole('button', { name: '对话', exact: true })

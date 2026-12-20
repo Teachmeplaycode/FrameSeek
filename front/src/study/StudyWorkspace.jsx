@@ -441,7 +441,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
         }
       }
-      if (message.type === 'section-changed' && ['practice', 'knowledge', 'mistakes'].includes(message.view)) {
+      if (message.type === 'section-changed' && latest.current.frameVisible && ['practice', 'knowledge', 'mistakes'].includes(message.view)) {
         suppressNextNavigateRef.current = message.view
         if (message.view === 'practice') setPracticeFrameOpen(true)
         latest.current.onNavigateStudy?.(message.view, { embeddedKnowledge: message.view === 'knowledge' })

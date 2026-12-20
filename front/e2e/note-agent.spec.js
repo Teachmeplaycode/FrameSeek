@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openStudySection } from './study-nav.js'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -147,7 +148,7 @@ test('a fenced code block offers only its exact source as practice material', as
 
 test('single-question retry opens the real scoped Recall quiz without exposing the answer to AI', async ({ page }) => {
   const { calls } = await hosted(page)
-  await button(page, '学习练习').click()
+  await openStudySection(page, 'practice')
   const dbName = 'study::observer:review-slide-tool'
   await expect.poll(() => page.evaluate(async name => (await indexedDB.databases()).some(item => item.name === name), dbName)).toBe(true)
   await page.evaluate(async name => {

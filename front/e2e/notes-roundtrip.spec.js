@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openStudySection } from './study-nav.js'
 import { copyFile, mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import path from 'node:path'
@@ -267,7 +268,7 @@ test('web multi-file practice blocks missing or changed figures and rechecks sel
     expect(set.sourceAssetId).toBeUndefined()
   }
   await page.screenshot({ path: info.outputPath('08-web-variant.png'), animations: 'disabled' })
-  await button('错题本').click()
+  await openStudySection(page, 'mistakes')
   await embed.getByRole('button', { name: '回到笔记' }).click()
   const source = page.getByRole('textbox', { name: '笔记源码' })
   await expect.poll(() => source.evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd))).toBe(docs[1].text)

@@ -374,14 +374,14 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
     queue = queue.then(async () => {
       if (disposed || getStudyScope() !== scope) return
-      if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
-        syncingFromHost = true
-        hostSection.value = message.view === 'knowledge'
-          ? 'knowledge'
-          : (message.view === 'mistakes' || message.view === 'memory')
-            ? 'mistakes'
-            : 'practice'
-        try {
+      syncingFromHost = true
+      try {
+        if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
+          hostSection.value = message.view === 'knowledge'
+            ? 'knowledge'
+            : (message.view === 'mistakes' || message.view === 'memory')
+              ? 'mistakes'
+              : 'practice'
           if (message.view === 'quiz') {
             if (inExternalView) {
               const snapshot = savedPractice
@@ -449,12 +449,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
             ? message.questionId.trim()
             : undefined
           await navigate(store, message.view, requestedSetId, requestedQuestionId)
-        } finally {
-          syncingFromHost = false
+          return
         }
-        return
-      }
-      if (!requestId) return
+        if (!requestId) return
       if (['preview-bank', 'restore-bank', 'discard-bank'].includes(message.type)) {
         try {
           if (!canSync(scope)) throw new Error('请先登录当前学习空间。')
@@ -635,6 +632,11 @@ export function useFrameSeekBridge(store: ReviewStore) {
       } catch (error) {
         send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })
       }
+      } finally {
+        const currentSection = sectionFromStore(store)
+        if (currentSection) hostSection.value = currentSection
+        syncingFromHost = false
+      }
     }).catch((error) => { store.error = error instanceof Error ? error.message : '无法打开学习工作区' })
   }
 
@@ -673,7 +675,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
       hostSection.value = nextSection
       send({ type: 'section-changed', view: nextSection })
     }
-  })
+  }, { flush: 'sync' })
 
   watch(() => store.settingsOpen, (open) => {
     if (!open) {
