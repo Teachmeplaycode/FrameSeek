@@ -129,6 +129,8 @@ export type AnswerLayout = {
 // Only the canonical user answer is submitted. Workspace state is saved in the
 // active draft so layout choices and scratch work cannot affect old attempts.
 export type AnswerWorkspace = {
+  useTable?: boolean
+  useDrawing?: boolean
   table?: string[][]
   notes?: string
   timeline?: string[][]
@@ -243,6 +245,8 @@ export type QuizConfig = {
   enableCloze: boolean
   clozeRatio: number
   reviewMode: ReviewMode
+  order?: 'original' | 'shuffle'
+  grading?: 'instant' | 'submit'
 }
 
 export type ClozeBlank = {
@@ -314,9 +318,29 @@ export type JudgeEnvironment = {
 
 export type GradeStatus = 'correct' | 'partial' | 'review' | 'wrong'
 
-export type ResultFilter = 'all' | 'wrong' | 'review' | 'correct'
+export type ResultFilter = 'all' | GradeStatus | 'unanswered'
+export type PracticeGroup = 'wrong' | 'unanswered' | 'partial' | 'unsure' | 'review'
+export type PracticeStage = 'initial' | 'consolidate' | Exclude<PracticeGroup, 'review'>
 
-export type ReviewMode = 'random' | 'mistakes_first' | 'mistakes_only'
+// The remaining IDs refer to one original attempt. They never include the whole bank.
+export type RoundProgress = {
+  total: number
+  initialScore: number
+  initialWrong: number
+  pending: Record<PracticeGroup, string[]>
+}
+
+export type PracticeRound = {
+  stage: PracticeStage
+  pass: number
+  grading?: 'instant' | 'submit'
+  ancestors?: string[]
+  previous?: RoundProgress
+  retainedSlots?: Record<string, number[]>
+  marked: string[]
+}
+
+export type ReviewMode = 'random' | 'mistakes_first' | 'mistakes_only' | 'unseen' | 'marked'
 
 export type GradedQuestion = {
   question: QuizQuestion
@@ -334,6 +358,7 @@ export type GradedQuestion = {
 }
 
 export type Attempt = {
+  round?: PracticeRound
   id: string
   studySetId: string
   answers: UserAnswer[]
@@ -507,7 +532,15 @@ export type AiImportJob = {
   result?: ImportedText
 }
 
-export type QuizDraft = {
+export type QuizDraft = QuizDraftContent & { paused?: QuizDraftContent[] }
+
+type QuizDraftContent = {
+  checked?: string[]
+  revisions?: Record<string, LanguageReview>
+  round?: PracticeRound
+  firstChecks?: Record<string, Pick<GradedQuestion, 'userAnswer' | 'status'>>
+  fullOrder?: string[]
+  deferred?: QuizQuestion[]
   answerWorkspaces?: Record<string, AnswerWorkspace>
   studySetId: string
   questions: QuizQuestion[]

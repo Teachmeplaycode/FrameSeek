@@ -25,10 +25,12 @@ import { validLayout } from '../quiz/answerLayout'
 import { normalizeRichQuestionText } from '../questions/richTextBlocks'
 import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { createId } from '../../stores/reviewHelpers'
+import { MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
+
+export { isBankArchiveFileName, MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
 
 export const BANK_ARCHIVE_FORMAT = 'frameseek-study-bank'
 export const BANK_ARCHIVE_VERSION = 1
-export const MAX_BANK_ARCHIVE_BYTES = 50 * 1024 * 1024
 const VALID_TYPES = new Set<string>(QUESTION_TYPES)
 const VALID_ORIGINS = new Set<string>(['questions', 'material', 'knowledge'])
 const VALID_WEB_VERDICTS = new Set<string>(['consistent', 'partial', 'conflict', 'unknown'])
@@ -59,10 +61,6 @@ export type StudyBankArchive = {
     questions: Omit<ParsedQuestion, 'noteSource' | 'sourceVideoId'>[]
   }
   assets: SerializedBankAsset[]
-}
-
-export function isBankArchiveFileName(fileName: string): boolean {
-  return /\.json$/i.test(String(fileName || '').trim())
 }
 
 export function sanitizeExportFileName(title: string): string {

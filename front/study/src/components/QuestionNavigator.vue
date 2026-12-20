@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Check, CheckCircle2, Circle, LayoutGrid, List, Search, X } from 'lucide-vue-next'
-import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
+import { practiceSectionLabel } from '../services/quiz/session'
 import { matchesQuestionSearch } from '../services/quiz/questionSearch'
 import type { QuizQuestion } from '../types'
 
@@ -10,6 +10,8 @@ const props = defineProps<{
   questions: QuizQuestion[]
   active: number
   done: (index: number) => boolean
+  partial?: (index: number) => boolean
+  marked?: string[]
   disabled: boolean
   view: View
 }>()
@@ -29,14 +31,24 @@ function switchView(view: View) {
 }
 watch(searching, () => { searchView.value = undefined })
 
+const markedIds = computed(() => new Set(props.marked))
 const rows = computed(() => props.questions.map((question, index) => ({
-  index, type: visualQuestionTypeLabel(question), done: props.done(index),
+  index, type: practiceSectionLabel(question), done: props.done(index),
+  marked: markedIds.value.has(question.id), partial: props.partial?.(index),
   stem: question.stem.trim() || question.passage?.trim() || '图片题',
 })))
 const answered = computed(() => rows.value.filter(row => row.done).length)
-const types = computed(() => [...new Set(rows.value.map(row => row.type))])
+const partialCount = computed(() => rows.value.filter(row => row.partial).length)
+const filters = computed(() => [
+  '', '未答', ...(partialCount.value ? ['部分填写'] : []), ...(rows.value.some(row => row.marked) ? ['没把握'] : []),
+  ...new Set(rows.value.map(row => row.type)),
+])
 const visible = computed(() => rows.value.filter(row => {
-  if (filter.value === '未答' ? row.done : filter.value && row.type !== filter.value) return false
+  const tab = filter.value
+  if (tab === '未答' && (row.done || row.partial)) return false
+  if (tab === '没把握' && !row.marked) return false
+  if (tab === '部分填写' && !row.partial) return false
+  if (tab && !['未答', '没把握', '部分填写'].includes(tab) && row.type !== tab) return false
   return matchesQuestionSearch(query.value, row.index + 1, row.stem, row.type)
 }))
 
@@ -88,7 +100,8 @@ function selectOnly(event: KeyboardEvent) {
       </header>
       <div class="progress">
         <span>已答 {{ answered }} / {{ rows.length }}</span>
-        <span>未答 {{ rows.length - answered }}</span>
+        <span v-if="partialCount">部分填写 {{ partialCount }}</span>
+        <span>未答 {{ rows.length - answered - partialCount }}</span>
         <progress aria-label="作答进度" :max="rows.length || 1" :value="answered" />
       </div>
       <label>
@@ -97,17 +110,17 @@ function selectOnly(event: KeyboardEvent) {
           :autofocus="focusSearch" @keydown.enter="selectOnly" />
       </label>
       <div class="filters" role="group" aria-label="筛选题目">
-        <button v-for="item in ['', '未答', ...types]" :key="item" type="button" class="mini-command"
+        <button v-for="item in filters" :key="item" type="button" class="mini-command"
           :aria-pressed="filter === item" @click="filter = item">{{ item || '全部' }}</button>
       </div>
       <div ref="results" class="rows" :class="activeView">
         <button v-for="row in visible" :key="row.index" type="button" :disabled="disabled"
-          :class="{ done: row.done }" :aria-current="row.index === active ? 'true' : undefined"
-          :aria-label="`第 ${row.index + 1} 题，${row.done ? '已作答' : '未答'}，${row.type}，${row.stem.slice(0, 70)}`"
+          :class="{ done: row.done, marked: row.marked, partial: row.partial }" :aria-current="row.index === active ? 'true' : undefined"
+          :aria-label="`第 ${row.index + 1} 题，${row.done ? '已作答' : row.partial ? '部分填写' : '未答'}，${row.marked ? '没把握，' : ''}${row.type}，${row.stem.slice(0, 70)}`"
           :title="activeView === 'numbers' ? row.stem.slice(0, 100) : undefined" @click="select(row.index)">
           <span class="num">{{ row.index + 1 }}</span>
           <template v-if="activeView === 'list'">
-            <span class="summary"><small>{{ row.type }}</small><span>{{ row.stem }}</span></span>
+            <span class="summary"><small>{{ row.type }}{{ row.partial ? ' · 部分填写' : '' }}{{ row.marked ? ' · 没把握' : '' }}</small><span>{{ row.stem }}</span></span>
             <CheckCircle2 v-if="row.done" aria-hidden="true" :size="16" />
             <Circle v-else aria-hidden="true" :size="14" />
           </template>
@@ -158,6 +171,8 @@ input { padding-left: 36px; width: 100%; }
   border-color: var(--line); font-size: .9rem; font-weight: 600;
 }
 .numbers button.done { background: var(--blue-wash); border-color: var(--blue-wash); }
+.numbers button.marked::before { content: ''; position: absolute; top: 3px; left: 3px; width: 7px; height: 7px; border-radius: 50%; background: #c88a24; }
+.numbers button.partial { border-style: dashed; border-color: var(--ink-soft); }
 .numbers button svg { position: absolute; bottom: 2px; right: 2px; }
 .numbers button[aria-current] { background: var(--study-accent, var(--ink)); color: var(--study-accent-ink, var(--panel-solid)); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
 .list button { grid-template-columns: 1.8rem minmax(0,1fr) 1.2rem; gap: .6rem; text-align: left; padding: .75rem .5rem; }

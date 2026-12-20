@@ -1,8 +1,7 @@
 import type { StudySet } from '../../types'
-import { mistakeBank } from './mistakeBank'
 import { listStudyAssets } from './indexedDb'
 import { getStudyScope, publicStudySignedIn } from '../studyIdentity'
-import { MAX_BANK_ARCHIVE_BYTES, parseStudyBankArchive, sanitizeExportFileName, serializeStudyBankArchive } from './bankArchive'
+import { MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
 import { readTextFile } from '../importers/fileImporter'
 
 export function canSync(scope: string | undefined) {
@@ -13,8 +12,11 @@ export function canSync(scope: string | undefined) {
 // No network request happens here. Reuse the local export's privacy and size checks.
 export async function backupBank(set: StudySet, scope: string | undefined, mistakeIds?: string[]) {
   if (!canSync(scope) || window.parent === window) throw new Error('无法确认当前学习空间。')
-  const originals = await listStudyAssets(set.id)
-  const { bank, assets } = mistakeIds === undefined ? { bank: set, assets: originals } : await mistakeBank(set, mistakeIds, originals)
+  const [originals, { sanitizeExportFileName, serializeStudyBankArchive }, subset] = await Promise.all([
+    listStudyAssets(set.id), import('./bankArchive'), mistakeIds === undefined ? undefined : import('./mistakeBank'),
+  ])
+  const { bank, assets } = subset && mistakeIds
+    ? await subset.mistakeBank(set, mistakeIds, originals) : { bank: set, assets: originals }
   const json = await serializeStudyBankArchive(bank, assets)
   if (!canSync(scope)) throw new Error('学习账号已切换，请重新选择题库。')
   const file = new File([json], sanitizeExportFileName(bank.title), { type: 'application/json' })
@@ -28,7 +30,8 @@ export async function previewBackup(file: File, banks: StudySet[]) {
     throw new Error('题库包为空或超过 50 MiB。')
   }
   // Parsing generates fresh IDs and remaps image references without writing to storage.
-  const preview = parseStudyBankArchive(await readTextFile(file), file.name)
+  const [text, { parseStudyBankArchive }] = await Promise.all([readTextFile(file), import('./bankArchive')])
+  const preview = parseStudyBankArchive(text, file.name)
   const { studySet } = preview
   const titles = new Set(banks.map(item => item.title))
   const original = studySet.title

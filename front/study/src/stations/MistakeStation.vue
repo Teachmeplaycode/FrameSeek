@@ -21,7 +21,7 @@ import { orderedChoice, orderedAnswerText } from '../services/questions/orderedC
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import type { MathQuestionType, MistakeEntry, MistakeReason, ParsedQuestion, QuestionType } from '../types'
 
-type StatusFilter = 'open' | 'resolved' | 'all'
+type StatusFilter = 'open' | 'consolidate' | 'resolved' | 'all'
 
 const store = useReviewStore()
 const status = ref<StatusFilter>('open')
@@ -40,7 +40,10 @@ const questionById = computed(() => new Map((store.currentSet?.questions ?? []).
 const entries = computed(() => store.mistakes
   .filter((entry) => questionById.value.has(entry.questionId))
   .sort((a, b) => Number(a.resolved) - Number(b.resolved) || b.wrongCount - a.wrongCount || b.lastWrongAt - a.lastWrongAt))
-const byStatus = computed(() => entries.value.filter((entry) => status.value === 'all' || (status.value === 'open') !== entry.resolved))
+function entryGroup(entry: MistakeEntry) {
+  return entry.resolved ? 'resolved' : entry.correctStreak ? 'consolidate' : 'open'
+}
+const byStatus = computed(() => entries.value.filter(entry => status.value === 'all' || entryGroup(entry) === status.value))
 const visible = computed(() => byStatus.value.filter((entry) => {
   const question = questionById.value.get(entry.questionId)!
   if (reason.value === 'none' ? entry.reason : reason.value && entry.reason !== reason.value) return false
@@ -52,8 +55,10 @@ const enabledIds = computed(() => new Set(store.enabledQuestions.map((question) 
 const backupError = ref('')
 const backupIds = computed(() => visible.value.map(entry => entry.questionId).filter(id => enabledIds.value.has(id)))
 const practiceIds = computed(() => visible.value.filter((entry) => !entry.resolved && enabledIds.value.has(entry.questionId)).map((entry) => entry.questionId))
-const openCount = computed(() => entries.value.filter((entry) => !entry.resolved).length)
-const resolvedCount = computed(() => entries.value.length - openCount.value)
+const openCount = computed(() => entries.value.filter(entry => entryGroup(entry) === 'open').length)
+const consolidation = computed(() => entries.value.filter(entry => entryGroup(entry) === 'consolidate').length)
+const resolvedCount = computed(() => entries.value.length - openCount.value - consolidation.value)
+if (!openCount.value && consolidation.value) status.value = 'consolidate'
 
 watch(
   [() => store.focusMistakeQuestionId, entries],
@@ -64,11 +69,7 @@ watch(
     reason.value = ''
     type.value = ''
     knowledge.value = ''
-    if (match.resolved && status.value === 'open') {
-      status.value = 'all'
-    } else if (!match.resolved && status.value === 'resolved') {
-      status.value = 'open'
-    }
+    status.value = entryGroup(match)
     store.focusMistakeQuestionId = null
     void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
   },
@@ -185,7 +186,7 @@ function resetFilters() {
     <header class="page-head">
       <div>
         <h1>错题本</h1>
-        <p class="muted">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握 · 连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
+        <p class="muted">答对一次进入待巩固，连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
       </div>
       <div class="page-head__actions">
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
@@ -200,13 +201,14 @@ function resetFilters() {
     <div class="mistakes-layout">
       <aside class="mistakes-filters card" aria-label="筛选错题">
         <div class="segmented segmented--wide" role="radiogroup" aria-label="状态">
-          <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待巩固 {{ openCount }}</button>
+          <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待订正 {{ openCount }}</button>
+          <button type="button" role="radio" :aria-checked="status === 'consolidate'" :class="{ active: status === 'consolidate' }" @click="status = 'consolidate'">待巩固 {{ consolidation }}</button>
           <button type="button" role="radio" :aria-checked="status === 'resolved'" :class="{ active: status === 'resolved' }" @click="status = 'resolved'">已掌握 {{ resolvedCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'all'" :class="{ active: status === 'all' }" @click="status = 'all'">全部</button>
         </div>
 
-        <div class="filter-block">
-          <p class="section-label">错因分布</p>
+        <details class="filter-block" :open="byStatus.some(entry => entry.reason)">
+          <summary class="section-label">错因分布</summary>
           <ul class="reason-bars" aria-label="按错因统计">
             <li v-for="bar in reasonBars" :key="bar.id">
               <button type="button" :aria-pressed="reason === bar.id" :disabled="!bar.count" @click="reason = reason === bar.id ? '' : (bar.id as MistakeReason | 'none')">
@@ -216,7 +218,7 @@ function resetFilters() {
               </button>
             </li>
           </ul>
-        </div>
+        </details>
 
         <div v-if="typeOptions.length > 1" class="filter-block">
           <p class="section-label">题型</p>
@@ -321,7 +323,7 @@ function resetFilters() {
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}
             </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
-            <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
+            <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待订正</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
           </footer>
         </article>
@@ -355,3 +357,8 @@ function resetFilters() {
     />
   </section>
 </template>
+
+<style scoped>
+.mistakes-filters .segmented { display: grid; grid-template-columns: repeat(2, 1fr); }
+.filter-block summary { cursor: pointer; }
+</style>

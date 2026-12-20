@@ -12,6 +12,9 @@ import MathText from './MathText.vue'
 const emit = defineEmits<{ close: []; edit: [index: number] }>()
 const store = useReviewStore()
 const dialog = ref<HTMLDialogElement>()
+function submittedAnswer(id: string) {
+  return store.firstChecks[id]?.userAnswer ?? store.answers[id]
+}
 onMounted(() => dialog.value?.showModal())
 
 function promptExcerpt(stem: string) {
@@ -41,11 +44,12 @@ function edit(index: number) {
             <button type="button" class="btn-ghost btn-sm" @click="edit(index)">返回修改</button>
           </header>
           <p class="muted small">{{ promptExcerpt(question.stem) }}</p>
+          <p v-if="store.firstChecks[question.id]" class="small muted">已查看反馈，按首次作答计分。</p>
           <MathAnswerView v-if="isMathQuestionType(question.type) || isVisualOnlyQuestion(question) || hasShortDrawing(question, store.answers[question.id])"
             :type="isMathQuestionType(question.type) ? question.type : undefined" :value="store.answers[question.id]" />
           <pre v-else-if="question.type === 'code'">{{ store.answers[question.id] || '未作答' }}</pre>
-          <p v-else-if="Array.isArray(store.answers[question.id])">{{ (store.answers[question.id] as string[]).map((item) => item || '未填写').join(' ｜ ') || '未作答' }}</p>
-          <MathText v-else :text="String(store.answers[question.id] || '未作答')" :infer="false" />
+          <p v-else-if="Array.isArray(submittedAnswer(question.id))">{{ (submittedAnswer(question.id) as string[]).map((item) => item || '未填写').join(' ｜ ') || '未作答' }}</p>
+          <MathText v-else :text="String(submittedAnswer(question.id) || '未作答')" :infer="false" />
           <p v-if="answerTooLong(question, store.answers[question.id])" class="error-line">
             超过 {{ REVIEW_LIMIT }} 字符送评上限，请返回修改。
           </p>

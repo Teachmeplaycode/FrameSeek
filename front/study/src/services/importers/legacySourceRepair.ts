@@ -18,7 +18,19 @@ export function blankAnchor(q: ParsedQuestion) {
   if (at > 0) return lines.slice(0, at + 1).join('\n')
 }
 
+// Older Word imports continued 判断题 across unrecognised section headings.
+// Some older importers saved only the stem. Require its printed number as well.
+function inheritedJudgment(q: ParsedQuestion, original: ParsedQuestion) {
+  return q.type === 'true_false' && q.sourceSection === '判断题' && original.type === 'short'
+    && (original.sourceSection === '分析题' || original.sourceSection === '设计题')
+    && Boolean(q.raw.trim()) && q.stem === original.stem
+    && (q.raw === original.raw || (q.raw === q.stem && /^判断题 [0-9]+$/.test(q.sourceLabel ?? '')
+      && q.sourceLabel === original.sourceLabel?.replace(/^(分析题|设计题)/, '判断题')))
+    && q.passage === original.passage && !q.options.length && !original.options.length
+}
+
 export function legacyMatch(q: ParsedQuestion, original: ParsedQuestion, byId: Map<string, string>) {
+  if (inheritedJudgment(q, original)) return true
   if (!sameContext(q, original)) return false
   if (placeholder(q) && placeholder(original)) {
     return q.raw === original.raw && same(q.figureAssetIds, original.figureAssetIds?.map(id => byId.get(id)))
@@ -77,6 +89,14 @@ function repairBlank(q: ParsedQuestion, original: ParsedQuestion) {
 }
 
 export function legacySourceChange(q: ParsedQuestion, original: ParsedQuestion) {
+  if (inheritedJudgment(q, original)) {
+    if (q.verification?.manuallyConfirmed || q.ocrReviewState || q.suggestedType || q.optionNeedsReview
+      || q.suggestedOptions || q.suggestedAnswer || q.answerRepairNote || q.visual || q.answerSource === 'ai'
+      || q.answer !== original.answer || !sameFigures(q, original)) return
+    const next = { ...q, type: original.type, sourceSection: original.sourceSection, sourceLabel: original.sourceLabel }
+    if (!original.answer.trim() || original.answerNeedsReview) next.answerNeedsReview = true
+    return { next, detail: '判断题 → ' + original.sourceSection + (next.answerNeedsReview ? '，保留待核对' : '，改为开放作答') }
+  }
   if (!sameContext(q, original) || !sameFigures(q, original) || !same(q.options, original.options) ||
     q.verification || q.optionNeedsReview || q.visual || q.suggestedAnswer || q.suggestedOptions ||
     q.suggestedType || q.answerRepairNote || q.answerSource === 'ai') return

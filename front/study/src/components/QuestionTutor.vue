@@ -5,6 +5,8 @@ import { Loader2, MessageCircleQuestion, RotateCcw, X } from 'lucide-vue-next'
 import type { GradeStatus, ParsedQuestion, QuizQuestion } from '../types'
 import { useReviewStore } from '../stores/review'
 import { isMathQuestionType } from '../services/questions/mathResponse'
+import { isChoiceQuestion } from '../services/questions/visualQuestion'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import {
   askQuestionTutor,
   countQuestionImages,
@@ -63,12 +65,14 @@ const attachedImageCount = computed(() =>
   countQuestionImages(props.question, effectiveAssetUrls.value, props.userAnswer, props.revealAnswer),
 )
 const mathInfer = computed(() => isMathQuestionType(props.question.type) || props.question.type === 'short' || props.question.type === 'choice' || props.question.type === 'blank')
+const correcting = computed(() => props.revealAnswer && (props.status === 'wrong' || props.status === 'partial'))
 const quickPrompts = computed(() => {
-  if (props.revealAnswer && (props.status === 'wrong' || props.status === 'partial')) {
-    return ['为什么我选的错了？', '一步步推导过程', '总结考点和易错点']
+  if (correcting.value) {
+    const why = isChoiceQuestion(props.question) ? '为什么我选的错了？' : '我的答案哪里需要改？'
+    return [why, '换个通俗的说法', '举个实际例子', '再出一道类似的题', '一步步推导过程', '总结考点和易错点']
   }
   if (props.revealAnswer) {
-    return ['为什么不选其他选项？', '一步步讲清思路', '总结相关考点']
+    return ['为什么不选其他选项？', '一步步讲清思路', '总结相关考点', '再出一道类似的题']
   }
   return ['这道题怎么入手？', '讲讲涉及的核心概念', '不剧透给点思路']
 })
@@ -278,6 +282,10 @@ onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
 
         <div v-else class="question-tutor__empty muted small">
           <p>{{ attachedImageCount > 0 ? '当前题图/表格将随问题一起发给 AI 识图解答。' : '题干与你的作答会自动带入对话。' }}</p>
+          <div v-if="correcting && (!publicStudyMode() || publicStudySignedIn())" class="follow-ups">
+            <button v-for="prompt in quickPrompts.slice(0, 4)" :key="prompt" type="button" class="btn-outline btn-sm"
+              @click="submitPrompt(prompt)">{{ prompt }}</button>
+          </div>
         </div>
 
         <p v-if="error" class="question-tutor__error error-line" role="alert">
@@ -452,11 +460,15 @@ onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
 .question-tutor__empty {
   flex: 1 0 auto;
   display: flex;
+  flex-direction: column;
+  gap: 1rem;
   align-items: center;
   justify-content: center;
   text-align: center;
   padding: 1rem 0.5rem;
 }
+.follow-ups { display: flex; flex-wrap: wrap; gap: .5rem; justify-content: center; }
+.follow-ups button { font-size: 13px; min-height: 36px; }
 
 .question-tutor__empty p {
   margin: 0;

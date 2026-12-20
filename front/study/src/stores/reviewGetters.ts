@@ -3,6 +3,7 @@ import { computeMastery, graphMetrics as computeGraphMetrics, recitationQueue as
 import { summarizeScore } from '../services/grading/grader'
 import { isPracticeQuestion } from '../services/questions/questionTypes'
 import { countReviewQueue, filterQuestionPool } from '../services/quiz/session'
+import { outcome, practiceScore } from '../services/quiz/rounds'
 import { hasQuestionAnswer } from './reviewHelpers'
 import type { ReviewState } from './reviewState'
 
@@ -20,7 +21,7 @@ export function reviewQueueCount(state: ReviewState): number {
 }
 
 export function availableQuizQuestions(state: ReviewState): ParsedQuestion[] {
-  return filterQuestionPool(enabledQuestions(state), state.quizConfig, state.reviewStats)
+  return filterQuestionPool(enabledQuestions(state), state.quizConfig, state.reviewStats, state.markedIds)
 }
 
 export function answeredCount(state: ReviewState): number {
@@ -28,15 +29,12 @@ export function answeredCount(state: ReviewState): number {
 }
 
 export function score(state: ReviewState): number {
-  return summarizeScore(state.results)
+  return state.latestAttempt?.round ? practiceScore(state.results, state.round) : summarizeScore(state.results)
 }
 
 export function filteredResults(state: ReviewState): GradedQuestion[] {
   if (state.resultFilter === 'all') return state.results
-  if (state.resultFilter === 'wrong') {
-    return state.results.filter((result) => result.status !== 'correct')
-  }
-  return state.results.filter((result) => result.status === state.resultFilter)
+  return state.results.filter(result => outcome(result) === state.resultFilter)
 }
 
 export function knowledgePoints(state: ReviewState): KnowledgePoint[] {

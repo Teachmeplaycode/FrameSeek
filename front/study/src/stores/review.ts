@@ -20,6 +20,10 @@ import type {
   QuestionOption,
   QuestionType,
   QuizQuestion,
+  QuizDraft,
+  PracticeRound,
+  PracticeGroup,
+  QuestionReviewStat,
   ReviewMode,
   StudySet,
   UserAnswer,
@@ -50,7 +54,7 @@ import {
   saveSnapshot,
   updateBankSupplement,
 } from '../services/db/indexedDb'
-import { applyLanguageReview, canSelfAssessResult, gradeQuestion, gradeQuiz, isManualAssessment, isScoreIncluded, summarizeScore, usesRuleBasedScore } from '../services/grading/grader'
+import { applyLanguageReview, canSelfAssessResult, gradeQuestion, gradeQuiz, isManualAssessment, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
 import { canonicalChoiceKey, validateIntakeQuestion } from '../services/importers/intakeQuestion'
 import { PRACTICE_QUESTION_TYPES } from '../types'
 import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
@@ -71,7 +75,9 @@ import { isChoiceQuestion } from '../services/questions/visualQuestion'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { inspectOrderedChoice, orderedChoiceWarning } from '../services/questions/orderedChoice'
 import { restoreLegacyWriting } from '../services/questions/legacyWriting'
-import { buildQuizSession } from '../services/quiz/session'
+import { correctionInputs, freshRound, hasInput, outcome, practiceScore, progressFor, retryQuestions, savedRound, studyHistory } from '../services/quiz/rounds'
+import { hasQuestionAnswer } from './reviewHelpers'
+import { buildQuizSession, practiceSectionLabel } from '../services/quiz/session'
 import { aiRequest, getAiSettings, PENDING_IMPORT_KEY, startAiImport, startKnowledgeImport, waitForAiImport } from '../services/importers/aiImporter'
 import { explanationComplete } from '../services/questions/choiceReasons'
 import { bankPaused, retainAlignedExplanation, invalidateGenerated, explanationState, canGenerateQuestionExplanation, explanationVersion, explainBatch, applyExplanation } from '../services/importers/questionExplanation'
@@ -80,8 +86,8 @@ import { scheduleRecall } from '../services/knowledge/recall'
 import { ratingsFromRound } from '../services/knowledge/roundMemory'
 import { applyResults, mistakeId } from '../services/mistakes/mistakeBook'
 import { computeMastery, graphMetrics as computeGraphMetrics, type GraphMetrics } from '../services/knowledge/mastery'
-import { clearQuizDraft, readQuizDraft, writeQuizDraft } from '../services/quiz/draft'
-import { downloadStudyBankArchive, isBankArchiveFileName, MAX_BANK_ARCHIVE_BYTES, parseStudyBankArchive } from '../services/db/bankArchive'
+import { clearQuizDraft, pausedDrafts, readQuizDraft, writeQuizDraft } from '../services/quiz/draft'
+import { isBankArchiveFileName, MAX_BANK_ARCHIVE_BYTES } from '../services/db/bankArchiveFile'
 import { readLocal, removeLocal, writeLocal } from '../services/db/browserStorage'
 import {
   clampBox,
@@ -113,6 +119,16 @@ export const useReviewStore = defineStore('review', {
   state: createReviewState,
 
   getters: {
+    gradingMode(state) {
+      return state.round.grading ?? state.uiPrefs.gradingMode
+    },
+    practiceProgress(state) {
+      const progress = progressFor(state.results, state.round)
+      if (!state.round.previous && state.attemptId === state.latestAttempt?.id && !state.latestAttempt.round) {
+        progress.initialScore = state.latestAttempt.score
+      }
+      return progress
+    },
     enabledQuestions(state): ParsedQuestion[] {
       return reviewGetters.enabledQuestions(state)
     },
@@ -158,23 +174,7 @@ export const useReviewStore = defineStore('review', {
       const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
       if (draft && studySet) {
         await this.loadStudySet(studySet, 'restore-draft')
-        this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
-          .filter((question) => !needsReadingPassage(question, studySet.origin))
-        if (this.quizQuestions.length) {
-          this.answers = draft.answers
-          this.answerWorkspaces = draft.answerWorkspaces ?? {}
-          this.codeSubmissions = draft.codeSubmissions ?? {}
-          this.codeReviews = draft.codeReviews ?? {}
-          this.codeLanguages = draft.codeLanguages ?? {}
-          this.hintUsage = draft.hintUsage ?? {}
-          this.quizConfig = draft.config
-          const activeId = draft.questions[draft.activeQuestionIndex]?.id
-          this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
-          this.unlockTo(3)
-          this.persistQuizDraft()
-        } else {
-          this.goTo(1)
-        }
+        if (!this.resumePractice(draft)) this.goTo(1)
       }
       const pendingId = readLocal(PENDING_IMPORT_KEY)
       if (!publicStudyMode() && pendingId) void this.resumeAiImport(pendingId)
@@ -201,6 +201,7 @@ export const useReviewStore = defineStore('review', {
         this.unlockTo(3)
         return
       }
+      if (this.savedPractice && !this.results.length && this.resumePractice(this.savedPractice)) return
       if (this.currentSet.inspectedDocument && this.currentSet.aiOrganization?.status !== 'complete') {
         this.goTo(1)
         return
@@ -244,12 +245,14 @@ export const useReviewStore = defineStore('review', {
         ? (this.currentSet?.id === targetId ? this.currentSet : this.recentSets.find((s) => s.id === targetId))
         : null
       if (!target) throw new Error('未找到可导出的题库')
-      const assets = await listStudyAssets(target.id)
+      const [assets, { downloadStudyBankArchive }] = await Promise.all([
+        listStudyAssets(target.id), import('../services/db/bankArchive'),
+      ])
       return downloadStudyBankArchive(target, assets)
     },
 
     async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
-      const text = await file.text()
+      const [text, { parseStudyBankArchive }] = await Promise.all([file.text(), import('../services/db/bankArchive')])
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
       if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
       await saveImportedStudySet(studySet, assets)
@@ -619,7 +622,16 @@ export const useReviewStore = defineStore('review', {
       this.stopOcrPolling()
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
-      if (mode === 'open') void clearQuizDraft()
+      this.round = freshRound()
+      this.revisions = {}
+      this.firstChecks = {}
+      this.deferred = []
+      this.fullOrder = []
+      this.savedPractice = null
+      this.markedIds = []
+      this.instantChecks = {}
+      this.checkingQuestions = {}
+      this.prefetchedReviews = {}
       this.quizQuestions = []
       this.results = []
       this.latestAttempt = null
@@ -632,7 +644,21 @@ export const useReviewStore = defineStore('review', {
       this.hintUsage = {}
       this.unlockedIndex = 1
       this.loadedStudySetId = ''
-      if (this.currentSet?.id !== studySet.id) delete this.quizConfig.sourceSections
+      let preferredCount: number | undefined
+      if (this.currentSet?.id !== studySet.id) {
+        this.quizConfig = createReviewState().quizConfig
+        try {
+          const prefs = JSON.parse(readLocal('review.practice.' + studySet.id) ?? 'null')
+          if (prefs && Array.isArray(prefs.types)) {
+            this.quizConfig.types = PRACTICE_QUESTION_TYPES.filter(type => prefs.types.includes(type))
+            if (Array.isArray(prefs.sourceSections)) this.quizConfig.sourceSections = prefs.sourceSections
+            if (Number.isSafeInteger(prefs.count) && prefs.count > 0) preferredCount = prefs.count
+            if (['unseen', 'mistakes_only', 'marked', 'mistakes_first'].includes(prefs.reviewMode)) this.quizConfig.reviewMode = prefs.reviewMode
+            this.quizConfig.order = prefs.order === 'shuffle' ? 'shuffle' : 'original'
+            if (prefs.grading === 'instant' || prefs.grading === 'submit') this.quizConfig.grading = prefs.grading
+          }
+        } catch { /* Invalid preferences do not block opening a bank. */ }
+      }
       this.currentSet = cloneStudySet(studySet)
       const activeSet = this.currentSet
       const questions = activeSet.questions.map((question) =>
@@ -642,7 +668,7 @@ export const useReviewStore = defineStore('review', {
         activeSet.questions = questions
         this.recentSets = this.recentSets.map((set) => set.id === studySet.id ? { ...set, questions } : set)
       }
-      this.quizConfig.count = Math.min(20, Math.max(1, studySet.questions.length))
+      this.quizConfig.count = Math.max(1, studySet.questions.length)
       // During startup init() picks the destination after validating the draft.
       // Visiting preview or graph here would load their assets even for a resumed quiz.
       if (mode !== 'restore-draft') this.unlockTo(1)
@@ -681,12 +707,25 @@ export const useReviewStore = defineStore('review', {
         void this.loadSetSummaries()
       }
       this.loadedStudySetId = activeSet.id
-      this.reviewStats = await listReviewStats(studySet.id)
-      this.knowledgeStats = await listKnowledgeStats(studySet.id)
-      ;[this.mistakes, this.snapshots] = await Promise.all([listMistakes(studySet.id), listSnapshots(studySet.id)])
-      const [latest] = await listAttempts(studySet.id)
-      if (this.currentSet?.id !== studySet.id) return
-      this.latestAttempt = latest ?? null
+      const [stats, knowledge, mistakes, snapshots, attempts, paused] = await Promise.all([
+        listReviewStats(studySet.id), listKnowledgeStats(studySet.id), listMistakes(studySet.id), listSnapshots(studySet.id),
+        listAttempts(studySet.id), mode === 'restore-draft' ? null : readQuizDraft(studySet.id),
+      ])
+      if (this.currentSet !== activeSet) return
+      this.knowledgeStats = knowledge
+      this.snapshots = snapshots
+      this.savedPractice = paused
+      this.applyHistory(attempts, stats, mistakes)
+      this.latestAttempt = attempts[0] ?? null
+      this.round = savedRound(attempts)
+      if (!this.availableQuizQuestions.length) {
+        this.quizConfig.reviewMode = 'random'
+        if (!this.availableQuizQuestions.length) {
+          this.quizConfig.types = [...PRACTICE_QUESTION_TYPES]
+          delete this.quizConfig.sourceSections
+        }
+      }
+      this.quizConfig.count = Math.max(1, Math.min(preferredCount ?? Infinity, this.availableQuizQuestions.length))
       this.roundSummary = null
       if (mode !== 'restore-draft' && studySet.knowledge?.length) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
@@ -727,6 +766,7 @@ export const useReviewStore = defineStore('review', {
         throw cause
       }
       await clearQuizDraft(id)
+      removeLocal('review.practice.' + id)
       if (this.currentSet?.id === id) this.resetActiveStudySet()
       this.recentSets = this.recentSets.filter((set) => set.id !== id)
       delete this.setSummaries[id]
@@ -739,6 +779,12 @@ export const useReviewStore = defineStore('review', {
       this.currentSet = null
       this.replaceAssetUrls({})
       this.reviewStats = []
+      this.round = freshRound()
+      this.firstChecks = {}
+      this.savedPractice = null
+      this.fullOrder = []
+      this.deferred = []
+      this.markedIds = []
       this.knowledgeStats = []
       this.mistakes = []
       this.snapshots = []
@@ -1150,7 +1196,7 @@ export const useReviewStore = defineStore('review', {
         const questions = buildQuestionsFromImport({ ...imported, ocr: { ...imported.ocr, pages: newlyRecognizedPages } },
           ref => available.has(ref) ? ref : undefined, Object.keys(this.assetUrls))
         set.questions.push(...questions)
-        this.quizConfig.count = Math.min(20, Math.max(1, this.enabledQuestions.length))
+        this.quizConfig.count = Math.max(1, this.enabledQuestions.length)
       }
 
       const knownFigures = new Set([...(set.unassignedFigureAssetIds ?? []), ...(imported.figureAssets ?? []).map(asset => asset.id)])
@@ -1203,7 +1249,7 @@ export const useReviewStore = defineStore('review', {
       ]
       this.browserOcrDraft = null
       this.browserOcrMessage = `已采用第 ${draft.pageNumber} 页的浏览器 OCR 结果。`
-      this.quizConfig.count = Math.min(20, Math.max(1, this.enabledQuestions.length))
+      this.quizConfig.count = Math.max(1, this.enabledQuestions.length)
       this.touchCurrentSet()
       await this.saveCurrentSet()
     },
@@ -1252,24 +1298,130 @@ export const useReviewStore = defineStore('review', {
       this.quizConfig.count = Math.max(1, Math.min(this.quizConfig.count, max))
     },
 
+    applyHistory(attempts: Attempt[], stats: QuestionReviewStat[], entries: MistakeEntry[]) {
+      const history = studyHistory(attempts, stats, entries)
+      this.reviewStats = history.reviewStats
+      this.mistakes = history.mistakes
+      this.markedIds = history.marked
+    },
+
+    resumePractice(draft: QuizDraft) {
+      const bank = this.currentSet
+      if (!bank || bank.id !== draft.studySetId) return false
+      const restore = (items: QuizQuestion[]) => items
+        .map(question => repairQuestionStructure(restoreLegacyWriting(question, bank.sourceFile)))
+        .filter(question => !needsReadingPassage(question, bank.origin))
+      const questions = restore(draft.questions)
+      if (!questions.length) return false
+      this.quizQuestions = questions
+      this.deferred = restore(draft.deferred ?? [])
+      this.fullOrder = draft.fullOrder ?? []
+      this.round = draft.round ?? { ...freshRound(), grading: draft.config.grading ?? this.uiPrefs.gradingMode }
+      this.firstChecks = draft.firstChecks ?? {}
+      this.revisions = draft.revisions ?? {}
+      this.answers = draft.answers
+      this.answerWorkspaces = draft.answerWorkspaces ?? {}
+      this.codeSubmissions = draft.codeSubmissions ?? {}
+      this.codeReviews = draft.codeReviews ?? {}
+      this.codeLanguages = draft.codeLanguages ?? {}
+      this.hintUsage = draft.hintUsage ?? {}
+      this.quizConfig = { ...draft.config }
+      this.results = []
+      this.showStandardAnswers = false
+      this.unlockedIndex = 3
+      this.instantChecks = {}
+      const checked = new Set(draft.checked)
+      for (const q of [...questions, ...this.deferred]) {
+        if (!checked.has(q.id) || !hasInput(this.answers[q.id])) continue
+        const grade = gradeQuestion(q, this.answers[q.id])
+        if (usesRuleBasedScore(grade) || (q.type === 'blank' && isScoreIncluded(grade))) {
+          this.instantChecks[q.id] = this.withHintPenalty(grade)
+        }
+      }
+      this.checkingQuestions = {}
+      this.prefetchedReviews = {}
+      const [saved, ...paused] = draft.paused ?? []
+      this.savedPractice = saved ? { ...saved, paused } : null
+      const activeId = draft.questions[draft.activeQuestionIndex]?.id
+      this.activeQuestionIndex = Math.max(0, questions.findIndex(q => q.id === activeId))
+      this.unlockTo(3)
+      void this.persistQuizDraft()
+      return true
+    },
+
     startQuiz(pool?: ParsedQuestion[]) {
       if (!this.currentSet || this.submitting) return
       this.clampQuizCount()
       const origin = this.currentSet.origin
-      const questions = pool?.filter((question) => isPracticeQuestion(question, origin)) ?? this.enabledQuestions
+      const questions = pool?.filter(q => isPracticeQuestion(q, origin)) ?? this.enabledQuestions
       const config = pool
-        ? {
-            ...this.quizConfig,
-            count: questions.length,
-            reviewMode: 'mistakes_first' as const,
-            types: [...PRACTICE_QUESTION_TYPES],
-            sourceSections: undefined,
-          }
+        ? { ...this.quizConfig, count: questions.length, reviewMode: 'mistakes_first' as const,
+            types: [...PRACTICE_QUESTION_TYPES], sourceSections: undefined, enableCloze: false }
         : this.quizConfig
-      const quizQuestions = buildQuizSession(questions, config, this.reviewStats)
-      if (!quizQuestions.length) return
+      const selected = buildQuizSession(questions, config, this.reviewStats, this.markedIds)
+      if (!selected.length) return
+      if (!pool) {
+        const { types, sourceSections, order, grading, reviewMode } = config
+        const count = config.count < this.availableQuizQuestions.length ? config.count : undefined
+        writeLocal('review.practice.' + this.currentSet.id, JSON.stringify({ types, sourceSections, order, grading, reviewMode, count }))
+      }
+      this.beginPractice(selected, { ...freshRound(), grading: config.grading ?? this.uiPrefs.gradingMode })
+    },
+
+    async retryGroup(group: Exclude<PracticeGroup, 'review'>) {
+      if (!this.currentSet || this.submitting) return
+      const previous = this.practiceProgress
+      const pool = retryQuestions(this.currentSet, previous.pending[group], this.results)
+      if (!pool.length) {
+        this.error = '这组题暂时不可练习，请先到核对题目中检查。'
+        return
+      }
+      const prior = new Map(this.results.filter(r => outcome(r) !== 'unanswered').map(r => [r.question.id, r]))
+      const ancestors = [...(this.round.ancestors ?? []), this.attemptId]
+      // A learner may have completed a different group (e.g. unanswered)
+      // before returning to revise a partially correct essay or blank.
+      if (group === 'partial' && pool.some(q => !prior.has(q.id)) && ancestors.length > 1) {
+        const active = this.results
+        const history = await listAttempts(this.currentSet.id)
+        if (this.results !== active || this.submitting) return
+        for (const attempt of history) {
+          if (!ancestors.includes(attempt.id)) continue
+          for (const row of attempt.results) {
+            if (!prior.has(row.question.id) && outcome(row) !== 'unanswered') prior.set(row.question.id, row)
+          }
+        }
+      }
+      const round: PracticeRound = {
+        ancestors, stage: group, pass: this.round.pass + Number(group === 'wrong'), previous, grading: 'instant', marked: [],
+      }
+      const inputs = correctionInputs(pool, prior, group)
+      for (const [id, answer] of Object.entries(inputs)) {
+        if (!Array.isArray(answer)) continue
+        round.retainedSlots ??= {}
+        round.retainedSlots[id] = answer.flatMap((value, i) => value ? [i] : [])
+      }
+      this.beginPractice(pool, round, inputs)
+      if (group === 'partial') {
+        for (const q of pool) {
+          const review = prior.get(q.id)?.languageReview
+          if (review && typeof inputs[q.id] === 'string') this.revisions[q.id] = review
+        }
+        void this.persistQuizDraft()
+      }
+    },
+
+    beginPractice(quizQuestions: QuizQuestion[], round: PracticeRound, answers: QuizDraft['answers'] = {}) {
+      if (!quizQuestions.length || this.submitting) return
+      const running = this.currentDraft()
+      if (running) this.savedPractice = running
+      this.error = ''
+      this.round = round
+      this.revisions = {}
+      this.deferred = []
+      this.fullOrder = []
+      this.firstChecks = {}
       this.quizQuestions = quizQuestions
-      this.answers = {}
+      this.answers = answers
       this.answerWorkspaces = {}
       this.instantChecks = {}
       this.checkingQuestions = {}
@@ -1288,14 +1440,64 @@ export const useReviewStore = defineStore('review', {
       this.persistQuizDraft()
     },
 
+    toggleMark(id: string) {
+      if (this.submitting) return
+      const marks = this.round.marked
+      this.round.marked = marks.includes(id) ? marks.filter(key => key !== id) : [...marks, id]
+      void this.persistQuizDraft()
+    },
+
+    focusSection(label: string, restart = false) {
+      if (this.submitting || this.results.length || this.round.stage !== 'initial') return
+      const all = [...this.quizQuestions, ...this.deferred]
+      if (!this.fullOrder.length) this.fullOrder = all.map(q => q.id)
+      const positions = new Map(this.fullOrder.map((id, i) => [id, i]))
+      all.sort((a, b) => positions.get(a.id)! - positions.get(b.id)!)
+      const keep = (q: QuizQuestion) => !label || practiceSectionLabel(q) === label
+      const selected = all.filter(keep)
+      if (!selected.length) return
+      if (restart) {
+        for (const q of selected) {
+          for (const record of [this.answers, this.instantChecks, this.firstChecks, this.hintUsage,
+            this.prefetchedReviews, this.codeReviews, this.codeSubmissions]) delete record[q.id]
+          // Keep scratch notes, but the table is part of the submitted answer.
+          const workspace = this.answerWorkspaces[q.id]
+          if (workspace) delete workspace.table
+        }
+        const ids = new Set(selected.map(q => q.id))
+        this.round.marked = this.round.marked.filter(id => !ids.has(id))
+      }
+      this.quizQuestions = selected
+      this.deferred = all.filter(q => !keep(q))
+      this.activeQuestionIndex = Math.max(0, selected.findIndex(q => !hasQuestionAnswer(q, this.answers[q.id])))
+      void this.persistQuizDraft()
+    },
+
+    async pausePractice() {
+      const draft = this.currentDraft()
+      if (!draft || this.submitting || this.pausing) return
+      this.pausing = true
+      try {
+        const saved = await writeQuizDraft(draft, true)
+        if (draft.questions !== this.quizQuestions) return
+        this.draftSaveError = saved ? '' : '进度未保存，请检查浏览器存储空间。'
+        if (!saved) return
+        this.savedPractice = draft
+        this.quizQuestions = []
+        this.goTo(2)
+      } finally {
+        this.pausing = false
+      }
+    },
+
     updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
-      if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
+      if (this.submitting || this.pausing || !this.quizQuestions.some((question) => question.id === questionId)) return
       this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
       this.persistQuizDraft()
     },
 
     setAnswer(questionId: string, value: string | string[]) {
-      if (this.submitting) return
+      if (this.submitting || this.pausing) return
       this.answers[questionId] = value
       delete this.instantChecks[questionId]
       const sig = answerSignature(value)
@@ -1322,9 +1524,10 @@ export const useReviewStore = defineStore('review', {
     },
 
     jumpToQuestion(index: number) {
+      if (this.pausing || this.submitting) return
       const clamped = Math.max(0, Math.min(index, this.quizQuestions.length - 1))
       const leaving = this.quizQuestions[this.activeQuestionIndex]
-      if (leaving && clamped !== this.activeQuestionIndex && this.uiPrefs.gradingMode === 'submit') {
+      if (leaving && clamped !== this.activeQuestionIndex && this.gradingMode === 'submit') {
         void this.prefetchQuestionReview(leaving.id)
       }
       this.activeQuestionIndex = clamped
@@ -1394,9 +1597,20 @@ export const useReviewStore = defineStore('review', {
       return task
     },
 
+    prepareCorrections(ids: string[]) {
+      if (publicStudyMode() || !this.currentSet || this.currentSet.aiReviewDisabled) return
+      const byId = new Map(this.currentSet.questions.map(q => [q.id, q]))
+      for (const id of ids.slice(0, 3)) {
+        const q = byId.get(id)
+        if (q && isPracticeQuestion(q, this.currentSet.origin) && canGenerateQuestionExplanation(q, this.currentSet.origin)) {
+          void this.ensureQuestionExplanation(id, false).catch(() => undefined)
+        }
+      }
+    },
+
     async prefetchQuestionReview(questionId: string) {
       if (publicStudyMode()) return
-      if (this.submitting || this.uiPrefs.gradingMode !== 'submit') return
+      if (this.submitting || this.gradingMode !== 'submit') return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
       if (!question || question.type === 'code') return
@@ -1404,19 +1618,8 @@ export const useReviewStore = defineStore('review', {
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
-      if (usesRuleBasedScore(grade)) {
-        if (canGenerateQuestionExplanation(question, this.currentSet?.origin)) {
-          this.prefetchingCount += 1
-          try {
-            await this.ensureQuestionExplanation(questionId, false)
-          } catch {
-            // Silent background explanation fill ignores transient errors.
-          } finally {
-            this.prefetchingCount = Math.max(0, this.prefetchingCount - 1)
-          }
-        }
-        return
-      }
+      // A provisional objective answer can change until submission.
+      if (usesRuleBasedScore(grade)) return
       if (!needsLanguageReview(grade)) return
       const sig = answerSignature(userAnswer)
       if (this.prefetchedReviews[questionId]?.signature === sig) return
@@ -1449,6 +1652,13 @@ export const useReviewStore = defineStore('review', {
         applyLanguageReview(grade, prefetched.review, usesRuleBasedScore(grade))
       }
       this.instantChecks[questionId] = this.withHintPenalty({ ...grade })
+      const keyed = question.type !== 'code' && (usesRuleBasedScore(grade) || (question.type === 'blank' && isScoreIncluded(grade)))
+      if (keyed && hasInput(userAnswer) && !this.firstChecks[questionId]) {
+        this.firstChecks[questionId] = {
+          userAnswer: Array.isArray(userAnswer) ? [...userAnswer] : userAnswer, status: grade.status,
+        }
+      }
+      if (keyed) void this.persistQuizDraft()
       if (publicStudyMode() && (!publicStudySignedIn() || (!options?.includeAiFeedback && (question.type === 'choice' || question.type === 'true_false')))) return
 
       // Rule-scored objective questions directly reuse (or generate & cache) the bank's concept explanation
@@ -1456,7 +1666,7 @@ export const useReviewStore = defineStore('review', {
       if (usesRuleBasedScore(grade)) {
         const hasExplanation = explanationComplete(question)
         if (hasExplanation) return
-        if (!options?.includeAiFeedback && grade.status === 'correct') return
+        if (!options?.includeAiFeedback && (outcome(grade) !== 'wrong' && outcome(grade) !== 'partial')) return
         if (this.checkingQuestions[questionId]) return
         this.checkingQuestions[questionId] = true
         try {
@@ -1547,8 +1757,7 @@ export const useReviewStore = defineStore('review', {
           if (this.attemptId === currentAttemptId && this.currentSet?.id === studySetId) {
             const saved = attempts.find((item) => item.id === currentAttemptId)
             this.latestAttempt = saved ?? attempts[0] ?? { ...this.latestAttempt, results: this.results }
-            this.reviewStats = stats
-            this.mistakes = mistakes
+            this.applyHistory(attempts, stats, mistakes)
             if (saved) this.results = saved.results
           }
         }
@@ -1564,7 +1773,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     async submitQuiz(useAi = true) {
-      if (!this.currentSet || this.submitting || !this.quizQuestions.length) return
+      if (!this.currentSet || this.submitting || this.pausing || !this.quizQuestions.length) return
       const incomplete = this.quizQuestions.findIndex(isCodeReferenceOnly)
       if (incomplete >= 0) {
         this.jumpToQuestion(incomplete)
@@ -1581,14 +1790,17 @@ export const useReviewStore = defineStore('review', {
       this.error = ''
       const questions = this.quizQuestions
       const studySetId = this.currentSet.id
+      const remainder = this.deferred.length ? this.currentDraft() : null
       const masteryBefore = new Map([...this.knowledgeMastery].map(([id, entry]) => [id, entry.mastery]))
       try {
         const createdAt = Date.now()
         for (const question of questions) this.syncLiveQuestion(question)
-        const answers = Object.entries(this.answers).map<UserAnswer>(([questionId, value]) => ({
-          questionId,
-          value,
-        }))
+        // Grade the first independent response, even if the learner then copied
+        // the revealed answer. Exclude parked sections from the submitted data.
+        const answers = questions.flatMap<UserAnswer>(({ id: questionId }) => {
+          const value = this.firstChecks[questionId]?.userAnswer ?? this.answers[questionId]
+          return value === undefined ? [] : [{ questionId, value }]
+        })
         const results = gradeQuiz(questions, answers, this.codeSubmissions, this.codeReviews)
         for (const grade of results) {
           const { question, userAnswer } = grade
@@ -1642,23 +1854,43 @@ export const useReviewStore = defineStore('review', {
 
         const attempt: Attempt = {
           id: createId('attempt'),
+          round: { ...this.round, marked: this.round.marked.filter(id => questions.some(q => q.id === id)) },
           studySetId,
           answers,
           results,
-          score: summarizeScore(results),
+          score: practiceScore(results, this.round),
           createdAt,
         }
 
         await saveAttempt(attempt)
-        await recordReviewStats(studySetId, results, createdAt)
-        const stats = await listReviewStats(studySetId)
+        const answered = results.filter(r => outcome(r) !== 'unanswered')
+        await recordReviewStats(studySetId, answered, createdAt)
+        const [stats, history] = await Promise.all([listReviewStats(studySetId), listAttempts(studySetId)])
         if (this.quizQuestions !== questions) return
         this.attemptId = attempt.id
         this.latestAttempt = attempt
-        this.reviewStats = stats
-        await this.afterRound(results, masteryBefore, createdAt)
-        this.unlockTo(4)
-        await clearQuizDraft(studySetId)
+        this.reviewStats = studyHistory(history, stats, []).reviewStats
+        await this.afterRound(answered, masteryBefore, createdAt)
+        if (!isCurrent()) return
+        this.applyHistory(history, stats, this.mistakes)
+        if (remainder && remainder.deferred?.length) {
+          const ids = new Set(remainder.deferred.map(q => q.id))
+          const parked = { ...remainder, questions: remainder.deferred, deferred: [], fullOrder: [],
+            checked: remainder.checked?.filter(id => ids.has(id)),
+            round: { ...this.round, marked: this.round.marked.filter(id => ids.has(id)) },
+            activeQuestionIndex: Math.max(0, remainder.deferred.findIndex(q => !hasQuestionAnswer(q, remainder.answers[q.id]))) }
+          for (const key of ['answers', 'answerWorkspaces', 'firstChecks', 'codeSubmissions', 'codeReviews', 'codeLanguages', 'hintUsage'] as const) {
+            const record = parked[key]
+            if (record) Object.assign(parked, { [key]: Object.fromEntries(Object.entries(record).filter(([id]) => ids.has(id))) })
+          }
+          this.savedPractice = parked
+        }
+        if (this.savedPractice) {
+          if (!await writeQuizDraft(this.savedPractice, true)) this.error = '其余题目仅保留在当前页面，请先继续练习。'
+        } else {
+          await clearQuizDraft(studySetId)
+        }
+        if (this.quizQuestions === questions) this.unlockTo(4)
       } catch (error) {
         this.error = error instanceof Error ? error.message : '保存作答失败，请重试'
       } finally {
@@ -1718,6 +1950,12 @@ export const useReviewStore = defineStore('review', {
         if (question === result.question || isManualAssessment(result)) return { ...result }
         return { ...gradeQuestion(question, result.userAnswer), hintsUsed: result.hintsUsed }
       })
+      if (attempt.round) this.round = attempt.round
+      else if (this.savedPractice) {
+        const attempts = await listAttempts(attempt.studySetId)
+        if (this.latestAttempt !== attempt || this.quizQuestions.length && !showingAttempt) return
+        this.round = savedRound(attempts)
+      }
       this.attemptId = attempt.id
       this.results = results
       this.resultFilter = 'all'
@@ -1741,8 +1979,7 @@ export const useReviewStore = defineStore('review', {
           if (!isCurrent()) return
           const saved = attempts.find((item) => item.id === attempt.id)
           this.latestAttempt = attempts[0] ?? null
-          this.reviewStats = stats
-          this.mistakes = mistakes
+          this.applyHistory(attempts, stats, mistakes)
           if (saved) {
             const failures = new Map(results.filter((result) => result.detail.startsWith('AI 判题未完成')).map((result) => [result.question.id, result]))
             this.results = saved.results.map((result) => failures.get(result.question.id) ?? result)
@@ -1757,22 +1994,35 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async persistQuizDraft() {
-      if (!this.currentSet || !this.quizQuestions.length || this.slideIndex !== 3) return
-      const questions = this.quizQuestions
-      const saved = await writeQuizDraft({
+    currentDraft(): QuizDraft | null {
+      if (!this.currentSet || !this.quizQuestions.length || this.results.length) return null
+      return {
+        paused: pausedDrafts(this.savedPractice),
+        revisions: this.revisions,
+        checked: Object.keys(this.instantChecks),
         studySetId: this.currentSet.id, questions: this.quizQuestions, answers: this.answers,
-        answerWorkspaces: this.answerWorkspaces,
+        answerWorkspaces: this.answerWorkspaces, round: this.round, firstChecks: this.firstChecks,
+        fullOrder: this.fullOrder, deferred: this.deferred,
         codeSubmissions: this.codeSubmissions, codeReviews: this.codeReviews, codeLanguages: this.codeLanguages, hintUsage: this.hintUsage,
-        activeQuestionIndex: this.activeQuestionIndex, config: this.quizConfig,
-      })
-      if (this.quizQuestions === questions) this.draftSaveError = saved ? '' : '浏览器存储空间不足，本轮进度暂未自动保存'
+        activeQuestionIndex: this.activeQuestionIndex, config: { ...this.quizConfig },
+      }
+    },
+
+    async persistQuizDraft() {
+      if (this.slideIndex !== 3 || this.pausing) return
+      const draft = this.currentDraft()
+      if (!draft) return
+      const saved = await writeQuizDraft(draft)
+      if (this.quizQuestions === draft.questions) this.draftSaveError = saved ? '' : '浏览器存储空间不足，本轮进度暂未自动保存'
     },
 
     async selfAssessResult(questionId: string, status: 'correct' | 'review' | 'wrong') {
-      if (this.submitting) return
+      if (this.submitting || !this.currentSet) return
+      const bank = this.currentSet
+      const attemptId = this.attemptId
+      const isCurrent = () => this.currentSet === bank && this.attemptId === attemptId
       const result = this.results.find((item) => item.question.id === questionId)
-      if (!result || !canSelfAssessResult(result)) return
+      if (!result || outcome(result) === 'unanswered' || !canSelfAssessResult(result)) return
 
       result.status = status
       result.score = status === 'correct' ? 1 : 0
@@ -1782,16 +2032,18 @@ export const useReviewStore = defineStore('review', {
           ? '已标记为未掌握'
           : '保留为待复习'
       try {
-        await reviseAttemptAssessment(this.attemptId, questionId, status)
-        if (this.currentSet) {
-          this.reviewStats = await listReviewStats(this.currentSet.id)
-          const { changed } = applyResults(this.mistakes, [result], this.currentSet.id)
-          await saveMistakes(changed)
-          const changedIds = new Set(changed.map((entry) => entry.id))
-          this.mistakes = [...this.mistakes.filter((entry) => !changedIds.has(entry.id)), ...changed]
-        }
+        await reviseAttemptAssessment(attemptId, questionId, status)
+        if (!isCurrent()) return
+        const { changed } = applyResults(this.mistakes, [result], bank.id)
+        await saveMistakes(changed)
+        const [attempts, stats, mistakes] = await Promise.all([
+          listAttempts(bank.id), listReviewStats(bank.id), listMistakes(bank.id),
+        ])
+        if (!isCurrent()) return
+        this.latestAttempt = attempts[0] ?? this.latestAttempt
+        this.applyHistory(attempts, stats, mistakes)
       } catch {
-        this.error = '本次自评尚未保存，请重试'
+        if (isCurrent()) this.error = '本次自评尚未保存，请重试'
       }
     },
 
@@ -1941,14 +2193,20 @@ export const useReviewStore = defineStore('review', {
 
     /** After a round: feed the memory curve, update the mistake book, and summarise what changed. */
     async afterRound(results: GradedQuestion[], masteryBefore: Map<string, number | null>, at: number) {
-      if (!this.currentSet) return
+      const bank = this.currentSet
+      if (!bank) return
       const ratings = ratingsFromRound(results, this.knowledgePoints)
-      for (const [knowledgeId, rating] of Object.entries(ratings)) await this.applyRecall(knowledgeId, rating, at)
-      const { changed, added, resolved } = applyResults(this.mistakes, results, this.currentSet.id, at)
+      for (const [knowledgeId, rating] of Object.entries(ratings)) {
+        await this.applyRecall(knowledgeId, rating, at)
+        if (this.currentSet !== bank) return
+      }
+      const { changed, added, resolved } = applyResults(this.mistakes, results, bank.id, at)
       await saveMistakes(changed)
+      if (this.currentSet !== bank) return
       const changedIds = new Set(changed.map((entry) => entry.id))
       this.mistakes = [...this.mistakes.filter((entry) => !changedIds.has(entry.id)), ...changed]
       await this.recordSnapshot('quiz', at)
+      if (this.currentSet !== bank) return
       const touched = [...new Set(results.flatMap((result) => result.question.knowledgeIds ?? []))]
         .filter((id) => this.knowledgeMastery.has(id))
       this.roundSummary = {
@@ -1991,7 +2249,9 @@ export const useReviewStore = defineStore('review', {
       }
       this.error = ''
       this.unlockedIndex = Math.max(this.unlockedIndex, 2)
-      this.startQuiz(pool)
+      this.beginPractice(pool.map(q => ({ ...q, sourceType: q.type })), {
+        ...freshRound(), stage: 'consolidate', grading: 'instant',
+      })
     },
 
     async deriveKnowledge() {

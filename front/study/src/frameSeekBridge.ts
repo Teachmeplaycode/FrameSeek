@@ -33,11 +33,11 @@ const HOST_SETTINGS_TAB: Record<string, string> = {
 }
 const UUID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i
 const NUMBERED_STEM = /^(?:#{1,6}\s*)?(?:\d+[.．、)]|[（(]\d+[）)]|[①-⑳]|[一二三四五六七八九十]+[、.．])\s*/
-const QUESTION_SECTION = /^(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:.*(?:练习题|测试题|试题|试卷|题库)|(?:单选|多选|单项选择|多项选择|选择|填空|判断|问答|简答|编程|论述|计算|作图|证明)题|(?:practice|review) questions|quiz|exam)\s*(?:[（(][^）)]*[）)])?\s*[:：]?$/i
+const QUESTION_SECTION = /^(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:.*(?:练习题|测试题|试题|试卷|题库)|(?:单选|多选|单项选择|多项选择|选择|填空|判断|问答|简答|编程|论述|计算|作图|证明|分析|设计|应用)题|(?:practice|review) questions|quiz|exam)\s*(?:[（(][^）)]*[）)])?\s*[:：]?$/i
 const QUESTION_PROMPT = /[?？]|_{2,}|[（(]\s*[)）]|^(?:请(?:问|回答|说明|写出)|简述|阐述|解释|举例|列举|分析|比较|选择|判断|填入|写出|指出|翻译|试论|论述|根据.*回答|(?:what|which|who|why|when|where|how|describe|explain|identify|compare|list|calculate|prove|solve)\b)/i
 type ReviewStore = ReturnType<typeof useReviewStore>
 type StudyView = (typeof STUDY_VIEWS)[number]
-type PracticeSnapshot = {
+type PracticeSnapshot = Pick<ReviewStore, 'round' | 'firstChecks' | 'fullOrder' | 'deferred' | 'savedPractice' | 'markedIds' | 'revisions'> & {
   station: ReviewStore['station']
   focusKnowledgeId: string | null
   slideIndex: number
@@ -60,6 +60,8 @@ type PracticeSnapshot = {
 
 function capturePracticeSnapshot(store: ReviewStore): PracticeSnapshot {
   return {
+    revisions: store.revisions, round: store.round, firstChecks: store.firstChecks, fullOrder: store.fullOrder,
+    deferred: store.deferred, savedPractice: store.savedPractice, markedIds: store.markedIds,
     station: store.station,
     focusKnowledgeId: store.focusKnowledgeId ?? null,
     slideIndex: store.slideIndex,
@@ -82,6 +84,13 @@ function capturePracticeSnapshot(store: ReviewStore): PracticeSnapshot {
 }
 
 function restorePracticeSnapshot(store: ReviewStore, snapshot: PracticeSnapshot) {
+  store.revisions = snapshot.revisions
+  store.round = snapshot.round
+  store.firstChecks = snapshot.firstChecks
+  store.fullOrder = snapshot.fullOrder
+  store.deferred = snapshot.deferred
+  store.savedPractice = snapshot.savedPractice
+  store.markedIds = snapshot.markedIds
   store.quizConfig = { ...snapshot.quizConfig }
   store.quizQuestions = [...snapshot.quizQuestions]
   store.activeQuestionIndex = snapshot.activeQuestionIndex

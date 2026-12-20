@@ -5,12 +5,12 @@ import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '.
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
 export const annotatedAnswerMarker = /^\s*(?:参考答案|正确答案|标准答案|答案|回答|答|解|(?:reference\s+)?answer|solution)\s*[:：;；，]\s*(.*)$/i
-const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|单选|多选|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
+const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|单选|多选|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用|分析|设计)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
 export const annotatedChapterHeading = /^\s*(?:#{1,6}\s*)?(?:第[一二三四五六七八九十百\d]+章(?:\s|[、：:]|$)|chapter\s+\d+\b)/i
 const numberedMarker = /^\s*(?:#{1,6}\s*)?(\d+)\s*(?:[.．:：](?!\d)|[、)）])\s*(.+)$/
 const typeMap: Record<string, QuestionType> = {
   单项选择: 'choice', 多项选择: 'choice', 单选: 'choice', 多选: 'choice', 选择: 'choice', 填空: 'blank', 判断: 'true_false', 是非: 'true_false',
-  简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short',
+  简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short', 分析: 'short', 设计: 'short',
 }
 const specializedSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:高数|高等数学|数学)\s*)?(计算|运算|作图|绘图|画图|证明)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
 const specializedAnalysisMarker = /^\s*(?:参考解析|解析|解题思路|评分标准|评分要点|评分细则|explanation)\s*[:：]\s*(.*)$/i
@@ -305,7 +305,7 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
     : choice ? undefined : parseLanguageKeys(type, stem, answer)
   return {
     id: `q_${Date.now().toString(36)}_${index}`, type, stem, options, answer, explanation, blankAnswers,
-    sourceLabel: `${block.sourceSection === '应用题' ? block.sourceSection : labels[type]} ${block.number}`,
+    sourceLabel: `${['应用题', '分析题', '设计题'].includes(block.sourceSection ?? '') ? block.sourceSection : labels[type]} ${block.number}`,
     ...(block.sourceSection ? { sourceSection: block.sourceSection } : {}),
     answerSource: answer ? 'source' : 'missing', raw: block.lines.join('\n'), confidence: answer ? 0.95 : 0.5,
     ...(choice && markerIndex >= 0 && !answer.trim() && hasCompleteChoiceOptions(options) ? { answerNeedsReview: true } : {}),

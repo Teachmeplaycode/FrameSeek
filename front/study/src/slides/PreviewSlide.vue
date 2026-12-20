@@ -464,7 +464,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <div v-if="progress?.total && store.currentSet" class="banner" role="status">
         <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
-        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '部分解析缺失或不完整' : '剩余题目需先核对' }}</span>
+        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? (publicStudyMode() ? '部分解析缺失或不完整' : '练习时按需补充错题解析') : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="publicStudyMode() ? pausePublicRepair(store.currentSet.id) : cancelExplanations(store.currentSet.id)">暂停补写</button>
         <button v-else-if="publicBatches" :disabled="savingForRepair || store.publicRepairQueue.some(item => item.id === store.currentSet?.id)" type="button" class="btn-outline btn-sm" @click="repairBank(store.currentSet.id)">
@@ -474,7 +474,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <small v-if="publicStudyMode() && store.publicRepairNotes[store.currentSet.id]">{{ store.publicRepairNotes[store.currentSet.id] }}</small>
         <button v-if="!isBackfillingAnswers && !publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
           type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">
-          {{ progress.canRetry ? '继续补写缺失解析' : '请求答案建议' }}
+          {{ progress.canRetry ? '补写全库缺失解析' : '请求答案建议' }}
         </button>
         <button v-if="progress.blocked.length" type="button" class="btn-outline btn-sm"
           :aria-pressed="previewFilter === 'blocked'" @click="toggleBlocked">

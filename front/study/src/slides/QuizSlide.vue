@@ -4,6 +4,7 @@ import {
   Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import PracticeControls from '../components/PracticeControls.vue'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
@@ -21,12 +22,14 @@ import QuestionTutor from '../components/QuestionTutor.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
-import { orderedChoice } from '../services/questions/orderedChoice'
+import { isMultipleChoice, orderedChoice } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { publicStudySignedIn } from '../services/studyIdentity'
 import { gradeQuestion, usesRuleBasedScore } from '../services/grading/grader'
+import { normalizeAnswer } from '../services/grading/normalize'
 import { canRequestLanguageReview, needsLanguageReview } from '../services/judge/languageReview'
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
+import { hasInput } from '../services/quiz/rounds'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
 
@@ -90,13 +93,15 @@ watch(() => store.quizQuestions, () => {
 })
 const total = computed(() => store.quizQuestions.length)
 const currentNumber = computed(() => total.value ? store.activeQuestionIndex + 1 : 0)
-const unanswered = computed(() => total.value - store.answeredCount)
-const locked = computed(() => runningCode.value || editingAnswerImage.value || store.submitting)
-const gradingMode = computed(() => store.uiPrefs.gradingMode)
+const partialInputs = computed(() => store.quizQuestions.filter((_, index) => isPartial(index)).length)
+const unanswered = computed(() => total.value - store.answeredCount - partialInputs.value)
+const locked = computed(() => runningCode.value || editingAnswerImage.value || store.submitting || store.pausing)
+const gradingMode = computed(() => store.gradingMode)
 const instantMode = computed(() => gradingMode.value === 'instant')
 const currentInstantResult = computed(() => currentQuestion.value ? store.instantChecks[currentQuestion.value.id] : undefined)
 const currentChecking = computed(() => Boolean(currentQuestion.value && store.checkingQuestions[currentQuestion.value.id]))
 const currentAnswered = computed(() => Boolean(currentQuestion.value && hasQuestionAnswer(currentQuestion.value, store.answers[currentQuestion.value.id])))
+const canCheck = computed(() => currentAnswered.value || (currentQuestion.value?.type === 'blank' && hasInput(store.answers[currentQuestion.value.id])))
 const currentMath = computed(() => Boolean(currentQuestion.value && isMathQuestionType(currentQuestion.value.type)))
 const currentExpectedAnswer = computed(() => {
   const res = currentInstantResult.value
@@ -104,6 +109,15 @@ const currentExpectedAnswer = computed(() => {
   return res.expectedAnswer.trim() || res.languageReview?.referenceAnswer.trim() || ''
 })
 const currentExplanation = computed(() => liveCurrentQuestion.value?.explanation?.trim() || '')
+const choiceErrors = computed(() => {
+  const check = currentInstantResult.value
+  if (!check || check.status !== 'wrong' || !isChoiceQuestion(check.question) || orderedChoice(check.question)) return
+  const selected = normalizeAnswer(Array.isArray(check.userAnswer) ? check.userAnswer.join('') : check.userAnswer)
+  const expected = normalizeAnswer(check.question.answer)
+  const difference = (from: string, to: string) => check.question.options.map(o => o.label)
+    .filter(label => from.includes(normalizeAnswer(label)) && !to.includes(normalizeAnswer(label))).join('、')
+  return { extra: difference(selected, expected), missing: isMultipleChoice(check.question) ? difference(expected, selected) : '' }
+})
 const currentExplanationSource = computed(() => liveCurrentQuestion.value?.explanationSource)
 const currentExplanationFigures = computed(() => liveCurrentQuestion.value?.explanationFigureAssetIds)
 const currentIsRuleScored = computed(() => Boolean(currentInstantResult.value && usesRuleBasedScore(currentInstantResult.value)))
@@ -127,7 +141,9 @@ const initialView = computed(() => navView.value ?? resolveQuizNav(store.uiPrefs
 watch([() => store.quizQuestions, () => store.uiPrefs.quizNav], () => { navView.value = undefined })
 
 function setGradingMode(mode: QuizGradingMode) {
-  store.setUiPrefs({ gradingMode: mode })
+  store.round.grading = mode
+  if (store.round.stage === 'initial') store.quizConfig.grading = mode
+  void store.persistQuizDraft()
   if (mode === 'submit' && currentQuestion.value && currentAnswered.value) {
     void store.prefetchQuestionReview(currentQuestion.value.id)
   }
@@ -143,7 +159,7 @@ const pendingAi = computed(() => publicStudySignedIn() ? store.quizQuestions.fil
 
 function submit(useAi = true) {
   if (locked.value) return
-  if ((unanswered.value > 0 || pendingAi.value) && !confirmSubmit.value) {
+  if ((unanswered.value > 0 || partialInputs.value || pendingAi.value) && !confirmSubmit.value) {
     confirmSubmit.value = true
     return
   }
@@ -162,6 +178,11 @@ function isDone(index: number): boolean {
   return hasQuestionAnswer(question, store.answers[question.id])
 }
 
+function isPartial(index: number): boolean {
+  const question = store.quizQuestions[index]
+  return Boolean(question && !isDone(index) && hasInput(store.answers[question.id]))
+}
+
 let advanceTimer: ReturnType<typeof setTimeout> | undefined
 let prefetchTimer: ReturnType<typeof setTimeout> | undefined
 
@@ -171,13 +192,14 @@ watch([scratchOpen, browsing, preview, confirmSubmit, instantMode, currentQuesti
 
 /** Single-answer questions move on by themselves after a short beat (or grade immediately in instant mode). */
 function onAnswer(questionId: string, value: string | string[]) {
+  if (store.pausing || store.submitting) return
   store.setAnswer(questionId, value)
   clearTimeout(advanceTimer)
   clearTimeout(prefetchTimer)
   const question = currentQuestion.value
   if (!question || question.id !== questionId || isVisualOnlyQuestion(question)) return
   const single = question.type === 'true_false' ||
-    (isChoiceQuestion(question) && !orderedChoice(question) && !/^[A-H]{2,}$/.test(question.answer))
+    (isChoiceQuestion(question) && !orderedChoice(question) && !isMultipleChoice(question))
 
   if (instantMode.value) {
     if (single) {
@@ -190,7 +212,7 @@ function onAnswer(questionId: string, value: string | string[]) {
   if (hasQuestionAnswer(question, value)) {
     const delay = single ? 200 : 1400
     prefetchTimer = setTimeout(() => {
-      if (!store.submitting && store.uiPrefs.gradingMode === 'submit') {
+      if (!store.submitting && store.gradingMode === 'submit') {
         void store.prefetchQuestionReview(questionId)
       }
     }, delay)
@@ -203,8 +225,14 @@ function onAnswer(questionId: string, value: string | string[]) {
   }, 320)
 }
 
+watch([currentQuestion, instantMode, () => store.slideIndex], () => {
+  if (store.round.stage !== 'wrong' || !instantMode.value || store.slideIndex !== 3) return
+  const start = store.activeQuestionIndex
+  store.prepareCorrections(store.quizQuestions.slice(start, start + 3).map(q => q.id))
+}, { immediate: true })
+
 function instantStatusText(): string {
-  if (currentChecking.value) return currentIsRuleScored.value ? '生成解析中…' : 'AI 判题中…'
+  if (currentChecking.value && !currentIsRuleScored.value) return 'AI 判题中…'
   const status = currentInstantResult.value?.status
   if (status === 'correct') return '回答正确'
   if (status === 'partial') return '部分正确'
@@ -212,8 +240,12 @@ function instantStatusText(): string {
   return '待核对'
 }
 
+function cancelAdvance() {
+  clearTimeout(advanceTimer)
+}
+
 function onKey(event: KeyboardEvent) {
-  if (browsing.value || preview.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (document.querySelector('dialog[open]') || browsing.value || preview.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.composedPath().some((target) => target instanceof Element && target.matches(
     'input, textarea, select, [role="combobox"], [contenteditable], .programming-workbench, .math-entry, math-field, dialog, .question-tutor',
   ))) return
@@ -258,7 +290,7 @@ onBeforeUnmount(() => {
           </button>
         </nav>
         <div class="quiz-bar__status muted small">
-          <span>已答 {{ store.answeredCount }}</span>
+          <span>已答 {{ store.answeredCount }}<template v-if="partialInputs"> · 部分填写 {{ partialInputs }}</template></span>
           <span v-if="!instantMode && (store.prefetchingCount > 0 || prefetchedCount > 0)" role="status">
             {{ store.prefetchingCount > 0 ? '后台预判中…' : `已预判 ${prefetchedCount} 题` }}
           </span>
@@ -283,12 +315,14 @@ onBeforeUnmount(() => {
           </button>
         </div>
       </header>
+      <PracticeControls :locked="locked || confirmSubmit" @interact="cancelAdvance" />
       <div v-if="store.answerReviewProgress" class="banner" role="status">
         AI 判题 {{ store.answerReviewProgress.completed }}/{{ store.answerReviewProgress.total }}
       </div>
 
       <div v-if="confirmSubmit" class="banner" role="alert">
-        <span v-if="unanswered">还有 {{ unanswered }} 题没答，交卷后这些题按未作答计分。</span>
+        <span v-if="unanswered">还有 {{ unanswered }} 题没答。{{ store.round.stage === 'initial' && !instantMode ? '自测中可计分的未答题计零分。' : '' }}{{ ['wrong', 'partial', 'unsure'].includes(store.round.stage) ? '跳过的题会留在本轮任务里。' : '交卷后可单独补做，未答题不进错题本。' }}</span>
+        <span v-if="partialInputs">有 {{ partialInputs }} 题只填了一部分，按已填内容判分。</span>
         <span v-if="pendingAi">AI 判题会发送 {{ pendingAi }} 道题及作答（含附图）。</span>
         <button type="button" class="btn-ghost" @click="confirmSubmit = false">继续作答</button>
         <button v-if="pendingAi" type="button" class="btn-ghost" @click="submit(false)">交卷并自评</button>
@@ -311,7 +345,7 @@ onBeforeUnmount(() => {
           :model-value="currentSource"
           :language="store.codeLanguageFor(currentQuestion)"
           :submission="store.codeSubmissions[currentQuestion.id]"
-          :locked="store.submitting"
+          :locked="store.submitting || store.pausing"
           @update:model-value="store.setAnswer(currentQuestion.id, $event)"
           @language="store.setCodeLanguage(currentQuestion.id, $event)"
           @submit="store.recordCodeSubmission"
@@ -332,7 +366,7 @@ onBeforeUnmount(() => {
             @answer="onAnswer"
             @busy="editingAnswerImage = $event"
           >
-            <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
+            <div v-if="instantMode && !currentInstantResult && canCheck" class="instant-check-bar">
               <button
                 type="button"
                 class="btn-dark"
@@ -381,14 +415,26 @@ onBeforeUnmount(() => {
                 </div>
               </header>
 
-              <div v-if="currentExpectedAnswer" class="instant-feedback__block">
+              <p v-if="store.firstChecks[currentQuestion.id]?.status === 'correct' && currentInstantResult.status !== 'correct'" class="muted small">
+                首次作答正确，本轮保留首次成绩。
+              </p>
+              <p v-else-if="store.firstChecks[currentQuestion.id] && store.firstChecks[currentQuestion.id].status !== 'correct'" class="muted small">
+                本轮按首次作答计分，下轮独立答对后移出待订正。
+              </p>
+              <p v-if="currentChecking && currentIsRuleScored" role="status" class="muted small">正在补充解析…</p>
+              <div v-if="choiceErrors && currentExpectedAnswer" class="choice-feedback">
+                <strong v-if="choiceErrors.extra">误选 {{ choiceErrors.extra }}</strong>
+                <strong v-if="choiceErrors.missing">漏选 {{ choiceErrors.missing }}</strong>
+                <strong class="expected">应选 {{ currentExpectedAnswer }}</strong>
+              </div>
+              <div v-else-if="currentExpectedAnswer" class="instant-feedback__block">
                 <strong>标准答案</strong>
                 <p><MathText :text="currentExpectedAnswer" :infer="currentMath" :math-only="currentQuestion.type === 'calculation'" /></p>
               </div>
 
               <div v-if="currentExplanation || currentExplanationFigures?.length" class="instant-feedback__block">
                 <strong>{{ currentExplanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-                <ExplanationText v-if="liveCurrentQuestion" :question="liveCurrentQuestion" :infer="currentMath" />
+                <ExplanationText v-if="liveCurrentQuestion" :chosen="currentInstantResult.userAnswer" :question="liveCurrentQuestion" :infer="currentMath" />
                 <QuestionFigures :asset-ids="currentExplanationFigures" :asset-urls="store.assetUrls" label="解析图" />
               </div>
 
@@ -406,6 +452,13 @@ onBeforeUnmount(() => {
               <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
                 {{ currentInstantResult.detail }}
               </p>
+              <div class="feedback-next">
+                <button class="btn-ghost" type="button" :aria-pressed="tutorOpen" @click="tutorOpen = !tutorOpen">
+                  <MessageCircleQuestion :size="16" />{{ tutorOpen ? '收起追问' : '追问这道题' }}
+                </button>
+                <button v-if="currentNumber < total" class="btn-dark" :disabled="locked" @click="store.nextQuestion()">继续下一题 <ChevronRight :size="16" /></button>
+                <button v-else class="btn-dark" :disabled="locked || confirmSubmit" @click="submit()">完成本轮</button>
+              </div>
             </section>
           </QuizCard>
         </template>
@@ -417,7 +470,7 @@ onBeforeUnmount(() => {
     </div>
 
     <QuestionNavigator v-if="browsing" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
-      :done="isDone" :disabled="locked" :view="initialView" @update:view="navView = $event"
+      :done="isDone" :partial="isPartial" :marked="store.round.marked" :disabled="locked" :view="initialView" @update:view="navView = $event"
       @jump="jump" @close="browsing = false">
       <div class="drawer-mode">
         判题方式
@@ -572,6 +625,10 @@ onBeforeUnmount(() => {
   .quiz-controls .quiz-bar, .quiz-page .quiz-stage { padding-block: 6px; }
 }
 
+.feedback-next, .choice-feedback { display: flex; align-items: center; gap: .65rem; flex-wrap: wrap; }
+.feedback-next { justify-content: space-between; }
+.choice-feedback strong { font-size: 14px; color: var(--ink); padding: 4px 10px; border-radius: 6px; background: color-mix(in srgb, #ce553e 12%, var(--panel-solid)); }
+.choice-feedback .expected { background: color-mix(in srgb, #298665 14%, var(--panel-solid)); }
 .instant-check-bar {
   display: flex;
   justify-content: flex-end;

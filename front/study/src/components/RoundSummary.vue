@@ -4,6 +4,7 @@ import { ArrowDownRight, ArrowRight, ArrowUpRight, BookX, Network } from 'lucide
 import LineChart from './LineChart.vue'
 import { useReviewStore } from '../stores/review'
 import { dayLabel, memoryCurve } from '../services/knowledge/memoryCurve'
+import { outcome } from '../services/quiz/rounds'
 import type { RecallRating } from '../types'
 
 const store = useReviewStore()
@@ -28,7 +29,25 @@ const curve = computed(() => {
   const ids = new Set(summary.value?.knowledgeIds ?? [])
   return memoryCurve(store.knowledgeStats.filter((stat) => ids.has(stat.knowledgeId)), store.knowledgePoints)
 })
-const openMistakes = computed(() => store.mistakes.filter((entry) => !entry.resolved).length)
+const openMistakes = computed(() => store.mistakes.filter(entry => !entry.resolved && !entry.correctStreak).length)
+const consolidate = computed(() => store.mistakes.filter(entry => !entry.resolved && entry.correctStreak).length)
+// A historical attempt may predate the graph. Use the current links for
+// navigation, without estimating before/after mastery from today's values.
+const topics = computed(() => {
+  const live = new Map(store.currentSet?.questions.map(q => [q.id, q.knowledgeIds]))
+  const counts = new Map<string, number>()
+  for (const result of store.results) {
+    const state = outcome(result)
+    if (state !== 'wrong' && state !== 'partial') continue
+    for (const id of new Set(live.get(result.question.id) ?? result.question.knowledgeIds)) {
+      counts.set(id, (counts.get(id) ?? 0) + 1)
+    }
+  }
+  return store.knowledgePoints.filter(point => counts.has(point.id))
+    .map(point => ({ id: point.id, title: point.title, count: counts.get(point.id)! }))
+    .sort((a, b) => b.count - a.count).slice(0, 3)
+})
+const revisingWriting = computed(() => store.results.some(r => r.question.type === 'writing' && outcome(r) === 'partial'))
 
 function pct(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${Math.round(value * 100)}%`
@@ -47,14 +66,29 @@ function dueText(dueAt?: number) {
     </header>
 
     <div v-if="!store.hasKnowledge" class="round-summary__empty">
-      <p>这份题库还没有知识图谱，所以没法追踪每个知识点的掌握度和记忆曲线。</p>
+      <p>归纳知识点后，可以按考点查看错题和掌握度变化。</p>
       <button type="button" class="btn-dark" :disabled="store.importing" @click="store.deriveKnowledge()">
         <Network :size="16" /> {{ store.importing ? (store.aiJob?.stage ?? '归纳中…') : '从题库归纳知识点' }}
       </button>
-      <p class="muted small">归纳之后，以后每做完一轮，这里都会显示知识点的变化和记忆曲线。</p>
     </div>
 
-    <template v-else-if="rows.length">
+    <template v-else-if="topics.length">
+      <p class="focus-caption">本轮最需要复习的知识点</p>
+      <ul class="round-rows focus-list">
+        <li v-for="topic in topics" :key="topic.id">
+          <button type="button" @click="store.openStation('graph', topic.id)">
+            <span class="round-rows__title" :title="topic.title">{{ topic.title }}</span>
+            <span class="muted">{{ topic.count }} 题</span><ArrowRight :size="14" />
+          </button>
+        </li>
+      </ul>
+    </template>
+    <p v-else-if="revisingWriting" class="focus-caption">点「修改」可在上次原文上继续写，随时对照批改建议。</p>
+    <p v-else-if="store.results.length && store.results.every(r => outcome(r) === 'correct')" class="focus-caption">本轮已全部答对。曾经做错的题可以在错题本里再次巩固。</p>
+    <p v-else class="focus-caption">本轮暂无可汇总的错题知识点。</p>
+
+    <details v-if="rows.length" class="memory-detail">
+      <summary>掌握度变化与记忆曲线 · {{ rows.length }} 个知识点</summary>
       <ul class="round-rows">
         <li v-for="row in rows" :key="row.id">
           <button type="button" @click="store.openStation('graph', row.id)">
@@ -87,19 +121,34 @@ function dueText(dueAt?: number) {
         />
         <p class="muted small">圆点是每个知识点的下次复习时间，到时候它会出现在「背诵」的待复习里。</p>
       </div>
-    </template>
-    <p v-else class="muted small">这一轮的题目还没有关联到知识点。</p>
-
+    </details>
     <footer class="round-summary__mistakes">
       <BookX :size="18" aria-hidden="true" />
       <span>
         <template v-if="summary?.mistakesAdded">新增 <strong>{{ summary.mistakesAdded }}</strong> 道错题</template>
         <template v-if="summary?.mistakesAdded && summary?.mistakesResolved"> · </template>
         <template v-if="summary?.mistakesResolved"><strong>{{ summary.mistakesResolved }}</strong> 道错题已掌握</template>
-        <template v-if="!summary?.mistakesAdded && !summary?.mistakesResolved">这一轮没有新错题</template>
-        <span class="muted"> · 错题本共 {{ openMistakes }} 道待巩固</span>
+        <template v-if="summary && !summary.mistakesAdded && !summary.mistakesResolved">这一轮没有新错题</template>
+        <span class="muted"> {{ summary ? '· ' : '' }}全库待订正 {{ openMistakes }} 道 · 已改对待巩固 {{ consolidate }} 道</span>
       </span>
       <button type="button" class="btn-ghost" @click="store.openStation('mistakes')">打开错题本 <ArrowRight :size="14" /></button>
     </footer>
   </section>
 </template>
+
+<style scoped>
+.round-summary { border-radius: 16px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
+.memory-detail summary { cursor: pointer; font-size: 13px; color: var(--muted); padding-block: 4px; }
+.memory-detail summary:hover { color: var(--ink); }
+.memory-detail[open] summary { margin-bottom: 8px; }
+.focus-caption { margin: 0; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.round-rows { max-height: 270px; overflow: auto; }
+.focus-list button { padding: 15px 0; grid-template-columns: minmax(0, 1fr) auto auto; }
+.round-summary__mistakes > span { line-height: 1.6; }
+@media (max-width: 540px) {
+  .round-summary { padding: 18px 20px; gap: 10px; }
+  .focus-list button { padding: 10px 0; }
+  .round-summary__mistakes > span { flex-basis: 70%; }
+  .round-summary__mistakes button { margin-left: auto; }
+}
+</style>

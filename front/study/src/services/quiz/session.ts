@@ -7,8 +7,9 @@ export function buildQuizSession(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
+  marked: string[] = [],
 ): QuizQuestion[] {
-  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats), config, reviewStats)
+  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats, marked), config, reviewStats)
   const picked = pool.slice(0, Math.max(1, Math.min(config.count, pool.length)))
 
   return picked.map((rawQuestion, index) => {
@@ -37,6 +38,7 @@ export function filterQuestionPool(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
+  marked: string[] = [],
 ): ParsedQuestion[] {
   const allowedTypes = new Set<QuestionType>(config.types)
   const allowedSections = config.sourceSections && new Set(config.sourceSections)
@@ -47,7 +49,15 @@ export function filterQuestionPool(
       : isVisualOnlyQuestion(question) || allowedTypes.has(question.type))
   ))
 
-  if ((config.reviewMode ?? 'random') !== 'mistakes_only') return pool
+  if (config.reviewMode === 'marked') {
+    const wanted = new Set(marked)
+    return pool.filter(q => wanted.has(q.id))
+  }
+  if (config.reviewMode === 'unseen') {
+    const seen = createStatsMap(reviewStats)
+    return pool.filter(q => !seen.has(q.id))
+  }
+  if (config.reviewMode !== 'mistakes_only') return pool
 
   const statsByQuestion = createStatsMap(reviewStats)
   return pool.filter((question) => needsReview(statsByQuestion.get(question.id)))
@@ -63,12 +73,13 @@ function orderQuestionPool(
   config: QuizConfig,
   reviewStats: QuestionReviewStat[],
 ): ParsedQuestion[] {
-  if ((config.reviewMode ?? 'random') !== 'mistakes_first') return shuffle(questions)
+  const order = (rows: ParsedQuestion[]) => config.order === 'original' ? rows : shuffle(rows)
+  if (config.reviewMode !== 'mistakes_first') return order(questions)
 
   const statsByQuestion = createStatsMap(reviewStats)
   const reviewPool = questions.filter((question) => needsReview(statsByQuestion.get(question.id)))
   const regularPool = questions.filter((question) => !needsReview(statsByQuestion.get(question.id)))
-  return [...shuffle(reviewPool), ...shuffle(regularPool)]
+  return [...order(reviewPool), ...order(regularPool)]
 }
 
 function createStatsMap(reviewStats: QuestionReviewStat[]): Map<string, QuestionReviewStat> {
@@ -76,7 +87,7 @@ function createStatsMap(reviewStats: QuestionReviewStat[]): Map<string, Question
 }
 
 function needsReview(stat: QuestionReviewStat | undefined): boolean {
-  return Boolean(stat && stat.lastStatus !== 'correct')
+  return stat?.lastStatus === 'wrong' || stat?.lastStatus === 'partial'
 }
 
 function shouldConvertToCloze(question: ParsedQuestion, config: QuizConfig, index: number): boolean {

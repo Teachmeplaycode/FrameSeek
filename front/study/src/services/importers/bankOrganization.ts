@@ -211,7 +211,7 @@ export function useBankOrganization(store: ReviewStore) {
     if (imported || applySupplement || (saved.aiSupplemented && !current.aiSupplemented)) {
       const wasEmpty = current.questions.length === 0
       applyOrganizationSnapshot(current, saved)
-      if (wasEmpty) store.quizConfig.count = Math.min(20, Math.max(1, store.enabledQuestions.length))
+      if (wasEmpty) store.quizConfig.count = Math.max(1, store.enabledQuestions.length)
       store.clampQuizCount()
       if (imported) void store.loadAssetUrls(saved.id)
     }
@@ -361,6 +361,9 @@ export function useBankOrganization(store: ReviewStore) {
         })
         if (saved) publish(saved, true)
       }
+      // Recover local explanations at startup. Only an explicit bank-wide
+      // request may generate explanations outside the learner's correction queue.
+      if (!reset) return
       if (set.questions.some(q => hasFigures(q) && canGenerateQuestionExplanation(q, set?.origin))) {
         for (const asset of await listStudyAssets(id)) {
           if (asset.id !== set.sourceAssetId && asset.mimeType.startsWith('image/')) urls[asset.id] = URL.createObjectURL(asset.blob)

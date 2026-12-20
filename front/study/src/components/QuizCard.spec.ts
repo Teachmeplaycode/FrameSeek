@@ -26,6 +26,36 @@ function mountQuiz(question: QuizQuestion, value: string | string[] = '', enable
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('waits for multi-choice confirmation and distinguishes extra selections from omissions', async () => {
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const options = [...'ABCDEF'].map(label => ({ label, text: '选项' + label }))
+  const q: QuizQuestion = { ...openQuestion('reading', options), type: 'choice', sourceType: 'choice',
+    stem: '选择所有符合条件的项', answer: 'A、C、F', explanation: '已有解析' }
+  store.quizQuestions = [q, { ...q, id: 'q2' }]
+  store.round.grading = 'instant'
+  store.uiPrefs.autoAdvance = true
+  vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+  try {
+    const buttons = wrapper.findAll('.choice-grid button')
+    for (const n of [2, 0, 4]) {
+      await buttons[n].trigger('click')
+      expect(store.instantChecks.q1).toBeUndefined()
+    }
+    await wrapper.get('.instant-check-bar button').trigger('click')
+    expect(wrapper.findAll('.choice-feedback strong').map(el => el.text())).toEqual(['误选 E', '漏选 F', '应选 A、C、F'])
+    expect(store.activeQuestionIndex).toBe(0)
+    await buttons[4].trigger('click')
+    await buttons[5].trigger('click')
+    await wrapper.get('.instant-check-bar button').trigger('click')
+    expect(store.instantChecks.q1.status).toBe('correct')
+    expect(store.firstChecks.q1.userAnswer).toEqual(['C', 'A', 'E'])
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it.each(['instant', 'submit'] as const)('does not grade or advance after only one ordered slot in %s mode', async mode => {
   const pinia = createPinia()
   const store = useReviewStore(pinia)
@@ -120,7 +150,8 @@ it('renders each marked blank with its own position even without a reference ans
     ...openQuestion('reading'),
     type: 'blank', sourceType: 'blank', stem: 'First ____, then ____.', answer: '',
   }, '', false)
-  expect(wrapper.findAll('.blank-list input')).toHaveLength(2)
+  expect(wrapper.findAll('.inline-stem [data-blank]')).toHaveLength(2)
+  expect(wrapper.get('.inline-stem').text()).toContain('First , then .')
   await wrapper.get('input[placeholder="第 2 空"]').setValue('check')
   expect(wrapper.emitted('answer')).toEqual([['q1', ['', 'check']]])
   wrapper.unmount()
@@ -176,7 +207,7 @@ describe('image question answers', () => {
       answer: '',
     }
     const { wrapper } = mountQuiz(blankQ, [], false)
-    const inputs = wrapper.findAll('.blank-list input')
+    const inputs = wrapper.findAll('.inline-stem [data-blank]')
     expect(inputs).toHaveLength(6)
     expect(inputs[5].attributes('placeholder')).toBe('第 6 空')
     wrapper.unmount()
@@ -192,9 +223,10 @@ describe('image question answers', () => {
       blankAnswers: [['分时、时间片轮转、批处理、吞吐量、实时、可靠性']],
     }
     const { wrapper } = mountQuiz(collapsedBlank, [], false)
-    const inputs = wrapper.findAll('.blank-list input')
+    const inputs = wrapper.findAll('.inline-stem [data-blank]')
     expect(inputs).toHaveLength(6)
-    expect(wrapper.find('h2').text().match(/_{2,}/g)).toHaveLength(6)
+    expect(wrapper.get('.cloze-context').text().match(/_{2,}/g)).toHaveLength(6)
+    expect(inputs.map(input => input.attributes('aria-label'))).toEqual(['第 1 空', '第 2 空', '第 3 空', '第 4 空', '第 5 空', '第 6 空'])
     wrapper.unmount()
   })
 })

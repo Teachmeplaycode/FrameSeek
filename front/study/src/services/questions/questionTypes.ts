@@ -37,11 +37,18 @@ export function needsReadingPassage(question: ParsedQuestion, origin?: ImportMod
   return true
 }
 
+// Old Word imports carried the preceding 判断题 heading into open questions.
+// Never offer a binary control for a stored paragraph-length key.
+export function suspectJudgment(q: ParsedQuestion) {
+  return q.type === 'true_false' && q.sourceSection === '判断题' && q.answer.trim().length > 5
+    && !isVisualOnlyQuestion(q) && !canConfirmQuestionAnswer(q)
+}
+
 export function isPracticeQuestion(question: ParsedQuestion, origin?: ImportMode): boolean {
   const ordered = orderedChoice(question)
   return question.ocrReviewState !== 'needs_review' && question.ocrReviewState !== 'ignored'
     && !isCodeReferenceOnly(question) && question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
-    && (!ordered || Boolean(ordered.labels))
+    && !suspectJudgment(question) && (!ordered || Boolean(ordered.labels))
     && !inspectBlankAnswer(question)?.warning && !needsReadingPassage(question, origin)
 }
 

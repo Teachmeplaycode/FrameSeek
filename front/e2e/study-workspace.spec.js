@@ -897,7 +897,7 @@ test('Recall honors the local-only import setting without offering per-card mode
   expect(requests).toHaveLength(0)
 })
 
-test('Recall supplements existing banks automatically and keeps explanations through review', async ({ page }) => {
+test('Recall only generates missing bank explanations on request and reuses them through review', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
   await captureQuestions(page)
@@ -969,6 +969,10 @@ test('Recall supplements existing banks automatically and keeps explanations thr
   try {
     await expect(knownAnswerInput).toHaveValue('B')
     await expect(knownAnalysisInput).toHaveValue('')
+    const fillBank = embed.getByRole('button', { name: '补写全库缺失解析', exact: true })
+    await expect(fillBank).toBeVisible()
+    expect(explanations).toHaveLength(0)
+    await fillBank.click()
     await expect.poll(() => explanations.length).toBe(1)
     await expect(embed.getByRole('button', { name: 'AI 给答案', exact: true })).toHaveCount(0)
     await expect(embed.getByRole('button', { name: 'AI 生成解析', exact: true })).toHaveCount(0)
@@ -2608,7 +2612,7 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   expect(errors).toEqual([])
 })
 
-test('direct desktop Word batch supplements every bank without requiring a separate open', async ({ page }) => {
+test('direct desktop Word batch does not pre-generate full bank explanations', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
   const stems = []
@@ -2627,5 +2631,7 @@ test('direct desktop Word batch supplements every bank without requiring a separ
     name: '练习' + i + '.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     buffer: wordParagraphs(['一、单选题', '1、' + prompt, 'A、3', 'B、4', '正确答案：B']),
   })))
-  await expect.poll(() => [...stems].sort()).toEqual([...prompts].sort())
+  await embed.getByRole('region', { name: '批量导入' }).getByRole('button', { name: '查看题库' }).click()
+  await expect(embed.locator('.library-bank')).toHaveCount(2)
+  expect(stems).toEqual([])
 })

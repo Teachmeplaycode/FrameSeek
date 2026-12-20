@@ -1,4 +1,5 @@
 <script setup lang="ts">
+import { outcome } from '../services/quiz/rounds'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref } from 'vue'
 import { CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
@@ -71,7 +72,8 @@ const sourceOriginLabel = computed(() => {
 const mathType = computed(() => isMathQuestionType(type.value) ? type.value : null)
 const visualOnly = computed(() => isVisualOnlyQuestion(props.result.question))
 const languageReview = computed(() => props.result.languageReview)
-const gradePending = computed(() => props.assessmentPending && props.result.status === 'review' && !languageReview.value)
+const unanswered = computed(() => outcome(props.result) === 'unanswered')
+const gradePending = computed(() => !unanswered.value && props.assessmentPending && props.result.status === 'review' && !languageReview.value)
 const ruleBasedScore = computed(() => usesRuleBasedScore(props.result))
 const modelReference = computed(() => languageReview.value?.referenceAnswer.trim() ?? '')
 const expectedAnswer = computed(() => props.result.expectedAnswer.trim() ? props.result.expectedAnswer : modelReference.value)
@@ -164,11 +166,12 @@ function isExpectedOption(label: string): boolean {
 </script>
 
 <template>
-  <article class="result-review" :class="props.result.status">
+  <article class="result-review" :class="outcome(props.result)">
     <header>
       <span class="mono">{{ String(props.index + 1).padStart(2, '0') }}</span>
-      <strong>{{ statusLabel(props.result.status) }}</strong>
-      <span v-if="gradePending" role="status">AI 判题中…</span>
+      <strong>{{ unanswered ? '未答' : statusLabel(props.result.status) }}</strong>
+      <span v-if="unanswered">可单独补做</span>
+      <span v-else-if="gradePending" role="status">AI 判题中…</span>
       <span v-else-if="languageReview">{{ ruleBasedScore ? '规则计分 · AI 点评' : 'AI 评分' }} · {{ Math.round(props.result.score * 100) }} 分</span>
       <span v-else-if="canSelfAssess && !isScoreIncluded(props.result)">自评</span>
       <span v-else>{{ Math.round(props.result.score * 100) }} 分</span>
@@ -194,7 +197,7 @@ function isExpectedOption(label: string): boolean {
       :visual="props.result.question.visual"
       :asset-url="props.assetUrl"
     />
-    <div v-if="canSelfAssess && !gradePending" class="self-assess-panel">
+    <div v-if="!unanswered && canSelfAssess && !gradePending" class="self-assess-panel">
       <p>{{ selfAssessmentText }}</p>
       <div class="self-assess-actions">
         <button type="button" :class="{ active: props.result.status === 'correct' }" :disabled="props.assessmentPending" @click="emit('selfAssess', props.result.question.id, 'correct')">
@@ -248,7 +251,7 @@ function isExpectedOption(label: string): boolean {
     </div>
     <section v-if="showAnswer && (result.question.explanation || result.question.explanationFigureAssetIds?.length)" class="answer-explanation">
       <strong>{{ result.question.explanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-      <ExplanationText :question="result.question" :infer="Boolean(mathType)" />
+      <ExplanationText :question="result.question" :chosen="result.userAnswer" :infer="Boolean(mathType)" />
       <QuestionFigures :asset-ids="result.question.explanationFigureAssetIds" :asset-urls="figureUrls" label="解析图" />
     </section>
     <section v-if="props.showAnswer && readingEvidence" class="answer-explanation"><strong>原文依据</strong><p lang="en">{{ readingEvidence }}</p></section>
@@ -283,7 +286,7 @@ function isExpectedOption(label: string): boolean {
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">
-      <span v-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
+      <span v-if="!unanswered && !languageReview && !gradePending">{{ props.result.detail }}</span>
       <span v-else />
       <div class="result-review__foot-actions">
         <button

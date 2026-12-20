@@ -1,3 +1,4 @@
+import { outcome } from '../quiz/rounds'
 import type { GradedQuestion, MistakeEntry, MistakeReason } from '../../types'
 
 /** Consecutive correct answers needed before a mistake counts as mastered. */
@@ -26,6 +27,7 @@ export function applyResults(existing: MistakeEntry[], results: GradedQuestion[]
   let added = 0
   let resolved = 0
   for (const result of results) {
+    if (outcome(result) === 'unanswered') continue
     const questionId = result.question.id
     const entry = byQuestion.get(questionId)
     if (result.status === 'wrong' || result.status === 'partial') {

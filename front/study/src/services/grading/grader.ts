@@ -152,7 +152,7 @@ function hasChoiceKey(question: QuizQuestion): boolean {
   return /^[A-H]+$/i.test(answer) && [...answer].every((label) => labels.has(label.toUpperCase()))
 }
 
-function normalizeJudgment(answer: string): string {
+export function normalizeJudgment(answer: string): string {
   return normalizeAnswer(answer).replace(/^(true|正确|对|t)$/, '√').replace(/^(false|错误|错|f|x)$/, '×')
 }
 
@@ -207,7 +207,7 @@ function gradeBlank(question: QuizQuestion, userAnswer: string | string[], group
     Boolean(actual[index]?.trim()) && normalizeAnswer(alias) === normalizeAnswer(actual[index]))).length
   const score = matches / groups.length
   return { question, userAnswer, expectedAnswer: groups.map((aliases) => aliases.join(' / ')).join('；'),
-    score, status: statusFromScore(score), detail: `命中 ${matches}/${groups.length} 个空` }
+    score, status: !matches ? 'wrong' : matches === groups.length ? 'correct' : 'partial', detail: `命中 ${matches}/${groups.length} 个空` }
 }
 
 function gradeCloze(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {

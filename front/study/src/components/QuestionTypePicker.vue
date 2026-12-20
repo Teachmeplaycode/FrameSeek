@@ -14,6 +14,7 @@ const props = withDefaults(defineProps<{
   modelValue: T[]
   options: Option[]
   heading?: string
+  triggerLabel?: string
   required?: boolean
 }>(), { heading: '题型', required: false })
 
@@ -104,7 +105,7 @@ function apply() {
       :disabled="!available.length"
       @click="openPicker"
     >
-      <span class="type-picker-trigger__label">{{ heading }}</span>
+      <span class="type-picker-trigger__label">{{ triggerLabel ?? heading }}</span>
       <span :id="`${id}-summary`" class="type-picker-trigger__summary">
         <span v-if="summary" class="type-picker-trigger__names">{{ summary }}</span>
         <span class="type-picker-trigger__count">{{ available.length ? `已选 ${selected.length} 种` : '暂无可选' }}</span>

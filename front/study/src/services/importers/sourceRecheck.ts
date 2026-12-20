@@ -133,8 +133,8 @@ export async function inspectSourceBank(current: StudySet, signal: AbortSignal):
     const original = { ...row }
     for (const field of questionFigureFields) original[field] = row[field]?.map(id => byId.get(id)!)
     const legacy = legacySourceChange(before, original)
-    const missing = missingSourceKey(original)
-    if (missing && !legacy && !before.answer) return warn(missing + '，请人工核对')
+    const missingKey = missingSourceKey(original)
+    if (missingKey && !legacy && !before.answer) return warn(missingKey + '，请人工核对')
     const plan = legacy ? { next: legacy.next, confirm: false, figuresOnly: false } : planSourceRepair(before, original)
     if (!plan) {
       if (choiceConflict(before, original) || (before.type !== 'choice' && original.answerSource === 'source' &&
@@ -151,7 +151,7 @@ export async function inspectSourceBank(current: StudySet, signal: AbortSignal):
       (plan.figuresOnly && before.answer !== original.answer)) return warn('可能涉及手动编辑、待确认内容或标答冲突')
     if (unsafeFigure(plan.next, owners)) return warn('图片也被其他题使用，归属待确认')
     const after = { ...plan.next }
-    if (!legacy || before.stem !== after.stem || before.answer !== after.answer || !same(before.blankAnswers, after.blankAnswers)) {
+    if (!legacy || before.type !== after.type || before.stem !== after.stem || before.answer !== after.answer || !same(before.blankAnswers, after.blankAnswers)) {
       invalidateGenerated(after, true)
       delete after.explanationTask
     } else if (after.explanationTask?.status === 'review') delete after.explanationTask

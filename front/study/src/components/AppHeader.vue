@@ -28,7 +28,7 @@ const tabs = computed<Tab[]>(() => {
     { id: 'bank', label: '核对题目', enabled: true, active: flow && store.slideIndex === 1, go: () => store.goTo(1) },
     { id: 'practice', label: '练习', enabled: Boolean(set?.questions.length), active: flow && (store.slideIndex === 2 || store.slideIndex === 3), go: () => store.openPractice() },
     { id: 'result', label: '复盘', enabled: Boolean(store.results.length || (store.latestAttempt && !store.quizQuestions.length)), active: flow && store.slideIndex === 4, go: () => { void store.openReview() } },
-    { id: 'mistakes', label: '错题本', enabled: Boolean(set), active: store.station === 'mistakes', badge: store.mistakes.filter((entry) => !entry.resolved).length, go: () => store.openStation('mistakes') },
+    { id: 'mistakes', label: '错题本', enabled: Boolean(set), active: store.station === 'mistakes', badge: store.mistakes.filter((entry) => !entry.resolved && !entry.correctStreak).length, go: () => store.openStation('mistakes') },
   ]
 })
 

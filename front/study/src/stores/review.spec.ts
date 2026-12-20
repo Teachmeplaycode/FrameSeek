@@ -34,6 +34,7 @@ vi.mock('../services/db/indexedDb', () => ({
   listAttempts: vi.fn(() => Promise.resolve([])),
   recordReviewStats: vi.fn(() => Promise.resolve()),
   saveAttempt: vi.fn(() => Promise.resolve()),
+  reviseAttemptAssessment: vi.fn(() => Promise.resolve()),
   reviseAttemptLanguageReviews: vi.fn(() => Promise.resolve()),
   saveStudyAssets: vi.fn(() => Promise.resolve()),
   saveStudySet: vi.fn(() => Promise.resolve()),
@@ -1149,6 +1150,154 @@ describe('review store learning loop', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
+  })
+
+  it('locks the active position while parking and leaves the quiz open when storage fails', async () => {
+    const store = useReviewStore()
+    store.currentSet = makeStudySet()
+    store.startQuiz()
+    const id = store.quizQuestions[0].id
+    store.setAnswer(id, 'A')
+    const write = vi.spyOn(drafts, 'writeQuizDraft').mockResolvedValueOnce(false).mockResolvedValue(true)
+    try {
+      const pending = store.pausePractice()
+      expect(store.pausing).toBe(true)
+      store.setAnswer(id, 'B')
+      store.nextQuestion()
+      await store.submitQuiz()
+      await pending
+      expect(saveAttempt).not.toHaveBeenCalled()
+      expect(store.answers[id]).toBe('A')
+      expect(store.activeQuestionIndex).toBe(0)
+      expect(store.slideIndex).toBe(3)
+      expect(store.pausing).toBe(false)
+      expect(store.draftSaveError).toBeTruthy()
+      await store.pausePractice()
+      expect(store.slideIndex).toBe(2)
+      expect(store.savedPractice?.answers[id]).toBe('A')
+      expect(store.draftSaveError).toBe('')
+    } finally {
+      write.mockRestore()
+    }
+  })
+
+  it('does not count a historical skip again after manually reviewing another answer', async () => {
+    const store = useReviewStore()
+    const bank = makeStudySet()
+    const q = { ...bank.questions[0], type: 'short' as const, sourceType: 'short' as const, options: [], answer: '' }
+    const skipped = gradeQuestion({ ...q, id: 'skip' }, '')
+    const result = gradeQuestion(q, '已作答')
+    const attempt: Attempt = { id: 'past', createdAt: 1, studySetId: bank.id, score: 0, answers: [], results: [skipped, result] }
+    store.currentSet = bank
+    store.results = attempt.results
+    store.attemptId = attempt.id
+    vi.mocked(listAttempts).mockResolvedValueOnce([attempt])
+    vi.mocked(listReviewStats).mockResolvedValueOnce(['skip', q.id].map(questionId => ({
+      id: 'stat-' + questionId, questionId, studySetId: bank.id, attempts: 1, correctCount: 0, wrongCount: 0,
+      reviewCount: 1, lastStatus: 'review', lastScore: 0, lastAttemptAt: 1, updatedAt: 1, correctStreak: 0,
+    })))
+    await store.selfAssessResult(q.id, 'correct')
+    expect(store.error).toBe('')
+    expect(store.reviewStats.map(row => row.questionId)).toEqual([q.id])
+    expect(store.practiceProgress.pending.unanswered).toEqual(['skip'])
+  })
+
+  it('keeps independent checks, excludes empty answers and retries the exact missed IDs before marked guesses', async () => {
+    const store = useReviewStore()
+    const bank = makeStudySet()
+    bank.questions = ['correct', 'miss', 'skip', 'guess'].map(id => ({ ...bank.questions[0], id, explanation: '原题解析' }))
+    store.currentSet = bank
+    store.quizConfig.grading = 'instant'
+    store.setUiPrefs({ gradingMode: 'submit' })
+    store.startQuiz()
+    for (const [id, answer] of [['correct', 'A'], ['miss', 'B'], ['guess', 'A'], ['correct', 'B'], ['miss', 'A']]) {
+      store.setAnswer(id, answer)
+      await store.checkQuestionNow(id)
+    }
+    store.toggleMark('guess')
+    const snapshot = store.currentDraft()!
+    expect(store.resumePractice(snapshot)).toBe(true)
+    expect(store.instantChecks.miss.status).toBe('correct')
+    await store.submitQuiz()
+    expect(store.score).toBe(67)
+    expect(store.practiceProgress.pending).toEqual({ wrong: ['miss'], unanswered: ['skip'], unsure: ['guess'], review: [], partial: [] })
+    expect(store.mistakes.map(row => row.questionId)).toEqual(['miss'])
+    expect(vi.mocked(recordReviewStats).mock.calls[0][1].map(row => row.question.id)).toEqual(['correct', 'miss', 'guess'])
+    store.quizConfig.count = 1
+    store.quizConfig.sourceSections = ['其他题型']
+    await store.retryGroup('wrong')
+    expect(store.quizQuestions.map(q => q.id)).toEqual(['miss'])
+    expect(store.answers).toEqual({})
+    expect(store.instantChecks).toEqual({})
+    expect(store.gradingMode).toBe('instant')
+    expect(store.uiPrefs.gradingMode).toBe('submit')
+    store.setAnswer('miss', 'A')
+    await store.submitQuiz()
+    expect(store.practiceProgress.initialScore).toBe(67)
+    expect(store.practiceProgress.pending).toMatchObject({ wrong: [], unanswered: ['skip'], unsure: ['guess'] })
+    expect(store.mistakes[0].correctStreak).toBe(1)
+    expect(requestLanguageReview).not.toHaveBeenCalled()
+  })
+
+  it('does not spend explanation requests on guesses, provisional choices, cached questions or beyond the next two misses', async () => {
+    const store = useReviewStore()
+    const bank = makeStudySet()
+    bank.questions = ['a', 'b', 'c', 'd'].map(id => ({
+      ...bank.questions[0], id, explanation: id === 'b' ? '原解析' : '',
+      options: ['A', 'B', 'C', 'D'].map(label => ({ label, text: '选项' + label })),
+    }))
+    store.currentSet = bank
+    store.quizConfig.grading = 'submit'
+    store.startQuiz()
+    const request = vi.spyOn(store, 'ensureQuestionExplanation').mockResolvedValue('ok')
+    store.setAnswer('a', 'B')
+    await store.prefetchQuestionReview('a')
+    store.setAnswer('a', 'A')
+    await store.checkQuestionNow('a')
+    expect(request).not.toHaveBeenCalled()
+    expect(requestLanguageReview).not.toHaveBeenCalled()
+    store.prepareCorrections(['a', 'b', 'c', 'd'])
+    expect(request.mock.calls).toEqual([['a', false], ['c', false]])
+    request.mockClear()
+    store.setAnswer('d', 'B')
+    await store.checkQuestionNow('d')
+    expect(request.mock.calls).toEqual([['d', false]])
+  })
+
+  it('parks another section through new practice and leaves scratch notes out of submissions', async () => {
+    const store = useReviewStore()
+    const bank = makeStudySet()
+    bank.questions = ['a', 'app', 'b'].map(id => ({ ...bank.questions[0], id, sourceSection: id === 'app' ? '应用题' : '选择题' }))
+    store.currentSet = bank
+    store.quizConfig.order = 'original'
+    store.startQuiz()
+    store.setAnswer('a', 'A')
+    store.setAnswer('app', 'B')
+    store.toggleMark('app')
+    store.updateWorkspace('app', { notes: '草稿', table: [['答案']] })
+    store.focusSection('选择题')
+    expect(store.activeQuestionIndex).toBe(1)
+    expect(store.deferred.map(q => q.id)).toEqual(['app'])
+    store.focusSection('')
+    expect(store.quizQuestions.map(q => q.id)).toEqual(['a', 'app', 'b'])
+    store.focusSection('应用题', true)
+    expect(store.answers).toEqual({ a: 'A' })
+    expect(store.answerWorkspaces.app).toEqual({ notes: '草稿' })
+    expect(store.round.marked).toEqual([])
+    store.setAnswer('app', 'B')
+    store.toggleMark('app')
+    store.focusSection('选择题')
+    await store.submitQuiz()
+    expect(vi.mocked(saveAttempt).mock.calls[0][0].answers).toEqual([{ questionId: 'a', value: 'A' }])
+    expect(store.savedPractice).toMatchObject({ answers: { app: 'B' }, round: { marked: ['app'] } })
+    expect(store.resumePractice(store.savedPractice!)).toBe(true)
+    store.practiceMistakes(['a'])
+    expect(store.savedPractice?.answers).toEqual({ app: 'B' })
+    expect(store.currentDraft()?.paused).toHaveLength(1)
+    expect(store.resumePractice(store.currentDraft()!)).toBe(true)
+    expect(store.resumePractice(store.savedPractice!)).toBe(true)
+    expect(store.quizQuestions.map(q => q.id)).toEqual(['app'])
+    expect(store.answerWorkspaces.app.notes).toBe('草稿')
   })
 
   it('updates memory, the mistake book, the trend and the round summary after a round', async () => {

@@ -63,7 +63,7 @@ async function run(mode: 'check' | 'apply' | 'undo') {
       </button>
       <span v-if="busy" role="status"><Loader2 :size="14" class="spin" /> {{ busy }}</span>
       <span v-else-if="!store.currentSet?.sourceAssetId">未保存 Word 原件，无法复查。</span>
-      <span v-else-if="!report">在本地比对空位、标答、选项和图表，复查后再选择是否修复。</span>
+      <span v-else-if="!report">在本地比对题型、空位、标答、选项和图表，复查后再选择是否修复。</span>
       <span v-else role="status">
         已查 {{ report.total - report.skipped }} 题
         <template v-if="report.skipped"> · 跳过 {{ report.skipped }} 题</template>

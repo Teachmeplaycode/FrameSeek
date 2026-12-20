@@ -286,3 +286,31 @@ it('blocks applying a legacy report mid-submit and skips a late manual edit in t
   expect(saved().questions[0].answer).toBe('刚刚校正')
   expect(saved().questions[1]).toEqual(copy(droppedKey))
 })
+
+it('recognizes analysis and design sections after judgments and only restores unedited Word rows', async () => {
+  const text = [
+    '一、判断题', '1. 发送方需要处理超时。', '答：正确',
+    '二、分析题', '1. 解释确认号的含义。', '答：确认号指向下一个期望的字节。',
+    '三、设计题', '1. 设计一个重传策略。', '答：超时后重新发送数据。',
+    '四、简答题', '1. 简述拥塞控制。', '答：控制网络负载。',
+  ].join('\n')
+  const questions = parseQuestions(text)
+  expect(questions.map(q => [q.type, q.sourceSection])).toEqual([
+    ['true_false', '判断题'], ['short', '分析题'], ['short', '设计题'], ['short', '简答题'],
+  ])
+  const legacy = questions.slice(1, 3).map(q => ({ ...q, type: 'true_false' as const, sourceSection: '判断题',
+    sourceLabel: q.sourceLabel?.replace(/^(分析题|设计题)/, '判断题'), raw: q.stem }))
+  const { store, scan } = fixture(legacy)
+  vi.mocked(importStudyFile).mockResolvedValue({ ...imported, text, questions })
+  expect(store.enabledQuestions).toHaveLength(0)
+  const plan = await scan()
+  expect(plan.changes.map(item => [item.after.id, item.after.sourceSection, item.after.type])).toEqual([
+    [legacy[0].id, '分析题', 'short'], [legacy[1].id, '设计题', 'short'],
+  ])
+  for (const patch of [{ answer: '手改标答' }, { sourceLabel: '判断题 99' }, { stem: '已改题干' },
+    { verification: { manuallyConfirmed: true, status: 'verified' as const, issues: [] } }]) {
+    const changed = fixture([{ ...legacy[0], ...patch }])
+    vi.mocked(importStudyFile).mockResolvedValue({ ...imported, text, questions })
+    expect((await changed.scan()).changes).toEqual([])
+  }
+})

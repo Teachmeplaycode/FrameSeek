@@ -1,3 +1,4 @@
+import { freshRound } from '../services/quiz/rounds'
 import { readLocal } from '../services/db/browserStorage'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import type {
@@ -21,6 +22,8 @@ import type {
   QuestionReviewStat,
   QuizConfig,
   QuizQuestion,
+  QuizDraft,
+  PracticeRound,
   ResultFilter,
   StudySet,
 } from '../types'
@@ -51,6 +54,13 @@ export type ReviewState = {
   reviewStats: QuestionReviewStat[]
   quizConfig: QuizConfig
   quizQuestions: QuizQuestion[]
+  round: PracticeRound
+  firstChecks: NonNullable<QuizDraft['firstChecks']>
+  markedIds: string[]
+  fullOrder: string[]
+  deferred: QuizQuestion[]
+  savedPractice: QuizDraft | null
+  revisions: NonNullable<QuizDraft['revisions']>
   activeQuestionIndex: number
   answers: Record<string, string | string[]>
   answerWorkspaces: Record<string, AnswerWorkspace>
@@ -79,6 +89,7 @@ export type ReviewState = {
   aiImportEnabled: boolean
   aiJob: AiImportJob | null
   submitting: boolean
+  pausing: boolean
   answerReviewProgress: { completed: number; total: number } | null
   latestAttempt: Attempt | null
   draftSaveError: string
@@ -123,8 +134,16 @@ export function createReviewState(): ReviewState {
       enableCloze: false,
       clozeRatio: 0.3,
       reviewMode: 'random',
+      order: 'original',
     },
     quizQuestions: [],
+    round: freshRound(),
+    firstChecks: {},
+    markedIds: [],
+    fullOrder: [],
+    deferred: [],
+    savedPractice: null,
+    revisions: {},
     activeQuestionIndex: 0,
     answers: {},
     answerWorkspaces: {},
@@ -153,6 +172,7 @@ export function createReviewState(): ReviewState {
     aiImportEnabled: !publicStudyMode() || (publicStudySignedIn() && readLocal('study.aiImportEnabled') !== 'false'),
     aiJob: null,
     submitting: false,
+    pausing: false,
     answerReviewProgress: null,
     latestAttempt: null,
     draftSaveError: '',

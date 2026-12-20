@@ -1,5 +1,6 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
+import { outcome, practiceScore } from '../quiz/rounds'
 import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, summarizeScore } from '../grading/grader'
@@ -32,7 +33,7 @@ export async function reviseAttemptAssessment(attemptId: string, questionId: str
   result.status = status
   result.score = status === 'correct' ? 1 : 0
   result.detail = status === 'correct' ? '已自评为掌握' : status === 'wrong' ? '已自评为未掌握' : DEFERRED_BY_USER
-  attempt.score = summarizeScore(attempt.results)
+  attempt.score = attempt.round ? practiceScore(attempt.results, attempt.round) : summarizeScore(attempt.results)
   await tx.objectStore('attempts').put(cloneForDb(attempt))
   const stat = await tx.objectStore('reviewStats').get(createReviewStatId(attempt.studySetId, questionId))
   if (stat?.lastAttemptAt === attempt.createdAt) {
@@ -109,7 +110,7 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
       }
     }
     if (changed) {
-      saved.score = summarizeScore(saved.results)
+      saved.score = saved.round ? practiceScore(saved.results, saved.round) : summarizeScore(saved.results)
       await attempts.put(cloneForDb(saved))
     }
     await tx.done
@@ -448,6 +449,7 @@ export async function recordReviewStats(
   const store = tx.objectStore('reviewStats')
 
   for (const result of results) {
+    if (outcome(result) === 'unanswered') continue
     const id = createReviewStatId(studySetId, result.question.id)
     const previous = await store.get(id)
     const isCorrect = result.status === 'correct'
