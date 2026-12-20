@@ -1,12 +1,12 @@
 import React, { useId, useRef, useState } from 'react'
-import { IconChevron } from './Icons'
+import { IconChevron, IconScanEye } from './Icons'
 import { fmtTime } from '../lib/format'
 import '../styles/timeline-tray.css'
 
 const DRAG_THRESHOLD = 16
 
 // The scrubber points at a video time. The arrow, upward drag or ArrowUp opens the frame tray.
-export default function TimelineTray({ open, onOpenChange, onSeek, time = 0, processing = false, busy = false, frames = [], selected = [], duration = 0, children }) {
+export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time = 0, processing = false, busy = false, frames = [], selected = [], duration = 0, children }) {
   const panelId = useId()
   const press = useRef(null)
   const suppressClick = useRef(false)
@@ -95,6 +95,12 @@ export default function TimelineTray({ open, onOpenChange, onSeek, time = 0, pro
           <button type="button" className="timeline-tray__toggle-zone timeline-tray__meta" onClick={() => onOpenChange(!open)} aria-expanded={open} aria-controls={panelId}>
             {meta}
           </button>
+          {onFind && ready > 1 && (
+            <button type="button" className="timeline-tray__find" onClick={() => onFind(selected.at(-1))}
+              aria-haspopup="dialog" title="从选中画面或当前时间开始查找">
+              <IconScanEye size={15} /> 框选寻物
+            </button>
+          )}
         </div>
         <button type="button" className="timeline-tray__handle" aria-controls={panelId}
           aria-expanded={open} aria-label={label} title={label}

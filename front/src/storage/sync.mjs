@@ -28,6 +28,7 @@ export function storageClient(url, scope, signal) {
     return method === 'download' ? result : result.json()
   }
   return {
+    status: () => post('status'),
     list: () => post('list'),
     remove: id => post('remove', { id }),
     share: (id, expires) => post('share', { id, mode: 'obs', expires }),

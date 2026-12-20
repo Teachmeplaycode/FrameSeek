@@ -374,3 +374,23 @@
   .timeline--in-tray .timeline__scroll-shell::before,
   .timeline--in-tray .timeline__scroll-shell::after { transition: none; }
 }
+
+.timeline-tray__find {
+  display: inline-flex;
+  align-items: center;
+  flex: none;
+  gap: var(--sp-4);
+  border: 0;
+  border-left: var(--border-hairline);
+  background: transparent;
+  color: var(--text-primary);
+  padding: var(--sp-4) 0 var(--sp-4) var(--sp-12);
+  font: 600 var(--fs-caption)/1.2 var(--font-sans);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.timeline-tray__find:hover { color: var(--brand-accent-ink); }
+.timeline-tray__strip:has(.timeline-tray__find) { container-type: inline-size; }
+@container (max-width: 385px) {
+  .timeline-tray__strip:has(.timeline-tray__find) .timeline-tray__meta { display: none; }
+}

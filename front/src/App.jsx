@@ -61,6 +61,7 @@ const GuideDialog = lazy(() => import('./components/GuideDialog'))
 const DocsDialog = lazy(() => import('./components/DocsDialog'))
 const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'))
 const FramePicker = lazy(() => import('./components/FramePicker'))
+const ObjectFinder = lazy(() => import('./components/ObjectFinder'))
 const PictureGallery = lazy(() => import('./components/PictureGallery'))
 const STUDY_LOGIN_HINT = '登录后将切换学习空间，请先导出要保留的访客题库包。'
 const SourcePlayer = lazy(() => import('./components/SourcePlayer'))
@@ -735,10 +736,22 @@ export default function App() {
             : 'idle'
 
   const pictures = meta?.kind === 'images' // an image post or uploaded pictures (stage 'pictures')
+  const openFinder = video?.jobId && !pictures ? (frame) => setPicker({
+    find: { jobId: video.jobId, time: frame?.time ?? timelineTime },
+  }) : null
+  const viewMoment = (time) => {
+    if (source.state === 'original') {
+      if (desktopLayout) setWorkbenchOpen(true)
+      setPlayer({ time, key: Date.now() })
+    } else {
+      if (desktopLayout && window.matchMedia(DRAWER_WORKBENCH).matches) setWorkbenchOpen(false)
+      seekTimeline(time)
+    }
+  }
   const timelineProcessing = importActivity?.sources.some((item) => ['uploading', 'resolving', 'reading'].includes(item.status)) || Boolean(video && !analysis.index)
   const timelineTray = desktopLayout && !pictures && (video || timelineProcessing) ? (
     <TimelineTray open={timelineOpen} onOpenChange={setTimelineOpen} processing={timelineProcessing} busy={chatBusy}
-      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} onSeek={seekTimeline}>
+      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} onSeek={seekTimeline} onFind={openFinder}>
       <Suspense fallback={null}>
         <TimelineSculpture inTray
           frames={frames}
@@ -824,17 +837,7 @@ export default function App() {
       transcript={analysis.transcript}
       screentext={analysis.screentext}
       duration={meta?.duration}
-      onSeek={pictures
-        ? focusPicture
-        : (time) => {
-          if (source.state === 'original') {
-            if (desktopLayout) setWorkbenchOpen(true)
-            setPlayer({ time, key: Date.now() })
-          } else {
-            if (desktopLayout && window.matchMedia(DRAWER_WORKBENCH).matches) setWorkbenchOpen(false)
-            seekTimeline(time)
-          }
-        }}
+      onSeek={pictures ? focusPicture : viewMoment}
       onPickFrames={() => { setTimelineOpen(true); setTimelinePulse(Date.now()) }}
       pictureFocusKey={pictureFocus?.key}
       picturePanel={pictures && video?.jobId ? (
@@ -845,6 +848,7 @@ export default function App() {
       ) : null}
       framesPanel={mobile && meta?.kind !== 'images' ? (
         <FramePicker embedded frames={frames} duration={meta?.duration} busy={chatBusy} selected={selected} seek={seek}
+          onFind={openFinder}
           chapters={chaptersData?.status === 'done' ? chaptersData.chapters : []}
           onToggle={toggleFrame} onClear={() => setSelected([])}
           onRange={onRangeAction} />
@@ -1137,10 +1141,16 @@ export default function App() {
 
       {picker && stage === 'chat' ? (
         <Suspense fallback={null}>
-          <FramePicker frames={frames} duration={meta?.duration} busy={chatBusy} selected={selected} entranceOrigin={picker.entranceOrigin}
+          {picker.find ? (picker.find.jobId === video?.jobId && (
+            <ObjectFinder key={video.jobId} jobId={video.jobId} frames={frames} time={picker.find.time}
+              scope={member?.user && member.studyScope} original={source.state === 'original'}
+              onClose={() => setPicker(null)} onView={viewMoment}
+              onAttach={(frame) => { if (!selected.some(f => f.index === frame.index)) toggleFrame(frame) }} />
+          )) : <FramePicker frames={frames} duration={meta?.duration} busy={chatBusy} selected={selected} entranceOrigin={picker.entranceOrigin}
+            onFind={openFinder}
             chapters={chaptersData?.status === 'done' ? chaptersData.chapters : []}
             onToggle={toggleFrame} onClear={() => setSelected([])} onClose={() => setPicker(null)}
-            onRange={meta?.kind === 'images' ? null : onRangeAction} />
+            onRange={meta?.kind === 'images' ? null : onRangeAction} />}
         </Suspense>
       ) : null}
       {clipToast ? <div className="clip-toast" role="status" data-error={clipToast.error || undefined}>{clipToast.text}</div> : null}
