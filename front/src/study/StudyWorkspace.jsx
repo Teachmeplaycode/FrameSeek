@@ -106,6 +106,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [draft, setDraft] = useState('')
   const [file, setFile] = useState(null)
   const [webImportAi, setWebImportAi] = useState(false)
+  const [syncNewBanks, setSyncNewBanks] = useState(null)
   const [webImportMode, setWebImportMode] = useState(null)
   const [sourceIds, setSourceIds] = useState([])
   const [questionTypes, setQuestionTypes] = useState(() => loadStudyPrefs().types)
@@ -311,6 +312,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         if (message.type === 'ready' || message.type === 'ai-import-changed') {
           setWebImportAi(signedIn && message.aiImportEnabled === true)
+        }
+        if (message.type === 'ready' || message.type === 'bank-sync-changed') {
+          setSyncNewBanks(signedIn && typeof message.syncNewBanks === 'boolean' ? message.syncNewBanks : null)
+        }
+        if (message.type === 'bank-sync-note' && signedIn && typeof message.setId === 'string' && typeof message.note === 'string') {
+          setTurns(items => items.map(turn => turn.result?.id === message.setId ? { ...turn, syncNote: message.note } : turn))
         }
         if (message.type === 'public-repair-note' && signedIn && typeof message.setId === 'string' && typeof message.note === 'string') {
           setTurns(items => items.map(turn => turn.result?.id === message.setId ? { ...turn, summary: message.note } : turn))
@@ -696,7 +703,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         ...(generate && message ? { instruction: message } : {}),
       }, signal, 180_000)
       const result = { id: saved.setId, title: saved.title, count: saved.count, imported: !generate, warnings: saved.warnings }
-      setTurns(items => items.map(turn => turn.id === id ? { ...turn, result, summary: saved.repairNote } : turn))
+      setTurns(items => items.map(turn => turn.id === id ? { ...turn, result, summary: saved.repairNote, syncNote: saved.syncNote } : turn))
       noteAttachment.current = null
       setFile(null)
       setDraft('')
@@ -901,7 +908,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   if (!active && !mounted) return null
   const notice = publicDemo && ready ? (
     <div className="study-workspace__notice">
-      <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>
+      {syncNewBanks !== null ? (
+        <span>{syncNewBanks ? '新题库同步到当前账号。' : '新题库仅存本机。'}练习记录仅保存在此浏览器。</span>
+      ) : <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>}
       {!signedIn ? (
         <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
           onClick={(event) => onSignIn(event.currentTarget)}>登录</button>
@@ -930,7 +939,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 <IconArrowLeft size={20} /> 返回练习对话
               </button>
             ) : null}
-            {showFrame && notice}
+            {showFrame && syncNewBanks === null && notice}
           </div>
           {(!ready || (settingsOpen && !settingsReady)) && showFrame ? (
             <div className="study-workspace__loading" role="status">
@@ -1113,9 +1122,17 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             </div>
             {publicDemo && !busy && (file || generate) ? (
               <small className="study-chat__privacy" aria-live="polite">
+                {syncNewBanks !== null && !hostedNote ? (
+                  <label className="study-chat__sync"><input type="checkbox" checked={syncNewBanks} disabled={!ready}
+                    onChange={event => {
+                      setSyncNewBanks(event.target.checked)
+                      post({ type: 'set-bank-sync', enabled: event.target.checked })
+                    }} />同步新题库到账号，手机可直接练习</label>
+                ) : null}
+                {hostedNote && syncNewBanks !== null ? '从笔记生成的题库仅存本机，可在「我的题库」单独同步。' : ''}
                 {generate ? (signedIn ? ('将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
                   : webImportAi ? '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。'
-                    : 'Word 和文本仅在浏览器内处理。'}
+                    : 'Word 和文本在浏览器内解析。'}
                 {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页）。' : ''}
               </small>
             ) : null}

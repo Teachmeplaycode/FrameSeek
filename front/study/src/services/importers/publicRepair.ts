@@ -134,6 +134,16 @@ export async function repairPublicBank(store: Review, id: string, signal: AbortS
     store.recentSets = store.recentSets.map(s => s.id === id ? saved : s)
     if (store.currentSet?.id === id) applyOrganizationSnapshot(store.currentSet, saved)
   }
+  // Other tabs share IndexedDB, but not this tab's repair queue. Only release
+  // a new bank after the final batch has been saved, including a zero-work pass.
+  if (original.bankSync?.preparing && publicStudySignedIn()) {
+    signal.throwIfAborted()
+    const ready = await updateBankSupplement(id, bank => { delete bank.bankSync?.preparing }, true)
+    if (ready) {
+      store.recentSets = store.recentSets.map(s => s.id === id ? ready : s)
+      if (store.currentSet?.id === id) store.currentSet.bankSync = ready.bankSync
+    }
+  }
   store.publicRepairNotes[id] = batches.length
     ? `AI 已补充 ${added} 题的答案建议或解析。${missing ? `另有 ${missing} 题未返回有效结果，请在核对页重试。` : ''}` : ''
 }
@@ -156,6 +166,9 @@ export function usePublicRepair(store: Review) {
     } catch (error) {
       const why = controller.signal.aborted ? '已暂停' : error instanceof Error ? error.message : '处理失败'
       store.publicRepairNotes[id] = `AI 整理未完成，${why}。已保留原题和已完成的结果。`
+      if (store.recentSets.some(s => s.id === id && s.bankSync?.preparing)) {
+        store.bankSyncNotes[id] = '暂未同步。可在「我的题库」同步已整理的内容。'
+      }
     } finally {
       active = undefined
       store.answerBackfillBankId = ''

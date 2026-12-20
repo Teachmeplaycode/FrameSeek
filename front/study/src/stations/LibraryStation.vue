@@ -1,7 +1,10 @@
 <script setup lang="ts">
-import { publicStudyMode } from '../services/studyIdentity'
-import { computed, nextTick, ref, watch } from 'vue'
-import { ArrowDownWideNarrow, BookOpen, BrainCircuit, ChartNoAxesCombined, Download, FileJson, ListFilter, List, Network, Search, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
+import { accountBanksEnabled, publicStudyMode } from '../services/studyIdentity'
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { ArrowDownWideNarrow, BookOpen, BrainCircuit, ChartNoAxesCombined, Download, FileJson, ListFilter, List, Network, RefreshCw, Search, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
+import BankSyncStatus from '../components/BankSyncStatus.vue'
+import { useAccountBanks } from '../stores/accountBanks'
+import type { BankEntry } from '../services/db/accountBanks'
 import BackupBank from '../components/BackupBank.vue'
 import ImportNotices from '../components/ImportNotices.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
@@ -16,6 +19,8 @@ type EditAction = 'rename' | 'delete'
 
 const props = defineProps<{ requestPractice?: () => void }>()
 const store = useReviewStore()
+const account = accountBanksEnabled() ? useAccountBanks() : null
+onMounted(() => { void account?.refresh() })
 const query = ref('')
 const questionType = ref<QuestionType | ''>('')
 const sortBy = ref<'updated' | 'size' | 'title'>('updated')
@@ -33,16 +38,30 @@ let opener: HTMLElement | null = null
 
 const locked = computed(() => store.importing || store.submitting || opening.value || saving.value)
 const dateFormatter = new Intl.DateTimeFormat('zh-CN', { dateStyle: 'medium' })
-const banks = computed(() => store.recentSets.map((set) => {
-  const typeCounts = new Map<QuestionType, number>()
-  let enabled = 0
-  for (const question of set.questions) {
-    if (QUESTION_TYPE_LABELS[question.type]) typeCounts.set(question.type, (typeCounts.get(question.type) ?? 0) + 1)
-    if (isPracticeQuestion(question, set.origin)) enabled++
+type LibraryRow = Pick<BankEntry, 'id' | 'title' | 'sourceFile' | 'updatedAt' | 'questionCount' | 'knowledgeCount'> & {
+  set?: StudySet; entry?: BankEntry; tags: QuestionType[]; enabled: number
+}
+const banks = computed(() => {
+  const remote = new Map(account?.items.map(item => [item.id, item]))
+  const rows: LibraryRow[] = store.recentSets.map((set) => {
+    const entry = remote.get(set.id)
+    remote.delete(set.id)
+    const typeCounts = new Map<QuestionType, number>()
+    let enabled = 0
+    for (const question of set.questions) {
+      if (QUESTION_TYPE_LABELS[question.type]) typeCounts.set(question.type, (typeCounts.get(question.type) ?? 0) + 1)
+      if (isPracticeQuestion(question, set.origin)) enabled++
+    }
+    const tags = [...typeCounts.entries()].sort(([, a], [, b]) => b - a).map(([type]) => type)
+    return { set, entry, enabled, tags, id: set.id, title: set.title, sourceFile: set.sourceFile,
+      updatedAt: Math.max(set.updatedAt, entry?.updatedAt ?? 0),
+      questionCount: set.questions.length, knowledgeCount: set.knowledge?.length ?? 0 }
+  })
+  for (const entry of remote.values()) {
+    rows.push({ ...entry, entry, enabled: entry.practiceCount, tags: entry.types })
   }
-  const tags = [...typeCounts.entries()].sort(([, a], [, b]) => b - a).map(([type]) => type)
-  return { set, enabled, tags }
-}))
+  return rows
+})
 const typeOptions = computed(() => {
   const included = new Set(banks.value.flatMap((bank) => bank.tags))
   return QUESTION_TYPES.filter((kind) => included.has(kind))
@@ -57,16 +76,16 @@ const sortOptions = [
 watch(typeOptions, (options) => {
   if (questionType.value && !options.includes(questionType.value)) questionType.value = ''
 })
-const totalQuestions = computed(() => banks.value.reduce((total, { set }) => total + set.questions.length, 0))
+const totalQuestions = computed(() => banks.value.reduce((total, row) => total + row.questionCount, 0))
 const filtered = computed(() => {
   const term = normalize(query.value)
-  return banks.value.filter(({ set, tags }) => {
-    if (questionType.value && !tags.includes(questionType.value)) return false
-    return !term || normalize(`${set.title} ${set.sourceFile}`).includes(term)
+  return banks.value.filter(row => {
+    if (questionType.value && !row.tags.includes(questionType.value)) return false
+    return !term || normalize(`${row.title} ${row.sourceFile} ${row.entry?.title ?? ''}`).includes(term)
   }).sort((a, b) => {
-    if (sortBy.value === 'size') return b.set.questions.length - a.set.questions.length || b.set.updatedAt - a.set.updatedAt
-    if (sortBy.value === 'title') return a.set.title.localeCompare(b.set.title, 'zh-CN')
-    return b.set.updatedAt - a.set.updatedAt
+    if (sortBy.value === 'size') return b.questionCount - a.questionCount || b.updatedAt - a.updatedAt
+    if (sortBy.value === 'title') return a.title.localeCompare(b.title, 'zh-CN')
+    return b.updatedAt - a.updatedAt
   })
 })
 
@@ -80,13 +99,18 @@ function resetFilters() {
   search.value?.focus()
 }
 
-async function openBank(set: StudySet, target: OpenTarget) {
-  if (locked.value) return
+async function openBank(row: LibraryRow, target: OpenTarget, localOnly = false) {
+  if (locked.value || account?.busy[row.id] === '正在下载') return
   opening.value = true
   openError.value = ''
   try {
+    const link = row.set?.bankSync
+    const newer = link && !link.pending && row.entry && link.revision !== row.entry.revision
+    const set = !localOnly && (!row.set || newer) && row.entry ? await account?.pull(row.entry) : row.set
+    if (!set) return
     if (store.currentSet?.id !== set.id) await store.loadStudySet(set)
-    if (target === 'practice') store.openPractice()
+    if (target === 'practice' && store.enabledQuestions.length) store.openPractice()
+    else if (target === 'practice') store.goTo(1)
     else if (target === 'preview') store.goTo(1)
     else store.openStation(target)
   } catch (error) {
@@ -180,7 +204,7 @@ async function submitEdit() {
 </script>
 
 <template>
-  <section class="library-page">
+  <section class="library-page" :class="{ 'library-page--account': account }">
     <header class="page-head">
       <div>
         <h1>我的题库</h1>
@@ -188,16 +212,25 @@ async function submitEdit() {
       </div>
       <div class="page-head__actions">
         <input ref="archiveInput" type="file" accept=".json,application/json" hidden @change="onArchiveFileChange" />
-        <button class="btn-outline" type="button" :disabled="locked" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" /> 导入题库包</button>
-        <button class="btn-dark" type="button" @click="openImport"><Upload :size="16" aria-hidden="true" /> {{ requestPractice ? '导入资料' : '导入文件' }}</button>
+        <button class="btn-outline" type="button" :disabled="locked" aria-label="导入题库包" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" /><span>导入题库包</span><small>题库包</small></button>
+        <button class="btn-dark" type="button" :aria-label="requestPractice ? '导入资料' : '导入文件'" @click="openImport"><Upload :size="16" aria-hidden="true" /><span>{{ requestPractice ? '导入资料' : '导入文件' }}</span><small>导入</small></button>
       </div>
     </header>
 
+    <div v-if="account" class="account-banks">
+      <label class="check"><input v-model="store.syncNewBanks" type="checkbox" :disabled="store.importing" /> 同步新题库到账号</label>
+      <button type="button" class="btn-ghost" :disabled="account.loading" @click="account.refresh()">
+        <RefreshCw :size="15" :class="{ spin: account.loading }" aria-hidden="true" />
+        {{ account.loading ? '正在刷新' : '刷新题库' }}
+      </button>
+      <p class="muted small">{{ store.syncNewBanks ? '用同一账号跨设备练习，作答记录仅存本机。' : '新题库仅存本机，已同步的题库继续更新。' }}</p>
+      <p v-if="account.message" class="small text-alert" role="alert">{{ account.message }} 已下载的题库仍可练习。</p>
+    </div>
     <p v-if="openError" class="banner banner--error" role="alert">{{ openError }}</p>
     <p v-else-if="archiveNotice" class="banner" role="status">{{ archiveNotice }}</p>
 
     <template v-if="banks.length">
-      <div role="search" aria-label="题库筛选" class="library-filters">
+      <div v-if="!account || banks.length > 1 || query || questionType" role="search" aria-label="题库筛选" class="library-filters">
         <label class="library-search">
           <Search :size="17" aria-hidden="true" />
           <input ref="search" v-model="query" type="search" aria-label="搜索题库" placeholder="搜索题库或来源文件" />
@@ -209,45 +242,48 @@ async function submitEdit() {
       <p v-if="query || questionType" class="library-result-count muted small" aria-live="polite">{{ filtered.length }} 个匹配题库</p>
 
       <ul v-if="filtered.length" class="library-banks" aria-label="已保存的题库">
-        <li v-for="{ set, enabled, tags } in filtered" :key="set.id" class="library-bank card">
+        <li v-for="row in filtered" :key="row.id" class="library-bank card">
           <div class="library-bank__top">
             <span class="library-bank__icon"><BookOpen :size="19" aria-hidden="true" /></span>
             <div class="library-bank__text">
-              <h2>{{ set.title }}</h2>
-              <p class="muted small" :title="set.sourceFile">{{ set.sourceFile }}</p>
+              <h2>{{ row.title }}</h2>
+              <p class="muted small" :title="row.sourceFile">{{ row.sourceFile }}</p>
             </div>
           </div>
 
           <div class="library-bank__details small">
-            <span v-if="!set.inspectedDocument || set.aiOrganization?.status === 'complete'">{{ set.questions.length }} 道题<template v-if="enabled !== set.questions.length"> · {{ enabled }} 道可练</template></span>
-            <span v-if="set.knowledge?.length">{{ set.knowledge.length }} 个知识点</span>
-            <time class="muted" :datetime="new Date(set.updatedAt).toISOString()">更新于 {{ dateFormatter.format(set.updatedAt) }}</time>
+            <span v-if="!row.set?.inspectedDocument || row.set.aiOrganization?.status === 'complete'">{{ row.questionCount }} 道题<template v-if="row.enabled !== row.questionCount"> · {{ row.enabled }} 道可练</template></span>
+            <span v-if="row.knowledgeCount">{{ row.knowledgeCount }} 个知识点</span>
+            <span v-if="!row.set && row.entry?.imageCount">{{ row.entry.imageCount }} 张题图</span>
+            <time class="muted" :datetime="new Date(row.updatedAt).toISOString()">更新于 {{ dateFormatter.format(row.updatedAt) }}</time>
           </div>
-          <div v-if="tags.length" class="library-bank__tags">
-            <span v-for="type in tags.slice(0, 3)" :key="type" class="level-tag">{{ QUESTION_TYPE_LABELS[type] }}</span>
-            <span v-if="tags.length > 3" class="muted small">等 {{ tags.length }} 类</span>
+          <div v-if="row.tags.length" class="library-bank__tags">
+            <span v-for="type in row.tags.slice(0, 3)" :key="type" class="level-tag">{{ QUESTION_TYPE_LABELS[type] }}</span>
+            <span v-if="row.tags.length > 3" class="muted small">等 {{ row.tags.length }} 类</span>
           </div>
 
-          <ImportNotices :warnings="set.importWarnings" />
-          <ImportOrganizationStatus v-if="set.aiOrganization" :organization="set.aiOrganization" :inspected-document="set.inspectedDocument" @retry="store.retryAiOrganization(set.id)" />
+          <ImportNotices v-if="row.set" :warnings="row.set.importWarnings" />
+          <ImportOrganizationStatus v-if="row.set?.aiOrganization" :organization="row.set.aiOrganization" :inspected-document="row.set.inspectedDocument" @retry="store.retryAiOrganization(row.id)" />
+          <BankSyncStatus v-if="account" :id="row.id" :set="row.set" :entry="row.entry" :disabled="locked"
+            @open-local="openBank(row, row.enabled ? 'practice' : row.questionCount ? 'preview' : 'graph', true)" />
 
-          <div class="library-bank__actions" role="group" :aria-label="set.title + '操作'">
-            <button v-if="set.questions.length || set.ocr?.pages.length || set.aiOrganization" type="button" class="btn-ghost"
-              :disabled="locked" :title="set.inspectedDocument && set.aiOrganization?.status !== 'complete' ? '查看进度' : '查看题目'" @click="openBank(set, 'preview')">
-              <List :size="16" aria-hidden="true" /><small aria-hidden="true">{{ set.inspectedDocument && set.aiOrganization?.status !== 'complete' ? '进度' : '题目' }}</small><span>{{ set.inspectedDocument && set.aiOrganization?.status !== 'complete' ? '查看进度' : '查看题目' }}</span>
+          <div class="library-bank__actions" role="group" :aria-label="row.title + '操作'">
+            <button v-if="row.questionCount || row.set?.ocr?.pages.length || row.set?.aiOrganization" type="button" class="btn-ghost"
+              :disabled="locked" :title="row.set?.inspectedDocument && row.set.aiOrganization?.status !== 'complete' ? '查看进度' : '查看题目'" @click="openBank(row, 'preview')">
+              <List :size="16" aria-hidden="true" /><small aria-hidden="true">{{ row.set?.inspectedDocument && row.set.aiOrganization?.status !== 'complete' ? '进度' : '题目' }}</small><span>{{ row.set?.inspectedDocument && row.set.aiOrganization?.status !== 'complete' ? '查看进度' : '查看题目' }}</span>
             </button>
-            <button v-if="set.knowledge?.length && (requestPractice || (!set.questions.length && !set.ocr?.pages.length))" type="button" class="btn-ghost"
-              :disabled="locked" :title="requestPractice ? '知识图谱' : '打开图谱'" @click="openBank(set, 'graph')">
+            <button v-if="row.knowledgeCount && (requestPractice || (!row.questionCount && !row.set?.ocr?.pages.length))" type="button" class="btn-ghost"
+              :disabled="locked" :title="requestPractice ? '知识图谱' : '打开图谱'" @click="openBank(row, 'graph')">
               <Network :size="16" aria-hidden="true" /><small aria-hidden="true">图谱</small><span>{{ requestPractice ? '知识图谱' : '打开图谱' }}</span>
             </button>
-            <button v-if="requestPractice && set.knowledge?.length" type="button" class="btn-ghost" :disabled="locked" title="记忆曲线" @click="openBank(set, 'memory')"><ChartNoAxesCombined :size="16" aria-hidden="true" /><small aria-hidden="true">曲线</small><span>记忆曲线</span></button>
-            <button v-if="set.knowledge?.length" type="button" class="btn-ghost" :disabled="locked" title="背诵" @click="openBank(set, 'recite')"><BrainCircuit :size="16" aria-hidden="true" /><small aria-hidden="true">背诵</small><span>背诵</span></button>
-            <button v-if="set.questions.length" type="button" class="btn-ghost" :disabled="locked || !enabled" title="练习" @click="openBank(set, 'practice')"><Swords :size="16" aria-hidden="true" /><small aria-hidden="true">练习</small><span>练习</span></button>
-            <div class="library-bank__manage">
-              <BackupBank :set="set" :disabled="locked" @error="openError = $event" />
-              <button type="button" class="icon-btn icon-btn--flat" aria-label="导出题库" title="导出题库 (.frameseek.json)" :disabled="locked || (set.inspectedDocument && set.aiOrganization?.status !== 'complete')" @click="exportBank(set)"><Download :size="16" aria-hidden="true" /></button>
-              <button type="button" class="icon-btn icon-btn--flat" aria-label="重命名" title="重命名" :disabled="locked" @click="openEdit('rename', set, $event)"><SquarePen :size="16" aria-hidden="true" /></button>
-              <button type="button" class="icon-btn icon-btn--flat" aria-label="删除题库" title="删除题库" :disabled="locked" @click="openEdit('delete', set, $event)"><Trash2 :size="16" aria-hidden="true" /></button>
+            <button v-if="requestPractice && row.knowledgeCount" type="button" class="btn-ghost" :disabled="locked" title="记忆曲线" @click="openBank(row, 'memory')"><ChartNoAxesCombined :size="16" aria-hidden="true" /><small aria-hidden="true">曲线</small><span>记忆曲线</span></button>
+            <button v-if="row.knowledgeCount" type="button" class="btn-ghost" :disabled="locked" title="背诵" @click="openBank(row, 'recite')"><BrainCircuit :size="16" aria-hidden="true" /><small aria-hidden="true">背诵</small><span>背诵</span></button>
+            <button v-if="row.questionCount" type="button" :class="account ? 'btn-dark' : 'btn-ghost'" :disabled="locked || !row.enabled" title="练习" @click="openBank(row, 'practice')"><Swords :size="16" aria-hidden="true" /><small aria-hidden="true">练习</small><span>练习</span></button>
+            <div v-if="row.set" class="library-bank__manage">
+              <BackupBank :set="row.set" :disabled="locked" @error="openError = $event" />
+              <button type="button" class="icon-btn icon-btn--flat" aria-label="导出题库" title="导出题库 (.frameseek.json)" :disabled="locked || (row.set?.inspectedDocument && row.set.aiOrganization?.status !== 'complete')" @click="exportBank(row.set)"><Download :size="16" aria-hidden="true" /></button>
+              <button type="button" class="icon-btn icon-btn--flat" aria-label="重命名" title="重命名" :disabled="locked" @click="openEdit('rename', row.set, $event)"><SquarePen :size="16" aria-hidden="true" /></button>
+              <button type="button" class="icon-btn icon-btn--flat" aria-label="删除题库" title="删除题库" :disabled="locked || !!account?.busy[row.id]" @click="openEdit('delete', row.set, $event)"><Trash2 :size="16" aria-hidden="true" /></button>
             </div>
           </div>
         </li>
@@ -259,6 +295,7 @@ async function submitEdit() {
       </div>
     </template>
 
+    <p v-else-if="account?.loading" class="muted" role="status">正在读取账号题库…</p>
     <div v-else class="card empty-panel">
       <BookOpen :size="28" aria-hidden="true" />
       <h2>还没有题库</h2>
@@ -282,7 +319,7 @@ async function submitEdit() {
           <span>题库名称</span>
           <input v-model="title" maxlength="120" required autofocus :disabled="saving" />
         </label>
-        <p v-else class="muted">删除「{{ action.set.title }}」会移除本机保存的题目、作答记录与错题。</p>
+        <p v-else class="muted">删除「{{ action.set.title }}」会移除本机保存的题目、作答记录与错题。<template v-if="action.set.bankSync">已同步的账号副本不受影响。</template></p>
         <p v-if="dialogError" class="error-line" role="alert">{{ dialogError }}</p>
         <footer class="library-dialog__foot">
           <button class="btn-outline" type="button" :autofocus="action.mode === 'delete'" :disabled="saving" @click="closeEdit">取消</button>
@@ -296,6 +333,22 @@ async function submitEdit() {
 </template>
 
 <style scoped>
+.account-banks {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 2px 12px;
+  padding-bottom: 14px;
+  margin-bottom: 16px;
+  border-bottom: 1px solid var(--line);
+}
+.account-banks .check { min-height: 40px; font-size: 14px; }
+.account-banks p { width: 100%; margin: 0; line-height: 1.6; }
+.account-banks button { font-size: 13px; }
+.bank-sync + .library-bank__actions { margin-top: 0; }
+.page-head__actions small { display: none; }
+
 .library-page {
   width: min(var(--page-width), 100%);
   margin-inline: auto;
@@ -537,6 +590,15 @@ async function submitEdit() {
 }
 
 @media (max-width: 720px) {
+  .library-page--account { padding-top: 16px; }
+  .library-page--account .page-head { align-items: center; gap: 8px; margin-bottom: 10px; }
+  .library-page--account .page-head h1 { font-size: 24px; }
+  .library-page--account .page-head p { font-size: 12px; }
+  .library-page--account .page-head__actions button { padding-inline: 11px; gap: 5px; }
+  .library-page--account .page-head__actions span { display: none; }
+  .library-page--account .page-head__actions small { display: inline; font-size: 13px; }
+  .account-banks { padding-bottom: 12px; margin-bottom: 12px; }
+  .library-page--account .library-bank { gap: 9px; }
   .library-banks {
     grid-template-columns: minmax(0, 1fr);
   }
@@ -547,5 +609,8 @@ async function submitEdit() {
 
   .library-search { grid-column: 1 / -1; }
   .library-filters :deep(.study-filter) { max-width: none; }
+}
+@media (max-width: 365px) {
+  .library-page--account .page-head__actions svg { display: none; }
 }
 </style>

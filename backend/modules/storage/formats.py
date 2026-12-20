@@ -9,8 +9,7 @@ import zlib
 from .base import MAX_BYTES, StorageError
 
 
-def _study_package(data):
-    obj = json.loads(data.decode("utf-8-sig"))
+def study_package(obj):
     if (not isinstance(obj, dict) or set(obj) != {"format", "version", "exportedAt", "studySet", "assets"}
             or obj["format"] != "frameseek-study-bank" or obj["version"] != 1):
         return False
@@ -52,7 +51,7 @@ def _note_bundle(data):
 
 def _matches(name, data):
     if name.endswith(".frameseek.json"):
-        return _study_package(data)
+        return study_package(json.loads(data.decode("utf-8-sig")))
     if name.endswith(".md"):
         return "\0" not in data.decode("utf-8-sig")
     if name.endswith(".zip"):

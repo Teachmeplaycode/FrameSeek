@@ -23,7 +23,7 @@ import {
 } from '../../types'
 import { validLayout } from '../quiz/answerLayout'
 import { normalizeRichQuestionText } from '../questions/richTextBlocks'
-import { repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
+import { isPracticeQuestion, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { createId } from '../../stores/reviewHelpers'
 import { MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
 
@@ -57,8 +57,9 @@ export type StudyBankArchive = {
   format: typeof BANK_ARCHIVE_FORMAT
   version: typeof BANK_ARCHIVE_VERSION
   exportedAt: number
-  studySet: Omit<StudySet, 'id' | 'sourceAssetId' | 'inspectedDocument' | 'aiOrganization' | 'docxFigureRecovery' | 'ocr' | 'questions'> & {
+  studySet: Omit<StudySet, 'id' | 'bankSync' | 'sourceAssetId' | 'inspectedDocument' | 'aiOrganization' | 'docxFigureRecovery' | 'ocr' | 'questions'> & {
     questions: Omit<ParsedQuestion, 'noteSource' | 'sourceVideoId'>[]
+    practiceCount?: number
   }
   assets: SerializedBankAsset[]
 }
@@ -98,23 +99,23 @@ function dataUrlToBlob(dataUrl: string, expectedMime: string): Blob {
   return new Blob([decodeURIComponent(payload)], { type: mime })
 }
 
-function collectReferencedAssetIds(set: StudySet): Set<string> {
+function collectReferencedAssetIds(set: StudySet, includeUnassigned: boolean): Set<string> {
   const ids = new Set<string>()
   for (const q of set.questions || []) {
     for (const fid of q.figureAssetIds || []) if (fid) ids.add(fid)
     for (const eid of q.explanationFigureAssetIds || []) if (eid) ids.add(eid)
     if (q.visual?.assetId) ids.add(q.visual.assetId)
   }
-  for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
+  if (includeUnassigned) for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
   if (set.sourceAssetId) ids.delete(set.sourceAssetId)
   return ids
 }
 
-export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyAsset[] = []): Promise<string> {
+export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyAsset[] = [], forAccount = false): Promise<string> {
   if (set.inspectedDocument && set.aiOrganization && set.aiOrganization.status !== 'complete') {
     throw new Error('题库仍在整理中，请等待整理完成后再导出')
   }
-  const wantedIds = collectReferencedAssetIds(set)
+  const wantedIds = collectReferencedAssetIds(set, !forAccount)
   const serializedAssets: SerializedBankAsset[] = []
   for (const asset of allAssets) {
     if (!wantedIds.has(asset.id)) continue
@@ -130,6 +131,7 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
 
   const clone = JSON.parse(JSON.stringify(set)) as Partial<StudySet>
   delete clone.id
+  delete clone.bankSync
   delete clone.sourceAssetId
   delete clone.inspectedDocument
   delete clone.aiOrganization
@@ -139,16 +141,27 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
   for (const question of clone.questions ?? []) {
     delete question.noteSource
     delete question.sourceVideoId
+    if (forAccount) {
+      question.raw = question.stem
+      delete question.explanationTask
+    }
   }
 
+  const bank = clone as StudyBankArchive['studySet']
   const archive: StudyBankArchive = {
     format: BANK_ARCHIVE_FORMAT,
     version: BANK_ARCHIVE_VERSION,
-    exportedAt: Date.now(),
-    studySet: clone as StudyBankArchive['studySet'],
+    // Retrying a lost response must send exactly the same revision.
+    exportedAt: forAccount ? set.updatedAt : Date.now(),
+    // Only the fields needed to reopen this bank belong in the account copy.
+    studySet: forAccount ? {
+      title: bank.title, sourceFile: bank.sourceFile, origin: bank.origin, questions: bank.questions,
+      knowledge: bank.knowledge, createdAt: bank.createdAt, updatedAt: bank.updatedAt,
+      practiceCount: set.questions.filter(q => isPracticeQuestion(restoreQuestionType(q), set.origin)).length,
+    } : bank,
     assets: serializedAssets,
   }
-  const jsonText = JSON.stringify(archive, null, 2)
+  const jsonText = JSON.stringify(archive, null, forAccount ? undefined : 2)
   if (utf8ByteLength(jsonText) > MAX_BANK_ARCHIVE_BYTES) {
     throw new Error('导出的题库包体积超出 50MB 限制，请拆分题库后再导出')
   }
@@ -433,7 +446,8 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
   return out
 }
 
-export function parseStudyBankArchive(rawText: string, fileName = 'imported.frameseek.json'): { studySet: StudySet; assets: StudyAsset[] } {
+export function parseStudyBankArchive(rawText: string, fileName = 'imported.frameseek.json',
+  target?: { id: string; localImages: ReadonlyMap<string, string> }): { studySet: StudySet; assets: StudyAsset[] } {
   if (!rawText || utf8ByteLength(rawText) > MAX_BANK_ARCHIVE_BYTES) {
     throw new Error('题库文件为空或体积超出 50MB 限制')
   }
@@ -452,7 +466,7 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
   }
 
   const now = Date.now()
-  const newSetId = createId('set')
+  const newSetId = target?.id ?? createId('set')
   const assetIdMap = new Map<string, string>()
   const assets: StudyAsset[] = []
 
@@ -463,6 +477,13 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
       const oldId = typeof rec.id === 'string' ? rec.id.trim() : ''
       const dataUrl = typeof rec.dataUrl === 'string' ? rec.dataUrl : ''
       if (!oldId || !dataUrl || assetIdMap.has(oldId)) continue
+      // Old attempts and drafts reference the local asset IDs. Never replace
+      // their bytes, and reuse the existing images across text-only changes.
+      const existing = target?.localImages.get(dataUrl)
+      if (existing) {
+        assetIdMap.set(oldId, existing)
+        continue
+      }
       const mimeType = typeof rec.mimeType === 'string' && rec.mimeType.startsWith('image/') ? rec.mimeType : 'image/png'
       const blob = dataUrlToBlob(dataUrl, mimeType)
       const newAssetId = createId('asset')

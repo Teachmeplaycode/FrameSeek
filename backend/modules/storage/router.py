@@ -18,6 +18,7 @@ from modules.accounts import members, visitors
 from modules.config import local_config, settings
 
 from .base import MAX_BYTES, Item, StorageError, valid_id
+from .banks import add_bank_routes
 from .formats import validate_export
 from .local import LocalStorage
 from .obs import HuaweiOBSStorage
@@ -141,6 +142,7 @@ def _owner(request, method, get_members, study_scope):
 def create_router(root: Callable[[], Path], get_members: Callable[[], members.Members],
                   study_scope: Callable[[], str]) -> APIRouter:
     router = APIRouter()
+    add_bank_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
     slots = asyncio.Semaphore(3)
     writing: set[str] = set()
 

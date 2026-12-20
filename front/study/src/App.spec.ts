@@ -1,4 +1,4 @@
-import { flushPromises, mount } from '@vue/test-utils'
+import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 import App from './App.vue'
@@ -20,8 +20,7 @@ it('opens the embedded library without preview assets and reports a failed page 
   const errorHandler = vi.fn()
   const wrapper = mount(App, { global: { plugins: [pinia], config: { errorHandler } } })
   try {
-    await flushPromises()
-    expect(wrapper.get('.library-page h1').text()).toBe('我的题库')
+    await vi.waitFor(() => expect(wrapper.get('.library-page h1').text()).toBe('我的题库'))
     expect(loadPreview).not.toHaveBeenCalled()
 
     store.unlockTo(1)
@@ -30,8 +29,7 @@ it('opens the embedded library without preview assets and reports a failed page 
     expect(loadPreview).toHaveBeenCalledOnce()
 
     store.openLibrary()
-    await flushPromises()
-    expect(wrapper.get('.library-page h1').text()).toBe('我的题库')
+    await vi.waitFor(() => expect(wrapper.get('.library-page h1').text()).toBe('我的题库'))
     expect(wrapper.find('[role="alert"]').exists()).toBe(false)
   } finally {
     wrapper.unmount()

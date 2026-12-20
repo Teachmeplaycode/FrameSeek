@@ -1,8 +1,8 @@
 <script setup lang="ts">
-import { publicStudyMode } from './services/studyIdentity'
+import { accountBanksEnabled, publicStudyMode } from './services/studyIdentity'
 import { writeLocal } from './services/db/browserStorage'
 import { usePublicRepair } from './services/importers/publicRepair'
-import { watch, computed, defineAsyncComponent, h, type AsyncComponentLoader, type Component } from 'vue'
+import { watch, computed, defineAsyncComponent, h, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
@@ -11,9 +11,8 @@ import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
-import LibraryStation from './stations/LibraryStation.vue'
 
-// Keep both landing pages and the settings dialog synchronous. The host expects
+// Keep the import page and the settings dialog synchronous. The host expects
 // the settings dialog to be available as soon as the bridge acknowledges it.
 function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
   return defineAsyncComponent({
@@ -24,6 +23,7 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
   })
 }
 
+const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
 const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
 const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
 const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
@@ -35,6 +35,15 @@ const MemoryStation = studyView(() => import('./stations/MemoryStation.vue'))
 const TutorialStation = studyView(() => import('./stations/TutorialStation.vue'))
 
 const store = useReviewStore()
+if (accountBanksEnabled()) {
+  let disposed = false
+  let stop: (() => void) | undefined
+  void import('./stores/accountBanks').then(({ useAccountBanks }) => {
+    if (!disposed) stop = useAccountBanks().start()
+  }).catch(() => { store.error = '题库同步暂不可用，已保留本机题库。请刷新后重试。' })
+  watch(() => store.syncNewBanks, value => writeLocal('study.syncNewBanks', String(value)))
+  onUnmounted(() => { disposed = true; stop?.() })
+}
 if (publicStudyMode()) {
   watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
   usePublicRepair(store)

@@ -418,6 +418,15 @@ html[data-desktop] .study-chat__header {
   line-height: 1.5;
 }
 .study-chat__tools label input { margin: 0; accent-color: var(--text-primary); }
+.study-chat__sync {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.study-chat__sync input { margin: 0; accent-color: var(--text-primary); }
 .study-chat__tool {
   display: inline-flex;
   align-items: center;

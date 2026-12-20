@@ -18,6 +18,49 @@ function localBank(): StudySet {
 }
 
 describe('study bank JSON archive export & import', () => {
+  it('uses stable account payloads and keeps the sync link and private source data out of exports', async () => {
+    const set = localBank()
+    set.bankSync = { revision: 'private-hash', pending: true }
+    set.sourceAssetId = 'private-file'
+    set.unassignedFigureAssetIds = ['private-unassigned']
+    set.importWarnings = ['private-source-message']
+    set.questions[0].raw = 'private-source-text'
+    set.questions[0].explanation = '已整理的解析'
+    set.questions[0].explanationTask = { version: 'private-task', attempts: 1, status: 'complete' }
+    const archive = await serializeStudyBankArchive(set, [{
+      id: 'private-unassigned', studySetId: set.id, blob: new Blob(['unassigned'], { type: 'image/png' }),
+      mimeType: 'image/png', width: 1, height: 1, createdAt: 1,
+    }], true)
+    expect(archive).not.toContain('private-')
+    expect(archive).toContain('已整理的解析')
+    expect(JSON.parse(archive).assets).toEqual([])
+    set.bankSync = { revision: 'later', pending: false }
+    expect(await serializeStudyBankArchive(set, [], true)).toBe(archive)
+    expect(JSON.parse(await serializeStudyBankArchive(set)).studySet).not.toHaveProperty('bankSync')
+    expect(set.questions[0].raw).toBe('private-source-text')
+    expect(set.questions[0].noteSource?.documentId).toBe('private-note')
+  })
+
+  it('reuses matching local images on refresh but never trusts a remote attachment id', async () => {
+    const set = localBank()
+    const url = 'data:image/png;base64,iVBORw0KGgo='
+    set.questions[0].figureAssetIds = ['foreign']
+    set.questions[1].explanationFigureAssetIds = ['foreign']
+    const json = JSON.stringify({
+      format: BANK_ARCHIVE_FORMAT, version: 1, exportedAt: 1, studySet: set,
+      assets: [{ id: 'foreign', dataUrl: url, mimeType: 'image/png' }],
+    })
+    const update = parseStudyBankArchive(json, '题库', { id: 'set_1', localImages: new Map([[url, 'local']]) })
+    expect(update.studySet.id).toBe('set_1')
+    expect(update.assets).toHaveLength(0)
+    expect(update.studySet.questions[0].figureAssetIds).toEqual(['local'])
+    expect(update.studySet.questions[1].explanationFigureAssetIds).toEqual(['local'])
+    const first = parseStudyBankArchive(json, '题库', { id: 'set_1', localImages: new Map() })
+    expect(first.assets[0].studySetId).toBe('set_1')
+    expect(first.assets[0].id).not.toBe('foreign')
+    expect(first.studySet.questions[0].figureAssetIds).toEqual([first.assets[0].id])
+  })
+
   it('omits local links on every exported question without modifying the original bank or user text', async () => {
     const original = localBank()
     const json = await serializeStudyBankArchive(original)
