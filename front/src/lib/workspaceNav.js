@@ -42,9 +42,9 @@ export function resolveRailActive(view) {
 
 export function loadStudyNavEnabled(storage = typeof localStorage !== 'undefined' ? localStorage : null) {
   try {
-    return storage?.getItem?.(STUDY_NAV_PREFERENCE) === '1'
+    return storage?.getItem?.(STUDY_NAV_PREFERENCE) !== '0'
   } catch {
-    return false
+    return true
   }
 }
 

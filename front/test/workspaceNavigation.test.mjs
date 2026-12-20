@@ -50,12 +50,13 @@ test('workspace navigation consolidates study views into one optional entry acro
     getItem: (k) => (bag.has(k) ? bag.get(k) : null),
     setItem: (k, v) => bag.set(k, String(v)),
   }
+  assert.equal(loadStudyNavEnabled(storage), true)
+  assert.equal(saveStudyNavEnabled(false, storage), false)
+  assert.equal(bag.get(STUDY_NAV_PREFERENCE), '0')
   assert.equal(loadStudyNavEnabled(storage), false)
   assert.equal(saveStudyNavEnabled(true, storage), true)
   assert.equal(bag.get(STUDY_NAV_PREFERENCE), '1')
   assert.equal(loadStudyNavEnabled(storage), true)
-  assert.equal(saveStudyNavEnabled(false, storage), false)
-  assert.equal(loadStudyNavEnabled(storage), false)
 })
 
 test('workspace navigation exports media query breakpoints', () => {
