@@ -50,7 +50,11 @@ async def _pass(stream: Stream, folder: Path, offset: float, timeout: float) -> 
     """(exit code, stderr, scene lines) of one pass from `offset`; exit code None on timeout."""
     out = folder / f"scenes.{uuid.uuid4().hex[:8]}.txt"
     out.unlink(missing_ok=True)
-    graph = f"fps={SAMPLE_FPS},scale=-2:120,select='gt(scene,{THRESHOLD})',metadata=print:file={out.name}"
+    # Progress must follow decoded samples, even after the last cut. Sending
+    # only selected scenes to the output makes a still tail look like a stall.
+    graph = (f"fps={SAMPLE_FPS},scale=-2:120,split[clock][scenes];"
+             f"[scenes]select='gt(scene,{THRESHOLD})',metadata=print:file={out.name},nullsink;"
+             "[clock]null")
     args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-threads", str(ffmpeg_threads()),
             *resume.seek_args(stream, offset), "-an", "-sn", "-vf", graph, "-f", "null", "-"]
     from modules.runtime.subproc import no_window_kwargs

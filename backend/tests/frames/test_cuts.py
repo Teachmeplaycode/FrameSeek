@@ -18,6 +18,27 @@ def test_parse_keeps_one_cut_per_burst_and_skips_the_first_frame():
 
 
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
+@pytest.mark.parametrize("transition", [False, True])
+def test_no_cut_or_still_tail_finishes_in_one_pass(tmp_path, monkeypatch, transition):
+    clip = tmp_path / "fixed.mp4"
+    args = ["ffmpeg", "-v", "error", "-f", "lavfi", "-i", "color=black:s=160x90:r=8:d=12"]
+    if transition:
+        args.extend(["-vf", "drawbox=c=white:t=fill:enable='gte(t,3)'"])
+    subprocess.run([*args, str(clip)], check=True)
+    original = cuts._pass
+    calls = []
+
+    async def once(stream, folder, offset, timeout):
+        calls.append(offset)
+        assert calls == [0.0], "a complete read must not resume from the last selected scene"
+        return await original(stream, folder, offset, timeout)
+
+    monkeypatch.setattr(cuts, "_pass", once)
+    result = asyncio.run(cuts.detect(Stream(str(clip), {}, "local-file"), tmp_path, 30))
+    assert result == (([3.] if transition else []), "")
+
+
+@pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_detect_finds_the_cuts_of_a_real_video(tmp_path):
     # 3 s test pattern → 2 s red → 3 s fractal: cuts at 3 s and 5 s, none inside the moving pattern.
     clip = tmp_path / "clip.mp4"
