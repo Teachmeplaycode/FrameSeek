@@ -30,7 +30,12 @@ const batch = computed(() => store.importBatch)
 const batchCompleted = computed(() => batch.value.filter((item) => item.status === 'complete').length)
 const batchFailed = computed(() => batch.value.filter((item) => item.status === 'failed').length)
 const batchCancelled = computed(() => batch.value.filter((item) => item.status === 'cancelled').length)
+const needsReloadForImport = computed(() => batch.value.some((item) => item.status === 'failed' && Boolean(item.error?.includes('刷新页面'))))
 const batchHandled = computed(() => batchCompleted.value + batchFailed.value + batchCancelled.value)
+
+function reloadWorkspace() {
+  window.location.reload()
+}
 const showBatch = computed(() => batch.value.length > 1 || batchFailed.value > 0 || batchCancelled.value > 0
   || batch.value.some((item) => item.importWarnings?.length))
 const batchStatus = {
@@ -147,6 +152,7 @@ onMounted(() => {
             </li>
           </ul>
           <div v-if="!store.importing && (batchFailed || batchCompleted)" class="import-batch__actions">
+            <button v-if="needsReloadForImport" type="button" class="btn-dark" @click="reloadWorkspace">刷新工作台</button>
             <button v-if="batchFailed" type="button" class="btn-outline" @click="store.retryFailedImports()">重试失败文件</button>
             <button v-if="batchCompleted" type="button" class="btn-dark" @click="store.openLibrary()">查看题库 <ArrowRight :size="15" /></button>
           </div>
