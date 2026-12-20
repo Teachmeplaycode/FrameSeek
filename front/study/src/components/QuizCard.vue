@@ -244,6 +244,7 @@ function blankIndex(part: string): number {
               <Rows2 v-else :size="17" aria-hidden="true" />
             </button>
           </div>
+          <slot name="grading" />
         </header>
         <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
         <div class="question-stem-block">

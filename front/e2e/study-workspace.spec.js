@@ -1738,7 +1738,7 @@ for (const [layout, width] of [['desktop', 1440], ['mobile', 390]]) {
     await expect(editor).toContainText(unit + '。')
     await expect.poll(latex).toBe(fractionLatex)
     await expect.poll(() => fieldLatex(integral)).toBe(integralLatex)
-    await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+    await quiz.locator('.quiz-bar').getByRole('button', { name: '交卷', exact: true }).click()
 
     const review = embed.locator('.result-review')
     await expect(review.locator('.math-answer-view dd').first().locator('math mfrac')).toHaveCount(1)
@@ -2115,7 +2115,7 @@ test('answer workspace keeps tutor controls reachable and excludes scratch table
   await expect(preview.locator('table')).toContainText('J1')
   await expect(preview).not.toContainText('私有草稿')
   await preview.getByLabel('关闭交卷预览').click()
-  await quiz.getByRole('button', { name: '交卷', exact: true }).click()
+  await quiz.locator('.quiz-bar').getByRole('button', { name: '交卷', exact: true }).click()
   await expect(embed.locator('.result-review .math-answer-view table')).toHaveCount(1)
   expect(sent).toHaveLength(2)
   expect(sent.join('')).not.toContain('私有草稿')
@@ -2397,7 +2397,8 @@ test('long statements and code use a resizable focused workspace without losing 
   await expect(quiz.getByRole('button', { name: '整理格式' })).toBeVisible()
   await expect.poll(() => quiz.locator('.programming-code').evaluate(el => {
     const box = el.getBoundingClientRect()
-    return box.bottom <= innerHeight && innerHeight - box.bottom < 20 && el.scrollWidth <= el.clientWidth
+    const nav = el.closest('.quiz-page').querySelector('.quiz-mobile-nav').getBoundingClientRect()
+    return nav.height > 0 && box.bottom <= nav.top + 1 && nav.top - box.bottom <= 28 && el.scrollWidth <= el.clientWidth
   })).toBe(true)
   await capture('mobile-editor')
   await choose('最佳置换')
