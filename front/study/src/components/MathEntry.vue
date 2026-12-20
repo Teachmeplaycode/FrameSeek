@@ -139,6 +139,13 @@ function inlineMath(node: DocNode, view: EditorView, getPos: () => number | unde
   })
   field.addEventListener('keydown', (event) => {
     if (event.isComposing) return
+    if (event.key === 'Enter' && (event.ctrlKey || event.metaKey)) {
+      event.preventDefault()
+      event.stopImmediatePropagation()
+      syncValue()
+      if (!props.disabled) emit('submit')
+      return
+    }
     if (event.key === 'Escape' || event.key === 'Enter') {
       event.preventDefault()
       event.stopImmediatePropagation()

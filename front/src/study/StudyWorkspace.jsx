@@ -333,7 +333,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         // The scoped web importer returns only a receipt. Keep raw materials,
         // model configuration and desktop agent commands inside their boundary.
-        if (!['ready', 'quiz-focus', 'public-import-result', 'open-result'].includes(message.type)) return
+        if (!['ready', 'quiz-focus', 'section-changed', 'public-import-result', 'open-result'].includes(message.type)) return
       }
       if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
       if (message.type === 'ready') {
