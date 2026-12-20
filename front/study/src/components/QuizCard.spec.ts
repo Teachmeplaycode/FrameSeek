@@ -26,6 +26,24 @@ function mountQuiz(question: QuizQuestion, value: string | string[] = '', enable
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('starts a new mobile round with automatic focus even if it repeats the same question', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: true }))
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const q: QuizQuestion = { ...openQuestion('reading'), type: 'true_false', sourceType: 'true_false', answer: '√' }
+  store.quizQuestions = [q]
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+  try {
+    await wrapper.get('[aria-label="专注作答"]').trigger('click')
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+    store.quizQuestions = [q]
+    await flushPromises()
+    expect(wrapper.classes()).not.toContain('quiz-page--expanded')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it('tracks consecutive forward and backward moves and accepts an answer immediately', async () => {
   const pinia = createPinia()
   const store = useReviewStore(pinia)
