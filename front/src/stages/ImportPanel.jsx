@@ -3,7 +3,7 @@ import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, Ico
 import { SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
-import { listSamples, resolveLink } from '../api/client'
+import { resolveLink } from '../api/client'
 import { fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { linkPlatform } from '../lib/platforms'
@@ -29,13 +29,12 @@ function isImage(file) {
   return file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)
 }
 
-export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, onOpenSample = null, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
   const [draft, setDraft] = useState('')
   const [attachedLinks, setAttachedLinks] = useState([])
   const [resolvedMeta, setResolvedMeta] = useState({})
-  const [samples, setSamples] = useState([])
   const resolvedRef = useRef(new Set())
   const [sampling, setSamplingState] = useState(loadSampling)
   const [swarm, setSwarmState] = useState(() => Boolean(loadSwitches().swarm))
@@ -62,15 +61,6 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
 
   const links = [...new Set([...attachedLinks, ...extractLinks(draft)])]
   const task = withoutLinks(draft)
-
-  useEffect(() => {
-    if (compact || !onOpenSample) return undefined
-    let alive = true
-    listSamples().then((list) => {
-      if (alive && Array.isArray(list)) setSamples(list)
-    })
-    return () => { alive = false }
-  }, [compact, onOpenSample])
 
   useEffect(() => {
     const pending = links.filter((url) => !resolvedRef.current.has(url))
@@ -329,16 +319,6 @@ ${url}` : url} data-platform={source?.id || undefined}>
               <button type="button" className="field-error__action" onClick={(event) => onShowAccounts(/元宝|视频号/.test(shownError) ? 'yuanbao' : /小红书/.test(shownError) ? 'xiaohongshu' : 'bilibili', event.currentTarget)}>去扫码登录</button>
             ) : null}
           </p>
-        ) : null}
-        {!compact && samples.length && onOpenSample ? (
-          <div className="import-entry__samples" data-exit style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', marginTop: '0.75rem' }}>
-            <span className="caption muted">示例教程：</span>
-            {samples.slice(0, 4).map((item) => (
-              <button key={item.id} type="button" className="btn btn--ghost btn--sm" onClick={() => onOpenSample(item.id)} title={item.title}>
-                {(item.title || item.id).slice(0, 22)}{(item.title || '').length > 22 ? '…' : ''}
-              </button>
-            ))}
-          </div>
         ) : null}
         {!compact ? <div className="import-entry__footer" data-exit>
           <a className="import-entry__ref" href="https://ynvan.com/?ref=zhenxun" target="_blank" rel="noopener noreferrer"
