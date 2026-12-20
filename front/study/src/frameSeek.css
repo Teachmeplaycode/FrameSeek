@@ -66,24 +66,42 @@
 }
 
 .app-header[data-embedded] .app-tabs {
+  position: relative;
   order: 0;
   flex: 1 1 auto;
   gap: 4px;
   padding-block: 2px;
 }
 
+.app-header[data-embedded] .app-tabs > .study-liquid {
+  --study-liquid-bg: var(--study-accent);
+  --study-liquid-radius: var(--radius-sm);
+}
+
 .app-header[data-embedded] :is(.app-tabs button, .assist-pill) {
+  position: relative;
+  z-index: 1;
   height: 34px;
   padding-inline: 11px;
   border-radius: var(--radius-sm);
   font-size: 13px;
   white-space: nowrap;
+  transition: color 160ms var(--study-ease), background-color 140ms ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+
+.app-header[data-embedded] .app-tabs button:not(:disabled):active {
+  transform: scale(0.96);
 }
 
 .app-header[data-embedded] .app-tabs button[aria-current='page'] {
   color: var(--study-accent-ink);
   background: var(--study-accent);
   box-shadow: inset 0 0 0 1px var(--study-control-edge);
+}
+
+.app-header[data-embedded] .app-tabs:has(> .study-liquid) button[aria-current='page'] {
+  background: transparent;
+  box-shadow: none;
 }
 
 .app-header[data-embedded] .app-tabs button:not(:disabled, [aria-current]):hover {

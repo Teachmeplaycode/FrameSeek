@@ -37,6 +37,14 @@ const QUESTION_SECTION = /^(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+
 const QUESTION_PROMPT = /[?？]|_{2,}|[（(]\s*[)）]|^(?:请(?:问|回答|说明|写出)|简述|阐述|解释|举例|列举|分析|比较|选择|判断|填入|写出|指出|翻译|试论|论述|根据.*回答|(?:what|which|who|why|when|where|how|describe|explain|identify|compare|list|calculate|prove|solve)\b)/i
 type ReviewStore = ReturnType<typeof useReviewStore>
 type StudyView = (typeof STUDY_VIEWS)[number]
+export type HostSection = 'practice' | 'knowledge' | 'mistakes'
+
+function sectionFromStore(store: ReviewStore): HostSection | null {
+  if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
+  if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  return null
+}
 type PracticeSnapshot = {
   station: ReviewStore['station']
   focusKnowledgeId: string | null
@@ -263,6 +271,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
   }
 
   const quizExpanded = shallowRef(false)
+  const hostSection = shallowRef<HostSection>('practice')
+  let syncingFromHost = false
   watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
 
   const finishQuizSettings = (preferences?: QuizPreferences) => {
@@ -365,43 +375,53 @@ export function useFrameSeekBridge(store: ReviewStore) {
     queue = queue.then(async () => {
       if (disposed || getStudyScope() !== scope) return
       if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
-        if (message.view === 'practice') {
-          if (inExternalView) {
-            const snapshot = savedPractice
-            savedPractice = null
-            inExternalView = false
-            if (snapshot) {
-              const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
-              if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
-                const target = store.recentSets.find((item) => item.id === snapshot.setId)
-                  ?? await getStoredStudySet(snapshot.setId)
-                if (target) await store.loadStudySet(target, 'preserve-draft')
-              }
-              if (switchedSet && store.currentSet?.id === snapshot.setId) {
-                restorePracticeSnapshot(store, snapshot)
-              }
-              if (snapshot.station) {
-                store.openStation(snapshot.station, snapshot.focusKnowledgeId)
+        syncingFromHost = true
+        hostSection.value = message.view === 'knowledge'
+          ? 'knowledge'
+          : (message.view === 'mistakes' || message.view === 'memory')
+            ? 'mistakes'
+            : 'practice'
+        try {
+          if (message.view === 'practice') {
+            if (inExternalView) {
+              const snapshot = savedPractice
+              savedPractice = null
+              inExternalView = false
+              if (snapshot) {
+                const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
+                if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
+                  const target = store.recentSets.find((item) => item.id === snapshot.setId)
+                    ?? await getStoredStudySet(snapshot.setId)
+                  if (target) await store.loadStudySet(target, 'preserve-draft')
+                }
+                if (switchedSet && store.currentSet?.id === snapshot.setId) {
+                  restorePracticeSnapshot(store, snapshot)
+                }
+                if (snapshot.station) {
+                  store.openStation(snapshot.station, snapshot.focusKnowledgeId)
+                } else {
+                  store.goTo(snapshot.slideIndex)
+                }
               } else {
-                store.goTo(snapshot.slideIndex)
+                store.goTo(store.slideIndex)
               }
-            } else {
-              store.goTo(store.slideIndex)
             }
+            return
           }
-          return
+          if (!inExternalView) {
+            savedPractice = capturePracticeSnapshot(store)
+            inExternalView = true
+          }
+          const requestedSetId = typeof message.studySetId === 'string' && message.studySetId.trim()
+            ? message.studySetId.trim()
+            : undefined
+          const requestedQuestionId = typeof message.questionId === 'string' && message.questionId.trim()
+            ? message.questionId.trim()
+            : undefined
+          await navigate(store, message.view, requestedSetId, requestedQuestionId)
+        } finally {
+          syncingFromHost = false
         }
-        if (!inExternalView) {
-          savedPractice = capturePracticeSnapshot(store)
-          inExternalView = true
-        }
-        const requestedSetId = typeof message.studySetId === 'string' && message.studySetId.trim()
-          ? message.studySetId.trim()
-          : undefined
-        const requestedQuestionId = typeof message.questionId === 'string' && message.questionId.trim()
-          ? message.questionId.trim()
-          : undefined
-        await navigate(store, message.view, requestedSetId, requestedQuestionId)
         return
       }
       if (!requestId) return
@@ -531,11 +551,14 @@ export function useFrameSeekBridge(store: ReviewStore) {
           savedPractice = null
           inExternalView = false
           if (action === 'mistake') {
+            hostSection.value = 'mistakes'
             store.focusMistakeQuestionId = questionId ?? null
             store.openStation('mistakes')
           } else if (action === 'retry') {
+            hostSection.value = 'practice'
             store.practiceMistakes([questionId])
           } else {
+            hostSection.value = 'practice'
             store.focusPreviewQuestionId = questionId ?? null
             store.goTo(1)
           }
@@ -609,6 +632,15 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
   }, { deep: true })
 
+  watch(() => [store.station, store.slideIndex] as const, () => {
+    if (!embedded || !ready || syncingFromHost) return
+    const nextSection = sectionFromStore(store)
+    if (nextSection && nextSection !== hostSection.value) {
+      hostSection.value = nextSection
+      send({ type: 'section-changed', view: nextSection })
+    }
+  })
+
   watch(() => store.settingsOpen, (open) => {
     if (!open) {
       closeQuizSettings()
@@ -645,6 +677,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   return {
     quizExpanded,
+    hostSection,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),

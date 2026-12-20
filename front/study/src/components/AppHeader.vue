@@ -1,36 +1,107 @@
 <script setup lang="ts">
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { requestStudyLogin } from '../frameSeekBridge'
+import { requestStudyLogin, type HostSection } from '../frameSeekBridge'
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import AssistSwitch from './AssistSwitch.vue'
+import LiquidPill from './LiquidPill.vue'
 
-const props = defineProps<{ embedded?: boolean }>()
+const props = defineProps<{ embedded?: boolean; hostSection?: HostSection }>()
 const store = useReviewStore()
 const assistOpen = ref(false)
 const assistRoot = ref<HTMLElement | null>(null)
 
 type Tab = { id: string; label: string; enabled: boolean; active: boolean; badge?: number; go: () => void }
 
+const effectiveSection = computed<HostSection>(() => {
+  if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
+  if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  return props.hostSection ?? 'practice'
+})
+
 const tabs = computed<Tab[]>(() => {
   const set = store.currentSet
   const flow = !store.station
-  const library: Tab = { id: 'library', label: '题库', enabled: true, active: store.station === 'library' || Boolean(props.embedded && flow && store.slideIndex === 0), go: () => store.openLibrary() }
-  const graph: Tab = { id: 'graph', label: props.embedded ? '知识图谱' : '图谱', enabled: store.hasKnowledge, active: store.station === 'graph', go: () => store.openStation('graph') }
-  const memory: Tab = { id: 'memory', label: '记忆曲线', enabled: store.hasKnowledge, active: store.station === 'memory', go: () => store.openStation('memory') }
-  const knowledgeTabs = props.embedded ? [library, graph, memory] : [library, graph]
-  if (!set) return props.embedded ? knowledgeTabs : [library]
-  return [
-    ...knowledgeTabs,
-    { id: 'tutorial', label: '图文教程', enabled: Boolean(set), active: store.station === 'tutorial', go: () => store.openStation('tutorial') },
-    { id: 'recite', label: '背诵', enabled: store.hasKnowledge, active: store.station === 'recite', badge: store.hasKnowledge ? store.graphMetrics.due : 0, go: () => store.openStation('recite') },
-    { id: 'bank', label: '核对题目', enabled: true, active: flow && store.slideIndex === 1, go: () => store.goTo(1) },
-    { id: 'practice', label: '练习', enabled: Boolean(set?.questions.length), active: flow && (store.slideIndex === 2 || store.slideIndex === 3), go: () => store.openPractice() },
-    { id: 'result', label: '复盘', enabled: Boolean(store.results.length || (store.latestAttempt && !store.quizQuestions.length)), active: flow && store.slideIndex === 4, go: () => { void store.openReview() } },
-    { id: 'mistakes', label: '错题本', enabled: Boolean(set), active: store.station === 'mistakes', badge: store.mistakes.filter((entry) => !entry.resolved).length, go: () => store.openStation('mistakes') },
-  ]
+  const library: Tab = {
+    id: 'library',
+    label: '题库',
+    enabled: true,
+    active: store.station === 'library' || Boolean(props.embedded && flow && store.slideIndex === 0),
+    go: () => store.openLibrary(),
+  }
+  const graph: Tab = {
+    id: 'graph',
+    label: props.embedded ? '知识图谱' : '图谱',
+    enabled: store.hasKnowledge,
+    active: store.station === 'graph',
+    go: () => store.openStation('graph'),
+  }
+  const memory: Tab = {
+    id: 'memory',
+    label: '记忆曲线',
+    enabled: store.hasKnowledge,
+    active: store.station === 'memory',
+    go: () => store.openStation('memory'),
+  }
+  const tutorial: Tab = {
+    id: 'tutorial',
+    label: '图文教程',
+    enabled: Boolean(set),
+    active: store.station === 'tutorial',
+    go: () => store.openStation('tutorial'),
+  }
+  const recite: Tab = {
+    id: 'recite',
+    label: '背诵',
+    enabled: store.hasKnowledge,
+    active: store.station === 'recite',
+    badge: store.hasKnowledge ? store.graphMetrics.due : 0,
+    go: () => store.openStation('recite'),
+  }
+  const bank: Tab = {
+    id: 'bank',
+    label: '核对题目',
+    enabled: true,
+    active: flow && store.slideIndex === 1,
+    go: () => store.goTo(1),
+  }
+  const practice: Tab = {
+    id: 'practice',
+    label: props.embedded ? '做题' : '练习',
+    enabled: Boolean(set?.questions.length),
+    active: flow && (store.slideIndex === 2 || store.slideIndex === 3),
+    go: () => store.openPractice(),
+  }
+  const result: Tab = {
+    id: 'result',
+    label: '复盘',
+    enabled: Boolean(store.results.length || (store.latestAttempt && !store.quizQuestions.length)),
+    active: flow && store.slideIndex === 4,
+    go: () => { void store.openReview() },
+  }
+  const mistakes: Tab = {
+    id: 'mistakes',
+    label: props.embedded ? '错题' : '错题本',
+    enabled: Boolean(set),
+    active: store.station === 'mistakes',
+    badge: store.mistakes.filter((entry) => !entry.resolved).length,
+    go: () => store.openStation('mistakes'),
+  }
+
+  if (props.embedded) {
+    if (!set) return [library]
+    if (effectiveSection.value === 'knowledge') return [graph, tutorial, library]
+    if (effectiveSection.value === 'mistakes') return [mistakes, recite, memory]
+    return [library, bank, practice, result]
+  }
+
+  if (!set) return [library]
+  return [library, graph, tutorial, recite, bank, practice, result, mistakes]
 })
+
+const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${tabs.value.length}`)
 
 const assistLabel = computed(() => {
   if (!store.assist.enabled) return 'AI 辅助'
@@ -63,6 +134,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <nav class="app-tabs" aria-label="工作区">
+      <LiquidPill :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
       <button
         v-for="tab in tabs"
         :key="tab.id"
