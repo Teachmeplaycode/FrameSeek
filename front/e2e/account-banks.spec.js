@@ -228,6 +228,39 @@ test('opt out follows the account, existing banks upload explicitly, retry and r
   expect(state.puts).toHaveLength(2)
 })
 
+test('an open narrow phone library can refresh and practice an existing bank after desktop opts in', async ({ page, browser }) => {
+  const service = account()
+  const desktop = await open(page, service)
+  await page.getByRole('checkbox', { name: 'AI 自动修复' }).uncheck()
+  await page.locator('.study-chat__composer input[type=file]').setInputFiles(fixture)
+  await sync(page).uncheck()
+  await button(page, '发送').click()
+  await expect(page.locator('.study-chat__result')).toContainText('已整理 1 道题')
+  await button(page, '我的题库').click()
+  await expect(desktop.locator('.account-banks')).toContainText('1 套题库仅存本机')
+
+  const phone = await browser.newPage({ viewport: { width: 320, height: 680 } })
+  try {
+    const mobile = await open(phone, service)
+    await expect(button(phone, '我的题库')).toBeInViewport()
+    await button(phone, '我的题库').click()
+    await expect(mobile.locator('.empty-panel')).toContainText('同步到账号')
+    await expect(button(mobile, '刷新题库')).toBeEnabled()
+    expect(service.state.puts).toHaveLength(0)
+    const desktopRow = desktop.locator('.library-bank')
+    await button(desktopRow, '同步到账号').click()
+    await expect(desktopRow).toContainText('已同步')
+    await button(mobile, '刷新题库').click()
+    const phoneRow = mobile.locator('.library-bank')
+    await expect(phoneRow).toContainText('账号题库')
+    expect(service.state.reads).toBe(0)
+    await button(phoneRow, '练习').click()
+    await expect(button(mobile, '开始作答')).toBeVisible()
+    expect(service.state.reads).toBe(1)
+    expect(service.state.puts).toHaveLength(1)
+  } finally { await phone.close() }
+})
+
 async function bankForKnowledge(page, service, count) {
   const frame = await open(page, service)
   await button(page, '我的题库').click()

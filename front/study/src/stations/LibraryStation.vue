@@ -77,6 +77,7 @@ watch(typeOptions, (options) => {
   if (questionType.value && !options.includes(questionType.value)) questionType.value = ''
 })
 const totalQuestions = computed(() => banks.value.reduce((total, row) => total + row.questionCount, 0))
+const localOnly = computed(() => banks.value.filter(row => row.set && !row.set.bankSync && !row.entry).length)
 const filtered = computed(() => {
   const term = normalize(query.value)
   return banks.value.filter(row => {
@@ -223,7 +224,10 @@ async function submitEdit() {
         <RefreshCw :size="15" :class="{ spin: account.loading }" aria-hidden="true" />
         {{ account.loading ? '正在刷新' : '刷新题库' }}
       </button>
-      <p class="muted small">{{ store.syncNewBanks ? '用同一账号跨设备练习，作答记录仅存本机。' : '新题库仅存本机，已同步的题库继续更新。' }}</p>
+      <p v-if="account.loaded && !account.message && localOnly" class="muted small">
+        {{ localOnly }} 套题库仅存本机。点对应题库的「同步到账号」，就能在其他设备打开。
+      </p>
+      <p v-else class="muted small">{{ store.syncNewBanks ? '用同一账号跨设备练习，作答记录仅存本机。' : '新题库仅存本机，已同步的题库继续更新。' }}</p>
       <p v-if="account.message" class="small text-alert" role="alert">{{ account.message }} 已下载的题库仍可练习。</p>
     </div>
     <p v-if="openError" class="banner banner--error" role="alert">{{ openError }}</p>
@@ -299,7 +303,8 @@ async function submitEdit() {
     <div v-else class="card empty-panel">
       <BookOpen :size="28" aria-hidden="true" />
       <h2>还没有题库</h2>
-      <p class="muted">{{ requestPractice ? '从学习练习导入资料，或根据视频生成题库。' : '上传现成题库，或从讲义、笔记生成练习。' }}</p>
+      <p v-if="account && !account.message" class="muted">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
+      <p v-else class="muted">{{ requestPractice ? '从学习练习导入资料，或根据视频生成题库。' : '上传现成题库，或从讲义、笔记生成练习。' }}</p>
     </div>
 
     <dialog

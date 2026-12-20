@@ -967,7 +967,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const notice = publicDemo && ready ? (
     <div className="study-workspace__notice">
       {syncNewBanks !== null ? (
-        <span>{syncNewBanks ? '新题库同步到当前账号。' : '新题库仅存本机。'}练习记录仅保存在此浏览器。</span>
+        <>
+          <span>{syncNewBanks ? '新题库同步到当前账号' : '新题库仅存本机'}，作答记录仅存本机。</span>
+          <button type="button" className="btn btn--ghost study-workspace__mobile-banks" disabled={busy} onClick={openLibrary}>
+            <IconBook size={15} /> 我的题库
+          </button>
+        </>
       ) : <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>}
       {!signedIn ? (
         <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
