@@ -584,7 +584,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }, [publicDemo, view, studyTarget, busy, unsaved, draft, file, signedIn, studyScope, onOpenNote, ready])
 
   useEffect(() => {
-    if (view !== 'practice' || !studyTarget?.openQuiz || consumedTargetNonce.current === studyTarget.nonce) return
+    if (view !== 'practice' || consumedTargetNonce.current === studyTarget?.nonce) return
+    if (studyTarget?.openChat) {
+      consumedTargetNonce.current = studyTarget.nonce
+      pendingQuizOpenRef.current = false
+      setPracticeFrameOpen(false)
+      return
+    }
+    if (!studyTarget?.openQuiz) return
     consumedTargetNonce.current = studyTarget.nonce
     suppressNextNavigateRef.current = 'practice'
     setPracticeFrameOpen(true)

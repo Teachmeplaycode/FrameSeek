@@ -1230,7 +1230,9 @@ export default function App() {
       <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
         onNavigateStudy={(targetView) => targetView === 'quiz'
           ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
-          : navigateWorkspace(targetView)}
+          : targetView === 'practice'
+            ? navigateWorkspace('practice', { target: { view: 'practice', openChat: true, nonce: crypto.randomUUID() } })
+            : navigateWorkspace(targetView)}
         onPractice={async (documents, title, signal) => {
           const { collectMaterials } = await import('./library/materials.mjs')
           const note = await collectMaterials(library, documents, { name: title, signal })
