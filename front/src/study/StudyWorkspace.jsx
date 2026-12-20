@@ -525,6 +525,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   const consumedTargetNonce = useRef(null)
   const suppressNextNavigateRef = useRef(null)
+  const pendingQuizOpenRef = useRef(false)
 
   useEffect(() => {
     if (view !== 'practice' || !ready || busy || unsaved || !studyTarget?.importBank ||
@@ -583,8 +584,25 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }, [publicDemo, view, studyTarget, busy, unsaved, draft, file, signedIn, studyScope, onOpenNote, ready])
 
   useEffect(() => {
+    if (view !== 'practice' || !studyTarget?.openQuiz || consumedTargetNonce.current === studyTarget.nonce) return
+    consumedTargetNonce.current = studyTarget.nonce
+    suppressNextNavigateRef.current = 'practice'
+    setPracticeFrameOpen(true)
+    if (ready) {
+      pendingQuizOpenRef.current = false
+      post({ type: 'navigate', view: 'quiz' })
+    } else {
+      pendingQuizOpenRef.current = true
+    }
+  }, [view, studyTarget, ready, post])
+
+  useEffect(() => {
     if (ready && active) {
-      if (suppressNextNavigateRef.current === view) {
+      if (view === 'practice' && practiceFrameOpen && pendingQuizOpenRef.current) {
+        pendingQuizOpenRef.current = false
+        suppressNextNavigateRef.current = null
+        post({ type: 'navigate', view: 'quiz' })
+      } else if (suppressNextNavigateRef.current === view) {
         suppressNextNavigateRef.current = null
       } else if (view === 'knowledge' || view === 'mistakes') {
         const shouldUseTarget = studyTarget?.view === view && studyTarget?.studySetId && consumedTargetNonce.current !== studyTarget.nonce
@@ -907,6 +925,30 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     input.current?.focus({ preventScroll: true })
   }
 
+  const modeSwitchActive = view === 'practice' ? (practiceFrameOpen ? 'quiz' : 'practice') : view
+  const handleModeSwitch = useCallback((target) => {
+    if (target === 'quiz') {
+      suppressNextNavigateRef.current = 'practice'
+      setPracticeFrameOpen(true)
+      if (view !== 'practice') onNavigateStudy?.('practice')
+      if (ready) {
+        pendingQuizOpenRef.current = false
+        post({ type: 'navigate', view: 'quiz' })
+      } else {
+        pendingQuizOpenRef.current = true
+      }
+      return
+    }
+    if (target === 'practice') {
+      pendingQuizOpenRef.current = false
+      setPracticeFrameOpen(false)
+      if (view !== 'practice') onNavigateStudy?.('practice')
+      return
+    }
+    pendingQuizOpenRef.current = false
+    onNavigateStudy?.(target)
+  }, [view, ready, post, onNavigateStudy])
+
   if (!active && !mounted) return null
   const notice = publicDemo && ready ? (
     <div className="study-workspace__notice">
@@ -940,7 +982,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               </button>
             ) : null}
             {showFrame && !settingsOpen && !focusOpen ? (
-              <StudyModeSwitch active={view} onChange={onNavigateStudy} disabled={busy} />
+              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} disabled={busy} />
             ) : null}
             {showFrame && notice}
           </div>
@@ -983,7 +1025,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           <header className="study-chat__header">
             <div className="study-chat__heading">
               <h1><Glyph name="burst" /> {LABELS.practice}</h1>
-              <StudyModeSwitch active={view} onChange={onNavigateStudy} disabled={busy} />
+              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} disabled={busy} />
             </div>
             <div className="study-chat__actions">
               {publicDemo ? (

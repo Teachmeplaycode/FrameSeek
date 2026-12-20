@@ -23,7 +23,7 @@ const PUBLIC_COMMANDS = new Set([
 const MATERIAL_LIMIT = 12_000
 const UPLOAD_TEXT_LIMIT = 36_000
 const UPLOAD_TITLE_LIMIT = 180
-const STUDY_VIEWS = ['knowledge', 'practice', 'mistakes', 'memory'] as const
+const STUDY_VIEWS = ['knowledge', 'practice', 'quiz', 'mistakes', 'memory'] as const
 const HOST_SETTINGS_TAB: Record<string, string> = {
   api: 'model',
   ollama: 'env',
@@ -130,7 +130,7 @@ function currentMaterial(set: StudySet | null) {
   return { setId: set.id, title: set.title, text }
 }
 
-async function navigate(store: ReviewStore, view: StudyView, studySetId?: string, questionId?: string) {
+async function navigate(store: ReviewStore, view: Exclude<StudyView, 'quiz'>, studySetId?: string, questionId?: string) {
   if (view === 'practice') {
     store.goTo(store.slideIndex)
     return
@@ -382,6 +382,36 @@ export function useFrameSeekBridge(store: ReviewStore) {
             ? 'mistakes'
             : 'practice'
         try {
+          if (message.view === 'quiz') {
+            if (inExternalView) {
+              const snapshot = savedPractice
+              savedPractice = null
+              inExternalView = false
+              if (snapshot && !snapshot.station && snapshot.slideIndex >= 2) {
+                const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
+                if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
+                  const target = store.recentSets.find((item) => item.id === snapshot.setId)
+                    ?? await getStoredStudySet(snapshot.setId)
+                  if (target) await store.loadStudySet(target, 'preserve-draft')
+                }
+                if (switchedSet && store.currentSet?.id === snapshot.setId) {
+                  restorePracticeSnapshot(store, snapshot)
+                }
+                store.goTo(snapshot.slideIndex)
+                return
+              }
+            }
+            if (!store.currentSet) {
+              const candidate = store.recentSets.find((set) => Boolean(set.questions.length)) ?? store.recentSets[0]
+              if (candidate && !store.importing && !store.submitting) await store.loadStudySet(candidate)
+            }
+            if (store.currentSet?.questions.length) {
+              if (store.station || store.slideIndex < 2) store.openPractice()
+            } else {
+              store.openLibrary()
+            }
+            return
+          }
           if (message.view === 'practice') {
             if (inExternalView) {
               const snapshot = savedPractice

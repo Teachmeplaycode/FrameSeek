@@ -4,7 +4,8 @@ import LiquidIndicator from '../components/LiquidIndicator'
 import './study-mode-switch.css'
 
 const MODES = [
-  { id: 'practice', label: '练习', glyph: 'burst' },
+  { id: 'practice', label: '出题', glyph: 'burst' },
+  { id: 'quiz', label: '做题', glyph: 'spark' },
   { id: 'knowledge', label: '知识库', glyph: 'clover' },
   { id: 'mistakes', label: '错题本', glyph: 'swirl' },
 ]

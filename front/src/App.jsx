@@ -1228,7 +1228,9 @@ export default function App() {
     ) : null}
     {showKnowledge && <Suspense fallback={null}>
       <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
-        onNavigateStudy={(targetView) => navigateWorkspace(targetView)}
+        onNavigateStudy={(targetView) => targetView === 'quiz'
+          ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
+          : navigateWorkspace(targetView)}
         onPractice={async (documents, title, signal) => {
           const { collectMaterials } = await import('./library/materials.mjs')
           const note = await collectMaterials(library, documents, { name: title, signal })
@@ -1259,7 +1261,9 @@ export default function App() {
           onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}
           onOpenNote={openNote}
           onOpenPractice={() => navigateWorkspace('practice')}
-          onNavigateStudy={(targetView) => navigateWorkspace(targetView)}
+          onNavigateStudy={(targetView) => targetView === 'quiz'
+            ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
+            : navigateWorkspace(targetView)}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
           settingsVersion={settingsVersion} />
       </Suspense>
