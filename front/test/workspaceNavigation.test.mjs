@@ -4,8 +4,13 @@ import assert from 'node:assert/strict'
 import {
   DOCKED_SIDEBAR,
   DRAWER_WORKBENCH,
+  STUDY_NAV_PREFERENCE,
+  loadStudyNavEnabled,
   readSettingsTab,
+  resolveRailActive,
   resolveWorkspaceView,
+  saveStudyNavEnabled,
+  workspaceDestinations,
 } from '../src/lib/workspaceNav.js'
 
 test('readSettingsTab parses valid settings hashes and maps legacy quiz tab to routing', () => {
@@ -27,6 +32,30 @@ test('resolveWorkspaceView prioritizes studyView then chat states then home', ()
   assert.equal(resolveWorkspaceView({ studyView: null, inConversation: true, chatLobby: false }), 'chat')
   assert.equal(resolveWorkspaceView({ studyView: null, inConversation: false, chatLobby: true }), 'chat')
   assert.equal(resolveWorkspaceView({ studyView: null, inConversation: false, chatLobby: false }), 'home')
+})
+
+test('workspace navigation consolidates study views into one optional entry across platforms', () => {
+  assert.deepEqual(workspaceDestinations(false, { includeStudy: false }).map((d) => d.id), ['home', 'chat'])
+  assert.deepEqual(workspaceDestinations(true, { includeStudy: false }).map((d) => d.id), ['home', 'chat', 'library'])
+  assert.deepEqual(workspaceDestinations(false, { includeStudy: true }).map((d) => d.id), ['home', 'chat', 'practice'])
+  assert.deepEqual(workspaceDestinations(true, { includeStudy: true }).map((d) => d.id), ['home', 'chat', 'library', 'practice'])
+
+  assert.equal(resolveRailActive('practice'), 'practice')
+  assert.equal(resolveRailActive('knowledge'), 'practice')
+  assert.equal(resolveRailActive('mistakes'), 'practice')
+  assert.equal(resolveRailActive('chat'), 'chat')
+
+  const bag = new Map()
+  const storage = {
+    getItem: (k) => (bag.has(k) ? bag.get(k) : null),
+    setItem: (k, v) => bag.set(k, String(v)),
+  }
+  assert.equal(loadStudyNavEnabled(storage), false)
+  assert.equal(saveStudyNavEnabled(true, storage), true)
+  assert.equal(bag.get(STUDY_NAV_PREFERENCE), '1')
+  assert.equal(loadStudyNavEnabled(storage), true)
+  assert.equal(saveStudyNavEnabled(false, storage), false)
+  assert.equal(loadStudyNavEnabled(storage), false)
 })
 
 test('workspace navigation exports media query breakpoints', () => {

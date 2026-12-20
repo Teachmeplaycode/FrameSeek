@@ -15,6 +15,7 @@ import { bindPracticeSelection, practiceSelection } from './notePractice.mjs'
 import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPreview, videoEvidenceProgress } from './studyVideo'
 import { bindVideoSources, localMoment, variantMaterial, videoCitation } from './reviewVideo'
 import ReviewVideoDialog from './ReviewVideoDialog'
+import StudyModeSwitch from './StudyModeSwitch'
 import './study-workspace.css'
 
 const CHANNEL = 'frameseek-study'
@@ -96,7 +97,7 @@ export default function StudyWorkspace(props) {
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -930,6 +931,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 <IconArrowLeft size={20} /> 返回练习对话
               </button>
             ) : null}
+            {showFrame && !settingsOpen && !focusOpen ? (
+              <StudyModeSwitch active={view} onChange={onNavigateStudy} disabled={busy} />
+            ) : null}
             {showFrame && notice}
           </div>
           {(!ready || (settingsOpen && !settingsReady)) && showFrame ? (
@@ -969,7 +973,10 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       {active && view === 'practice' && !practiceFrameOpen ? (
         <div className="study-chat" data-empty={!turns.length || undefined}>
           <header className="study-chat__header">
-            <h1><Glyph name="burst" /> {LABELS.practice}</h1>
+            <div className="study-chat__heading">
+              <h1><Glyph name="burst" /> {LABELS.practice}</h1>
+              <StudyModeSwitch active={view} onChange={onNavigateStudy} disabled={busy} />
+            </div>
             <div className="study-chat__actions">
               {publicDemo ? (
                 <button type="button" className="btn btn--ghost" disabled={!ready || busy} onClick={openLibrary}><IconBook size={14} /> 我的题库</button>

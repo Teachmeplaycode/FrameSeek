@@ -114,6 +114,14 @@ html[data-desktop] .study-chat__header {
   font-weight: 600;
 }
 
+.study-chat__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-8) var(--sp-12);
+  min-width: 0;
+}
+
 .study-workspace__loading {
   position: absolute;
   top: var(--sp-16);

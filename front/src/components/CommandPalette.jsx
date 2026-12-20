@@ -32,6 +32,7 @@ export default function CommandPalette({
   activeSessionId = null,
   themeChoice = 'system',
   publicDemo = false,
+  studyNavEnabled = null,
   destinations,
   onSelect,
 }) {
@@ -81,9 +82,10 @@ export default function CommandPalette({
       activeSessionId,
       themeLabel: THEME_LABEL[themeChoice] || '跟随系统',
       publicDemo,
+      studyNavEnabled,
       destinations,
     }),
-    [sessions, folders, chapters, activeSessionId, themeChoice, publicDemo, destinations],
+    [sessions, folders, chapters, activeSessionId, themeChoice, publicDemo, studyNavEnabled, destinations],
   )
 
   const trimmedQuery = query.trim()

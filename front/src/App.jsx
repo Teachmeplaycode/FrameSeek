@@ -19,7 +19,14 @@ import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSour
 import useSessionLibrary from './hooks/useSessionLibrary'
 import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
 import { hostedLibrary } from './library/hosted'
-import { workspaceDestinations } from './lib/workspaceNav'
+import {
+  STUDY_NAV_EVENT,
+  STUDY_NAV_PREFERENCE,
+  loadStudyNavEnabled,
+  resolveRailActive,
+  saveStudyNavEnabled,
+  workspaceDestinations,
+} from './lib/workspaceNav'
 import useWorkspaceNavigation, {
   DOCKED_SIDEBAR,
   DRAWER_WORKBENCH,
@@ -862,11 +869,27 @@ export default function App() {
 
   const mobileProcessing = mobile && meta && ['uploading', 'analyzing', 'ready'].includes(stage)
   const desktopTitle = chatLobby ? '对话' : video?.title
-  const destinations = workspaceDestinations(Boolean(library))
+  const [studyNavEnabled, setStudyNavEnabled] = useState(() => loadStudyNavEnabled())
+  useEffect(() => {
+    const sync = () => setStudyNavEnabled(loadStudyNavEnabled())
+    const onStorage = (event) => {
+      if (!event.key || event.key === STUDY_NAV_PREFERENCE) sync()
+    }
+    window.addEventListener(STUDY_NAV_EVENT, sync)
+    window.addEventListener('storage', onStorage)
+    return () => {
+      window.removeEventListener(STUDY_NAV_EVENT, sync)
+      window.removeEventListener('storage', onStorage)
+    }
+  }, [])
+  const toggleStudyNav = () => setStudyNavEnabled((prev) => saveStudyNavEnabled(!prev))
+  const railDestinations = workspaceDestinations(Boolean(library), { includeStudy: studyNavEnabled })
+  const paletteDestinations = workspaceDestinations(Boolean(library), { includeStudy: true })
   useEffect(() => {
     if (studyView === 'library') setLibraryOpened(true)
   }, [studyView])
   const workspaceView = resolveWorkspaceView({ studyView, inConversation, chatLobby })
+  const railActive = resolveRailActive(workspaceView)
   const studyConversation = conversationId ? { conversationId, sourceId: video?.jobId } : lastConversation.current
 
   const handlePaletteSelect = (payload) => {
@@ -894,6 +917,8 @@ export default function App() {
     } else if (payload.type === 'new-chat') {
       setStudyView(null)
       newConversation()
+    } else if (payload.type === 'toggle-study-nav') {
+      toggleStudyNav()
     } else if (payload.type === 'settings') {
       openSettings(payload.tab || 'model')
     } else if (payload.type === 'theme') {
@@ -909,9 +934,9 @@ export default function App() {
   return (
     <div className="workspace-shell">
     <WorkspaceRail
-      active={workspaceView}
+      active={railActive}
       onNavigate={navigateWorkspace}
-      destinations={destinations}
+      destinations={railDestinations}
       settingsOpen={Boolean(settingsTab)}
       onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
       themeChoice={themeChoice}
@@ -1203,6 +1228,7 @@ export default function App() {
     ) : null}
     {showKnowledge && <Suspense fallback={null}>
       <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
+        onNavigateStudy={(targetView) => navigateWorkspace(targetView)}
         onPractice={async (documents, title, signal) => {
           const { collectMaterials } = await import('./library/materials.mjs')
           const note = await collectMaterials(library, documents, { name: title, signal })
@@ -1233,6 +1259,7 @@ export default function App() {
           onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}
           onOpenNote={openNote}
           onOpenPractice={() => navigateWorkspace('practice')}
+          onNavigateStudy={(targetView) => navigateWorkspace(targetView)}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
           settingsVersion={settingsVersion} />
       </Suspense>
@@ -1250,6 +1277,8 @@ export default function App() {
           onSettingsSaved={() => setSettingsVersion((v) => v + 1)}
           themeChoice={themeChoice}
           onCycleTheme={cycleTheme}
+          studyNavEnabled={studyNavEnabled}
+          onToggleStudyNav={toggleStudyNav}
           onOpenDocs={(origin) => setDocsDialog({ entranceOrigin: origin })}
         />
       </Suspense>
@@ -1281,7 +1310,8 @@ export default function App() {
           activeSessionId={conversationId}
           themeChoice={themeChoice}
           publicDemo={publicDemo || healthStatus !== 'ready'}
-          destinations={destinations}
+          studyNavEnabled={studyNavEnabled}
+          destinations={paletteDestinations}
           onSelect={handlePaletteSelect}
         />
       </Suspense>

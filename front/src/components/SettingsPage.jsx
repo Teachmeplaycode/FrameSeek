@@ -249,7 +249,7 @@ function ModelChoices({ models, model, disabled, onChoose }) {
 
 export default function SettingsPage({
   tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
-  themeChoice = 'system', onCycleTheme, onOpenDocs,
+  themeChoice = 'system', onCycleTheme, studyNavEnabled = false, onToggleStudyNav, onOpenDocs,
 }) {
   const effectiveTab = tab === 'quiz' ? 'routing' : tab
   const dialogRef = useRef(null)
@@ -813,6 +813,18 @@ export default function SettingsPage({
             })}
           </nav>
           <div className="settings-rail__footer">
+            {onToggleStudyNav ? (
+              <button
+                type="button"
+                className="settings-rail__tool"
+                aria-pressed={studyNavEnabled}
+                onClick={onToggleStudyNav}
+                title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
+              >
+                <IconListChecks size={14} />
+                <span>学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+              </button>
+            ) : null}
             {onCycleTheme ? (
               <button type="button" className="settings-rail__tool btn--theme" onClick={(e) => onCycleTheme(e.currentTarget)}
                 title={`主题：${THEME_LABEL[themeChoice] || '跟随系统'}（点击切换）`}
