@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import BackupBank from '../components/BackupBank.vue'
+import KnowledgeAction from '../components/KnowledgeAction.vue'
 import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
 import OcrPageInspector from '../components/OcrPageInspector.vue'
@@ -412,7 +413,8 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         </div>
       </div>
       <div class="page-head__actions">
-        <button v-if="!store.hasKnowledge" type="button" class="btn-outline" :disabled="store.importing || !store.enabledQuestions.length" title="让 Agent 把这些题归入知识点，生成图谱和背诵卡" @click="store.deriveKnowledge()">
+        <KnowledgeAction v-if="!store.hasKnowledge && publicStudyMode()" />
+        <button v-else-if="!store.hasKnowledge" type="button" class="btn-outline" :disabled="store.importing || !store.enabledQuestions.length" title="让 Agent 把这些题归入知识点，生成图谱和背诵卡" @click="store.deriveKnowledge()">
           <Network :size="16" /> {{ store.importing ? '归纳中…' : '归纳知识点' }}
         </button>
         <button type="button" class="btn-outline" :disabled="!questions.length" title="用 KaTeX 批量校验全库公式语法" @click="checkFormulas">
@@ -502,7 +504,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     </div>
 
-    <BankSourceRecheck v-if="store.currentSet && /\.docx?$/i.test(store.currentSet.sourceFile)"
+    <BankSourceRecheck v-if="store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">

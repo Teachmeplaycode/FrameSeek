@@ -28,6 +28,7 @@ import { readAssistSettings, type AssistSettings, type AssistStatus } from '../s
 import { readUiPrefs, type UiPrefs } from '../services/db/uiPrefs'
 import { PRACTICE_QUESTION_TYPES } from '../types'
 import type { MaterialOptions } from '../services/importers/aiImporter'
+import type { KnowledgeRun } from '../services/knowledge/publicKnowledge'
 
 export type Station = 'graph' | 'recite' | 'mistakes' | 'library' | 'memory' | 'import' | 'tutorial'
 export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'interface'
@@ -79,6 +80,7 @@ export type ReviewState = {
   aiImportEnabled: boolean
   syncNewBanks: boolean
   bankSyncNotes: Record<string, string>
+  knowledgeRun: KnowledgeRun | null
   aiJob: AiImportJob | null
   submitting: boolean
   answerReviewProgress: { completed: number; total: number } | null
@@ -118,6 +120,7 @@ export function createReviewState(): ReviewState {
     recentSets: [],
     syncNewBanks: accountBanksEnabled() && readLocal('study.syncNewBanks') !== 'false',
     bankSyncNotes: {},
+    knowledgeRun: null,
     currentSet: null,
     assetUrls: {},
     reviewStats: [],

@@ -225,6 +225,33 @@ def test_knowledge_links_only_the_submitted_questions_and_limits_one_batch(api):
     assert point["title"] == "面积" and "questionRefs" not in point
     assert response.json()["questionLinks"] == {"local-id": [point["id"]]}
     assert "local-id" not in json.dumps(model.calls[0])
+    assert "titleLinks" not in response.json()
+
+
+def test_knowledge_can_continue_with_prior_titles_and_keeps_cross_batch_edges(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/ai/knowledge"
+    rows = [{"id": f"local-{i}", "stem": "周长如何计算？"} for i in range(31)]
+    for bad in ({"questions": rows}, {"questions": rows[:1] * 2},
+                {"questions": rows[:1], "knownTitles": ["长" * 61]},
+                {"questions": rows[:1], "knownTitles": ["标题"] * 81}):
+        assert client.post(path, json=bad).status_code == 422
+    assert not model.calls
+    model.reply = {"points": [{"title": "边长", "summary": "边的长度。", "questionIds": [f"q{i + 1}" for i in range(30)],
+                               "related": ["周长"]}]}
+    first = client.post(path, json={"questions": rows[:30], "knownTitles": []}).json()
+    assert len(first["questionLinks"]) == 30
+    assert first["titleLinks"][first["knowledge"][0]["id"]]["related"] == ["周长"]
+    model.reply = {"points": [{"title": "周长", "summary": "各条边的长度之和。", "questionIds": ["q1", "q2"],
+                               "prerequisites": ["边长"]}]}
+    second = client.post(path, json={"questions": rows[30:], "knownTitles": ["边长"]}).json()
+    point, = second["knowledge"]
+    assert second["questionLinks"] == {"local-30": [point["id"]]}
+    assert second["titleLinks"][point["id"]]["prerequisites"] == ["边长"]
+    assert "边长" not in model.calls[1][0]["content"]
+    assert "边长" in model.calls[1][1]["content"][1]["text"]
+    assert len(model.calls) == client.get("/api/health").json()["user"]["questions"]["used"] == 2
 
 
 def test_organize_exercises_preserves_source_keys_and_labels_generated_answers(api):

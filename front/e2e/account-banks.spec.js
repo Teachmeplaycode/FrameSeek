@@ -31,7 +31,7 @@ function account() {
       const { title, sourceFile, questions, practiceCount } = archive.studySet
       const item = { id, title, sourceFile, practiceCount, questionCount: questions.length,
         types: questions.map(q => q.type), size: data.length, imageCount: archive.assets.length,
-        revision: hash(data), updatedAt: Date.now(), knowledgeCount: 0 }
+        revision: hash(data), updatedAt: Date.now(), knowledgeCount: archive.studySet.knowledge?.length ?? 0 }
       files.set(id, { item, data })
       return route.fulfill({ json: item })
     }
@@ -227,3 +227,180 @@ test('opt out follows the account, existing banks upload explicitly, retry and r
   expect(state.reads).toBe(0)
   expect(state.puts).toHaveLength(2)
 })
+
+async function bankForKnowledge(page, service, count) {
+  const frame = await open(page, service)
+  await button(page, '我的题库').click()
+  const questions = Array.from({ length: count }, (_, i) => ({
+    id: 'original-' + (i + 1), stem: '题干' + (i + 1), type: 'short', answer: '原答案', enabled: true,
+  }))
+  questions.push({ id: 'disabled', stem: '已忽略', type: 'short', answer: '忽略', enabled: false })
+  const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [],
+    studySet: { title: '整库归纳', sourceFile: '归纳.docx', questions } }
+  await frame.locator('.library-page input[type=file]').setInputFiles({
+    name: '复习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
+  })
+  await expect(frame.locator('.page-head')).toContainText('已同步')
+  return frame
+}
+
+function linked(rows, id = 'k', title = '复习重点') {
+  return { knowledge: [{ id, title, chapter: '第一章', summary: '要点', keyPoints: ['要点'], terms: [],
+    importance: 2, related: [], prerequisites: [] }],
+    questionLinks: Object.fromEntries(rows.map(q => [q.id, [id]])) }
+}
+
+test('full bank knowledge checkpoints, resumes after reload, merges and syncs one complete graph', async ({ page, browser }) => {
+  const service = account()
+  const desktop = await bankForKnowledge(page, service, 125)
+  const calls = []
+  let resume
+  const gate = new Promise(resolve => { resume = resolve })
+  await page.route('**/api/study/recall/api/ai/knowledge', async route => {
+    const { questions, knownTitles } = route.request().postDataJSON()
+    expect(route.request().headers()['x-study-scope']).toBe(scope)
+    expect(questions.length).toBeLessThanOrEqual(30)
+    calls.push(questions)
+    if (calls.length === 1) await gate
+    else expect(knownTitles).toContain('复习重点')
+    const id = 'k' + calls.length
+    const result = linked(questions, id, calls.length === 5 ? '拓展' : '复习重点')
+    if (calls.length === 5) result.titleLinks = { [id]: { prerequisites: ['复习重点'], related: [] } }
+    await route.fulfill({ json: result })
+  })
+  await expect(button(desktop, '归纳知识点')).toContainText('预计调用 AI 5 次')
+  await button(desktop, '归纳知识点').click()
+  await expect.poll(() => calls.length).toBe(1)
+  await button(desktop, '暂停').click()
+  resume()
+  await expect(button(desktop, '继续归纳')).toContainText('30 / 125')
+  expect((await localBanks(desktop))[0].knowledge).toBeUndefined()
+  expect(service.state.puts).toHaveLength(1)
+  await page.reload()
+  await button(page, '学习巩固').click()
+  await button(page, '我的题库').click()
+  await desktop.locator('.library-bank [title="查看题目"]').click()
+  await expect(button(desktop, '继续归纳')).toContainText('预计调用 AI 4 次')
+  expect(calls).toHaveLength(1)
+  await button(desktop, '继续归纳').click()
+  await expect(desktop.locator('.map-overview')).toContainText('2 个知识点')
+  await expect.poll(() => service.state.puts.length).toBe(2)
+  expect(calls.map(q => q.length)).toEqual([30, 30, 30, 30, 5])
+  expect(calls.flat().map(q => q.stem)).toEqual(Array.from({ length: 125 }, (_, i) => '题干' + (i + 1)))
+  const final = service.state.puts[1].studySet
+  expect(final.knowledge[1].prerequisites).toEqual([final.knowledge[0].id])
+  expect(final.questions.slice(0, 120).every(q => q.knowledgeIds?.[0] === final.knowledge[0].id)).toBe(true)
+  expect(final.questions[124].knowledgeIds).toEqual([final.knowledge[1].id])
+  expect(final.questions[125].knowledgeIds).toBeUndefined()
+  const phone = await browser.newPage({ viewport: { width: 390, height: 844 } })
+  try {
+    const mobile = await open(phone, service)
+    await button(phone, '我的题库').click()
+    await expect(mobile.locator('.library-bank')).toContainText('2 个知识点')
+    await button(mobile.locator('.library-bank'), '背诵').click()
+    await expect.poll(() => localCount(mobile)).toBe(1)
+    const [copy] = await localBanks(mobile)
+    expect(copy.knowledge).toEqual(final.knowledge)
+    expect(copy.questions[124].knowledgeIds).toEqual(final.questions[124].knowledgeIds)
+  } finally { await phone.close() }
+})
+
+test('a partial model response and a quota error preserve valid links and never re-send completed questions', async ({ page }) => {
+  const service = account()
+  const desktop = await bankForKnowledge(page, service, 31)
+  const calls = []
+  await page.route('**/api/study/recall/api/ai/knowledge', async route => {
+    const { questions } = route.request().postDataJSON()
+    calls.push(questions.map(q => q.stem))
+    if (calls.length === 3) return route.fulfill({ status: 429, json: { detail: '本日额度已用完' } })
+    const data = linked(calls.length === 1 ? questions.slice(2) : questions)
+    data.questionLinks['another-id'] = ['k']
+    await route.fulfill({ json: data })
+  })
+  await button(desktop, '归纳知识点').click()
+  await expect(desktop.getByText(/AI 漏掉了部分题目/)).toBeVisible()
+  await expect(button(desktop, '继续归纳')).toContainText('29 / 31')
+  await button(desktop, '继续归纳').click()
+  await expect(desktop.getByText('本日额度已用完')).toBeVisible()
+  await expect(button(desktop, '继续归纳')).toContainText('29 / 31')
+  expect(service.state.puts).toHaveLength(1)
+  await button(desktop, '继续归纳').click()
+  await expect(desktop.locator('.map-overview')).toContainText('1 个知识点')
+  expect(calls.map(q => q.length)).toEqual([30, 1, 2, 2])
+  expect(calls[1]).toEqual(['题干31'])
+  expect(calls[2]).toEqual(['题干1', '题干2'])
+  expect(calls[3]).toEqual(calls[2])
+  const [final] = await localBanks(desktop)
+  expect(final.questions.filter(q => q.knowledgeIds?.length)).toHaveLength(31)
+})
+
+test('finishing a multi-batch graph in the background leaves the active quiz on screen', async ({ page }) => {
+  const service = account()
+  const desktop = await bankForKnowledge(page, service, 31)
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const calls = []
+  await page.route('**/api/study/recall/api/ai/knowledge', async route => {
+    const rows = route.request().postDataJSON().questions
+    calls.push(rows.length)
+    if (calls.length === 1) await gate
+    await route.fulfill({ json: linked(rows) })
+  })
+  await button(desktop, '归纳知识点').click()
+  try {
+    await expect.poll(() => calls.length).toBe(1)
+    await button(desktop, '保存并练习').click()
+    await button(desktop, '开始作答').click()
+    await expect(desktop.locator('.quiz-page')).toBeVisible()
+  } finally { release() }
+  await expect.poll(() => service.state.puts.length).toBe(2)
+  expect(service.state.puts[1].studySet.knowledge).toHaveLength(1)
+  expect(calls).toEqual([30, 1])
+  await expect(desktop.locator('.quiz-page')).toBeVisible()
+  await expect(desktop.locator('.map-overview')).not.toBeVisible()
+})
+
+for (const total of [30, 61]) {
+  test(`${total} questions: a second tab cannot double-charge or lose a concurrent edit`, async ({ page }) => {
+    const service = account()
+    const first = await bankForKnowledge(page, service, total)
+    const calls = []
+    let release
+    const gate = new Promise(resolve => { release = resolve })
+    const send = async route => {
+      const rows = route.request().postDataJSON().questions
+      calls.push(rows)
+      if (calls.length === 1) await gate
+      await route.fulfill({ json: linked(rows) })
+    }
+    await page.route('**/api/study/recall/api/ai/knowledge', send)
+    const tab = await page.context().newPage()
+    try {
+      const second = await open(tab, service)
+      await tab.route('**/api/study/recall/api/ai/knowledge', send)
+      await button(tab, '我的题库').click()
+      await second.locator('.library-bank [title="查看题目"]').click()
+      await button(first, '归纳知识点').click()
+      await expect.poll(() => calls.length).toBe(1)
+      await button(second, '归纳知识点').click()
+      await expect(second.getByText(/另一窗口正在归纳/)).toBeVisible()
+      expect(calls).toHaveLength(1)
+      await second.getByLabel('题干', { exact: true }).first().fill('修改过的第一题')
+      await button(second, '保存').click()
+      await expect.poll(() => service.state.puts.length).toBe(2)
+      release()
+      await expect(first.getByText(/此题库在其他窗口有变动/)).toBeVisible()
+      const [bank] = await localBanks(first)
+      expect(bank.knowledge).toBeUndefined()
+      expect(bank.questions[0].stem).toBe('修改过的第一题')
+      expect(calls).toHaveLength(1)
+      await button(second, '归纳知识点').click()
+      await expect(second.locator('.map-overview')).toContainText('1 个知识点')
+      expect(calls.map(rows => rows.length)).toEqual(total === 30 ? [30, 30] : [30, 30, 30, 1])
+      expect(calls[1][0].stem).toBe('修改过的第一题')
+    } finally {
+      release()
+      await tab.close()
+    }
+  })
+}
