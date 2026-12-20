@@ -182,7 +182,10 @@
   transform: scale(0.96);
 }
 .nb-mode-switch button.active {
-  background: transparent; color: var(--bg-surface); font-weight: 600;
+  background: var(--text-primary); color: var(--bg-surface); font-weight: 600;
+}
+.nb-mode-switch:has(> .liquid-goo__layer) button.active {
+  background: transparent;
 }
 
 .nb-doc-shell {

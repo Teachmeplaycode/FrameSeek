@@ -45,7 +45,12 @@
 }
 
 .study-mode-switch__btn[aria-current='page'] {
+  background: var(--accent-active, #191919);
   color: var(--text-on-accent, #fff);
+}
+
+.study-mode-switch:has(> .liquid-goo__layer) .study-mode-switch__btn[aria-current='page'] {
+  background: transparent;
 }
 
 .study-mode-switch__btn[aria-current='page'] .study-mode-switch__glyph {

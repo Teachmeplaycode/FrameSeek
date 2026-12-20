@@ -48,7 +48,8 @@
 }
 .bench__tab:hover { color: var(--text-primary); }
 .bench__tab:active { transform: scale(0.96); }
-.bench__tab[aria-selected='true'] { background: transparent; color: var(--text-primary); font-weight: 600; }
+.bench__tab[aria-selected='true'] { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; }
+.bench__tabs:has(> .liquid-goo__layer) .bench__tab[aria-selected='true'] { background: transparent; }
 .bench__tab:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .bench__busy { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--accent-active); box-shadow: 0 0 0 0 var(--accent-active); animation: bench-busy 1.4s ease-out infinite; vertical-align: middle; }
 @keyframes bench-busy { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-active) 70%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }

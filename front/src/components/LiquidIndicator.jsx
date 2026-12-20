@@ -6,6 +6,8 @@ const DEFAULT_SELECTOR = '[aria-current="page"], [aria-selected="true"], .is-act
 export default function LiquidIndicator({
   containerRef,
   boundsRef,
+  scopeSelector,
+  boundsSelector,
   activeKey,
   selector = DEFAULT_SELECTOR,
   axis = 'auto',
@@ -15,13 +17,17 @@ export default function LiquidIndicator({
 }) {
   const rawId = useId()
   const filterId = `liquid-goo-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const svgRef = useRef(null)
   const mountedRef = useRef(false)
   const [rect, setRect] = useState({ x: 0, y: 0, w: 0, h: 0, visible: false, axis: axis === 'vertical' ? 'vertical' : 'horizontal' })
   const [ready, setReady] = useState(false)
 
   useLayoutEffect(() => {
-    const scopeEl = containerRef?.current
-    const boxEl = boundsRef?.current || scopeEl
+    // Child layout effects run before parent refs are committed in React 18,
+    // so fall back to svgRef.current.parentElement / closest() for immediate first-paint measurement.
+    const parentEl = svgRef.current?.parentElement || null
+    const scopeEl = (scopeSelector ? parentEl?.closest(scopeSelector) : null) || containerRef?.current || parentEl
+    const boxEl = (boundsSelector ? parentEl?.closest(boundsSelector) : null) || boundsRef?.current || scopeEl
     if (!scopeEl || !boxEl) return undefined
 
     let frameId = 0
@@ -94,7 +100,7 @@ export default function LiquidIndicator({
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [containerRef, boundsRef, activeKey, selector, axis])
+  }, [containerRef, boundsRef, scopeSelector, boundsSelector, activeKey, selector, axis])
 
   const style = {
     '--liq-x': `${rect.x}px`,
@@ -107,7 +113,7 @@ export default function LiquidIndicator({
 
   return (
     <>
-      <svg className="liquid-goo__defs" aria-hidden="true" focusable="false">
+      <svg ref={svgRef} className="liquid-goo__defs" aria-hidden="true" focusable="false">
         <defs>
           <filter id={filterId} x="-35%" y="-65%" width="170%" height="230%">
             <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="blur" />

@@ -45,8 +45,8 @@ export default function WorkspaceRail({
       <div className="workspace-rail__nav" ref={navRef}>
         {activeKnown || (mobile && settingsOpen) ? (
           <LiquidIndicator
-            containerRef={mobile ? railRef : navRef}
-            boundsRef={mobile ? railRef : navRef}
+            scopeSelector={mobile ? '.workspace-rail' : '.workspace-rail__nav'}
+            boundsSelector={mobile ? '.workspace-rail' : '.workspace-rail__nav'}
             activeKey={liquidKey}
             selector={mobile && settingsOpen ? '.workspace-rail__settings' : '.workspace-rail__nav [aria-current="page"]'}
             axis={mobile ? 'horizontal' : 'vertical'}

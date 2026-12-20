@@ -569,8 +569,12 @@ html[data-desktop] .study-chat__header {
   transform: scale(0.96);
 }
 .study-sources-dialog__tabs button.is-active {
+  background: var(--accent-active, #191919);
   color: var(--text-on-accent, #fff);
   font-weight: 600;
+}
+.study-sources-dialog__tabs:has(> .liquid-goo__layer) button.is-active {
+  background: transparent;
 }
 .study-sources-dialog__body {
   overflow-y: auto;

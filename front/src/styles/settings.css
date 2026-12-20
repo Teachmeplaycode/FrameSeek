@@ -1209,10 +1209,14 @@
 .settings-tab.is-active,
 .settings-tab.is-active:hover {
   border-color: transparent;
-  background: transparent;
+  background: var(--accent-active);
   color: var(--text-on-accent);
   font-weight: 600;
   box-shadow: none;
+}
+.settings-tabs:has(> .liquid-goo__layer) .settings-tab.is-active,
+.settings-tabs:has(> .liquid-goo__layer) .settings-tab.is-active:hover {
+  background: transparent;
 }
 .settings-tab.is-active .settings-tab__dot {
   background: color-mix(in srgb, var(--text-on-accent) 45%, transparent);

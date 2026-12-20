@@ -26,7 +26,10 @@
 }
 .member-dialog__tab:active { transform: scale(0.97); }
 .member-dialog__tab--active {
-  background: transparent; color: var(--text-primary); font-weight: 600;
+  background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
+}
+.member-dialog__tabs:has(> .liquid-goo__layer) .member-dialog__tab--active {
+  background: transparent;
 }
 .member-dialog__divider {
   display: flex; align-items: center; gap: var(--sp-8);
