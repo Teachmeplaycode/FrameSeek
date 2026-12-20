@@ -1,5 +1,5 @@
 import { readLocal } from '../services/db/browserStorage'
-import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import type {
   AnswerWorkspace,
   Attempt,
@@ -77,6 +77,8 @@ export type ReviewState = {
   importBatchSettings: FileBatchSettings | null
   importCancelRequested: boolean
   aiImportEnabled: boolean
+  syncNewBanks: boolean
+  bankSyncNotes: Record<string, string>
   aiJob: AiImportJob | null
   submitting: boolean
   answerReviewProgress: { completed: number; total: number } | null
@@ -114,6 +116,8 @@ export function createReviewState(): ReviewState {
     slideIndex: 0,
     unlockedIndex: 0,
     recentSets: [],
+    syncNewBanks: accountBanksEnabled() && readLocal('study.syncNewBanks') !== 'false',
+    bankSyncNotes: {},
     currentSet: null,
     assetUrls: {},
     reviewStats: [],

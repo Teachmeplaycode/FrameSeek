@@ -1,6 +1,6 @@
 import { frameSeekBase } from './recallApi'
 
-type Identity = { scope: string; signedIn: boolean }
+type Identity = { scope: string; signedIn: boolean; bankSync?: boolean }
 const local: Identity = { scope: '', signedIn: false }
 const base = frameSeekBase()
 // Pin one identity per document. An old async operation must never adopt a new user's scope.
@@ -10,6 +10,7 @@ let expired = false
 export function getStudyScope() { return expired ? undefined : identity?.scope }
 export function publicStudyMode() { return Boolean(identity?.scope) }
 export function publicStudySignedIn() { return !expired && identity?.signedIn === true }
+export function accountBanksEnabled() { return publicStudySignedIn() && identity?.bankSync === true }
 
 function requireScope() {
   const scope = getStudyScope()
@@ -27,14 +28,14 @@ export function studyRequestHeaders(): Record<string, string> {
   return scope ? { 'X-Study-Scope': scope } : {}
 }
 
-function parseIdentity(data: { public?: unknown; study_scope?: unknown; user?: unknown }): Identity {
+function parseIdentity(data: { public?: unknown; study_scope?: unknown; user?: unknown; study_bank_sync?: unknown }): Identity {
   if (data?.public === false) return local
   const scope = data?.study_scope
   if (data?.public !== true || typeof scope !== 'string' || !/^[\x21-\x7e]+$/.test(scope) ||
     (data.user !== null && (typeof data.user !== 'object' || Array.isArray(data.user)))) {
     throw new Error('无法确认学习账号。')
   }
-  return { scope, signedIn: data.user !== null }
+  return { scope, signedIn: data.user !== null, bankSync: data.study_bank_sync === true }
 }
 
 /** False means the old page must be torn down, including Pinia and in-memory caches. */
@@ -47,7 +48,7 @@ export async function verifyStudyIdentity(): Promise<boolean> {
   if (!response.ok) throw new Error('无法确认学习账号。')
   const next = parseIdentity(await response.json())
   if (!identity) identity = next
-  if (identity.scope !== next.scope || identity.signedIn !== next.signedIn) expired = true
+  if (identity.scope !== next.scope || identity.signedIn !== next.signedIn || identity.bankSync !== next.bankSync) expired = true
   return !expired
 }
 

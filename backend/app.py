@@ -567,6 +567,7 @@ async def health(request: Request, deep: int = 0):
     if visitors.enabled():
         payload["study_scope"] = public_study.scope()
         payload["library_enabled"] = bool(payload["user"] and payload["user"]["plan"] != "guest")
+        payload["study_bank_sync"] = payload["library_enabled"]
     else:
         env = all_settings()
         payload["routing"] = routing_summary(env)

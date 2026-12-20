@@ -1,4 +1,4 @@
-import { getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { importHostedNotes } from '../services/importers/noteExercise'
 import { importPublicFile } from '../services/importers/publicImport'
 import { defineStore } from 'pinia'
@@ -252,6 +252,7 @@ export const useReviewStore = defineStore('review', {
       const text = await file.text()
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
       if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
+      if (accountBanksEnabled() && this.syncNewBanks) studySet.bankSync = { revision: '', pending: true }
       await saveImportedStudySet(studySet, assets)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
@@ -572,6 +573,9 @@ export const useReviewStore = defineStore('review', {
       const unassignedFigures = [...figureIds].filter((id) => !assignedFigures.has(id))
       const studySet: StudySet = {
         id,
+        ...(source?.file && accountBanksEnabled() && this.syncNewBanks && {
+          bankSync: { revision: '', pending: true, ...(source.aiReviewDisabled === false && { preparing: true }) },
+        }),
         title: imported.title,
         sourceFile: imported.sourceFile,
         ...(sourceAssetId ? { sourceAssetId } : {}),
@@ -615,7 +619,7 @@ export const useReviewStore = defineStore('review', {
       return studySet
     },
 
-    async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' = 'open') {
+    async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' | 'refresh-bank' = 'open') {
       this.stopOcrPolling()
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
@@ -645,7 +649,8 @@ export const useReviewStore = defineStore('review', {
       this.quizConfig.count = Math.min(20, Math.max(1, studySet.questions.length))
       // During startup init() picks the destination after validating the draft.
       // Visiting preview or graph here would load their assets even for a resumed quiz.
-      if (mode !== 'restore-draft') this.unlockTo(1)
+      const navigate = mode !== 'restore-draft' && mode !== 'refresh-bank'
+      if (navigate) this.unlockTo(1)
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -688,7 +693,7 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (mode !== 'restore-draft' && studySet.knowledge?.length) this.openStation('graph')
+      if (navigate && studySet.knowledge?.length) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {

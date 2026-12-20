@@ -109,6 +109,7 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
                   </small>
                 ) : null}
                 {result?.warnings?.length ? <small>{result.warnings.join(' ')}</small> : null}
+                {turn.syncNote ? <small role="status">{turn.syncNote}</small> : null}
               </div>
             ) : null}
           </div>

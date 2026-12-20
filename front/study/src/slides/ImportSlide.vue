@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { requestStudyLogin } from '../frameSeekBridge'
 import { computed, onMounted, watch } from 'vue'
 import { ArrowRight, BrainCircuit, Check, Loader2, Minus, Plus, Swords, X } from 'lucide-vue-next'
@@ -113,7 +113,8 @@ onMounted(() => {
         <h1 v-if="embedded">导入资料出题</h1>
         <template v-else>
           <h1>把学习资料，<br />变成记得住的知识。</h1>
-          <p v-if="publicStudyMode()">题库和答卷按身份保存在此浏览器。访客请先导出题库包，再登录或清理浏览器数据。</p>
+          <p v-if="accountBanksEnabled()">手机登录同一账号，在「我的题库」打开已同步的题库。答卷只保存在本机。</p>
+          <p v-else-if="publicStudyMode()">题库和答卷按身份保存在此浏览器。访客请先导出题库包，再登录或清理浏览器数据。</p>
           <p v-else>上传讲义或笔记，Agent 会整理知识点、出题并安排背诵。每次作答和背诵都会更新你的掌握度。</p>
         </template>
       </header>
@@ -173,6 +174,8 @@ onMounted(() => {
         <FileDrop v-else-if="!store.importing || !showBatch" :busy="store.importing" :mode="store.importMode" @files="store.importFiles" />
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
+          <label v-if="accountBanksEnabled()" class="check"><input v-model="store.syncNewBanks" type="checkbox" /> 同步新题库到账号，手机可直接练习</label>
+          <small v-if="store.syncNewBanks" class="muted">同步题目、答案、解析、题图和知识点。原文件和作答记录留在本机。</small>
           <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理，补全答案建议和解析</label>
           <small v-if="materialMode" class="muted">将资料文字、图表和 PDF 原页发送给站点 AI 生成练习，每次最多 16000 字、8 张图或原页。</small>
           <small v-else-if="store.aiImportEnabled" class="muted">按题补写答案建议和逐项解析。将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时改用提取的全文整理。</small>

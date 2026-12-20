@@ -4,7 +4,7 @@
 
 [在线体验](https://linyi.work/ZhenXun/) · [本机启动](#本机启动) · [人和 AI 怎样一起开发帧寻](docs/development/ai-collaboration.md)
 
-在线版登录后可导入视频、提问。**题库、背诵和错题本请用本机版。**
+在线版登录后可导入视频、提问。网页版「我的题库」如显示「同步新题库到账号」，就能在电脑导入、用手机登录同一站点和账号练习。[了解题库同步范围](docs/development/knowledge-workspace.md#网页题库跨设备同步)
 
 ## 实机演示 · 从 Blender 教程到三道练习题
 

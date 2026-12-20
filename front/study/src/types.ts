@@ -205,6 +205,8 @@ export type StudySetAiOrganization = {
 
 export type StudySet = {
   id: string
+  /** Only present for a bank explicitly linked to this site's account. Never exported. */
+  bankSync?: { revision: string; pending: boolean; preparing?: boolean }
   title: string
   sourceFile: string
   sourceAssetId?: string
