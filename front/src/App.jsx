@@ -1261,9 +1261,11 @@ export default function App() {
           onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}
           onOpenNote={openNote}
           onOpenPractice={() => navigateWorkspace('practice')}
-          onNavigateStudy={(targetView) => targetView === 'quiz'
+          onNavigateStudy={(targetView, options) => targetView === 'quiz'
             ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
-            : navigateWorkspace(targetView)}
+            : options?.embeddedKnowledge
+              ? navigateWorkspace('knowledge', { target: { view: 'knowledge', legacyKnowledge: true, nonce: crypto.randomUUID() } })
+              : navigateWorkspace(targetView)}
           onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
           settingsVersion={settingsVersion} />
       </Suspense>

@@ -387,7 +387,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
               const snapshot = savedPractice
               savedPractice = null
               inExternalView = false
-              if (snapshot && !snapshot.station && snapshot.slideIndex >= 2) {
+              if (snapshot && !snapshot.station && (snapshot.slideIndex === 2 || snapshot.slideIndex === 3)) {
                 const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
                 if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
                   const target = store.recentSets.find((item) => item.id === snapshot.setId)
@@ -406,7 +406,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
               if (candidate && !store.importing && !store.submitting) await store.loadStudySet(candidate)
             }
             if (store.currentSet?.questions.length) {
-              if (store.station || store.slideIndex < 2) store.openPractice()
+              if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
             } else {
               store.openLibrary()
             }

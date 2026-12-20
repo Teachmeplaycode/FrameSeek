@@ -444,7 +444,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       if (message.type === 'section-changed' && ['practice', 'knowledge', 'mistakes'].includes(message.view)) {
         suppressNextNavigateRef.current = message.view
         if (message.view === 'practice') setPracticeFrameOpen(true)
-        latest.current.onNavigateStudy?.(message.view)
+        latest.current.onNavigateStudy?.(message.view, { embeddedKnowledge: message.view === 'knowledge' })
       }
       if (message.type === 'open-host-settings') {
         latest.current.onOpenSettings?.(typeof message.tab === 'string' ? message.tab : 'model')
