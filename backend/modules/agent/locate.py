@@ -26,6 +26,7 @@ import threading
 import cv2
 import numpy as np
 
+from modules.frames import object_search
 from modules.media import cv_compat as cv_io
 
 CJK = re.compile(r"[一-鿿]+")
@@ -63,7 +64,9 @@ CROP_MAX_DIM = 1280
 CROP_PAD = 0.06
 MAX_REFINEMENT_CROPS = 2
 SUBFRAME_MAX_AREA = 0.85
-SUBFRAME_MIN_AREA = 0.01
+# Small verified objects can cover just a few tenths of one percent.
+# crop_region also enforces a minimum of eight source pixels on each axis.
+SUBFRAME_MIN_AREA = 0.0004
 
 BBox = tuple[float, float, float, float]
 
@@ -521,6 +524,24 @@ def rank(
 
     cache_path = Path(cache_dir) if cache_dir is not None else None
     shot_bgr = cv_io.imread(str(shot_path), cv2.IMREAD_COLOR) if shot_path else None
+    # Tiny crops often have no ORB keypoints and fall below the 32x18 grid's
+    # search scales. Verify them on original pixels before trusting the grid.
+    small_crop = not use_text and shot_bgr is not None and max(shot_bgr.shape[:2]) <= 224
+    if small_crop:
+        hits = object_search.small_attachment(shot_bgr, slots, frame_path, cache_path)
+        if hits:
+            picked = []
+            for hit in hits:
+                slot = slots[hit.position]
+                if all(abs(slot.time - m.slot.time) >= APART for m in picked):
+                    picked.append(Match(slot, hit.score, 0., hit.score, bbox=hit.box))
+                    if len(picked) == TOP:
+                        break
+            return picked
+        # Below the diameter of a single ORB patch there is no geometric
+        # verification to distinguish a tiny object from an oversized grid hit.
+        if min(shot_bgr.shape[:2]) < 32:
+            return []
     query_aspect = (shot_bgr.shape[1] / shot_bgr.shape[0]) if (shot_bgr is not None and shot_bgr.shape[0] > 0) else (GRID_W / GRID_H)
 
     # Cache prepared query patches per rounded frame aspect ratio (usually just 1 aspect ratio per video).
@@ -587,7 +608,8 @@ def rank(
 
     coarse.sort(key=lambda m: -m.score)
     best = coarse[0]
-    if (best.text if use_text else 0.0) < GOOD_TEXT and best.picture < GOOD_PICTURE:
+    # A weak coarse grid match alone is especially unreliable for tiny crops.
+    if (best.text if use_text else 0.0) < GOOD_TEXT and best.picture < (.65 if small_crop else GOOD_PICTURE):
         return []
     picked: list[Match] = []
     for m in coarse:

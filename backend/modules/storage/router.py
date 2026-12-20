@@ -16,6 +16,7 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from modules.accounts import members, visitors
 from modules.config import local_config, settings
+from modules.routes.object_routes import add_object_routes
 
 from .base import MAX_BYTES, Item, StorageError, valid_id
 from .config import resolve_catalog_store, resolve_storage
@@ -142,11 +143,15 @@ def _owner(request, method, get_members, study_scope):
 
 
 def create_router(root: Callable[[], Path], get_members: Callable[[], members.Members],
-                  study_scope: Callable[[], str]) -> APIRouter:
+                  study_scope: Callable[[], str], *, get_job=None, own_job=None, searches=None) -> APIRouter:
     router = APIRouter()
     add_bank_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
     slots = asyncio.Semaphore(3)
     writing: set[str] = set()
+    if get_job and own_job:
+        add_object_routes(router, root, get_job, own_job,
+                          lambda request: _owner(request, "objects", get_members, study_scope), writing,
+                          searches if searches is not None else set())
 
     @router.get("/api/storage/shared")
     def shared_page(request: Request):
