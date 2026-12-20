@@ -69,11 +69,37 @@ html[data-desktop='win32'] .kw-bar { padding-right: 148px; }
 .kw-dialog .kw-pick :is(button, label) { display: flex; align-items: center; justify-content: start; padding: 6px; cursor: pointer; }
 .kw-dialog input[type=checkbox] { flex: none; }
 @media (max-width: 780px) {
+  .kw :is(button:not(.study-mode-switch__btn), input, select) { padding: 5px 8px; }
+  .kw-bar {
+    flex-wrap: nowrap;
+    min-height: 50px;
+    padding: 8px 10px;
+    gap: 6px;
+  }
+  .kw-bar h1 { display: none; }
+  .kw-bar > .study-mode-switch { margin-right: auto; }
+  .kw-bar > button {
+    font-size: 0;
+    gap: 0;
+    width: 34px;
+    min-width: 34px;
+    height: 34px;
+    padding: 0;
+    border-radius: 999px;
+    flex: none;
+  }
+  .kw-toolbar {
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    scrollbar-width: none;
+    padding: 6px 10px;
+    gap: 6px;
+  }
+  .kw-toolbar::-webkit-scrollbar { display: none; }
+  .kw-toolbar > * { flex: none; white-space: nowrap; }
+  .kw-toolbar select { max-width: 160px; }
   .kw-main { grid-template-columns: 1fr; grid-template-rows: auto minmax(0, 1fr); }
   .kw-main aside { display: grid; grid-template-columns: auto minmax(0, 1fr); padding: 6px; gap: 6px; }
   .kw-list { display: flex; grid-column: 1 / -1; }
   .kw-list button { width: auto; max-width: 180px; flex-shrink: 0; }
-  .kw :is(button, input, select) { padding: 5px 7px; }
-  .kw :is(.kw-toolbar, .kw-bar) { padding-block: 5px; }
-  .kw-toolbar select { max-width: calc(100% - 80px); }
 }

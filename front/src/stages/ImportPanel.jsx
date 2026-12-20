@@ -289,7 +289,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     samplingOrigin.current = captureWindowOrigin(event.currentTarget)
                     setSamplingOpen(true)
                   }} aria-haspopup="dialog" aria-expanded={samplingOpen} aria-controls="import-sampling-dialog">
-                  <IconSettings size={16} /> <span>解析设置 <span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
+                  <IconSettings size={16} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
                 </button>
                 <button type="button" className="home-composer__tool import-entry__swarm"
                   data-on={swarm || undefined} aria-pressed={swarm}

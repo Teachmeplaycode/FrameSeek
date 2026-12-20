@@ -380,7 +380,8 @@
     justify-content: center;
   } /* labels stay for screen readers */
   .topbar:has(.topbar__title) .topbar__right .btn--search { display: none; }
-  .topbar__right .btn--demo { width: auto; padding: 0 8px; font-size: var(--fs-caption); gap: 4px; }
+  .app--chat-lobby .topbar__right .btn--back { display: none; }
+  .topbar__right .btn--demo { display: none; }
   .topbar__right .btn--more { min-width: 30px; justify-content: center; }
   .topbar__right .btn--more > span { font-size: var(--fs-body-sm); line-height: 1; }
   .stepper { display: none; }
@@ -544,10 +545,11 @@
 @media (max-width: 760px) {
   .app--idle .topbar { flex-wrap: nowrap; gap: var(--sp-8); }
   .app--idle .topbar__right { gap: var(--sp-4); }
+  .app--idle .topbar__right .btn--demo { display: none; }
   .app--idle .brand { flex: 0 1 auto; min-width: 0; gap: var(--sp-6); }
   .app--idle .brand__mark { width: 28px; height: 20px; }
   .app--idle .brand__name { font-size: 10px; }
-  .app--idle .magazine-hero { display: flex; flex-direction: column; gap: var(--sp-24); min-height: 0; padding: var(--sp-40) var(--sp-8) var(--sp-24); }
+  .app--idle .magazine-hero { display: flex; flex-direction: column; gap: var(--sp-20); min-height: 0; padding: var(--sp-24) var(--sp-8) var(--sp-20); }
   .home-intro { width: 100%; order: 0; }
   .app--idle .magazine-hero__brand { font-size: clamp(38px, 10.8vw, 76px); }
   .app--idle .magazine-hero__title { font-size: 26px; }

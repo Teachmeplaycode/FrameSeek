@@ -80,9 +80,24 @@
 }
 
 @media (max-width: 760px) {
+  .study-mode-switch {
+    max-width: 100%;
+    padding: 3px;
+  }
   .study-mode-switch .study-mode-switch__btn {
-    min-height: 34px;
-    padding: 0 10px;
+    min-height: 32px;
+    padding: 0 11px;
+    font-size: 13px;
+  }
+}
+
+@media (max-width: 520px) {
+  .study-mode-switch__glyph {
+    display: none;
+  }
+  .study-mode-switch .study-mode-switch__btn {
+    gap: 0;
+    padding: 0 11px;
   }
 }
 

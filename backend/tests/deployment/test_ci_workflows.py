@@ -58,6 +58,8 @@ def test_ci_workflow_gates_and_test_coverage():
     assert "npm run test:study" in jobs["frontend"]
     assert "npm --prefix ../desktop test" in jobs["frontend"]
     assert "prepare-study.mjs --install-only" in jobs["frontend"]
+    assert "--shard=${{ matrix.shard }}/4" in jobs["frontend-e2e"]
+    assert "frontend-e2e" in jobs["deploy"]
 
     assert "version: '0.12.9'" in jobs["windows-local"]
     assert "npm --prefix desktop test" in jobs["windows-local"]
