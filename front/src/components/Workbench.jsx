@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IconChevron, IconClose } from './Icons'
+import LiquidIndicator from './LiquidIndicator'
 import { useEscape } from '../lib/useEscape'
 import '../styles/workbench-drawer.css'
 
@@ -79,6 +80,14 @@ export default function Workbench({
   }
   const tabList = (
     <div ref={tabsRef} className="bench__tabs" role="tablist" aria-label="工作台功能" onKeyDown={onKeyDown}>
+      <LiquidIndicator
+        containerRef={tabsRef}
+        activeKey={`${shown}:${tabs.length}:${open ? 'open' : 'closed'}`}
+        axis="horizontal"
+        blur={3.8}
+        radius="var(--radius-sm)"
+        className="bench__liquid"
+      />
       {tabs.map((t) => (
         <button key={t.key} type="button" role="tab" data-tab={t.key} id={`bench-tab-${t.key}`}
           aria-selected={shown === t.key} aria-controls={`bench-panel-${t.key}`} tabIndex={shown === t.key ? 0 : -1}

@@ -8,19 +8,25 @@
 .member-dialog__head { display: flex; align-items: center; justify-content: space-between; }
 .member-dialog__head strong { font-size: var(--fs-body); }
 .member-dialog__tabs {
+  position: relative;
   display: grid; grid-template-columns: 1fr 1fr; gap: 4px; padding: 3px;
   background: color-mix(in srgb, var(--text-primary) 6%, transparent);
   border-radius: var(--radius-md);
 }
+.member-dialog__liquid {
+  --liquid-bg: var(--bg-surface);
+  --liquid-radius: calc(var(--radius-md) - 2px);
+}
 .member-dialog__tab {
+  position: relative; z-index: 1;
   padding: 7px 10px; border: 0; border-radius: calc(var(--radius-md) - 2px);
   background: transparent; color: var(--text-secondary);
   font: inherit; font-size: var(--fs-body-sm); font-weight: 500; cursor: pointer;
-  transition: background 0.15s ease, color 0.15s ease;
+  transition: color 0.16s ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
+.member-dialog__tab:active { transform: scale(0.97); }
 .member-dialog__tab--active {
-  background: var(--bg-surface); color: var(--text-primary); font-weight: 600;
-  box-shadow: 0 1px 3px color-mix(in srgb, var(--text-primary) 12%, transparent);
+  background: transparent; color: var(--text-primary); font-weight: 600;
 }
 .member-dialog__divider {
   display: flex; align-items: center; gap: var(--sp-8);

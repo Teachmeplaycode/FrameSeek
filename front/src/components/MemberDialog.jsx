@@ -1,9 +1,10 @@
-import React, { useState } from 'react'
+import React, { useRef, useState } from 'react'
 import { useEscape } from '../lib/useEscape'
 import { useWindowMotion } from '../lib/window-motion'
 import { createPortal } from 'react-dom'
 import { oauthUrl, signIn, signUp, startGuest } from '../api/client'
 import { IconClose } from './Icons'
+import LiquidIndicator from './LiquidIndicator'
 import '../styles/members.css'
 
 // The web demo's sign-in: a name and password, or GitHub / Google when the server has them set up
@@ -15,6 +16,7 @@ const PROVIDER = { github: 'GitHub', google: 'Google' }
 export default function MemberDialog({ mode: initial = 'login', reason = '', entranceOrigin, oauth = [], onDone, onClose }) {
   useEscape(onClose)
   const panel = useWindowMotion(entranceOrigin)
+  const tabsRef = useRef(null)
   const [mode, setMode] = useState(initial)
   const [name, setName] = useState('')
   const [password, setPassword] = useState('')
@@ -73,7 +75,15 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           <strong>{TITLE[mode]}</strong>
           <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
-        <div className="member-dialog__tabs" role="tablist" aria-label="账号操作">
+        <div ref={tabsRef} className="member-dialog__tabs" role="tablist" aria-label="账号操作">
+          <LiquidIndicator
+            containerRef={tabsRef}
+            activeKey={mode}
+            axis="horizontal"
+            blur={4}
+            radius="calc(var(--radius-md) - 2px)"
+            className="member-dialog__liquid"
+          />
           <button type="button" role="tab" aria-selected={mode === 'login'}
             className={`member-dialog__tab${mode === 'login' ? ' member-dialog__tab--active' : ''}`}
             onClick={() => switchTo('login')}>

@@ -1,5 +1,6 @@
-import React from 'react'
+import React, { useRef } from 'react'
 import Glyph from '../components/Glyph'
+import LiquidIndicator from '../components/LiquidIndicator'
 import './study-mode-switch.css'
 
 const MODES = [
@@ -9,9 +10,19 @@ const MODES = [
 ]
 
 export default function StudyModeSwitch({ active, onChange, disabled = false }) {
+  const navRef = useRef(null)
+
   if (!onChange) return null
   return (
-    <nav className="study-mode-switch" aria-label="学习模块切换">
+    <nav ref={navRef} className="study-mode-switch" aria-label="学习模块切换">
+      <LiquidIndicator
+        containerRef={navRef}
+        activeKey={active}
+        axis="horizontal"
+        blur={4.2}
+        radius="999px"
+        className="study-mode-switch__liquid"
+      />
       {MODES.map((item) => {
         const current = active === item.id
         return (

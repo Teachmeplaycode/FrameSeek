@@ -1161,9 +1161,16 @@
   font-weight: 650;
 }
 .settings-tabs {
+  position: relative;
   gap: 4px;
 }
+.settings-tabs__liquid {
+  --liquid-bg: var(--accent-active);
+  --liquid-radius: 12px;
+}
 .settings-tab {
+  position: relative;
+  z-index: 1;
   min-height: 42px;
   padding: 9px 12px;
   border-radius: 12px;
@@ -1171,7 +1178,14 @@
   font-size: 13.5px;
   font-weight: 500;
   color: var(--text-secondary);
-  transition: background-color 140ms var(--ease-enter), color 140ms var(--ease-enter);
+  transition: background-color 140ms var(--ease-enter), color 160ms var(--ease-enter), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.settings-tab:hover:not(.is-active) {
+  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
+  color: var(--text-primary);
+}
+.settings-tab:active {
+  transform: scale(0.98);
 }
 .settings-tab__label {
   flex: 1 1 auto;
@@ -1192,12 +1206,13 @@
 .settings-tab__dot.is-bad {
   background: color-mix(in srgb, currentColor 32%, transparent);
 }
-.settings-tab.is-active {
+.settings-tab.is-active,
+.settings-tab.is-active:hover {
   border-color: transparent;
-  background: var(--accent-active);
+  background: transparent;
   color: var(--text-on-accent);
   font-weight: 600;
-  box-shadow: 0 4px 14px -8px color-mix(in srgb, var(--accent-active) 55%, transparent);
+  box-shadow: none;
 }
 .settings-tab.is-active .settings-tab__dot {
   background: color-mix(in srgb, var(--text-on-accent) 45%, transparent);
