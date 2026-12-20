@@ -87,6 +87,10 @@
   outline-offset: -3px;
 }
 
+@media (max-width: 760px) {
+  .home-ticker { display: none; }
+}
+
 @media (max-width: 600px) {
   .home-ticker__nav > a { width: 52px; min-height: 52px; }
   .home-ticker__nav img { width: 22px; height: 22px; }

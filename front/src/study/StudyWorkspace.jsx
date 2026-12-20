@@ -1036,14 +1036,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             </div>
             <div className="study-chat__actions">
               {publicDemo ? (
-                <button type="button" className="btn btn--ghost" disabled={!ready || busy} onClick={openLibrary}><IconBook size={14} /> 我的题库</button>
+                <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openLibrary}><IconBook size={14} /> 我的题库</button>
               ) : (
-                <button type="button" className="btn btn--ghost" disabled={busy} onClick={() => setSourcesDialogOpen(true)}><IconBook size={14} /> 题源池 / Anki</button>
+                <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={busy} onClick={() => setSourcesDialogOpen(true)}><IconBook size={14} /> 题源池 / Anki</button>
               )}
               {turns.length && !publicDemo ? (
-                <button type="button" className="btn btn--ghost" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
+                <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
               ) : null}
-              <button type="button" className="btn btn--ghost" disabled={busy} onClick={newChat}><IconPlus size={14} /> 新对话</button>
+              <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>
             </div>
           </header>
           {!showFrame && notice}

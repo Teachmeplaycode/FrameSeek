@@ -724,8 +724,9 @@
 @media (max-width: 520px) {
   .home-composer__tool { padding-inline: var(--sp-10); }
   .home-composer__upload > span { display: none; }
+  .import-chip__prefix { display: none; }
   .home-composer__tool.import-entry__swarm { flex: none; padding-inline: var(--sp-8); }
-  .home-composer__tool.import-entry__sampling { min-width: 0; }
+  .home-composer__tool.import-entry__sampling { flex: none; min-width: 0; padding-inline: var(--sp-8); }
   .home-composer__tool.import-entry__sampling > svg { flex: none; }
   .home-composer__tool.import-entry__sampling > span {
     overflow: hidden;
