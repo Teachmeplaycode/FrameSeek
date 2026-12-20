@@ -1,11 +1,12 @@
 <script setup lang="ts">
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { requestStudyLogin, type HostSection } from '../frameSeekBridge'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ChevronDown, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
-import AssistSwitch from './AssistSwitch.vue'
-import LiquidPill from './LiquidPill.vue'
+
+const AssistSwitch = defineAsyncComponent(() => import('./AssistSwitch.vue'))
+const LiquidPill = defineAsyncComponent(() => import('./LiquidPill.vue'))
 
 const props = defineProps<{ embedded?: boolean; hostSection?: HostSection }>()
 const store = useReviewStore()

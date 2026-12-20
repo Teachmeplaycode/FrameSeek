@@ -6,7 +6,6 @@ import { watch, computed, defineAsyncComponent, h, type AsyncComponentLoader, ty
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
-import AsciiField from './components/AsciiField.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
@@ -24,6 +23,7 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
   })
 }
 
+const AsciiField = defineAsyncComponent(() => import('./components/AsciiField.vue'))
 const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
 const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
 const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
