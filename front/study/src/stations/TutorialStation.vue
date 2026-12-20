@@ -2,6 +2,8 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowUp, ChevronDown, ChevronRight, Download, Layers, Network, Play } from 'lucide-vue-next'
 import MathText from '../components/MathText.vue'
+import KnowledgeAction from '../components/KnowledgeAction.vue'
+import { publicStudyMode } from '../services/studyIdentity'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { MASTERY_LABELS } from '../services/knowledge/mastery'
@@ -233,8 +235,9 @@ function exportMarkdown() {
       </div>
 
       <div class="tutorial-masthead__actions">
+        <KnowledgeAction v-if="!store.hasKnowledge && publicStudyMode()" />
         <button
-          v-if="!store.hasKnowledge"
+          v-else-if="!store.hasKnowledge"
           type="button"
           class="tutorial-action-btn"
           :disabled="store.importing || !store.enabledQuestions.length"
@@ -254,6 +257,7 @@ function exportMarkdown() {
       </div>
     </header>
 
+    <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     <div v-if="sections.length" class="tutorial-body" :class="{ 'tutorial-body--with-toc': sections.length > 1 }">
       <aside v-if="sections.length > 1" class="tutorial-toc" aria-label="章节目录">
         <div class="tutorial-toc__head">

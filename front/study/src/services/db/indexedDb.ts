@@ -190,11 +190,33 @@ type ReviewDb = DBSchema & {
 let dbPromise: Promise<IDBPDatabase<ReviewDb>> | null = null
 const studySetRecordStores = ['attempts', 'reviewStats', 'assets', 'knowledgeStats', 'mistakes', 'snapshots'] as const
 
-export async function saveStudySet(studySet: StudySet): Promise<void> {
+// Starting practice saves even an unchanged bank. Its save time and a completed
+// upload can change while the user waits for AI. Check the revision separately.
+export function assertStudySetUnchanged(saved: StudySet | undefined, expected: StudySet) {
+  const content = (bank: StudySet) => JSON.stringify({ ...bank, updatedAt: 0, bankSync: undefined })
+  if (!saved || content(saved) !== content(expected)) {
+    throw new Error('此题库在其他窗口有变动，请刷新后重新打开。')
+  }
+}
+
+export async function saveStudySet(studySet: StudySet, expected?: StudySet): Promise<void> {
   const db = await getDb()
   const tx = db.transaction('studySets', 'readwrite')
   const saved = await tx.store.get(studySet.id)
   const next = cloneForDb(studySet)
+  if (expected) assertStudySetUnchanged(saved, expected)
+  if (saved?.bankSync?.revision !== next.bankSync?.revision) {
+    await tx.done
+    throw new Error('此题库在其他窗口有变动，请刷新后重新打开。')
+  }
+  if (saved?.bankSync) {
+    // "保存并练习" also saves an unchanged bank. Starting practice must not
+    // create a new revision on every device or conflict with a real edit.
+    const edited = next.updatedAt !== saved.updatedAt && (next.title !== saved.title ||
+      JSON.stringify(next.questions) !== JSON.stringify(saved.questions) ||
+      JSON.stringify(next.knowledge) !== JSON.stringify(saved.knowledge))
+    next.bankSync = { ...saved.bankSync, pending: saved.bankSync.pending || edited }
+  }
   if (saved?.docxFigureRecovery && !next.docxFigureRecovery) applyDocxFigureSnapshot(next, saved)
   if (saved?.docxSectionsRecovered && !next.docxSectionsRecovered) applyDocxSectionSnapshot(next, saved)
   if (saved?.docxChoicesRecovered && !next.docxChoicesRecovered) applyDocxChoiceSnapshot(next, saved)
@@ -356,6 +378,7 @@ async function updateStudySetWithAssets(
       await tx.done
       return returnExisting ? set : undefined
     }
+    if (set.bankSync) set.bankSync.pending = true
     await Promise.all([
       tx.done,
       sets.put(cloneForDb(set)),
@@ -586,7 +609,7 @@ export async function clearStudySets(): Promise<void> {
   ])
 }
 
-async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
+export async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
   const name = studyStorageKey('review-slide-tool')
   dbPromise ??= openDB<ReviewDb>(name, 5, {
     upgrade(db) {

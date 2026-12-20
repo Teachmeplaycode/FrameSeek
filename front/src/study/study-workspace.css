@@ -182,6 +182,8 @@ html[data-desktop] .study-chat__header {
   font-size: var(--fs-body-sm);
 }
 
+.study-workspace__notice .study-workspace__mobile-banks { display: none; }
+
 .study-chat {
   --study-width: 790px;
   display: flex;
@@ -427,6 +429,15 @@ html[data-desktop] .study-chat__header {
   line-height: 1.5;
 }
 .study-chat__tools label input { margin: 0; accent-color: var(--text-primary); }
+.study-chat__sync {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  min-height: 30px;
+  color: var(--text-primary);
+  cursor: pointer;
+}
+.study-chat__sync input { margin: 0; accent-color: var(--text-primary); }
 .study-chat__tool {
   display: inline-flex;
   align-items: center;
@@ -480,6 +491,20 @@ html[data-desktop] .study-chat__header {
 }
 
 @media (max-width: 760px) {
+  .study-workspace__notice:has(.study-workspace__mobile-banks) {
+    justify-content: space-between;
+    padding-inline: var(--sp-6);
+    gap: var(--sp-8);
+  }
+  .study-workspace__notice .study-workspace__mobile-banks {
+    display: inline-flex;
+    gap: var(--sp-4);
+    min-height: 40px;
+    padding-inline: var(--sp-8);
+    color: var(--text-primary);
+    font-weight: 600;
+    white-space: nowrap;
+  }
   .study-workspace__dragbar {
     justify-content: center;
     padding: 8px 10px;

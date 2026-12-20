@@ -19,6 +19,7 @@ from modules.config import local_config, settings
 
 from .base import MAX_BYTES, Item, StorageError, valid_id
 from .config import resolve_catalog_store, resolve_storage
+from .banks import add_bank_routes
 from .formats import validate_export
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -143,6 +144,7 @@ def _owner(request, method, get_members, study_scope):
 def create_router(root: Callable[[], Path], get_members: Callable[[], members.Members],
                   study_scope: Callable[[], str]) -> APIRouter:
     router = APIRouter()
+    add_bank_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
     slots = asyncio.Semaphore(3)
     writing: set[str] = set()
 

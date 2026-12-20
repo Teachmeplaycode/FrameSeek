@@ -2,7 +2,7 @@ import { withoutFencedCode } from './services/parser/markdownFences'
 import { questionFigureIds } from './services/questions/questionFigureFields'
 import { canSync, previewBackup } from './services/db/bankSync'
 import { getStoredStudySet, saveImportedStudySet } from './services/db/indexedDb'
-import { getStudyScope, publicStudySignedIn } from './services/studyIdentity'
+import { accountBanksEnabled, getStudyScope, publicStudySignedIn } from './services/studyIdentity'
 import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { hostedNoteSource, hostedSelection } from './services/importers/noteExercise'
@@ -17,7 +17,7 @@ import type { AiSettings, ImportedText, ParsedQuestion, StudySet } from './types
 
 const CHANNEL = 'frameseek-study'
 const PUBLIC_COMMANDS = new Set([
-  'preview-bank', 'restore-bank', 'discard-bank',
+  'preview-bank', 'restore-bank', 'discard-bank', 'set-bank-sync',
   'navigate', 'open-set', 'open-library', 'open-import', 'public-import', 'cancel-public-import', 'set-ai-import',
 ])
 const MATERIAL_LIMIT = 12_000
@@ -331,6 +331,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
     // Web imports stay in this account's frame. Never pass raw bank text back to
     // the parent or accept desktop agent operations and model configuration.
     if (scope && !PUBLIC_COMMANDS.has(message.type)) return
+    if (scope && message.type === 'set-bank-sync') {
+      if (accountBanksEnabled() && !store.importing && typeof message.enabled === 'boolean') store.syncNewBanks = message.enabled
+      return
+    }
     if (scope && message.type === 'set-ai-import') {
       if (publicStudySignedIn() && typeof message.enabled === 'boolean') store.aiImportEnabled = message.enabled
       return
@@ -510,6 +514,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           const repairNote = store.publicRepairNotes[set.id] || ''
           if (useAi && !set.aiReviewDisabled) chatRepairs.set(set.id, repairNote)
           send({ type: 'public-import-result', requestId, ok: true, setId: set.id, title: set.title,
+            ...(set.bankSync && { syncNote: '已保存到本机，整理完成后同步。' }),
             count: set.questions.length, ...(repairNote && { repairNote }), warnings: [...(item.importWarnings ?? [])] })
         } catch (error) {
           send({ type: 'public-import-result', requestId, ok: false, error: error instanceof Error ? error.message : '导入失败，请重试。' })
@@ -654,6 +659,18 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (initialScope && ready) send({ type: 'ai-import-changed', aiImportEnabled: enabled })
   })
 
+  if (accountBanksEnabled()) {
+    watch(() => store.syncNewBanks, enabled => {
+      if (ready) send({ type: 'bank-sync-changed', syncNewBanks: enabled })
+    })
+    watch(() => ({ ...store.bankSyncNotes }), (notes, before) => {
+      if (!ready || !accountBanksEnabled()) return
+      for (const [setId, note] of Object.entries(notes)) {
+        if (before[setId] !== note) send({ type: 'bank-sync-note', setId, note })
+      }
+    })
+  }
+
   if (initialScope) watch(() => store.publicRepairNotes, notes => {
     if (!ready || !publicStudySignedIn()) return
     for (const [setId, previous] of chatRepairs) {
@@ -698,7 +715,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
     if (!embedded || disposed) return
     ready = true
     window.addEventListener('message', receive)
-    send({ type: 'ready', ...(initialScope ? { aiImportEnabled: store.aiImportEnabled } : {}) })
+    send({ type: 'ready', ...(initialScope ? { aiImportEnabled: store.aiImportEnabled } : {}),
+      ...(accountBanksEnabled() && { syncNewBanks: store.syncNewBanks }) })
     if (!initialScope) send({ type: 'material', material: currentMaterial(store.currentSet) })
   })
 
