@@ -35,8 +35,14 @@ html[data-desktop='win32'] .kw-bar { padding-right: 148px; }
   min-height: 0; background: var(--bg-canvas); border-right: var(--border-hairline);
   display: flex; flex-direction: column; gap: 10px; padding: 16px 12px;
 }
-.kw-switch { padding: 3px; border: var(--border-hairline); background: var(--bg-surface); border-radius: var(--radius-lg); }
-.kw-switch button { flex: 1; }
+.kw-switch { position: relative; padding: 3px; border: var(--border-hairline); background: var(--bg-surface); border-radius: var(--radius-lg); }
+.kw-switch__liquid {
+  --liquid-bg: color-mix(in srgb, var(--text-primary) 10%, var(--bg-surface));
+  --liquid-radius: var(--radius-md);
+}
+.kw-switch button { position: relative; z-index: 1; flex: 1; transition: color 160ms ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1); }
+.kw-switch button:active { transform: scale(0.96); }
+.kw-switch:has(> .liquid-goo__layer) button[aria-pressed=true] { background: transparent; font-weight: 600; }
 .kw-list, .kw-content { overflow: auto; }
 .kw-list button { justify-content: space-between; width: 100%; text-align: left; }
 .kw-list span, .kw-list span small { display: block; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; }

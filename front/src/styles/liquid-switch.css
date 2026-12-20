@@ -27,14 +27,14 @@
   will-change: transform, width, height;
 }
 
-/* Slightly tapered trailing droplets so the connecting neck thins like liquid tension. */
+/* Tapered trailing droplets so the connecting neck thins like liquid surface tension. */
 .liquid-goo__layer[data-axis='horizontal'] .liquid-goo__blob--mid {
-  top: 1.5px;
-  height: max(0px, calc(var(--liq-h, 0px) - 3px));
+  top: 2px;
+  height: max(0px, calc(var(--liq-h, 0px) - 4px));
 }
 .liquid-goo__layer[data-axis='horizontal'] .liquid-goo__blob--trail {
-  top: 3px;
-  height: max(0px, calc(var(--liq-h, 0px) - 6px));
+  top: 4px;
+  height: max(0px, calc(var(--liq-h, 0px) - 8px));
 }
 
 .liquid-goo__layer[data-axis='vertical'] .liquid-goo__blob--mid {
@@ -55,15 +55,15 @@
 
 .liquid-goo__layer[data-ready] .liquid-goo__blob--mid {
   transition:
-    transform 460ms cubic-bezier(0.28, 1.08, 0.4, 1),
-    width 350ms cubic-bezier(0.28, 1.04, 0.4, 1),
+    transform 480ms cubic-bezier(0.28, 1.08, 0.4, 1),
+    width 360ms cubic-bezier(0.28, 1.04, 0.4, 1),
     height 280ms ease;
 }
 
 .liquid-goo__layer[data-ready] .liquid-goo__blob--trail {
   transition:
-    transform 560ms cubic-bezier(0.36, 0.96, 0.44, 1),
-    width 430ms cubic-bezier(0.36, 0.96, 0.44, 1),
+    transform 600ms cubic-bezier(0.36, 0.96, 0.44, 1),
+    width 460ms cubic-bezier(0.36, 0.96, 0.44, 1),
     height 300ms ease;
 }
 

@@ -16,7 +16,7 @@
   --liquid-radius: 999px;
 }
 
-.study-mode-switch__btn {
+.study-mode-switch .study-mode-switch__btn {
   position: relative;
   z-index: 1;
   display: inline-flex;
@@ -35,34 +35,36 @@
   transition: background-color 140ms ease, color 180ms ease, transform 160ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 
-.study-mode-switch__btn:hover:not(:disabled, [aria-current='page']) {
+.study-mode-switch .study-mode-switch__btn:hover:not(:disabled, [aria-current='page']) {
   color: var(--text-primary);
   background: color-mix(in srgb, var(--text-primary) 7%, transparent);
 }
 
-.study-mode-switch__btn:not(:disabled):active {
+.study-mode-switch .study-mode-switch__btn:not(:disabled):active {
   transform: scale(0.96);
 }
 
-.study-mode-switch__btn[aria-current='page'] {
+.study-mode-switch .study-mode-switch__btn[aria-current='page'],
+.study-mode-switch .study-mode-switch__btn[aria-current='page']:hover {
   background: var(--accent-active, #191919);
   color: var(--text-on-accent, #fff);
 }
 
-.study-mode-switch:has(> .liquid-goo__layer) .study-mode-switch__btn[aria-current='page'] {
+.study-mode-switch:has(> .liquid-goo__layer) .study-mode-switch__btn[aria-current='page'],
+.study-mode-switch:has(> .liquid-goo__layer) .study-mode-switch__btn[aria-current='page']:hover {
   background: transparent;
 }
 
-.study-mode-switch__btn[aria-current='page'] .study-mode-switch__glyph {
+.study-mode-switch .study-mode-switch__btn[aria-current='page'] .study-mode-switch__glyph {
   transform: scale(1.08);
 }
 
-.study-mode-switch__btn:focus-visible {
+.study-mode-switch .study-mode-switch__btn:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 2px;
 }
 
-.study-mode-switch__btn:disabled {
+.study-mode-switch .study-mode-switch__btn:disabled {
   opacity: 0.45;
   cursor: default;
 }
@@ -78,14 +80,14 @@
 }
 
 @media (max-width: 760px) {
-  .study-mode-switch__btn {
+  .study-mode-switch .study-mode-switch__btn {
     min-height: 34px;
     padding: 0 10px;
   }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  .study-mode-switch__btn,
+  .study-mode-switch .study-mode-switch__btn,
   .study-mode-switch__glyph {
     transition: none;
   }

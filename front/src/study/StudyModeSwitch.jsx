@@ -17,9 +17,10 @@ export default function StudyModeSwitch({ active, onChange, disabled = false }) 
     <nav ref={navRef} className="study-mode-switch" aria-label="学习模块切换">
       <LiquidIndicator
         containerRef={navRef}
+        group="study-mode-switch"
         activeKey={active}
         axis="horizontal"
-        blur={4.2}
+        blur={5}
         radius="999px"
         className="study-mode-switch__liquid"
       />
@@ -29,6 +30,7 @@ export default function StudyModeSwitch({ active, onChange, disabled = false }) 
           <button
             key={item.id}
             type="button"
+            data-liquid-key={item.id}
             className="study-mode-switch__btn"
             aria-current={current ? 'page' : undefined}
             disabled={disabled}

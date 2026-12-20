@@ -2,16 +2,39 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react'
 import '../styles/liquid-switch.css'
 
 const DEFAULT_SELECTOR = '[aria-current="page"], [aria-selected="true"], .is-active, .active'
+const GROUP_MEMORY = new Map()
+
+function readBox(el, boxEl) {
+  let x = el.offsetLeft
+  let y = el.offsetTop
+  const w = el.offsetWidth
+  const h = el.offsetHeight
+
+  if (el.offsetParent !== boxEl) {
+    const cBox = boxEl.getBoundingClientRect()
+    const aBox = el.getBoundingClientRect()
+    x = aBox.left - cBox.left + boxEl.scrollLeft
+    y = aBox.top - cBox.top + boxEl.scrollTop
+  }
+  return { x, y, w, h }
+}
+
+function prefersReducedMotion() {
+  return typeof window !== 'undefined'
+    && typeof window.matchMedia === 'function'
+    && window.matchMedia('(prefers-reduced-motion: reduce)').matches
+}
 
 export default function LiquidIndicator({
   containerRef,
   boundsRef,
   scopeSelector,
   boundsSelector,
+  group,
   activeKey,
   selector = DEFAULT_SELECTOR,
   axis = 'auto',
-  blur = 4.5,
+  blur = 4.8,
   radius,
   className = '',
 }) {
@@ -30,7 +53,8 @@ export default function LiquidIndicator({
     const boxEl = (boundsSelector ? parentEl?.closest(boundsSelector) : null) || boundsRef?.current || scopeEl
     if (!scopeEl || !boxEl) return undefined
 
-    let frameId = 0
+    let raf1 = 0
+    let raf2 = 0
     const findActive = () => scopeEl.querySelector(selector)
 
     const detectAxis = () => {
@@ -54,19 +78,8 @@ export default function LiquidIndicator({
         return
       }
 
-      let x = activeEl.offsetLeft
-      let y = activeEl.offsetTop
-      const w = activeEl.offsetWidth
-      const h = activeEl.offsetHeight
-
-      if (activeEl.offsetParent !== boxEl) {
-        const cBox = boxEl.getBoundingClientRect()
-        const aBox = activeEl.getBoundingClientRect()
-        x = aBox.left - cBox.left + boxEl.scrollLeft
-        y = aBox.top - cBox.top + boxEl.scrollTop
-      }
-
-      if (!w || !h) {
+      const target = readBox(activeEl, boxEl)
+      if (!target.w || !target.h) {
         mountedRef.current = false
         setReady(false)
         setRect((prev) => (prev.visible ? { ...prev, visible: false } : prev))
@@ -74,17 +87,50 @@ export default function LiquidIndicator({
       }
 
       const resolvedAxis = detectAxis()
-      setRect((prev) => (
-        prev.visible && prev.x === x && prev.y === y && prev.w === w && prev.h === h && prev.axis === resolvedAxis
-          ? prev
-          : { x, y, w, h, visible: true, axis: resolvedAxis }
-      ))
+      const targetState = { ...target, visible: true, axis: resolvedAxis }
 
       if (!mountedRef.current) {
         mountedRef.current = true
-        cancelAnimationFrame(frameId)
-        frameId = requestAnimationFrame(() => setReady(true))
+        const prevGroup = group ? GROUP_MEMORY.get(group) : null
+        if (group) GROUP_MEMORY.set(group, { key: activeKey, ...target, axis: resolvedAxis })
+
+        if (prevGroup && prevGroup.key !== activeKey && !prefersReducedMotion()) {
+          const prevEl = prevGroup.key != null
+            ? scopeEl.querySelector(`[data-liquid-key="${CSS.escape(String(prevGroup.key))}"]`)
+            : null
+          const from = prevEl ? readBox(prevEl, boxEl) : prevGroup
+          if (from.w && from.h) {
+            setReady(false)
+            setRect({ x: from.x, y: from.y, w: from.w, h: from.h, visible: true, axis: resolvedAxis })
+            cancelAnimationFrame(raf1)
+            cancelAnimationFrame(raf2)
+            raf1 = requestAnimationFrame(() => {
+              setReady(true)
+              raf2 = requestAnimationFrame(() => {
+                setRect(targetState)
+              })
+            })
+            return
+          }
+        }
+
+        setRect(targetState)
+        cancelAnimationFrame(raf1)
+        raf1 = requestAnimationFrame(() => setReady(true))
+        return
       }
+
+      if (group) GROUP_MEMORY.set(group, { key: activeKey, ...target, axis: resolvedAxis })
+      setRect((prev) => (
+        prev.visible
+        && prev.x === target.x
+        && prev.y === target.y
+        && prev.w === target.w
+        && prev.h === target.h
+        && prev.axis === resolvedAxis
+          ? prev
+          : targetState
+      ))
     }
 
     measure()
@@ -96,11 +142,12 @@ export default function LiquidIndicator({
     window.addEventListener('resize', measure)
 
     return () => {
-      cancelAnimationFrame(frameId)
+      cancelAnimationFrame(raf1)
+      cancelAnimationFrame(raf2)
       observer?.disconnect()
       window.removeEventListener('resize', measure)
     }
-  }, [containerRef, boundsRef, scopeSelector, boundsSelector, activeKey, selector, axis])
+  }, [containerRef, boundsRef, scopeSelector, boundsSelector, group, activeKey, selector, axis])
 
   const style = {
     '--liq-x': `${rect.x}px`,
