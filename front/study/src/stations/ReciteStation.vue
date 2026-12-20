@@ -301,13 +301,18 @@ function blankWidthEm(seg: SpiralLineSegment): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  const target = event.target as HTMLElement
-  const typing = target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT'
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  const typing = target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable
   if (typing) {
     if (mode.value === 'write' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       reveal()
     }
+    return
+  }
+  if (target.closest?.('.answer-editor, .editor-menu-popover, .symbol-palette')) return
+  if ((event.key === ' ' || event.key === 'Enter') && target.closest?.('button, a, [role="button"], [role="menuitem"], [role="tab"]')) {
     return
   }
   if (!point.value || done.value) return
