@@ -3,6 +3,7 @@ import { computed, nextTick, ref, watch } from 'vue'
 import { Eye, EyeOff, RotateCw, RotateCcw, Shuffle } from 'lucide-vue-next'
 import ResultReview from '../components/ResultReview.vue'
 import RoundSummary from '../components/RoundSummary.vue'
+import LiquidPill from '../components/LiquidPill.vue'
 import { useReviewStore } from '../stores/review'
 import type { ResultFilter } from '../types'
 import { isScoreIncluded } from '../services/grading/grader'
@@ -71,7 +72,8 @@ async function jumpToWrong() {
   if (!cards.length) return
 
   const targetIndex = wrongJumpIndex.value % cards.length
-  cards[targetIndex].scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  cards[targetIndex].scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' })
   wrongJumpIndex.value = (targetIndex + 1) % cards.length
 }
 </script>
@@ -111,6 +113,7 @@ async function jumpToWrong() {
 
     <div class="result-toolbar">
       <div class="segmented" aria-label="筛选结果">
+        <LiquidPill :watch="store.resultFilter" />
         <button v-for="option in filterOptions" :key="option.value" type="button" :class="{ active: store.resultFilter === option.value }" :aria-pressed="store.resultFilter === option.value" @click="store.resultFilter = option.value">
           {{ option.label }}
         </button>
@@ -142,3 +145,10 @@ async function jumpToWrong() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.result-hero {
+  animation: study-reveal 240ms var(--study-ease);
+  transform-origin: top;
+}
+</style>

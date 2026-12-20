@@ -3,6 +3,7 @@ import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Check, Eye, HelpCircle, Lightbulb, ListFilter, Loader2, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import StudyFilter from '../components/StudyFilter.vue'
 import MathText from '../components/MathText.vue'
+import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import { useReviewStore } from '../stores/review'
 import { requestAssist } from '../services/assist/answerAssist'
 import { previewIntervals } from '../services/knowledge/recall'
@@ -300,13 +301,18 @@ function blankWidthEm(seg: SpiralLineSegment): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  const target = event.target as HTMLElement
-  const typing = target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT'
+  const target = event.target as HTMLElement | null
+  if (!target) return
+  const typing = target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable
   if (typing) {
     if (mode.value === 'write' && event.key === 'Enter' && (event.metaKey || event.ctrlKey)) {
       event.preventDefault()
       reveal()
     }
+    return
+  }
+  if (target.closest?.('.answer-editor, .editor-menu-popover, .symbol-palette')) return
+  if ((event.key === ' ' || event.key === 'Enter') && target.closest?.('button, a, [role="button"], [role="menuitem"], [role="tab"]')) {
     return
   }
   if (!point.value || done.value) return
@@ -600,13 +606,19 @@ onBeforeUnmount(() => {
 
       <!-- MODE 3: FULL WRITE / DICTATION -->
       <template v-else>
-        <textarea
+        <AnswerTextEditor
           v-model="written"
-          class="recite-textarea"
-          rows="5"
+          label="默写内容"
+          aria-label="默写内容"
+          :rows="5"
           :readonly="revealed"
           placeholder="凭记忆默写核心定义、关键条件或表达句式…"
-          aria-label="默写内容"
+          :shortcut-hint="!revealed ? `${modKey}+Enter 核对原文` : ''"
+          show-tools
+          show-symbols
+          show-preview
+          show-expand
+          @submit="reveal()"
         />
         <div v-if="revealed" class="recite-compare">
           <span class="recite-compare__label">标准原文核对</span>
@@ -890,7 +902,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  transition: width 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: width 240ms var(--study-ease);
 }
 
 .recite-progress-rail__learning {
@@ -1011,6 +1023,12 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- Structured Content & Inline Blanks ---------- */
+.recite-content,
+.recite-compare {
+  transform-origin: top;
+  animation: study-reveal 220ms var(--study-ease);
+}
+
 .recite-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1154,24 +1172,6 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- Write Mode & Coach ---------- */
-.recite-textarea {
-  width: 100%;
-  min-height: 140px;
-  padding: 12px 14px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-  color: var(--ink);
-  font-size: 14.5px;
-  line-height: 1.7;
-  resize: vertical;
-}
-
-.recite-textarea:focus {
-  outline: 1.5px solid var(--ink);
-  background: var(--panel-solid);
-}
-
 .recite-compare {
   padding-top: 14px;
   border-top: 1px solid var(--line);
@@ -1298,7 +1298,11 @@ onBeforeUnmount(() => {
   background: var(--panel-solid);
   color: var(--ink);
   text-align: left;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms var(--study-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recite-choice-btn:enabled:active { transform: scale(.975); }
 }
 
 .recite-choice-btn:hover {

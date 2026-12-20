@@ -7,6 +7,7 @@ import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
 import SettingsAsciiBackground from './SettingsAsciiBackground'
+import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
 import '../styles/settings.css'
@@ -249,10 +250,11 @@ function ModelChoices({ models, model, disabled, onChoose }) {
 
 export default function SettingsPage({
   tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
-  themeChoice = 'system', onCycleTheme, onOpenDocs,
+  themeChoice = 'system', onCycleTheme, studyNavEnabled = false, onToggleStudyNav, onOpenDocs,
 }) {
   const effectiveTab = tab === 'quiz' ? 'routing' : tab
   const dialogRef = useRef(null)
+  const tabsRef = useRef(null)
   const closeButtonRef = useRef(null)
   const bodyRef = useRef(null)
   const quizPanelRef = useRef(null)
@@ -784,14 +786,22 @@ export default function SettingsPage({
       <div ref={frame} className="settings-frame">
         <aside className="settings-rail">
           <h1 id="settings-title">设置</h1>
-          <nav className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
+          <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
             const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
             if (!delta && !['Home', 'End'].includes(e.key)) return
             e.preventDefault()
             const index = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (TABS.findIndex((t) => t.id === effectiveTab) + delta + TABS.length) % TABS.length
             onTabChange(TABS[index].id)
-            e.currentTarget.children[index].focus()
+            e.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
           }}>
+            <LiquidIndicator
+              containerRef={tabsRef}
+              activeKey={effectiveTab}
+              axis="auto"
+              blur={5}
+              radius="12px"
+              className="settings-tabs__liquid"
+            />
             {TABS.map((t) => {
               const isActive = effectiveTab === t.id
               const dotClass = t.id === 'model'
@@ -813,6 +823,18 @@ export default function SettingsPage({
             })}
           </nav>
           <div className="settings-rail__footer">
+            {onToggleStudyNav ? (
+              <button
+                type="button"
+                className="settings-rail__tool"
+                aria-pressed={studyNavEnabled}
+                onClick={onToggleStudyNav}
+                title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
+              >
+                <IconListChecks size={14} />
+                <span>学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+              </button>
+            ) : null}
             {onCycleTheme ? (
               <button type="button" className="settings-rail__tool btn--theme" onClick={(e) => onCycleTheme(e.currentTarget)}
                 title={`主题：${THEME_LABEL[themeChoice] || '跟随系统'}（点击切换）`}

@@ -2,6 +2,7 @@
 import { Play } from 'lucide-vue-next'
 import { computed } from 'vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
+import LiquidPill from '../components/LiquidPill.vue'
 import { useReviewStore } from '../stores/review'
 import { PRACTICE_QUESTION_TYPES, type ParsedQuestion, type ReviewMode } from '../types'
 import { isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -120,6 +121,7 @@ function updateTypes(types: string[]) {
       <div class="setup-block">
         <span class="field-label">顺序</span>
         <div class="segmented segmented--wide" role="radiogroup" aria-label="抽题顺序">
+          <LiquidPill :watch="store.quizConfig.reviewMode" />
           <button v-for="mode in reviewModeOptions" :key="mode.value" type="button" role="radio" :aria-checked="store.quizConfig.reviewMode === mode.value" :class="{ active: store.quizConfig.reviewMode === mode.value }" @click="updateReviewMode(mode.value)">{{ mode.label }}</button>
         </div>
         <p class="muted small">{{ activeModeDescription }}。目前有 {{ store.reviewQueueCount }} 道题需要复盘。</p>

@@ -13,7 +13,9 @@ import QuestionVisualImage from '../components/QuestionVisualImage.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
+import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import LiquidPill from '../components/LiquidPill.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -31,10 +33,12 @@ const KNOWLEDGE_PREVIEW_LIMIT = 6
 const knowledge = ref('')
 const showAllKnowledge = ref(false)
 const notes = ref<Record<string, string>>({})
+const noteState = ref<Record<string, 'saving' | 'saved'>>({})
 const activeTutorQuestionId = ref<string | null>(null)
 const tutorHistoryById = ref<Record<string, TutorMessage[]>>({})
 const activeTutorEntry = computed(() => entries.value.find((item) => item.questionId === activeTutorQuestionId.value))
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
+let noteSavedTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
 const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
 const entries = computed(() => store.mistakes
@@ -163,10 +167,32 @@ function noteValue(entry: MistakeEntry) {
   return notes.value[entry.questionId] ?? entry.note
 }
 
+function noteStatusText(entry: MistakeEntry) {
+  const state = noteState.value[entry.questionId]
+  if (state === 'saving') return '保存中…'
+  if (state === 'saved') return '已保存'
+  return ''
+}
+
+async function commitNote(questionId: string, value: string) {
+  await store.updateMistake(questionId, { note: value })
+  noteState.value[questionId] = 'saved'
+  clearTimeout(noteSavedTimers[questionId])
+  noteSavedTimers[questionId] = setTimeout(() => {
+    if (noteState.value[questionId] === 'saved') delete noteState.value[questionId]
+  }, 2000)
+}
+
 function onNote(entry: MistakeEntry, value: string) {
   notes.value[entry.questionId] = value
+  noteState.value[entry.questionId] = 'saving'
   clearTimeout(noteTimers[entry.questionId])
-  noteTimers[entry.questionId] = setTimeout(() => { void store.updateMistake(entry.questionId, { note: value }) }, 600)
+  noteTimers[entry.questionId] = setTimeout(() => { void commitNote(entry.questionId, value) }, 500)
+}
+
+function flushNote(entry: MistakeEntry) {
+  clearTimeout(noteTimers[entry.questionId])
+  void commitNote(entry.questionId, noteValue(entry))
 }
 
 function toggleReason(entry: MistakeEntry, value: MistakeReason) {
@@ -200,6 +226,7 @@ function resetFilters() {
     <div class="mistakes-layout">
       <aside class="mistakes-filters card" aria-label="筛选错题">
         <div class="segmented segmented--wide" role="radiogroup" aria-label="状态">
+          <LiquidPill :watch="`${status}:${openCount}:${resolvedCount}`" />
           <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待巩固 {{ openCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'resolved'" :class="{ active: status === 'resolved' }" @click="status = 'resolved'">已掌握 {{ resolvedCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'all'" :class="{ active: status === 'all' }" @click="status = 'all'">全部</button>
@@ -231,14 +258,15 @@ function resetFilters() {
         <div v-if="knowledgeOptions.length" class="filter-block">
           <p class="section-label">知识点</p>
           <ul class="filter-list">
-            <li v-for="point in visibleKnowledgeOptions" :key="point.id">
+            <li v-for="(point, index) in visibleKnowledgeOptions" :key="point.id"
+              :class="{ 'filter-extra': index >= KNOWLEDGE_PREVIEW_LIMIT }">
               <button type="button" class="filter-list__item" :aria-pressed="knowledge === point.id" :title="point.title" @click="knowledge = knowledge === point.id ? '' : point.id">
                 <span class="filter-list__label">{{ point.title }}</span>
                 <span class="filter-list__count">{{ knowledgeCounts.get(point.id) }}</span>
               </button>
             </li>
           </ul>
-          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" @click="showAllKnowledge = !showAllKnowledge">
+          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" :aria-expanded="showAllKnowledge" @click="showAllKnowledge = !showAllKnowledge">
             {{ showAllKnowledge ? '收起部分知识点' : `展开其余 ${knowledgeOptions.length - visibleKnowledgeOptions.length} 项` }}
           </button>
         </div>
@@ -305,13 +333,19 @@ function resetFilters() {
               <button v-for="item in MISTAKE_REASONS" :key="item.id" type="button" class="chip" :aria-pressed="entry.reason === item.id" @click="toggleReason(entry, item.id)">{{ item.label }}</button>
             </div>
           </div>
-          <textarea
+          <AnswerTextEditor
             class="mistake-card__note"
-            rows="2"
-            :value="noteValue(entry)"
-            placeholder="写下当时怎么想的、正确思路是什么，下次复习时最有用"
+            :model-value="noteValue(entry)"
+            label="错题复盘笔记"
             aria-label="错题笔记"
-            @input="onNote(entry, ($event.target as HTMLTextAreaElement).value)"
+            :rows="3"
+            compact
+            show-tools
+            show-symbols
+            :status-text="noteStatusText(entry)"
+            placeholder="写下当时怎么想的、正确思路是什么，下次复习时最有用"
+            @update:model-value="onNote(entry, $event)"
+            @submit="flushNote(entry)"
           />
 
           <footer class="mistake-card__actions">
@@ -355,3 +389,15 @@ function resetFilters() {
     />
   </section>
 </template>
+
+<style scoped>
+.mistakes-filters {
+  animation: study-reveal 220ms var(--study-ease);
+  transform-origin: top;
+}
+
+.filter-extra,
+.mistake-card__explain[open] > :not(summary) {
+  animation: fade 160ms var(--study-ease);
+}
+</style>

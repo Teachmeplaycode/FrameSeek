@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from
 import BackupExport from '../storage/BackupExport'
 import { getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
 import PreviewDialog from '../components/PreviewDialog'
+import LiquidIndicator from '../components/LiquidIndicator'
 import { formatShortcut, modKeyLabel } from '../lib/platform'
 import { captureWindowOrigin } from '../lib/window-motion'
 import { BlockEdit, BlockView } from './blocks'
@@ -28,6 +29,7 @@ export default function NoteEditor({ jobId }) {
   const [editing, setEditing] = useState(null)
   const [saveState, setSaveState] = useState('saved') // saved | pending | saving | error
   const canvasRef = useRef(null)
+  const modeSwitchRef = useRef(null)
   const docItemRefs = useRef({})
   const blockRefs = useRef({})
   const heights = useRef({})
@@ -383,7 +385,15 @@ export default function NoteEditor({ jobId }) {
           <span className="mono-sm nb-bar__save" data-state={saveState} role="status">{savedLabel}</span>
         </div>
         <div className="nb-bar__tools">
-          <div className="nb-mode-switch" role="tablist" aria-label="编辑视图">
+          <div ref={modeSwitchRef} className="nb-mode-switch" role="tablist" aria-label="编辑视图">
+            <LiquidIndicator
+              containerRef={modeSwitchRef}
+              activeKey={viewMode}
+              axis="horizontal"
+              blur={4}
+              radius="999px"
+              className="nb-mode-switch__liquid"
+            />
             <button type="button" role="tab" aria-selected={viewMode === 'document'}
               className={viewMode === 'document' ? 'active' : undefined} onClick={() => switchMode('document')}>文档排版</button>
             <button type="button" role="tab" aria-selected={viewMode === 'canvas'}

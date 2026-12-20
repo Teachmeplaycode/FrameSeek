@@ -54,6 +54,7 @@ export function buildCommandItems({
   activeSessionId = null,
   themeLabel = '跟随系统',
   publicDemo = false,
+  studyNavEnabled = null,
   destinations = workspaceDestinations(),
 } = {}) {
   const folderById = new Map(folders.map((folder) => [folder.id, folder.name]))
@@ -99,7 +100,7 @@ export function buildCommandItems({
       id: `dest:${dest.id}`,
       group: 'destination',
       title: dest.label,
-      subtitle: publicDemo && dest.id === 'practice' ? '导入题库，在当前浏览器练习' : dest.subtitle,
+      subtitle: publicDemo && dest.id === 'practice' ? '题库练习、知识库与错题本（保存在当前浏览器）' : dest.subtitle,
       meta: '',
       keywords: dest.keywords,
       payload: { type: 'navigate', target: dest.id },
@@ -116,6 +117,15 @@ export function buildCommandItems({
       keywords: 'new reset 新建 新会话 重置 导入',
       payload: { type: 'new-chat' },
     },
+    ...(studyNavEnabled === null ? [] : [{
+      id: 'action:toggle-study-nav',
+      group: 'action',
+      title: studyNavEnabled ? '隐藏侧栏学习入口' : '显示侧栏学习入口',
+      subtitle: studyNavEnabled ? '聚焦视频查找与对话主线，仍可随时通过搜索打开学习' : '在导航栏显示「学习」（练习 / 知识库 / 错题本）',
+      meta: studyNavEnabled ? '已显示' : '已隐藏',
+      keywords: 'study nav toggle 学习 入口 隐藏 显示 题库 知识库 错题本 开关',
+      payload: { type: 'toggle-study-nav' },
+    }]),
     {
       id: 'action:settings',
       group: 'action',

@@ -23,7 +23,7 @@ const PUBLIC_COMMANDS = new Set([
 const MATERIAL_LIMIT = 12_000
 const UPLOAD_TEXT_LIMIT = 36_000
 const UPLOAD_TITLE_LIMIT = 180
-const STUDY_VIEWS = ['knowledge', 'practice', 'mistakes', 'memory'] as const
+const STUDY_VIEWS = ['knowledge', 'practice', 'quiz', 'mistakes', 'memory'] as const
 const HOST_SETTINGS_TAB: Record<string, string> = {
   api: 'model',
   ollama: 'env',
@@ -37,6 +37,14 @@ const QUESTION_SECTION = /^(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+
 const QUESTION_PROMPT = /[?？]|_{2,}|[（(]\s*[)）]|^(?:请(?:问|回答|说明|写出)|简述|阐述|解释|举例|列举|分析|比较|选择|判断|填入|写出|指出|翻译|试论|论述|根据.*回答|(?:what|which|who|why|when|where|how|describe|explain|identify|compare|list|calculate|prove|solve)\b)/i
 type ReviewStore = ReturnType<typeof useReviewStore>
 type StudyView = (typeof STUDY_VIEWS)[number]
+export type HostSection = 'practice' | 'knowledge' | 'mistakes'
+
+function sectionFromStore(store: ReviewStore): HostSection | null {
+  if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
+  if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  return null
+}
 type PracticeSnapshot = {
   station: ReviewStore['station']
   focusKnowledgeId: string | null
@@ -122,7 +130,7 @@ function currentMaterial(set: StudySet | null) {
   return { setId: set.id, title: set.title, text }
 }
 
-async function navigate(store: ReviewStore, view: StudyView, studySetId?: string, questionId?: string) {
+async function navigate(store: ReviewStore, view: Exclude<StudyView, 'quiz'>, studySetId?: string, questionId?: string) {
   if (view === 'practice') {
     store.goTo(store.slideIndex)
     return
@@ -263,6 +271,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
   }
 
   const quizExpanded = shallowRef(false)
+  const hostSection = shallowRef<HostSection>('practice')
+  let syncingFromHost = false
   watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
 
   const finishQuizSettings = (preferences?: QuizPreferences) => {
@@ -364,47 +374,84 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
     queue = queue.then(async () => {
       if (disposed || getStudyScope() !== scope) return
-      if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
-        if (message.view === 'practice') {
-          if (inExternalView) {
-            const snapshot = savedPractice
-            savedPractice = null
-            inExternalView = false
-            if (snapshot) {
-              const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
-              if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
-                const target = store.recentSets.find((item) => item.id === snapshot.setId)
-                  ?? await getStoredStudySet(snapshot.setId)
-                if (target) await store.loadStudySet(target, 'preserve-draft')
-              }
-              if (switchedSet && store.currentSet?.id === snapshot.setId) {
-                restorePracticeSnapshot(store, snapshot)
-              }
-              if (snapshot.station) {
-                store.openStation(snapshot.station, snapshot.focusKnowledgeId)
-              } else {
+      syncingFromHost = true
+      try {
+        if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
+          hostSection.value = message.view === 'knowledge'
+            ? 'knowledge'
+            : (message.view === 'mistakes' || message.view === 'memory')
+              ? 'mistakes'
+              : 'practice'
+          if (message.view === 'quiz') {
+            if (inExternalView) {
+              const snapshot = savedPractice
+              savedPractice = null
+              inExternalView = false
+              if (snapshot && !snapshot.station && (snapshot.slideIndex === 2 || snapshot.slideIndex === 3)) {
+                const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
+                if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
+                  const target = store.recentSets.find((item) => item.id === snapshot.setId)
+                    ?? await getStoredStudySet(snapshot.setId)
+                  if (target) await store.loadStudySet(target, 'preserve-draft')
+                }
+                if (switchedSet && store.currentSet?.id === snapshot.setId) {
+                  restorePracticeSnapshot(store, snapshot)
+                }
                 store.goTo(snapshot.slideIndex)
+                return
               }
-            } else {
-              store.goTo(store.slideIndex)
             }
+            if (!store.currentSet) {
+              const candidate = store.recentSets.find((set) => Boolean(set.questions.length)) ?? store.recentSets[0]
+              if (candidate && !store.importing && !store.submitting) await store.loadStudySet(candidate)
+            }
+            if (store.currentSet?.questions.length) {
+              if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
+            } else {
+              store.openLibrary()
+            }
+            return
           }
+          if (message.view === 'practice') {
+            if (inExternalView) {
+              const snapshot = savedPractice
+              savedPractice = null
+              inExternalView = false
+              if (snapshot) {
+                const switchedSet = Boolean(snapshot.setId && store.currentSet?.id !== snapshot.setId)
+                if (switchedSet && snapshot.setId && !store.importing && !store.submitting) {
+                  const target = store.recentSets.find((item) => item.id === snapshot.setId)
+                    ?? await getStoredStudySet(snapshot.setId)
+                  if (target) await store.loadStudySet(target, 'preserve-draft')
+                }
+                if (switchedSet && store.currentSet?.id === snapshot.setId) {
+                  restorePracticeSnapshot(store, snapshot)
+                }
+                if (snapshot.station) {
+                  store.openStation(snapshot.station, snapshot.focusKnowledgeId)
+                } else {
+                  store.goTo(snapshot.slideIndex)
+                }
+              } else {
+                store.goTo(store.slideIndex)
+              }
+            }
+            return
+          }
+          if (!inExternalView) {
+            savedPractice = capturePracticeSnapshot(store)
+            inExternalView = true
+          }
+          const requestedSetId = typeof message.studySetId === 'string' && message.studySetId.trim()
+            ? message.studySetId.trim()
+            : undefined
+          const requestedQuestionId = typeof message.questionId === 'string' && message.questionId.trim()
+            ? message.questionId.trim()
+            : undefined
+          await navigate(store, message.view, requestedSetId, requestedQuestionId)
           return
         }
-        if (!inExternalView) {
-          savedPractice = capturePracticeSnapshot(store)
-          inExternalView = true
-        }
-        const requestedSetId = typeof message.studySetId === 'string' && message.studySetId.trim()
-          ? message.studySetId.trim()
-          : undefined
-        const requestedQuestionId = typeof message.questionId === 'string' && message.questionId.trim()
-          ? message.questionId.trim()
-          : undefined
-        await navigate(store, message.view, requestedSetId, requestedQuestionId)
-        return
-      }
-      if (!requestId) return
+        if (!requestId) return
       if (['preview-bank', 'restore-bank', 'discard-bank'].includes(message.type)) {
         try {
           if (!canSync(scope)) throw new Error('请先登录当前学习空间。')
@@ -531,11 +578,14 @@ export function useFrameSeekBridge(store: ReviewStore) {
           savedPractice = null
           inExternalView = false
           if (action === 'mistake') {
+            hostSection.value = 'mistakes'
             store.focusMistakeQuestionId = questionId ?? null
             store.openStation('mistakes')
           } else if (action === 'retry') {
+            hostSection.value = 'practice'
             store.practiceMistakes([questionId])
           } else {
+            hostSection.value = 'practice'
             store.focusPreviewQuestionId = questionId ?? null
             store.goTo(1)
           }
@@ -582,6 +632,11 @@ export function useFrameSeekBridge(store: ReviewStore) {
       } catch (error) {
         send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })
       }
+      } finally {
+        const currentSection = sectionFromStore(store)
+        if (currentSection) hostSection.value = currentSection
+        syncingFromHost = false
+      }
     }).catch((error) => { store.error = error instanceof Error ? error.message : '无法打开学习工作区' })
   }
 
@@ -608,6 +663,19 @@ export function useFrameSeekBridge(store: ReviewStore) {
       send({ type: 'public-repair-note', setId, note })
     }
   }, { deep: true })
+
+  watch(() => [store.station, store.slideIndex] as const, () => {
+    if (!embedded || !ready || syncingFromHost) return
+    const nextSection = sectionFromStore(store)
+    if (nextSection && nextSection !== hostSection.value) {
+      if (nextSection === 'practice') {
+        savedPractice = null
+        inExternalView = false
+      }
+      hostSection.value = nextSection
+      send({ type: 'section-changed', view: nextSection })
+    }
+  }, { flush: 'sync' })
 
   watch(() => store.settingsOpen, (open) => {
     if (!open) {
@@ -645,6 +713,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   return {
     quizExpanded,
+    hostSection,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),

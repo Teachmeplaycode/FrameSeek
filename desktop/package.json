@@ -3,7 +3,7 @@
   "productName": "帧寻 FrameSeek",
   "version": "0.2.2",
   "author": "FrameSeek Contributors",
-  "description": "帧寻 FrameSeek 桌面端 — 视频教程图文分析、知识笔记与刷题工作台",
+  "description": "帧寻 FrameSeek 桌面端 — 以帧寻真，万物皆可寻 · 视频主动取证与原帧溯源工作台",
   "main": "src/main.js",
   "private": true,
   "scripts": {

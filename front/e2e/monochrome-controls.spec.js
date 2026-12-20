@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 const VIDEO = 'https://www.bilibili.com/video/BV1TEST00001'
 
@@ -62,7 +63,7 @@ for (const theme of ['light', 'dark']) {
     await page.mouse.move(0, 0)
     await page.screenshot({ path: test.info().outputPath(`monochrome-chat-${theme}.png`), animations: 'disabled' })
 
-    await rail.getByRole('button', { name: '个人知识库', exact: true }).click()
+    await openStudySection(page, 'knowledge')
     const embed = page.frameLocator('iframe[title="学习工作台"]')
     await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', theme)
     await expect(embed.getByRole('heading', { name: '我的题库' })).toBeVisible()
@@ -98,10 +99,10 @@ test('mobile keeps monochrome navigation and library controls inside the viewpor
   await expect(page.locator('.import-control__submit')).toHaveCSS('background-color', 'rgb(200, 240, 74)')
   await expectNeutral(page.locator('.import-control__submit'), ['color'])
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  const knowledge = rail.getByRole('button', { name: '个人知识库', exact: true })
-  await knowledge.click()
-  await expect(knowledge).toHaveAttribute('aria-current', 'page')
-  await expectNeutral(knowledge, ['background-color', 'color', 'border-color'])
+  const studyEntry = rail.getByRole('button', { name: '学习巩固', exact: true })
+  await openStudySection(page, 'knowledge')
+  await expect(studyEntry).toHaveAttribute('aria-current', 'page')
+  await expectNeutral(studyEntry, ['background-color', 'color', 'border-color'])
 
   const embed = page.frameLocator('iframe[title="学习工作台"]')
   await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')

@@ -1,5 +1,6 @@
 import { expect, test } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 test.beforeEach(async ({ page }) => {
   await page.addInitScript(() => {
@@ -31,7 +32,7 @@ for (const course of [false, true]) {
     const button = name => page.getByRole('button', { name, exact: true })
     const dialog = page.getByRole('dialog')
     if (course) {
-      await button('个人知识库').click()
+      await openStudySection(page, 'knowledge')
       await button('从目录建立').click()
       await dialog.getByLabel('课程名称').fill('操作系统')
       await button('确定').click()

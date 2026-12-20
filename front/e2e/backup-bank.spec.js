@@ -1,6 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { createHash } from 'node:crypto'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 async function openBank(page, hosted) {
   await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
@@ -43,7 +44,7 @@ async function openBank(page, hosted) {
   })
   await page.goto('/')
   const button = name => page.getByRole('button', { name, exact: true })
-  await button('学习练习').click()
+  await openStudySection(page, 'practice')
   await button(hosted ? '导入现成题库' : '导入资料出题').click()
   const embed = page.frameLocator('iframe[title="学习工作台"]')
   const backupButton = embed.getByRole('button', { name: '备份题库', exact: true })
@@ -72,10 +73,10 @@ for (const hosted of [false, true]) {
     await backupButton.click()
     const dialog = page.getByRole('dialog', { name: '备份与迁移' })
     await expect(dialog).toContainText('测试题库.frameseek.json')
-    await expect(button('确认上传到 OBS')).toBeEnabled()
+    await expect(button('确认上传到云端存储')).toBeEnabled()
     expect(calls.every(action => action === 'list')).toBe(true)
     await page.screenshot({ path: info.outputPath('mock-obs-confirm.png'), animations: 'disabled' })
-    await button('确认上传到 OBS').click()
+    await button('确认上传到云端存储').click()
     await expect(button('拉取')).toBeEnabled()
     expect(calls.filter(action => action === 'upload')).toHaveLength(1)
     const archive = JSON.parse(bytes().toString('utf8'))
@@ -156,7 +157,7 @@ test('filtered mistake backup crops the shared page, excludes student data and r
     db.close()
   }, original.id)
   await page.reload()
-  await button('错题本').click()
+  await openStudySection(page, 'mistakes')
   const cards = embed.locator('.mistake-card')
   await expect(cards).toHaveCount(2)
   await embed.locator('.mistakes-filters').getByRole('button', { name: /概念不清/ }).click()
@@ -168,7 +169,7 @@ test('filtered mistake backup crops the shared page, excludes student data and r
   const dialog = page.getByRole('dialog', { name: '备份与迁移' })
   await expect(dialog).toContainText('错题练习（1 题）.frameseek.json')
   expect(calls).not.toContain('upload')
-  await button('确认上传到 OBS').click()
+  await button('确认上传到云端存储').click()
   await expect(button('拉取')).toBeEnabled()
   const text = archive().toString('utf8')
   expect(text).not.toMatch(/private-|未选中的题目|lastAnswer|wrongCount|测试题库|sourceVideoId/)

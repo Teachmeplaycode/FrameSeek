@@ -3,6 +3,7 @@ import { createPortal } from 'react-dom'
 import { fmtTime, frameNo } from '../lib/format'
 import { useWindowMotion } from '../lib/window-motion'
 import { IconCheck, IconClose } from './Icons'
+import LiquidIndicator from './LiquidIndicator'
 import '../styles/picker.css'
 
 // Picking frames on a phone: the timeline's sheets are a few pixels wide under a finger, so here
@@ -17,6 +18,7 @@ const MAX_RANGE = 10
 export default function FramePicker({ frames, chapters = [], selected, duration, busy = false, onToggle, onClear, onRange, onClose, embedded = false, seek = null, entranceOrigin = null }) {
   const panel = useWindowMotion(embedded ? null : entranceOrigin)
   const gridRef = useRef(null)
+  const modesRef = useRef(null)
   const [flash, setFlash] = useState(null)
   const [mode, setMode] = useState('attach')
   const [ends, setEnds] = useState([]) // the stretch's tapped frames, in tap order (at most two)
@@ -65,7 +67,15 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
   }
 
   const modes = (
-    <div className="picker__modes" role="tablist" aria-label="怎么选">
+    <div ref={modesRef} className="picker__modes" role="tablist" aria-label="怎么选">
+      <LiquidIndicator
+        containerRef={modesRef}
+        activeKey={mode}
+        axis="horizontal"
+        blur={4}
+        radius="var(--radius-pill)"
+        className="picker__liquid"
+      />
       <button type="button" role="tab" aria-selected={mode === 'attach'} onClick={() => setMode('attach')}>选作附件</button>
       {onRange ? <button type="button" role="tab" aria-selected={mode === 'range'} onClick={() => { setMode('range'); setEnds([]) }}>框选慢放</button> : null}
     </div>

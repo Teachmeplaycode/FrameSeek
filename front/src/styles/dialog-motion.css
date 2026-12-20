@@ -1,6 +1,8 @@
 @media (prefers-reduced-motion: no-preference) {
   :is(
     .sampling-dialog[open],
+    .study-sources-dialog[open],
+    .command-palette[open],
     .settings-page[open] .settings-frame,
     .overlay > .docs,
     .overlay > .guide,
@@ -10,14 +12,29 @@
     .overlay > .browser--expanded,
     .turn-directory--compact
   ):not([data-window-origin]) {
-    animation: dialog-open 240ms var(--ease-enter);
+    animation: dialog-open 240ms cubic-bezier(0.22, 1, 0.36, 1);
   }
 
   .sampling-dialog[open]::backdrop,
+  .study-sources-dialog[open]::backdrop,
+  .command-palette[open]::backdrop,
   .settings-page[open]::backdrop,
   .overlay:has(> :is(.docs, .guide, .member-dialog, .export-dialog, .preview-dialog, .browser--expanded)),
   .lightbox {
     animation: dialog-scrim-in var(--dur-micro) var(--ease-enter);
+  }
+
+  /* Gentle workspace & panel entrances so switching tabs/views never flashes abruptly. */
+  :is(.study-chat, .kw, .lib-shell) {
+    animation: workspace-view-in 210ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .bench__panel:not([hidden]) {
+    animation: panel-content-in 190ms cubic-bezier(0.22, 1, 0.36, 1);
+  }
+
+  .settings-body > :not([hidden]) {
+    animation: dialog-fade-in 170ms var(--ease-enter);
   }
 
   /* The existing lightbox and history-family drawer motions still control their panels. */
@@ -87,5 +104,19 @@
     opacity: 0;
     scale: 0.98;
     translate: 0 var(--popover-open-offset, -4px);
+  }
+}
+
+@keyframes workspace-view-in {
+  from {
+    opacity: 0;
+    translate: 0 6px;
+  }
+}
+
+@keyframes panel-content-in {
+  from {
+    opacity: 0;
+    translate: 5px 0;
   }
 }

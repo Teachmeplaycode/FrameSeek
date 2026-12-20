@@ -1,9 +1,12 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useEffect, useRef, useState } from 'react'
 import Glyph from './Glyph'
+import LiquidIndicator from './LiquidIndicator'
 import { IconBook, IconSearch, IconSettings, IconTheme } from './Icons'
 import { THEME_LABEL } from '../lib/theme'
 import { formatShortcut } from '../lib/platform'
 import '../styles/workspace-rail.css'
+
+const MOBILE_RAIL_QUERY = '(max-width: 760px)'
 
 export default function WorkspaceRail({
   active,
@@ -16,75 +19,45 @@ export default function WorkspaceRail({
   onOpenDocs,
   onOpenSearch,
 }) {
-  const [indicator, setIndicator] = useState({ top: 0, height: 50 })
-  const [ready, setReady] = useState(false)
+  const railRef = useRef(null)
   const navRef = useRef(null)
-  const itemRefs = useRef({})
-  const hasMountedRef = useRef(false)
+  const [mobile, setMobile] = useState(() => (
+    typeof window !== 'undefined' && typeof window.matchMedia === 'function'
+      ? window.matchMedia(MOBILE_RAIL_QUERY).matches
+      : false
+  ))
 
-  useLayoutEffect(() => {
-    const navEl = navRef.current
-    const activeEl = itemRefs.current[active]
-    if (!navEl || !activeEl) return undefined
-
-    const measure = () => {
-      const top = activeEl.offsetTop
-      const height = activeEl.offsetHeight || 50
-      setIndicator((prev) => (prev.top === top && prev.height === height ? prev : { top, height }))
-      if (!hasMountedRef.current) {
-        hasMountedRef.current = true
-        requestAnimationFrame(() => setReady(true))
-      }
-    }
-
-    measure()
-    const observer = typeof ResizeObserver !== 'undefined' ? new ResizeObserver(measure) : null
-    observer?.observe(navEl)
-    observer?.observe(activeEl)
-    window.addEventListener('resize', measure)
-    return () => {
-      observer?.disconnect()
-      window.removeEventListener('resize', measure)
-    }
-  }, [active, destinations])
+  useEffect(() => {
+    if (typeof window === 'undefined' || typeof window.matchMedia !== 'function') return undefined
+    const media = window.matchMedia(MOBILE_RAIL_QUERY)
+    const update = () => setMobile(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
 
   const themeLabel = `主题：${THEME_LABEL[themeChoice] || '跟随系统'}`
   const activeKnown = destinations.some((item) => item.id === active)
+  const liquidKey = `${active}:${destinations.map((d) => d.id).join(',')}:${mobile ? (settingsOpen ? 'settings' : 'nav') : 'desk'}`
+
   return (
-    <nav className="workspace-rail" aria-label="工作区导航">
-      <svg className="workspace-rail__goo-defs" aria-hidden="true" focusable="false">
-        <defs>
-          <filter id="workspace-rail-goo">
-            <feGaussianBlur in="SourceGraphic" stdDeviation="5.5" result="blur" />
-            <feColorMatrix
-              in="blur"
-              mode="matrix"
-              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"
-              result="goo"
-            />
-          </filter>
-        </defs>
-      </svg>
+    <nav ref={railRef} className="workspace-rail" aria-label="工作区导航">
       <div className="workspace-rail__nav" ref={navRef}>
-        {activeKnown ? (
-          <div
+        {activeKnown || (mobile && settingsOpen) ? (
+          <LiquidIndicator
+            scopeSelector={mobile ? '.workspace-rail' : '.workspace-rail__nav'}
+            boundsSelector={mobile ? '.workspace-rail' : '.workspace-rail__nav'}
+            activeKey={liquidKey}
+            selector={mobile && settingsOpen ? '.workspace-rail__settings' : '.workspace-rail__nav [aria-current="page"]'}
+            axis={mobile ? 'horizontal' : 'vertical'}
+            blur={mobile ? 4.8 : 5.5}
+            radius="var(--radius-lg)"
             className="workspace-rail__liquid"
-            aria-hidden="true"
-            data-ready={ready || undefined}
-            style={{ '--pill-y': `${indicator.top}px`, '--pill-h': `${indicator.height}px` }}
-          >
-            <span className="workspace-rail__blob workspace-rail__blob--trail" />
-            <span className="workspace-rail__blob workspace-rail__blob--mid" />
-            <span className="workspace-rail__blob workspace-rail__blob--lead" />
-          </div>
+          />
         ) : null}
         {destinations.map(({ id, label, shortLabel, glyph }) => (
           <button
             key={id}
-            ref={(el) => {
-              if (el) itemRefs.current[id] = el
-              else delete itemRefs.current[id]
-            }}
             type="button"
             className="workspace-rail__button"
             title={label}

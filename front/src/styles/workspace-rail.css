@@ -64,51 +64,9 @@
   gap: var(--sp-4);
 }
 
-.workspace-rail__goo-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
 .workspace-rail__liquid {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  filter: url(#workspace-rail-goo);
-}
-
-.workspace-rail__blob {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: var(--pill-h, 50px);
-  border-radius: var(--radius-lg);
-  background: var(--workspace-rail-active);
-  transform: translate3d(0, var(--pill-y, 0px), 0);
-  will-change: transform;
-}
-
-.workspace-rail__blob--mid {
-  inset-inline: 2px;
-}
-
-.workspace-rail__blob--trail {
-  inset-inline: 4px;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--lead {
-  transition: transform 380ms cubic-bezier(0.22, 1.24, 0.36, 1), height 260ms ease;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--mid {
-  transition: transform 460ms cubic-bezier(0.28, 1.08, 0.4, 1), height 260ms ease;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--trail {
-  transition: transform 560ms cubic-bezier(0.36, 0.96, 0.44, 1), height 260ms ease;
+  --liquid-bg: var(--workspace-rail-active);
+  --liquid-radius: var(--radius-lg);
 }
 
 .workspace-rail__nav .workspace-rail__button {
@@ -187,12 +145,25 @@
   .workspace-rail__search,
   .workspace-rail__docs,
   .workspace-rail__theme { display: none; }
-  .workspace-rail__liquid { display: none; }
-  .workspace-rail__nav .workspace-rail__button[aria-current='page'] {
-    background: var(--workspace-rail-active);
-    border-color: color-mix(in srgb, var(--workspace-rail-active) 68%, var(--text-primary));
+  .workspace-rail__button {
+    z-index: 1;
+    min-height: 46px;
+    transition:
+      background-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      border-color 180ms cubic-bezier(0.22, 1, 0.36, 1),
+      color 160ms ease,
+      transform 130ms cubic-bezier(0.22, 1, 0.36, 1);
   }
-  .workspace-rail__button { min-height: 46px; }
+  .workspace-rail__button[aria-current='page'] {
+    background: transparent;
+    border-color: transparent;
+  }
+  .workspace-rail__nav .workspace-rail__button[aria-current='page'] .workspace-rail__glyph {
+    transform: scale(1.08);
+  }
+  .workspace-rail__button:active {
+    transform: scale(0.94);
+  }
   .workspace-rail__glyph { font-size: 20px; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {

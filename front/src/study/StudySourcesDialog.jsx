@@ -8,11 +8,13 @@ import {
 } from '../api/client'
 import { codeStatementLink, isCodeReferenceOnly, safeStatementLink, statementSamples } from '../../study/src/services/questions/codeStatement'
 import { IconBook, IconClose, IconSearch, IconUpload } from '../components/Icons'
+import LiquidIndicator from '../components/LiquidIndicator'
 
 const MAX_APKG_BYTES = 25 * 1024 * 1024
 
 export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
   const dialogRef = useRef(null)
+  const tabsRef = useRef(null)
   const [tab, setTab] = useState('packs') // packs | import | search
   const [providers, setProviders] = useState([])
   const [packs, setPacks] = useState([])
@@ -202,7 +204,15 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
           </button>
         </header>
 
-        <nav className="study-sources-dialog__tabs" role="tablist" aria-label="题源管理标签">
+        <nav ref={tabsRef} className="study-sources-dialog__tabs" role="tablist" aria-label="题源管理标签">
+          <LiquidIndicator
+            containerRef={tabsRef}
+            activeKey={`${tab}:${open}:${providers.length + packs.length}`}
+            axis="horizontal"
+            blur={4}
+            radius="999px"
+            className="study-sources-dialog__liquid"
+          />
           <button type="button" role="tab" aria-selected={tab === 'packs'} className={tab === 'packs' ? 'is-active' : ''} onClick={() => { setTab('packs'); setError('') }}>
             已接入题源 ({providers.length + packs.length})
           </button>

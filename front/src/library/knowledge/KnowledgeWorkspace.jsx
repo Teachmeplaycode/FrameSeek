@@ -5,6 +5,8 @@ import {
 } from 'lucide-react'
 import { fmtClock } from '../../lib/format'
 import ReviewVideoDialog from '../../study/ReviewVideoDialog'
+import StudyModeSwitch from '../../study/StudyModeSwitch'
+import LiquidIndicator from '../../components/LiquidIndicator'
 import { buildGraph, neighbors } from './graph.mjs'
 import { catalogKey, loadNotes, readCatalog, saveCatalog, videoKey } from './index.mjs'
 import { readRecall } from './recall'
@@ -77,7 +79,7 @@ function References({ data, course, sessions, onRemove, onPlay }) {
   </section>
 }
 
-export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onOpenBank, onPractice }) {
+export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onOpenBank, onPractice, onNavigateStudy }) {
   const [data, setData] = useState(initial)
   const [courseId, setCourseId] = useState('')
   const [nodeId, setNodeId] = useState('')
@@ -174,6 +176,7 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
   return <section className="kw" aria-label="课程知识库">
     <header className="kw-bar">
       <h1>个人知识库</h1>
+      <StudyModeSwitch active="knowledge" onChange={onNavigateStudy} />
       <button onClick={() => onOpenBank()} title="打开原有题库图谱和记忆曲线"><Network size={16} />题库图谱</button>
       <button title="刷新知识库" aria-label="刷新知识库" disabled={busy} onClick={refresh}><RefreshCw size={16} /></button>
     </header>
@@ -211,6 +214,14 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
       <div className="kw-main">
         <aside>
           <div className="kw-switch">
+            <LiquidIndicator
+              activeKey={materials ? 'materials' : 'concepts'}
+              selector='[aria-pressed="true"]'
+              axis="horizontal"
+              blur={4.5}
+              radius="var(--radius-md)"
+              className="kw-switch__liquid"
+            />
             <button aria-pressed={!materials} onClick={() => setMaterials(false)}>概念 {graph.nodes.size}</button>
             <button aria-pressed={materials} onClick={() => setMaterials(true)}>资料 {course.documents.length + course.videos.length + course.banks.length}</button>
           </div>

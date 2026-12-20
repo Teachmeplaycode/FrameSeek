@@ -31,16 +31,25 @@
 .bench[data-open] .bench__handle svg { transform: none; }
 .bench__handle-label { writing-mode: vertical-rl; font-size: var(--fs-caption); letter-spacing: 0.2em; }
 .bench__tabs {
+  position: relative;
   flex: none; display: flex; gap: var(--sp-2); padding: var(--sp-6); border-bottom: var(--border-hairline);
   background: var(--bg-surface-alt);
 }
+.bench__liquid {
+  --liquid-bg: var(--bg-surface);
+  --liquid-radius: var(--radius-sm);
+}
 .bench__tab {
+  position: relative; z-index: 1;
   flex: 1; display: inline-flex; align-items: center; justify-content: center; gap: var(--sp-4);
   height: 32px; border: 0; border-radius: var(--radius-sm); background: none; color: var(--text-secondary);
   font: inherit; font-size: var(--fs-body-sm); white-space: nowrap; cursor: pointer;
+  transition: color 160ms ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
 }
 .bench__tab:hover { color: var(--text-primary); }
-.bench__tab[aria-selected='true'] { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 10%, transparent); }
+.bench__tab:active { transform: scale(0.96); }
+.bench__tab[aria-selected='true'] { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; }
+.bench__tabs:has(> .liquid-goo__layer) .bench__tab[aria-selected='true'] { background: transparent; }
 .bench__tab:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 .bench__busy { display: inline-block; width: 8px; height: 8px; margin-left: 4px; border-radius: 50%; background: var(--accent-active); box-shadow: 0 0 0 0 var(--accent-active); animation: bench-busy 1.4s ease-out infinite; vertical-align: middle; }
 @keyframes bench-busy { 0% { box-shadow: 0 0 0 0 color-mix(in srgb, var(--accent-active) 70%, transparent); } 100% { box-shadow: 0 0 0 7px transparent; } }

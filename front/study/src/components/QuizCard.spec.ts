@@ -26,6 +26,31 @@ function mountQuiz(question: QuizQuestion, value: string | string[] = '', enable
 
 afterEach(() => vi.unstubAllGlobals())
 
+it('tracks consecutive forward and backward moves and accepts an answer immediately', async () => {
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const q: QuizQuestion = { ...openQuestion('reading'), type: 'true_false', sourceType: 'true_false', answer: '√' }
+  store.quizQuestions = [q, { ...q, id: 'q2' }, { ...q, id: 'q3' }]
+  store.uiPrefs.autoAdvance = false
+  store.uiPrefs.gradingMode = 'submit'
+  vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+  vi.spyOn(store, 'prefetchQuestionReview').mockResolvedValue(undefined)
+  const wrapper = mount(QuizSlide, { global: { plugins: [pinia] } })
+  try {
+    expect(wrapper.find('.quiz-card--next, .quiz-card--prev').exists()).toBe(false)
+    await wrapper.get('[aria-label="下一题"]').trigger('click')
+    const second = wrapper.get('.quiz-card--next').element
+    await wrapper.get('[aria-label="下一题"]').trigger('click')
+    expect(wrapper.get('.quiz-card--next').element).not.toBe(second)
+    await wrapper.get('[aria-label="上一题"]').trigger('click')
+    await wrapper.get('.quiz-card--prev .choice-grid button').trigger('click')
+    expect(store.answers.q2).toBe('√')
+    expect(wrapper.get('.choice-grid button').attributes('aria-pressed')).toBe('true')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it.each(['instant', 'submit'] as const)('does not grade or advance after only one ordered slot in %s mode', async mode => {
   const pinia = createPinia()
   const store = useReviewStore(pinia)

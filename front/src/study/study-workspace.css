@@ -114,6 +114,14 @@ html[data-desktop] .study-chat__header {
   font-weight: 600;
 }
 
+.study-chat__heading {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: var(--sp-8) var(--sp-12);
+  min-width: 0;
+}
+
 .study-workspace__loading {
   position: absolute;
   top: var(--sp-16);
@@ -337,6 +345,7 @@ html[data-desktop] .study-chat__header {
 .study-observations img { display: block; width: 100%; aspect-ratio: 16/9; object-fit: contain; background: var(--bg-surface); border-radius: var(--radius-sm); }
 .study-observations figcaption { position: absolute; inset: auto 3px 3px auto; padding: 1px 4px; border-radius: 3px; background: #181818d9; color: white; font: 10px/1.4 var(--font-mono); }
 @media (prefers-reduced-motion: no-preference) {
+  .study-chat__turn { animation: study-step-in 210ms cubic-bezier(0.22, 1, 0.36, 1) both; }
   .study-chat__reply[data-active] .study-chat__signature { animation: study-breathe 1.7s ease-in-out infinite alternate; }
   .study-steps__step { animation: study-step-in 160ms ease-out both; }
 }
@@ -529,25 +538,43 @@ html[data-desktop] .study-chat__header {
   font-size: var(--fs-body-reading);
 }
 .study-sources-dialog__tabs {
-  display: flex;
-  gap: var(--sp-6);
-  padding: var(--sp-10) var(--sp-20) 0;
-  border-bottom: 1px solid var(--border-default);
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  gap: var(--sp-4);
+  margin: var(--sp-10) var(--sp-20) 0;
+  padding: 3px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-canvas);
+}
+.study-sources-dialog__liquid {
+  --liquid-bg: var(--accent-active, #191919);
+  --liquid-radius: 999px;
 }
 .study-sources-dialog__tabs button {
-  padding: var(--sp-8) var(--sp-12);
+  position: relative;
+  z-index: 1;
+  padding: 6px var(--sp-12);
   border: 0;
-  border-bottom: 2px solid transparent;
+  border-radius: 999px;
   background: transparent;
   color: var(--text-secondary);
   font: inherit;
   font-size: var(--fs-body-sm);
   cursor: pointer;
+  transition: color 160ms ease, transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.study-sources-dialog__tabs button:active {
+  transform: scale(0.96);
 }
 .study-sources-dialog__tabs button.is-active {
-  border-bottom-color: var(--text-primary);
-  color: var(--text-primary);
+  background: var(--accent-active, #191919);
+  color: var(--text-on-accent, #fff);
   font-weight: 600;
+}
+.study-sources-dialog__tabs:has(> .liquid-goo__layer) button.is-active {
+  background: transparent;
 }
 .study-sources-dialog__body {
   overflow-y: auto;

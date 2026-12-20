@@ -16,7 +16,7 @@ test('desktop opens on the shared home screen and keeps the full-width chat comp
 
   const rail = page.getByRole('navigation', { name: '工作区导航' })
   const navButtons = rail.locator('.workspace-rail__nav').getByRole('button')
-  await expect(navButtons).toHaveCount(5)
+  await expect(navButtons).toHaveCount(3)
   const home = rail.getByRole('button', { name: '首页' })
   await expect(home).toHaveAttribute('aria-current', 'page')
   await rail.getByRole('button', { name: '对话' }).click()
@@ -59,9 +59,9 @@ for (const mode of ['desktop', 'web', 'public']) {
     const rail = page.getByRole('navigation', { name: '工作区导航' })
     const button = name => rail.getByRole('button', { name, exact: true })
     const palette = page.getByRole('dialog', { name: '全局快捷搜索' })
-    const labels = ['首页', '对话', '个人知识库', '学习练习', '错题本']
+    const labels = ['首页', '对话', '学习巩固']
     if (mode === 'desktop') labels.splice(2, 0, '笔记')
-    if (mode === 'public') await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
+    if (mode === 'public') await expect(page.getByRole('button', { name: '登录 / 注册', exact: true })).toBeVisible()
     await expect(button('首页')).toHaveAttribute('aria-current', 'page')
     await expect(rail.locator('.workspace-rail__nav button')).toHaveCount(labels.length)
     await button('快捷搜索').click()
@@ -73,8 +73,8 @@ for (const mode of ['desktop', 'web', 'public']) {
       await button('快捷搜索').click()
     }
     await palette.getByRole('combobox').fill('题库练习')
-    await palette.getByRole('option', { name: /^学习练习/ }).click()
-    await expect(button('学习练习')).toHaveAttribute('aria-current', 'page')
+    await palette.getByRole('option', { name: /^学习巩固/ }).click()
+    await expect(button('学习巩固')).toHaveAttribute('aria-current', 'page')
     await button('快捷搜索').click()
     await palette.getByRole('option', { name: /^新建分析任务/ }).click()
     await expect(button('对话')).toHaveAttribute('aria-current', 'page')

@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 const frameSelector = 'iframe[title="学习工作台"]'
 const api = '/api/study/recall/api'
@@ -32,7 +33,7 @@ async function publicSite(page, { url = '/', legacy = false, signedIn = false } 
   } }))
   await page.goto(url)
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  const practice = rail.getByRole('button', { name: '学习练习' })
+  const practice = rail.getByRole('button', { name: '学习巩固' })
   const embed = page.frameLocator(frameSelector)
   const notice = page.locator('.study-workspace__notice')
   return { mock, identity, rail, practice, embed, notice }
@@ -68,11 +69,11 @@ test('public study supports a local bank, practice and mistakes without any serv
   await quiz.getByRole('button', { name: /6/ }).click()
   await quiz.getByRole('button', { name: '交卷', exact: true }).click()
   await expect(embed.locator('.result-review')).toContainText('三加二')
-  await rail.getByRole('button', { name: '错题本' }).click()
+  await openStudySection(page, 'mistakes')
   await expect(embed.getByRole('heading', { name: '错题本' })).toBeVisible()
   await expect(embed.getByText(/三加二/).first()).toBeVisible()
   await record(page, 'anonymous-mistakes')
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await expect(embed.getByRole('listitem').filter({ hasText: '本地算术练习' })).toBeVisible()
   await practice.click()
   await expect(embed.locator('.result-review')).toContainText('三加二')
@@ -117,7 +118,7 @@ test('web AI import and tutoring carry the active account scope and signing out 
   await rail.getByRole('button', { name: '首页' }).click()
   await page.locator('.member-chip').click()
   await page.getByRole('button', { name: '退出登录' }).click()
-  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '登录 / 注册', exact: true })).toBeVisible()
   await practice.click()
   await expect(notice.getByRole('button', { name: '登录' })).toBeVisible()
   await page.getByRole('button', { name: '我的题库', exact: true }).click()

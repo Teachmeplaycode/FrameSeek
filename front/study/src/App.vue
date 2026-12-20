@@ -6,7 +6,6 @@ import { watch, computed, defineAsyncComponent, h, type AsyncComponentLoader, ty
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
-import AsciiField from './components/AsciiField.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
@@ -24,6 +23,7 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
   })
 }
 
+const AsciiField = defineAsyncComponent(() => import('./components/AsciiField.vue'))
 const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
 const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
 const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
@@ -45,7 +45,7 @@ const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'gr
 // The ASCII field is the home page's texture; on work screens it recedes behind the content.
 const fieldIntensity = computed(() => ({ home: 1, graph: 0.35, quiz: 0.25 } as Record<string, number>)[view.value] ?? 0.45)
 
-const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+const { quizExpanded, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
 </script>
 
 <template>
@@ -54,7 +54,7 @@ const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQui
     <div class="paper-wash" aria-hidden="true" />
   </template>
 
-  <AppHeader v-show="!quizExpanded" :embedded="embedded" />
+  <AppHeader v-show="!quizExpanded" :embedded="embedded" :host-section="hostSection" />
 
   <SlideDeck :active-index="viewIndex">
     <div class="view" :data-view="view">
