@@ -30,6 +30,7 @@ import type {
 } from '../types'
 import {
   clearStudySets,
+  getStoredStudySet,
   deleteStudySet as deleteStoredStudySet,
   listStudyAssets,
   listAttempts,
@@ -743,6 +744,7 @@ export const useReviewStore = defineStore('review', {
     async clearRecentSets() {
       await clearQuizDraft()
       await clearStudySets()
+      if (publicStudyMode()) await import('../services/knowledge/publicKnowledge').then(m => m.forgetKnowledgeDraft())
       this.recentSets = []
       this.setSummaries = {}
       this.resetActiveStudySet()
@@ -771,6 +773,7 @@ export const useReviewStore = defineStore('review', {
         throw cause
       }
       await clearQuizDraft(id)
+      if (publicStudyMode()) await import('../services/knowledge/publicKnowledge').then(m => m.forgetKnowledgeDraft(id))
       removeLocal('review.practice.' + id)
       if (this.currentSet?.id === id) this.resetActiveStudySet()
       this.recentSets = this.recentSets.filter((set) => set.id !== id)
@@ -2261,21 +2264,41 @@ export const useReviewStore = defineStore('review', {
 
     async deriveKnowledge() {
       if (!this.currentSet || this.importing) return
+      const bank = this.currentSet
       const questions = this.enabledQuestions
       if (!questions.length) return
       this.importing = true
       this.error = ''
       try {
         if (publicStudyMode()) {
-          if (questions.length > 30) throw new Error('网页版每次最多归纳 30 题，请先缩小选题范围。')
-          const id = this.currentSet.id
-          const imported = await aiRequest<ImportedText>('/knowledge', {
-            method: 'POST', headers: { 'Content-Type': 'application/json' },
-            body: JSON.stringify({ sourceFile: this.currentSet.title, questions: questions.map(q => ({
-              id: q.id, stem: q.stem.slice(0, 500), answer: q.answer.slice(0, 300),
-            })) }),
+          if (this.hasKnowledge) return
+          const { station, slideIndex } = this
+          this.knowledgeRun = { id: bank.id, total: questions.length, done: 0, topics: 0, pausing: false }
+          const { derivePublicKnowledge, knowledgeRows } = await import('../services/knowledge/publicKnowledge')
+          const original = await getStoredStudySet(bank.id)
+          if (!original || original.knowledge?.length ||
+            original.updatedAt !== this.recentSets.find(s => s.id === bank.id)?.updatedAt) {
+            throw new Error('题库已有变动，请重新打开后归纳。')
+          }
+          const rows = knowledgeRows(questions)
+          const signature = JSON.stringify(rows)
+          const current = () => this.currentSet === bank && !bank.knowledge?.length &&
+            signature === JSON.stringify(knowledgeRows(this.enabledQuestions))
+          await derivePublicKnowledge(original, rows, this.knowledgeRun, current, async ({ knowledge, questionLinks }) => {
+            const next = cloneStudySet(bank)
+            next.knowledge = knowledge
+            next.updatedAt = Date.now()
+            for (const q of next.questions) {
+              if (Object.hasOwn(questionLinks, q.id)) q.knowledgeIds = questionLinks[q.id]
+              else delete q.knowledgeIds
+            }
+            // Commit one complete graph only if no other tab replaced this bank.
+            await saveStudySet(next, original)
+            this.recentSets = await listStudySets()
+            if (!current()) return
+            Object.assign(bank, { knowledge, questions: next.questions, updatedAt: next.updatedAt })
+            if (this.station === station && this.slideIndex === slideIndex) this.openStation('graph')
           })
-          if (this.currentSet?.id === id) await this.applyKnowledgeResult(imported, id)
           return
         }
         writeLocal(PENDING_KNOWLEDGE_SET_KEY, this.currentSet.id)
@@ -2284,8 +2307,12 @@ export const useReviewStore = defineStore('review', {
         await this.applyKnowledgeResult(imported, this.currentSet.id)
         removeLocal(PENDING_IMPORT_KEY)
       } catch (error) {
-        this.error = error instanceof Error ? error.message : '知识点归纳失败'
+        if (this.currentSet === bank) {
+          this.error = error instanceof Error && !(error instanceof TypeError) && error.name !== 'TimeoutError'
+            ? error.message : '归纳暂时中断，请检查网络后重试。'
+        }
       } finally {
+        this.knowledgeRun = null
         this.importing = false
       }
     },

@@ -2,6 +2,8 @@
 import { computed } from 'vue'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BookX, Network } from 'lucide-vue-next'
 import LineChart from './LineChart.vue'
+import KnowledgeAction from './KnowledgeAction.vue'
+import { publicStudyMode } from '../services/studyIdentity'
 import { useReviewStore } from '../stores/review'
 import { dayLabel, memoryCurve } from '../services/knowledge/memoryCurve'
 import { outcome } from '../services/quiz/rounds'
@@ -67,7 +69,8 @@ function dueText(dueAt?: number) {
 
     <div v-if="!store.hasKnowledge" class="round-summary__empty">
       <p>归纳知识点后，可以按考点查看错题和掌握度变化。</p>
-      <button type="button" class="btn-dark" :disabled="store.importing" @click="store.deriveKnowledge()">
+      <KnowledgeAction v-if="publicStudyMode()" primary label="从题库归纳知识点" />
+      <button v-else type="button" class="btn-dark" :disabled="store.importing" @click="store.deriveKnowledge()">
         <Network :size="16" /> {{ store.importing ? (store.aiJob?.stage ?? '归纳中…') : '从题库归纳知识点' }}
       </button>
     </div>

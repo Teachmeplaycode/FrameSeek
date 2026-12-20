@@ -246,7 +246,7 @@ def merge_points(existing: list[dict], incoming: list[dict]) -> list[dict]:
     return existing[:MAX_POINTS]
 
 
-def resolve_title_links(points: list[dict]) -> None:
+def resolve_title_links(points: list[dict], *, keep_titles=False) -> None:
     by_title = {normalize_title(point["title"]): point["id"] for point in points}
 
     def lookup(title):
@@ -258,8 +258,11 @@ def resolve_title_links(points: list[dict]) -> None:
         return matches[0] if len(matches) == 1 else None
 
     for point in points:
-        related = {lookup(title) for title in point.pop("relatedTitles", [])}
-        prerequisites = {lookup(title) for title in point.pop("prerequisiteTitles", [])}
+        related = {lookup(title) for title in point.get("relatedTitles", [])}
+        prerequisites = {lookup(title) for title in point.get("prerequisiteTitles", [])}
+        if not keep_titles:
+            point.pop("relatedTitles", None)
+            point.pop("prerequisiteTitles", None)
         point["prerequisites"] = sorted(pid for pid in prerequisites if pid and pid != point["id"])
         point["related"] = sorted(pid for pid in related if pid and pid != point["id"] and pid not in point["prerequisites"])
 
@@ -508,7 +511,8 @@ async def generate_questions(chat: Chat, points: list[dict], per_point: int, typ
     return questions, warnings
 
 
-async def knowledge_from_questions(chat: Chat, questions: list[dict], progress: Progress) -> tuple[list[dict], dict[str, list[str]]]:
+async def knowledge_from_questions(chat: Chat, questions: list[dict], progress: Progress, *,
+                                   keep_titles=False) -> tuple[list[dict], dict[str, list[str]]]:
     """Group an existing question bank into knowledge points and return question -> knowledge links."""
     points: list[dict] = []
     ref_to_question: dict[str, str] = {}
@@ -527,7 +531,7 @@ async def knowledge_from_questions(chat: Chat, questions: list[dict], progress: 
         progress(completedBatches=index + 1, knowledgeCount=len(points))
     if not points:
         raise ValueError("没有归纳出知识点")
-    resolve_title_links(points)
+    resolve_title_links(points, keep_titles=keep_titles)
     links: dict[str, list[str]] = {}
     for point in points:
         for ref in point.pop("questionRefs", []):
