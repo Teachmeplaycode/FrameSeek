@@ -897,7 +897,7 @@ onBeforeUnmount(() => {
   position: absolute;
   inset: 0 auto 0 0;
   border-radius: inherit;
-  transition: width 280ms cubic-bezier(0.16, 1, 0.3, 1);
+  transition: width 240ms var(--study-ease);
 }
 
 .recite-progress-rail__learning {
@@ -1018,6 +1018,12 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- Structured Content & Inline Blanks ---------- */
+.recite-content,
+.recite-compare {
+  transform-origin: top;
+  animation: study-reveal 220ms var(--study-ease);
+}
+
 .recite-content {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
@@ -1287,7 +1293,11 @@ onBeforeUnmount(() => {
   background: var(--panel-solid);
   color: var(--ink);
   text-align: left;
-  transition: border-color 140ms ease, background-color 140ms ease;
+  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms var(--study-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .recite-choice-btn:enabled:active { transform: scale(.975); }
 }
 
 .recite-choice-btn:hover {

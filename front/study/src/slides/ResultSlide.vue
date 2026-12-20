@@ -71,7 +71,8 @@ async function jumpToWrong() {
   if (!cards.length) return
 
   const targetIndex = wrongJumpIndex.value % cards.length
-  cards[targetIndex].scrollIntoView({ behavior: 'smooth', block: 'start' })
+  const reduced = window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
+  cards[targetIndex].scrollIntoView({ behavior: reduced ? 'instant' : 'smooth', block: 'start' })
   wrongJumpIndex.value = (targetIndex + 1) % cards.length
 }
 </script>
@@ -142,3 +143,10 @@ async function jumpToWrong() {
     </div>
   </section>
 </template>
+
+<style scoped>
+.result-hero {
+  animation: study-reveal 240ms var(--study-ease);
+  transform-origin: top;
+}
+</style>

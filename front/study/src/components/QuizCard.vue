@@ -279,10 +279,10 @@ function blankIndex(part: string): number {
           </template>
 
           <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
-            <button type="button" :class="{ selected: selectedText === '√' }" @click="select('√')">
+            <button type="button" :class="{ selected: selectedText === '√' }" :aria-pressed="selectedText === '√'" @click="select('√')">
               <Check :size="18" /> 正确
             </button>
-            <button type="button" :class="{ selected: selectedText === '×' }" @click="select('×')">
+            <button type="button" :class="{ selected: selectedText === '×' }" :aria-pressed="selectedText === '×'" @click="select('×')">
               <Circle :size="18" /> 错误
             </button>
           </div>
@@ -359,6 +359,14 @@ function blankIndex(part: string): number {
 </template>
 
 <style scoped>
+.quiz-card--next, .quiz-card--prev {
+  animation: question-in 220ms var(--study-ease);
+}
+.quiz-card--prev { --question-offset: -14px; }
+@keyframes question-in {
+  from { opacity: 0; transform: translateX(var(--question-offset, 14px)); }
+}
+
 .answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .9rem; }
 .answer-layout__response, .answer-layout__prompt { min-width: 0; }
 .answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }

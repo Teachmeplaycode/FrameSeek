@@ -50,7 +50,7 @@ function navigate(event: KeyboardEvent) {
 </script>
 
 <template>
-  <div class="answer-tabs">
+  <div class="answer-tabs" :class="{ 'answer-tabs--visited': visited }">
     <div ref="bar" class="answer-tabs__bar">
       <div role="tablist" aria-label="作答区" @keydown="navigate">
         <button :id="id + '-answer'" ref="answerTab" type="button" role="tab"
@@ -106,14 +106,20 @@ function navigate(event: KeyboardEvent) {
   white-space: nowrap;
 }
 [role=tab]:hover, [role=tab][aria-selected=true] { color: var(--ink); }
-[role=tab][aria-selected=true]::after {
+[role=tab]::after {
   content: '';
   position: absolute;
   inset: auto 0 -1px;
   height: 2px;
   background: currentColor;
   border-radius: 2px;
+  transform: scaleX(0);
+  transform-origin: right;
+  transition: transform 180ms var(--study-ease);
 }
+[role=tab]:last-child::after { transform-origin: left; }
+[role=tab][aria-selected=true]::after { transform: scaleX(1); }
+.answer-tabs--visited > [role=tabpanel] { animation: fade 160ms var(--study-ease); }
 [role=tab]:focus-visible { outline-offset: -2px; }
 .answer-tabs__dot { position: absolute; right: -.45rem; top: .65rem; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 .answer-tabs__notice { color: var(--muted); padding-block: .3rem; font-size: .78rem; }

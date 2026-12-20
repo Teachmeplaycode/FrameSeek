@@ -256,14 +256,15 @@ function resetFilters() {
         <div v-if="knowledgeOptions.length" class="filter-block">
           <p class="section-label">知识点</p>
           <ul class="filter-list">
-            <li v-for="point in visibleKnowledgeOptions" :key="point.id">
+            <li v-for="(point, index) in visibleKnowledgeOptions" :key="point.id"
+              :class="{ 'filter-extra': index >= KNOWLEDGE_PREVIEW_LIMIT }">
               <button type="button" class="filter-list__item" :aria-pressed="knowledge === point.id" :title="point.title" @click="knowledge = knowledge === point.id ? '' : point.id">
                 <span class="filter-list__label">{{ point.title }}</span>
                 <span class="filter-list__count">{{ knowledgeCounts.get(point.id) }}</span>
               </button>
             </li>
           </ul>
-          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" @click="showAllKnowledge = !showAllKnowledge">
+          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" :aria-expanded="showAllKnowledge" @click="showAllKnowledge = !showAllKnowledge">
             {{ showAllKnowledge ? '收起部分知识点' : `展开其余 ${knowledgeOptions.length - visibleKnowledgeOptions.length} 项` }}
           </button>
         </div>
@@ -386,3 +387,15 @@ function resetFilters() {
     />
   </section>
 </template>
+
+<style scoped>
+.mistakes-filters {
+  animation: study-reveal 220ms var(--study-ease);
+  transform-origin: top;
+}
+
+.filter-extra,
+.mistake-card__explain[open] > :not(summary) {
+  animation: fade 160ms var(--study-ease);
+}
+</style>

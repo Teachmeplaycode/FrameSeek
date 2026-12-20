@@ -619,7 +619,14 @@ onBeforeUnmount(() => {
   font-weight: 500;
   line-height: 1;
   white-space: nowrap;
-  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms var(--study-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .ae-btn:enabled:active,
+  .ae-toolbar__group--math :slotted(button:enabled:active) {
+    transform: scale(.94);
+  }
 }
 
 .ae-toolbar__group--math :slotted(button) {
@@ -675,6 +682,10 @@ onBeforeUnmount(() => {
   color: var(--mint, var(--ink));
 }
 
+.ae-btn--done svg {
+  animation: study-pop 220ms var(--study-ease);
+}
+
 .ae-btn--restore {
   border-color: var(--line-strong);
   color: var(--ink);
@@ -698,8 +709,14 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
+@keyframes menu-in {
+  from { opacity: 0; transform: translateY(-4px) scale(.98); }
+}
+
 /* position, inset and margin also undo the browser's default popover centring. */
 .ae-menu {
+  animation: menu-in 150ms var(--study-ease);
+  transform-origin: top left;
   position: fixed;
   z-index: 60;
   inset: auto;

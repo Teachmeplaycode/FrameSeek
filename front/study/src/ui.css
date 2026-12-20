@@ -6,6 +6,7 @@
 /* ---------- Base ---------- */
 
 html {
+  --study-ease: cubic-bezier(0.22, 1, 0.36, 1);
   overflow-x: clip;
   background: var(--paper);
 }
@@ -130,17 +131,33 @@ kbd {
   from { opacity: 0; transform: translateY(10px); }
 }
 
-.view > section {
-  animation: rise 360ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+@keyframes study-reveal {
+  from { opacity: 0; transform: translateY(8px) scale(.99); }
+}
+
+@keyframes study-pop {
+  from { transform: scale(.84); }
+  60% { transform: scale(1.06); }
+}
+
+@keyframes study-expand {
+  from { opacity: 0; transform: scale(.98); }
+}
+
+@keyframes study-grow {
+  from { transform: scaleX(0); }
+}
+
+.view > section:not(.result-page, .mistakes-page) {
+  animation: rise 240ms var(--study-ease);
 }
 
 @media (prefers-reduced-motion: reduce) {
   *,
   *::before,
   *::after {
-    animation-duration: 1ms !important;
-    animation-iteration-count: 1 !important;
-    transition-duration: 1ms !important;
+    animation: none !important;
+    transition: none !important;
   }
 }
 
@@ -544,7 +561,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   background: var(--panel-solid);
   box-shadow: 0 1px 3px rgb(16 18 23 / 25%);
   content: '';
-  transition: transform 180ms cubic-bezier(0.3, 1.3, 0.5, 1);
+  transition: transform 180ms var(--study-ease);
 }
 
 .switch-row .switch-input:checked {
@@ -701,7 +718,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   border-radius: var(--radius);
   background: var(--panel-solid);
   box-shadow: var(--shadow-lg);
-  animation: rise 200ms ease both;
+  animation: rise 200ms var(--study-ease);
 }
 
 .popover-title {
@@ -766,7 +783,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   border-radius: var(--pill);
   background: var(--panel-solid);
   box-shadow: 0 1px 3px rgb(16 18 23 / 25%);
-  transition: transform 180ms cubic-bezier(0.3, 1.3, 0.5, 1);
+  transition: transform 180ms var(--study-ease);
 }
 
 .assist-toggle input:checked + .assist-toggle__track {
@@ -874,7 +891,7 @@ progress::-moz-progress-bar { background: var(--blue); }
     var(--blue-wash);
   text-align: center;
   cursor: pointer;
-  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms ease;
+  transition: border-color 160ms ease, background-color 160ms ease, transform 160ms var(--study-ease);
 }
 
 .file-drop:hover,
@@ -1074,7 +1091,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 .set-card {
   overflow: hidden;
   padding: 0;
-  transition: transform 180ms ease, box-shadow 180ms ease;
+  transition: transform 180ms var(--study-ease), box-shadow 180ms ease;
 }
 
 .set-card:hover {
@@ -1125,7 +1142,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 
 .set-card__go {
   color: var(--faint);
-  transition: transform 180ms ease, color 180ms ease;
+  transition: transform 180ms var(--study-ease), color 180ms ease;
 }
 
 .set-card:hover .set-card__go {
@@ -1154,7 +1171,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 }
 
 .mastery-ring circle:last-child {
-  transition: stroke-dashoffset 700ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: stroke-dashoffset 260ms var(--study-ease);
 }
 
 .mastery-ring span {
@@ -1277,7 +1294,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 .map-overview__head svg {
   margin-top: 6px;
   color: var(--faint);
-  transition: transform 180ms ease;
+  transition: transform 180ms var(--study-ease);
 }
 
 .map-overview__head svg.flipped {
@@ -1390,7 +1407,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   z-index: 3;
   top: 20px;
   right: 20px;
-  transition: right 220ms ease;
+  transition: right 220ms var(--study-ease);
 }
 
 .kgraph-tools {
@@ -1401,7 +1418,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   display: flex;
   flex-direction: column;
   gap: 8px;
-  transition: right 220ms ease;
+  transition: right 220ms var(--study-ease);
 }
 
 .map-page.has-detail .map-toolbar,
@@ -1473,7 +1490,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   padding: 22px;
   background: color-mix(in srgb, var(--panel-solid) 96%, transparent);
   box-shadow: var(--shadow-lg);
-  animation: slide-in 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  animation: slide-in 260ms var(--study-ease);
 }
 
 @keyframes slide-in {
@@ -1755,7 +1772,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   inset: 0 auto 0 0;
   border-radius: inherit;
   background: var(--blue);
-  transition: width 300ms ease;
+  transition: width 240ms var(--study-ease);
 }
 
 .recall-card {
@@ -1836,7 +1853,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   background: var(--blue-wash);
   color: var(--blue);
   font-weight: 650;
-  animation: rise 240ms ease both;
+  animation: rise 240ms var(--study-ease);
 }
 
 .coach-note {
@@ -1884,7 +1901,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   background: var(--panel-solid);
   color: var(--ink);
   text-align: left;
-  transition: border-color 140ms ease, background 140ms ease, transform 140ms ease;
+  transition: border-color 140ms ease, background 140ms ease, transform 140ms var(--study-ease);
 }
 
 .rating button:hover {
@@ -2057,7 +2074,15 @@ progress::-moz-progress-bar { background: var(--blue); }
   color: var(--ink);
   font-size: .9375rem;
   line-height: 1.6;
-  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease;
+  transition: border-color 140ms ease, background 140ms ease, box-shadow 140ms ease, transform 160ms var(--study-ease);
+}
+
+@media (hover: hover) and (prefers-reduced-motion: no-preference) {
+  .choice-grid button:enabled:hover { transform: translateY(-2px); }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .choice-grid button:enabled:active { transform: scale(.985); }
 }
 
 .choice-grid button:hover:not(.selected) {
@@ -2081,6 +2106,10 @@ progress::-moz-progress-bar { background: var(--blue); }
   background: var(--blue-wash);
   color: var(--ink);
   box-shadow: 0 0 0 3px rgb(30 43 224 / 12%);
+}
+
+.choice-grid button.selected > :is(span, svg):first-child {
+  animation: study-pop 220ms var(--study-ease);
 }
 
 .choice-grid button.selected > span:first-child {
@@ -2480,6 +2509,12 @@ progress::-moz-progress-bar { background: var(--blue); }
   border-radius: var(--pill);
 }
 
+.status-split i,
+.reason-bars__track i {
+  transform-origin: left;
+  animation: study-grow 260ms var(--study-ease);
+}
+
 .status-split i {
   min-width: 0;
   flex-basis: 0;
@@ -2596,6 +2631,14 @@ progress::-moz-progress-bar { background: var(--blue); }
   display: flex;
   gap: 4px;
 }
+
+/* Animate only the leading cards, even for very long reviews. */
+:is(.result-list-v2, .mistakes-list) > article:nth-child(-n+4) {
+  animation: fade 180ms var(--study-ease) backwards;
+}
+:is(.result-list-v2, .mistakes-list) > article:nth-child(2) { animation-delay: 24ms; }
+:is(.result-list-v2, .mistakes-list) > article:nth-child(3) { animation-delay: 48ms; }
+:is(.result-list-v2, .mistakes-list) > article:nth-child(4) { animation-delay: 72ms; }
 
 .result-list-v2 {
   display: grid;
@@ -2772,7 +2815,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   padding: 20px;
   background: rgb(16 18 23 / 28%);
   backdrop-filter: blur(4px);
-  animation: fade 160ms ease both;
+  animation: fade 160ms var(--study-ease);
 }
 
 @keyframes fade {
@@ -2788,7 +2831,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   border-radius: 24px;
   background: var(--panel-solid);
   box-shadow: 0 40px 100px -30px rgb(16 18 23 / 45%);
-  animation: rise 240ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  animation: rise 240ms var(--study-ease);
 }
 
 .settings-nav {
@@ -3341,7 +3384,7 @@ progress::-moz-progress-bar { background: var(--blue); }
   color: var(--mint);
   font-size: 12.5px;
   font-weight: 600;
-  animation: fade 160ms ease both;
+  animation: fade 160ms var(--study-ease);
 }
 
 /* Replace CodeMirror's dotted focus outline with the same focus ring as other fields. */

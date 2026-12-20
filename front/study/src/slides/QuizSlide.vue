@@ -61,6 +61,10 @@ const expanded = defineModel<boolean>('expanded', { default: false })
 const columnRatio = ref(44)
 const browsing = ref(false)
 const scratchOpen = ref(false)
+const direction = ref<'next' | 'prev'>()
+watch(() => store.activeQuestionIndex, (index, previous) => {
+  direction.value = index > previous ? 'next' : 'prev'
+})
 watch(() => currentQuestion.value?.id, () => {
   const question = currentQuestion.value
   scratchOpen.value = false
@@ -400,6 +404,7 @@ onBeforeUnmount(() => {
         <template v-else-if="currentQuestion">
           <QuizCard
             v-model:scratch-open="scratchOpen"
+            :class="direction && `quiz-card--${direction}`"
             :locked="locked"
             v-model:ratio="columnRatio"
             :key="currentQuestion.id"
@@ -586,7 +591,7 @@ onBeforeUnmount(() => {
 .quiz-progress__fill {
   height: 100%;
   background: var(--study-accent, var(--blue));
-  transition: width 220ms cubic-bezier(0.2, 0.8, 0.2, 1);
+  transition: width 240ms var(--study-ease);
 }
 .quiz-bar__actions { margin-left: auto; }
 .quiz-bar__actions .quiz-mode-switch { margin-right: 8px; }
@@ -692,6 +697,12 @@ onBeforeUnmount(() => {
   .quiz-controls .quiz-bar, .quiz-page .quiz-stage { padding-block: 6px; }
 }
 
+.instant-check-bar,
+.instant-feedback {
+  animation: study-reveal 240ms var(--study-ease);
+  transform-origin: top;
+}
+
 .instant-check-bar {
   display: flex;
   justify-content: flex-end;
@@ -736,6 +747,7 @@ onBeforeUnmount(() => {
 }
 
 .instant-feedback__badge {
+  animation: study-pop 220ms var(--study-ease);
   display: inline-flex;
   align-items: center;
   gap: 0.35rem;

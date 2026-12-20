@@ -456,6 +456,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .math-entry__backdrop {
+  animation: fade 220ms var(--study-ease);
   position: fixed;
   inset: 0;
   z-index: 59;
@@ -482,6 +483,7 @@ onBeforeUnmount(() => {
 }
 
 .math-entry--expanded {
+  animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);
   z-index: 60;
@@ -537,6 +539,12 @@ onBeforeUnmount(() => {
   pointer-events: none;
 }
 
+/* MathLive renders the formula inline while editing. */
+.math-entry__surface :deep(.answer-formula),
+.math-entry__return {
+  animation: fade 160ms var(--study-ease);
+}
+
 .math-entry__surface :deep(.answer-formula) {
   display: inline-block;
   max-width: 100%;
@@ -555,6 +563,7 @@ onBeforeUnmount(() => {
   color: inherit;
   font-size: 1.1em;
   vertical-align: middle;
+  transition: background-color 160ms var(--study-ease);
   --primary: var(--ink);
   --caret-color: var(--ink);
   --selection-background-color: var(--line);

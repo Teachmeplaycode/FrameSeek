@@ -582,6 +582,7 @@ defineExpose({
 
 <style scoped>
 .answer-editor__backdrop {
+  animation: fade 220ms var(--study-ease);
   position: fixed;
   inset: 0;
   z-index: 59;
@@ -610,6 +611,7 @@ defineExpose({
 }
 
 .answer-editor--expanded {
+  animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);
   z-index: 60;
@@ -625,6 +627,11 @@ defineExpose({
 
 .answer-editor--disabled {
   opacity: 0.72;
+}
+
+.answer-editor:not(.answer-editor--compact) > .answer-editor__input,
+.answer-editor__preview {
+  animation: fade 160ms var(--study-ease);
 }
 
 .answer-editor__input {

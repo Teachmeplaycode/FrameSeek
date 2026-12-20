@@ -191,7 +191,12 @@ function onEscape(event: KeyboardEvent) {
 </template>
 
 <style scoped>
+@keyframes palette-in {
+  from { opacity: 0; transform: translateY(-4px); }
+}
+
 .math-palette {
+  animation: palette-in 180ms var(--study-ease);
   --mp-size: 34px;
   --mp-accent: var(--study-accent, var(--ink));
   --mp-edge: var(--study-control-edge, var(--mp-accent));
@@ -226,7 +231,7 @@ function onEscape(event: KeyboardEvent) {
   border: 1px solid transparent;
   background: transparent;
   color: var(--muted);
-  transition: background-color 120ms ease, color 120ms ease;
+  transition: background-color 140ms ease, color 140ms ease;
 }
 
 .math-palette__tab {
@@ -329,7 +334,11 @@ function onEscape(event: KeyboardEvent) {
   border-radius: 7px;
   background: var(--soft);
   color: var(--ink);
-  transition: background-color 120ms ease, border-color 120ms ease;
+  transition: background-color 140ms ease, border-color 140ms ease, transform 140ms var(--study-ease);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .math-palette__item:enabled:active { transform: scale(.94); }
 }
 
 .math-palette__symbol {
