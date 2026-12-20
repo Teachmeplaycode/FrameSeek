@@ -9,6 +9,7 @@ import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { hasLongStatement } from '../services/quiz/answerLayout'
 import QuizCard from '../components/QuizCard.vue'
+import QuizAnswerSheet from '../components/QuizAnswerSheet.vue'
 import SubmissionPreview from '../components/SubmissionPreview.vue'
 import { answerTooLong } from '../services/quiz/answerLimits'
 import ProgrammingWorkbench from '../components/ProgrammingWorkbench.vue'
@@ -61,14 +62,28 @@ const expanded = defineModel<boolean>('expanded', { default: false })
 const columnRatio = ref(44)
 const browsing = ref(false)
 const scratchOpen = ref(false)
+const answerOpen = ref(false)
 const direction = ref<'next' | 'prev'>()
 watch(() => store.activeQuestionIndex, (index, previous) => {
   direction.value = index > previous ? 'next' : 'prev'
 })
-watch(() => currentQuestion.value?.id, () => {
-  const question = currentQuestion.value
+
+const mobileQuiz = () => window.matchMedia?.('(max-width: 768px), (pointer: coarse)').matches
+const autoExpand = computed(() => Boolean(currentQuestion.value && (showWorkbench.value || hasLongStatement(currentQuestion.value))))
+let manualFocus = false
+function setFocus(value: boolean) {
+  if (mobileQuiz()) manualFocus = true
+  expanded.value = value
+}
+// The host can also dismiss the focus dialog, e.g. with the system back button.
+watch(expanded, active => {
+  if (!active && autoExpand.value && mobileQuiz()) manualFocus = true
+})
+watch([() => store.quizQuestions, () => currentQuestion.value?.id], ([questions], [previous]) => {
+  if (questions !== previous) manualFocus = false
   scratchOpen.value = false
-  expanded.value = Boolean(question && (showWorkbench.value || hasLongStatement(question)))
+  answerOpen.value = false
+  if (!manualFocus) expanded.value = autoExpand.value
 }, { immediate: true })
 const currentSource = computed(() => {
   const value = currentQuestion.value ? store.answers[currentQuestion.value.id] : ''
@@ -102,6 +117,15 @@ const locked = computed(() => runningCode.value || editingAnswerImage.value || s
 const gradingMode = computed(() => store.uiPrefs.gradingMode)
 const instantMode = computed(() => gradingMode.value === 'instant')
 const currentInstantResult = computed(() => currentQuestion.value ? store.instantChecks[currentQuestion.value.id] : undefined)
+const feedbackHead = ref<HTMLElement>()
+watch([currentInstantResult, currentQuestion], ([result, question], [previousResult, previousQuestion]) => {
+  // Do not pull readers back up when a delayed AI explanation arrives.
+  if (result && question === previousQuestion && result.userAnswer !== previousResult?.userAnswer
+    && instantMode.value && mobileQuiz() && !scratchOpen.value && !browsing.value
+    && !preview.value && !answerOpen.value && !tutorOpen.value) {
+    feedbackHead.value?.scrollIntoView?.({ block: 'nearest' })
+  }
+}, { flush: 'post' })
 const currentChecking = computed(() => Boolean(currentQuestion.value && store.checkingQuestions[currentQuestion.value.id]))
 const currentAnswered = computed(() => Boolean(currentQuestion.value && hasQuestionAnswer(currentQuestion.value, store.answers[currentQuestion.value.id])))
 const currentMath = computed(() => Boolean(currentQuestion.value && isMathQuestionType(currentQuestion.value.type)))
@@ -109,6 +133,16 @@ const currentExpectedAnswer = computed(() => {
   const res = currentInstantResult.value
   if (!res) return ''
   return res.expectedAnswer.trim() || res.languageReview?.referenceAnswer.trim() || ''
+})
+// Reuse the pure grader's formatting for multi-blank, ordered and cloze keys
+// without submitting an answer or creating a check in the store.
+const bankAnswer = computed(() => liveCurrentQuestion.value
+  ? gradeQuestion(liveCurrentQuestion.value, '').expectedAnswer.trim() : '')
+const answerLabel = computed(() => {
+  const question = liveCurrentQuestion.value
+  if (!bankAnswer.value || question?.answerSource === 'ai') return 'AI 参考答案'
+  if (question && (isChoiceQuestion(question) || question.type === 'true_false')) return '标准答案'
+  return '参考答案'
 })
 const currentExplanation = computed(() => liveCurrentQuestion.value?.explanation?.trim() || '')
 const currentExplanationSource = computed(() => liveCurrentQuestion.value?.explanationSource)
@@ -134,6 +168,7 @@ const initialView = computed(() => navView.value ?? resolveQuizNav(store.uiPrefs
 watch([() => store.quizQuestions, () => store.uiPrefs.quizNav], () => { navView.value = undefined })
 
 function setGradingMode(mode: QuizGradingMode) {
+  answerOpen.value = false
   store.setUiPrefs({ gradingMode: mode })
   if (mode === 'submit' && currentQuestion.value && currentAnswered.value) {
     void store.prefetchQuestionReview(currentQuestion.value.id)
@@ -214,7 +249,7 @@ function isDone(index: number): boolean {
 let advanceTimer: ReturnType<typeof setTimeout> | undefined
 let prefetchTimer: ReturnType<typeof setTimeout> | undefined
 
-watch([scratchOpen, browsing, preview, confirmSubmit, instantMode, currentQuestion], () => {
+watch([scratchOpen, browsing, preview, answerOpen, confirmSubmit, instantMode, currentQuestion], () => {
   clearTimeout(advanceTimer)
 })
 
@@ -262,13 +297,13 @@ function instantStatusText(): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (browsing.value || preview.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (browsing.value || preview.value || answerOpen.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.composedPath().some((target) => target instanceof Element && target.matches(
     'input, textarea, select, [role="combobox"], [contenteditable], .programming-workbench, .math-entry, math-field, dialog, .question-tutor',
   ))) return
   if (event.key === 'Escape' && expanded.value && !tutorOpen.value) {
     event.preventDefault()
-    expanded.value = false
+    setFocus(false)
   }
   if (event.key === 'ArrowRight') store.nextQuestion()
   if (event.key === 'ArrowLeft') store.previousQuestion()
@@ -348,6 +383,8 @@ onBeforeUnmount(() => {
           </span>
         </div>
         <div class="quiz-bar__actions">
+          <button type="button" class="btn-ghost quiz-bar__answer" aria-haspopup="dialog"
+            :disabled="locked || !currentQuestion" @click="answerOpen = true">查看答案</button>
           <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
           <button v-if="currentQuestion && !needsStatement" type="button" class="quiz-tool tutor-toggle-btn"
             :aria-pressed="tutorOpen" :aria-label="tutorLabel" :title="tutorLabel" @mousedown.prevent @click="tutorOpen = !tutorOpen">
@@ -355,7 +392,7 @@ onBeforeUnmount(() => {
             <span v-if="currentTutorMessages.length" class="tutor-dot" aria-hidden="true"></span>
           </button>
           <button type="button" class="quiz-tool" :aria-label="expanded ? '退出专注' : '专注作答'"
-            :title="expanded ? '退出专注（Esc）' : '专注作答'" :aria-pressed="expanded" @click="expanded = !expanded">
+            :title="expanded ? '退出专注（Esc）' : '专注作答'" :aria-pressed="expanded" @click="setFocus(!expanded)">
             <Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
           </button>
           <button type="button" class="quiz-tool" aria-label="交卷预览" title="交卷预览" aria-haspopup="dialog"
@@ -422,6 +459,9 @@ onBeforeUnmount(() => {
             @busy="editingAnswerImage = $event"
             @submit="onEditorSubmit"
           >
+            <template #grading>
+              <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+            </template>
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button
                 type="button"
@@ -439,7 +479,7 @@ onBeforeUnmount(() => {
               :class="`instant-feedback--${currentInstantResult.status}`"
               aria-live="polite"
             >
-              <header class="instant-feedback__head">
+              <header ref="feedbackHead" class="instant-feedback__head">
                 <span class="instant-feedback__badge">
                   <CheckCircle2 v-if="currentInstantResult.status === 'correct'" :size="16" />
                   <XCircle v-else-if="currentInstantResult.status === 'wrong'" :size="16" />
@@ -472,7 +512,7 @@ onBeforeUnmount(() => {
               </header>
 
               <div v-if="currentExpectedAnswer" class="instant-feedback__block">
-                <strong>标准答案</strong>
+                <strong>{{ answerLabel }}</strong>
                 <p><MathText :text="currentExpectedAnswer" :infer="currentMath" :math-only="currentQuestion.type === 'calculation'" /></p>
               </div>
 
@@ -520,9 +560,9 @@ onBeforeUnmount(() => {
         <ChevronLeft :size="18" aria-hidden="true" />
         <span>上一题</span>
       </button>
-      <button type="button" class="quiz-mobile-nav__progress" :disabled="locked" @click="browsing = true">
-        <strong>{{ currentNumber }}</strong>
-        <span class="muted">/ {{ total }}</span>
+      <button type="button" class="quiz-mobile-nav__btn quiz-mobile-nav__answer" aria-haspopup="dialog"
+        :disabled="locked || !currentQuestion" @click="answerOpen = true">
+        查看答案
       </button>
       <button v-if="!isLastQuestion" type="button" class="btn-dark quiz-mobile-nav__btn quiz-mobile-nav__next" :disabled="locked" @click="goNext">
         <span>下一题</span>
@@ -533,6 +573,10 @@ onBeforeUnmount(() => {
       </button>
     </footer>
 
+    <QuizAnswerSheet v-if="answerOpen && liveCurrentQuestion" :question="liveCurrentQuestion"
+      :number="currentNumber" :has-next="!isLastQuestion" :locked="locked"
+      :answer="bankAnswer || currentExpectedAnswer" :label="answerLabel" :asset-urls="store.assetUrls"
+      @close="answerOpen = false" @next="goNext" />
     <QuestionNavigator v-if="browsing" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
       :done="isDone" :disabled="locked" :view="initialView" @update:view="navView = $event"
       @jump="jump" @close="browsing = false">
@@ -631,7 +675,12 @@ onBeforeUnmount(() => {
   border-radius: 50%;
 }
 .submit-btn { margin-left: 6px; padding-inline: 16px; }
-.drawer-mode { display: none; }
+.drawer-mode, .quiz-page .mobile-grading, .quiz-bar .quiz-bar__answer { display: none; }
+/* On a wide touch screen the toolbar has room and the bottom bar is hidden. */
+@media (width > 768px) and (pointer: coarse) {
+  .quiz-bar .quiz-bar__answer { display: inline-flex; height: var(--quiz-tool-size); font-size: 13px; padding-inline: 10px; }
+  .quiz-bar__status [role=status] { display: none; }
+}
 @media (max-width: 840px) {
   .quiz-bar__status [role=status] { display: none; }
 }
@@ -643,6 +692,8 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 540px) {
   .quiz-bar__actions .quiz-mode-switch { display: none; }
+  .quiz-page .mobile-grading { display: inline-flex; flex: none; margin-inline-start: auto; height: 40px; }
+  .mobile-grading :deep(button) { font-size: 13px; touch-action: manipulation; }
   .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; }
 }
 @media (max-width: 370px) {
@@ -823,7 +874,7 @@ onBeforeUnmount(() => {
   .quiz-mobile-nav {
     grid-column: 1 / -1;
     display: grid;
-    grid-template-columns: 1fr auto 1.2fr;
+    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
     align-items: center;
     gap: 10px;
     padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
@@ -834,7 +885,8 @@ onBeforeUnmount(() => {
   }
   .quiz-mobile-nav__btn {
     min-height: 44px;
-    padding: 0 12px;
+    padding: 0 8px;
+    white-space: nowrap;
     border-radius: 10px;
     display: inline-flex;
     align-items: center;
@@ -844,25 +896,22 @@ onBeforeUnmount(() => {
     font-weight: 600;
     touch-action: manipulation;
   }
-  .quiz-mobile-nav__progress {
-    min-height: 44px;
-    min-width: 68px;
-    padding: 0 12px;
+  .quiz-mobile-nav__answer {
+    padding-inline: clamp(10px, 4vw, 22px);
     border: 1px solid var(--line);
-    border-radius: 10px;
     background: var(--panel-solid);
     color: var(--ink);
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 3px;
-    font-size: 14px;
-    font-variant-numeric: tabular-nums;
-    touch-action: manipulation;
   }
+  .instant-feedback { padding: .85rem; overflow-wrap: anywhere; }
+  .instant-feedback__head { scroll-margin-block: 58px min(7rem, 16dvh); }
   .instant-feedback__next {
     width: 100%;
     min-height: 42px;
   }
+}
+@media (max-width: 360px) {
+  .quiz-mobile-nav { gap: 6px; padding-inline: 8px; }
+  .quiz-mobile-nav__btn { font-size: 14px; }
+  .mobile-grading :deep(button) { padding-inline: 7px; }
 }
 </style>

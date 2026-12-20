@@ -204,6 +204,7 @@ function blankIndex(part: string): number {
               <Rows2 v-else :size="17" aria-hidden="true" />
             </button>
           </div>
+          <slot name="grading" />
         </header>
         <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
         <div class="question-stem-block">
@@ -363,6 +364,11 @@ function blankIndex(part: string): number {
   animation: question-in 220ms var(--study-ease);
 }
 .quiz-card--prev { --question-offset: -14px; }
+/* The expanded phone layout leaves only 8px of space beside the card. */
+@media (max-width: 768px), (pointer: coarse) {
+  .quiz-card--next { --question-offset: 8px; }
+  .quiz-card--prev { --question-offset: -8px; }
+}
 @keyframes question-in {
   from { opacity: 0; transform: translateX(var(--question-offset, 14px)); }
 }
