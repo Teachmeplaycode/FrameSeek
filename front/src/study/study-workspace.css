@@ -510,8 +510,10 @@ html[data-desktop] .study-chat__header {
     flex: none;
     gap: var(--sp-4);
   }
-  .study-chat__secondary-action { display: none; }
-  .study-chat__new-chat {
+  .study-chat__secondary-action,
+  .study-chat[data-empty] .study-chat__sources-action { display: none; }
+  .study-chat__new-chat,
+  .study-chat__sources-action {
     width: 34px;
     min-width: 34px;
     height: 34px;
@@ -520,7 +522,8 @@ html[data-desktop] .study-chat__header {
     justify-content: center;
     border-radius: 999px;
   }
-  .study-chat__new-chat span { display: none; }
+  .study-chat__new-chat span,
+  .study-chat__sources-action span { display: none; }
 }
 
 @media (max-width: 600px) {

@@ -1038,7 +1038,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               {publicDemo ? (
                 <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openLibrary}><IconBook size={14} /> 我的题库</button>
               ) : (
-                <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={busy} onClick={() => setSourcesDialogOpen(true)}><IconBook size={14} /> 题源池 / Anki</button>
+                <button type="button" className="btn btn--ghost study-chat__sources-action" aria-label="题源池 / Anki" title="题源池 / Anki" disabled={busy} onClick={() => setSourcesDialogOpen(true)}><IconBook size={15} /><span>题源池 / Anki</span></button>
               )}
               {turns.length && !publicDemo ? (
                 <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
