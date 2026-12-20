@@ -16,28 +16,44 @@ function seedSet() {
     questions: [
       {
         id: 'q1',
-        type: 'single_choice',
+        type: 'choice',
         stem: '栈的特点是什么？',
         options: [{ label: 'A', text: '先进后出' }, { label: 'B', text: '先进先出' }],
         answer: 'A',
         raw: '',
+        confidence: 1,
+        warnings: [],
         enabled: true,
       },
     ],
     knowledge: [
-      { id: 'k1', title: '栈', summary: 'LIFO', keyPoints: ['入栈', '出栈'], sourceQuestionIds: ['q1'] },
+      {
+        id: 'k1',
+        title: '栈',
+        chapter: '线性表',
+        summary: 'LIFO',
+        keyPoints: ['入栈', '出栈'],
+        terms: ['LIFO'],
+        importance: 2,
+        prerequisites: [],
+        related: [],
+      },
     ],
   }
   store.mistakes = [
     {
+      id: 'm1',
+      studySetId: 'set_demo',
       questionId: 'q1',
       wrongCount: 1,
+      firstWrongAt: 1,
+      lastWrongAt: 1,
       correctStreak: 0,
       resolved: false,
-      lastWrongAt: 1,
       lastStatus: 'wrong',
       lastScore: 0,
       lastAnswer: 'B',
+      note: '',
     },
   ]
   return store
