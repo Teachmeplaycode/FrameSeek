@@ -7,6 +7,24 @@ const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
 const OCR_EXTENSIONS = new Set(['pdf', ...IMAGE_EXTENSIONS])
 const PPT_EXTENSIONS = new Set(['ppt', 'pptx'])
+const MODULE_LOAD_ERROR_RE = /importing a module script failed|failed to fetch dynamically imported module|error loading dynamically imported module|chunkloaderror|loading (?:css )?chunk/i
+const MODULE_LOAD_ERROR_MESSAGE = '文档解析组件加载失败（站点可能刚更新或网络波动），请刷新页面后重新导入。'
+
+export function isDynamicModuleLoadError(error: unknown): boolean {
+  const message = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '')
+  return MODULE_LOAD_ERROR_RE.test(message)
+}
+
+async function loadImporterModule<T>(loader: () => Promise<T>): Promise<T> {
+  try {
+    return await loader()
+  } catch (error) {
+    if (isDynamicModuleLoadError(error)) {
+      throw new Error(MODULE_LOAD_ERROR_MESSAGE)
+    }
+    throw error
+  }
+}
 
 export async function importStudyFile(file: File, options: ImportOptions = { textOcrEnabled: false }, signal?: AbortSignal): Promise<ImportedText> {
   const extension = getExtension(file.name)
@@ -20,9 +38,11 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (extension === 'docx') {
-    const { convertDocxMath, extractDocxRawTextPreservingBlanks, applyDocumentTextEdits } = await import('./docxText')
+    const { convertDocxMath, extractDocxRawTextPreservingBlanks, applyDocumentTextEdits } = await loadImporterModule(
+      () => import('./docxText'),
+    )
     const arrayBuffer = await convertDocxMath(await file.arrayBuffer())
-    const rawText = await extractDocxRawTextPreservingBlanks(arrayBuffer)
+    const rawText = await loadImporterModule(() => extractDocxRawTextPreservingBlanks(arrayBuffer))
     const original = normalizeText(rawText)
     const { text, unmatched } = options.documentEdits?.length
       ? applyDocumentTextEdits(original, options.documentEdits)
@@ -59,7 +79,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
 
   if (extension === 'doc' || TEXT_EXTENSIONS.has(extension)) {
     const content = extension === 'doc'
-      ? await (await import('./legacyDoc')).readLegacyDoc(file, signal)
+      ? await (await loadImporterModule(() => import('./legacyDoc'))).readLegacyDoc(file, signal)
       : { text: await readTextFile(file) }
     const text = normalizeText(content.text)
     return {

@@ -66,3 +66,10 @@ it('preserves the local upload path without requiring an account or a public fil
   expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST' }))
   expect(requests.mock.calls[0][1].headers?.['X-Study-Scope']).toBeUndefined()
 })
+
+it('recognizes stale-deploy dynamic module load errors across Safari and Chromium', async () => {
+  const { isDynamicModuleLoadError } = await import('./fileImporter')
+  expect(isDynamicModuleLoadError(new TypeError('Importing a module script failed.'))).toBe(true)
+  expect(isDynamicModuleLoadError(new TypeError('Failed to fetch dynamically imported module: https://linyi.work/ZhenXun/study/assets/docxText.js'))).toBe(true)
+  expect(isDynamicModuleLoadError(new Error('Invalid zip archive'))).toBe(false)
+})
