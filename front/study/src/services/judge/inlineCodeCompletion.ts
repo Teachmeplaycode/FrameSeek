@@ -2,6 +2,7 @@ import { recallApiUrl } from '../recallApi'
 import { publicStudyMode } from '../studyIdentity'
 import { Prec, StateEffect, StateField, Transaction } from '@codemirror/state'
 import { Decoration, EditorView, WidgetType, keymap } from '@codemirror/view'
+import { completionStatus } from '@codemirror/autocomplete'
 import type { CodeLanguage } from '../../types'
 
 export type AssistStatus = { phase: 'idle' | 'loading' | 'ready' | 'empty' | 'error'; message?: string }
@@ -128,9 +129,9 @@ export function createInlineCodeCompletion(options: {
   const extension = [
     suggestionField,
     Prec.highest(keymap.of([
-      { key: 'Tab', run: accept },
-      { key: 'Escape', run: dismiss },
-      { key: 'Ctrl-Space', run: (view) => {
+      { key: 'Tab', run: view => !completionStatus(view.state) && accept(view) },
+      { key: 'Escape', run: view => !completionStatus(view.state) && dismiss(view) },
+      { key: 'Ctrl-Shift-Space', run: (view) => {
         if (!enabled() || view.state.readOnly) return false
         void request(view)
         return true

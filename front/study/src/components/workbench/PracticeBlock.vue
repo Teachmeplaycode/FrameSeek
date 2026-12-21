@@ -1,16 +1,35 @@
 <script setup lang="ts">
-import { computed } from 'vue'
-import { ArrowRight, Check, Circle, CircleDot, FileCode2, ListOrdered, Network, SquarePen, Table2, Terminal, Undo2 } from 'lucide-vue-next'
+import { computed, defineAsyncComponent, ref } from 'vue'
+import { ArrowRight, Check, Circle, CircleDot, FileCode2, ListOrdered, Network, SquarePen, SquareTerminal, Table2, Terminal, Undo2 } from 'lucide-vue-next'
 import { isReference, type Block } from '../../services/workbench/spec'
 import PracticeFiles from './PracticeFiles.vue'
 import PracticeTerminal from './PracticeTerminal.vue'
 import PracticeTree from './PracticeTree.vue'
+import PracticeWriting from './PracticeWriting.vue'
+const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'))
 
 const props = defineProps<{ block: Block; cells: string[]; locked: boolean }>()
-const emit = defineEmits<{ change: [cells: string[]] }>()
+const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean] }>()
 const icons = { files: FileCode2, table: Table2, terminal: Terminal, tree: Network, text: SquarePen, order: ListOrdered, select: CircleDot }
 const reference = computed(() => isReference(props.block))
 const blanks = computed(() => props.block.kind === 'table' ? props.block.rows.flat().flatMap((c, i) => c === null ? [i] : []) : [])
+const calculatorOpen = ref<boolean>()
+const selectedCell = ref<number>()
+const cell = computed(() => selectedCell.value ?? blanks.value.find(i => !props.cells[i]) ?? blanks.value[0])
+const cellName = computed(() => {
+  if (props.block.kind !== 'table' || cell.value === undefined) return ''
+  const columns = props.block.columns
+  return `第 ${Math.floor(cell.value / columns.length) + 1} 行「${columns[cell.value % columns.length]}」`
+})
+const tableError = ref('')
+function fillCell(value: string) {
+  if (cell.value === undefined || props.locked) return
+  tableError.value = value.length > 240 || /[\r\n]/.test(value) ? '每格限一行、240 字符，请只输出一个结果。' : ''
+  if (!tableError.value) {
+    selectedCell.value = cell.value
+    update(cell.value, value)
+  }
+}
 function update(index: number, value: string) {
   if (props.locked) return
   const cells = [...props.cells]
@@ -31,6 +50,8 @@ function choose(i: number) {
       <h3>{{ block.label }}</h3>
       <small v-if="reference">只读</small>
       <small v-else-if="blanks.length">{{ blanks.filter(i => cells[i]?.trim()).length }} / {{ blanks.length }} 已填</small>
+      <button v-if="blanks.length" type="button" class="btn-ghost btn-sm" :aria-expanded="!!calculatorOpen"
+        :disabled="locked" @click="calculatorOpen = !calculatorOpen"><SquareTerminal :size="14" />表格计算</button>
     </header>
 
     <PracticeFiles v-if="block.kind === 'files'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
@@ -44,6 +65,8 @@ function choose(i: number) {
           <tr v-for="(row, r) in block.rows" :key="r">
             <td v-for="(value, c) in row" :key="c">
               <input v-if="value === null" type="text" autocomplete="off" :disabled="locked" maxlength="240"
+                :class="{ target: calculatorOpen && cell === r * row.length + c }"
+                @focus="selectedCell = r * row.length + c; tableError = ''"
                 :aria-label="`第 ${r + 1} 行 ${block.columns[c]}`" :value="cells[r * row.length + c] ?? ''" placeholder="填写"
                 @input="update(r * row.length + c, ($event.target as HTMLInputElement).value)" />
               <template v-else>{{ value }}</template>
@@ -53,10 +76,8 @@ function choose(i: number) {
       </table>
     </div>
 
-    <div v-else-if="block.kind === 'text'" class="writing">
-      <textarea :aria-label="block.label" rows="4" :disabled="locked" maxlength="12000" :placeholder="block.placeholder"
-        :value="cells[0] ?? ''" @input="update(0, ($event.target as HTMLTextAreaElement).value)" />
-    </div>
+    <PracticeWriting v-else-if="block.kind === 'text'" :label="block.label" :placeholder="block.placeholder"
+      :cells="cells" :locked="locked" @change="emit('change', $event)" @busy="emit('busy', $event)" />
 
     <div v-else class="choices">
       <div v-if="block.kind === 'order'" class="sequence" aria-live="polite">
@@ -71,12 +92,23 @@ function choose(i: number) {
         <Check v-if="cells.includes(String(i))" :size="15" /><Circle v-else-if="block.kind === 'select'" :size="15" />{{ item }}
       </button>
     </div>
+    <template v-if="calculatorOpen !== undefined && blanks.length">
+      <div v-show="calculatorOpen" class="table-calc">
+        <small>点击表格中的空格选择填入位置。{{ cell !== undefined && cells[cell] ? '插入结果将替换该格原有内容。' : '' }}</small>
+        <CodeCalculator :disabled="locked || !calculatorOpen" result-only :target="cellName"
+          @close="calculatorOpen = false" @insert="fillCell" />
+        <p v-if="tableError" class="error-line" role="alert">{{ tableError }}</p>
+      </div>
+    </template>
   </section>
 </template>
 
 <style scoped>
 .pb { min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-header { display:flex; gap: 8px; align-items: center; color: var(--blue); padding: 15px 18px; }
+header { display:flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--blue); padding: 15px 18px; }
+.table-calc { padding: 4px 8px; }
+.table-calc small, .table-calc p { margin-inline: 10px; }
+input.target { box-shadow: 0 0 0 2px var(--blue); }
 h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.5; flex: 1; overflow-wrap: anywhere; }
 small { font-size: 12px; margin-inline-start: auto; color: var(--faint); }
 .grid-scroll { overflow-x: auto; }
@@ -85,9 +117,7 @@ th, td { padding: 11px 15px; border-top: 1px solid var(--line); min-width: 3.4em
 th { background: var(--soft); font-weight: 500; color: var(--muted); word-break: keep-all; }
 td { white-space: pre-wrap; }
 input { width: 100%; min-width: 65px; max-width: 17rem; height: 35px; padding: 5px 9px; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 6px; }
-input:focus, textarea:focus { outline: 2px solid var(--blue); outline-offset: 0; }
-.writing { padding: 0 17px 16px; }
-textarea { display:block; width: 100%; resize: vertical; padding: 12px; border: 1px solid var(--line); border-radius: 9px; background: var(--soft); font: 14px/1.75 var(--sans); }
+input:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .choices, .sequence, .choice { display:flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
 .choices { padding: 0 18px 16px; }
 .choice { background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; text-align: left; }

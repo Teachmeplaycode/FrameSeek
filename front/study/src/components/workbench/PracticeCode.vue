@@ -2,12 +2,13 @@
 import { EditorState, Compartment, type Extension } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { localCompletions } from '../../services/editor/codeCompletion'
 
-const props = defineProps<{ name: string; locked: boolean; value: string }>()
-const emit = defineEmits<{ change: [text: string] }>()
+const props = defineProps<{ name: string; locked: boolean; value: string; peers?: string; calculator?: boolean }>()
+const emit = defineEmits<{ change: [text: string]; run: [] }>()
 const host = ref<HTMLElement>()
 const tooLong = ref(false)
 const mode = new Compartment()
@@ -21,6 +22,7 @@ async function language(): Promise<Extension> {
     case 'java': return (await import('@codemirror/lang-java')).java()
     case 'sql': return (await import('@codemirror/lang-sql')).sql()
     case 'py': return (await import('@codemirror/lang-python')).python()
+    case 'js': return (await import('@codemirror/lang-javascript')).javascript()
     case 'cpp': case 'c': return (await import('@codemirror/lang-cpp')).cpp()
     default: return []
   }
@@ -31,7 +33,14 @@ onMounted(() => {
     doc: props.value,
     extensions: [
       lineNumbers(), history(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
-      indentUnit.of('  '), EditorState.tabSize.of(4), mode.of(readOnly()), syntax.of([]),
+      ...(props.calculator ? [EditorView.lineWrapping] : []),
+      localCompletions(props.name, () => props.peers ?? ''),
+      indentUnit.of(/\.(py|java|cpp)$/.test(props.name) ? '    ' : '  '), EditorState.tabSize.of(4), mode.of(readOnly()), syntax.of([]),
+      keymap.of([{ key: 'Mod-Enter', run: () => {
+        if (!props.calculator || props.locked) return false
+        emit('run')
+        return true
+      } }]),
       syntaxHighlighting(defaultHighlightStyle),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorState.transactionFilter.of(tr => {
@@ -48,11 +57,22 @@ onMounted(() => {
   void language().then(ext => view?.dispatch({ effects: syntax.reconfigure(ext) })).catch(() => { /* keep plain editing */ })
 })
 
-watch(() => props.locked, () => view?.dispatch({ effects: mode.reconfigure(readOnly()) }))
+watch(() => props.locked, () => {
+  if (view && props.locked) closeCompletion(view)
+  view?.dispatch({ effects: mode.reconfigure(readOnly()) })
+})
 watch(() => props.value, value => {
   if (view && view.state.doc.toString() !== value) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
 })
 onBeforeUnmount(() => { view?.destroy(); view = undefined })
+defineExpose({
+  suggest() {
+    if (!view || props.locked) return
+    view.focus()
+    startCompletion(view)
+  },
+  focus() { view?.focus() },
+})
 </script>
 
 <template>

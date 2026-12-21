@@ -1,5 +1,6 @@
 import type { Block, Work, Workbench } from './schema'
 import type { LanguageReview } from '../../types'
+import { isPreparedMathImage } from '../questions/mathPhoto'
 export * from './schema'
 
 export function validFeedback(input: unknown): input is LanguageReview {
@@ -15,8 +16,12 @@ export function validWork(value: unknown, sheet: Workbench): value is Work {
   if (!Array.isArray(value) || value.length > sheet.blocks.length) return false
   return value.every((row, index) => {
     const block = sheet.blocks[index]!
-    if (!Array.isArray(row) || row.length > 200 || !row.every(cell => typeof cell === 'string' && cell.length <= 24_000)) return false
+    if (!Array.isArray(row) || row.length > 200 || !row.every(cell => typeof cell === 'string')) return false
     if (!row.length) return true
+    if (block.kind === 'text') {
+      return row[0]!.length <= 12_000 && (row.length === 1 || (row.length === 2 && isPreparedMathImage(row[1]!)))
+    }
+    if (row.some(cell => cell.length > 24_000)) return false
     switch (block.kind) {
       case 'tree':
         return row.length <= block.values.length && new Set(row).size === row.length
@@ -31,7 +36,6 @@ export function validWork(value: unknown, sheet: Workbench): value is Work {
       }
       case 'files': return row.length <= block.files.length && row.every((cell, i) => cell === '' || block.files[i]?.editable)
       case 'terminal': return row.length <= 50 && row.every(s => s.length <= 320)
-      case 'text': return row.length === 1 && row[0]!.length <= 12_000
     }
   })
 }
@@ -78,7 +82,7 @@ export function blockProgress(block: Block, cells: string[]): [number, number] {
 export function blockAnswer(block: Block, cells: string[]): string {
   if (!cells.length) return ''
   switch (block.kind) {
-    case 'text': return cells[0]?.trim() ?? ''
+    case 'text': return [cells[0]?.trim(), cells[1] && isPreparedMathImage(cells[1]) ? '（附作答图）' : ''].filter(Boolean).join('\n')
     case 'files': return block.files.flatMap((f, i) => {
       const value = cells[i]
       return f.editable && value?.trim() && value.trim() !== f.content.trim() ? [`${f.name}\n${value}`] : []
@@ -100,6 +104,23 @@ export function answerText(sheet: Workbench, work: Work) {
     const value = blockAnswer(block, work[i] ?? [])
     return value ? [`【${block.label}】\n${value}`] : []
   }).join('\n\n')
+}
+
+// Plain exercises still save a string. Photo answers extend the existing math
+// format ['', text, image] with one slot for each block, including references.
+export function practiceAnswer(sheet: Workbench, work: Work): string | string[] {
+  const text = answerText(sheet, work)
+  const photos = sheet.blocks.map((b, i) => b.kind === 'text' ? work[i]?.[1] ?? '' : '')
+  return photos.some(Boolean) ? ['', text, ...photos] : text
+}
+
+export function practiceParts(sheet: Workbench, answer?: string | string[]) {
+  const text = Array.isArray(answer) ? answer[1] ?? '' : answer ?? ''
+  const images = Array.isArray(answer) ? sheet.blocks.flatMap((b, block) => {
+    const image = answer[block + 2]
+    return b.kind === 'text' && image && isPreparedMathImage(image) ? [{ block, image }] : []
+  }) : []
+  return { text, images }
 }
 
 export function materialText(sheet: Workbench) {

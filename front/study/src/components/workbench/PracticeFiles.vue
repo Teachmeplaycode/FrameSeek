@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { Download, FileCode2, LockKeyhole, Upload } from 'lucide-vue-next'
+import { Download, FileCode2, ListFilter, LockKeyhole, Upload } from 'lucide-vue-next'
 import type { FileBlock } from '../../services/workbench/spec'
 
 const PracticeCode = defineAsyncComponent(() => import('./PracticeCode.vue'))
@@ -9,6 +9,8 @@ const emit = defineEmits<{ change: [cells: string[]] }>()
 const active = ref(Math.max(0, props.block.files.findIndex(f => f.editable)))
 const file = computed(() => props.block.files[active.value]!)
 const source = computed(() => content(active.value))
+const editor = ref<InstanceType<typeof PracticeCode>>()
+const peers = computed(() => props.block.files.map((_, i) => i === active.value ? '' : content(i)).join('\n'))
 const importField = ref<HTMLInputElement>()
 const notice = ref('')
 const error = ref('')
@@ -98,6 +100,8 @@ const pom = computed(() => {
       </div>
       <span v-else class="one-file"><FileCode2 :size="15" />{{ file.name }}</span>
       <div class="file-tools">
+        <button v-if="file.editable" type="button" :disabled="locked || loading" title="本地代码补全 · Ctrl + 空格唤起，Tab 或回车插入"
+          @mousedown.prevent @click="editor?.suggest()"><ListFilter :size="14" />补全</button>
         <button type="button" @click="download" :title="block.files.length > 1 ? '下载本组文件（ZIP）' : '下载当前文件'"><Download :size="14" />下载</button>
         <template v-if="block.files.some(f => f.editable)">
           <input ref="importField" type="file" hidden multiple @change="load" />
@@ -107,7 +111,7 @@ const pom = computed(() => {
     </div>
     <p v-if="error" class="file-error" role="alert">{{ error }}</p>
     <p v-if="notice" class="file-notice" role="status">{{ notice }}</p>
-    <PracticeCode v-if="file.editable" :key="file.name" :name="file.name" :value="source" :locked="locked || loading" @change="write" />
+    <PracticeCode v-if="file.editable" ref="editor" :key="file.name" :name="file.name" :value="source" :peers="peers" :locked="locked || loading" @change="write" />
     <pre v-else class="file-readonly">{{ source }}</pre>
     <div v-if="pom" class="pom">
       <strong>直接依赖 · {{ pom.error ? '待检查' : pom.entries.length }}</strong>

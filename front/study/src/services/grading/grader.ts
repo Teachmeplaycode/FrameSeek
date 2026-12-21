@@ -30,7 +30,7 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   }
   if (question.type === 'short' && question.workbench) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
-      detail: answerToText(userAnswer).trim() ? '等待 AI 静态评阅' : '未提交作答' }
+      detail: hasAnyQuestionAnswer(question, userAnswer) ? (Array.isArray(userAnswer) ? '等待 AI 视觉评阅' : '等待 AI 静态评阅') : '未提交作答' }
   }
   if (isMathQuestionType(question.type)) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
@@ -106,7 +106,7 @@ export function applyLanguageReview(result: GradedQuestion, review: LanguageRevi
   }
   result.score = review.score / 100
   result.status = review.score >= 85 ? 'correct' : review.score >= 45 ? 'partial' : 'wrong'
-  result.detail = `${result.question.workbench ? 'AI 静态评阅' : 'AI 判题'} · ${review.summary}`
+  result.detail = `${result.question.workbench ? (Array.isArray(result.userAnswer) ? 'AI 视觉评阅' : 'AI 静态评阅') : 'AI 判题'} · ${review.summary}`
 }
 
 export function isScoreIncluded(result: GradedQuestion): boolean {

@@ -56,7 +56,6 @@ function transferNotes() {
       @update:model-value="save({ sketch: $event })" @busy="setBusy" />
     <AnswerTextEditor
       v-else
-      class="scratchpad__editor"
       :model-value="notesText"
       label="草稿便笺"
       aria-label="草稿便笺"
@@ -64,6 +63,8 @@ function transferNotes() {
       :rows="9"
       :disabled="store.submitting"
       show-tools
+      show-calculator
+      scratch
       show-symbols
       show-preview
       show-expand
@@ -130,8 +131,9 @@ function transferNotes() {
   color: var(--paper);
 }
 .scratchpad > .answer-grid { margin-top: 0; }
-.scratchpad__editor { flex: 1 1 auto; }
-.scratchpad__editor :deep(.answer-editor__input) { min-height: clamp(11rem, 34dvh, 26rem); }
+/* Let the tab panel scroll when the calculator is taller than the remaining space. */
+.scratchpad > :deep(.answer-editor) { flex: 1 1 auto; overflow-y: auto; }
+.scratchpad > :deep(.answer-editor--calculating) { flex-shrink: 0; }
 .scratchpad__transfer {
   display: inline-flex;
   align-items: center;
@@ -152,5 +154,9 @@ function transferNotes() {
   border-color: var(--study-accent, var(--ink));
   color: var(--study-accent-ink, var(--paper));
   outline: none;
+}
+@container ae-toolbar (max-width: 490px) {
+  .scratchpad__transfer { padding-inline: 6px; }
+  .scratchpad__transfer span { display: none; }
 }
 </style>

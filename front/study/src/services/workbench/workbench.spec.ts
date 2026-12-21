@@ -4,11 +4,15 @@ import { mistakeBank } from '../db/mistakeBank'
 import { applyLanguageReview, gradeQuestion, isScoreIncluded } from '../grading/grader'
 import { needsLanguageReview } from '../judge/languageReview'
 import { buildQuizSession } from '../quiz/session'
-import { composeWorkbench } from './api'
+import { composeWorkbench, reviewWorkbench } from './api'
+import { recallPrompt } from './recallPractice'
 import { examples } from './examples'
-import { practiceBank, readPractice, savePractice } from './history'
+import { persistPractice, practiceBank, readPractice, restorePractice, savePractice } from './history'
 import { simulate } from './shell'
-import { answerText, changeBlock, treePositions, validFeedback, validWork, validWorkbench, type Workbench } from './spec'
+import { answerText, blockProgress, changeBlock, practiceAnswer, practiceParts, treePositions, validFeedback, validWork, validWorkbench, type Workbench } from './spec'
+import { answerTooLong } from '../quiz/answerLimits'
+import { hasQuestionAnswer } from '../../stores/reviewHelpers'
+import { formatUserAnswerForTutor } from '../assist/questionTutor'
 
 const sheet = (id: string) => examples.find(item => item.id === id)!.sheet
 const mix: Workbench = {
@@ -111,6 +115,58 @@ describe('practice data boundaries', () => {
     })
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it('maps a handwritten answer to the right sub-question across submission and grading', async () => {
+    const image = 'data:image/jpeg;base64,' + 'A'.repeat(16_000)
+    const work = [[], [], ['', image]]
+    const response = practiceAnswer(mix, work)
+    const text = '【依据】\n（附作答图）'
+    expect(validWork(work, mix)).toBe(true)
+    expect(validWork([[], [], ['', 'not a photo']], mix)).toBe(false)
+    expect(blockProgress(mix.blocks[2]!, ['', image])).toEqual([1, 1])
+    expect(practiceParts(mix, response)).toEqual({ text, images: [{ block: 2, image }] })
+    expect(practiceAnswer(mix, [[], [], ['说明']])).toBe('【依据】\n说明')
+    const [q] = buildQuizSession(practiceBank(mix).questions,
+      { count: 1, types: ['short'], enableCloze: false, clozeRatio: .3, reviewMode: 'random' })
+    expect(hasQuestionAnswer(q, response)).toBe(true)
+    expect(answerTooLong(q, response)).toBe(false)
+    expect(formatUserAnswerForTutor(q, response)).toBe(text)
+    const result = gradeQuestion(q, response)
+    expect(needsLanguageReview(result)).toBe(true)
+    applyLanguageReview(result, review)
+    expect(result.detail).toContain('AI 视觉评阅')
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json(review))
+    vi.stubGlobal('fetch', fetch)
+    await expect(reviewWorkbench(mix, ['', text, image])).rejects.toThrow('不匹配')
+    expect(fetch).not.toHaveBeenCalled()
+    await reviewWorkbench(mix, response)
+    expect(JSON.parse(fetch.mock.calls[0][1].body)).toEqual({ sheet: mix, answer: text, images: [{ block: 2, image }] })
+  })
+
+  it('keeps recitation generations in history without displacing the current exercise', async () => {
+    const { items } = readPractice()
+    const manual = { id: 'ai_custom', sheet: mix, work: [['1']], prompt: '题目', keepTask: true }
+    await persistPractice(manual, [manual, ...items])
+    const item = { ...manual, id: 'ai_recall', work: [['2']] }
+    const write = persistPractice(item)
+    item.work[0]![0] = '0'
+    expect(await write).toBe(true)
+    const restored = await restorePractice()
+    expect(restored.active).toBe(manual.id)
+    expect(restored.items[0]?.work).toEqual([['2']])
+    await persistPractice(item)
+    expect(readPractice().items.filter(e => e.id === item.id)).toEqual([item])
+  })
+
+  it('bounds the source material and only includes the current point and previous task in the prompt', () => {
+    const prompt = recallPrompt({
+      title: 'FCFS', chapter: '操作系统', summary: '先到先服务', id: 'k1', terms: [],
+      keyPoints: ['等待时间', '🍎'.repeat(5000)], related: ['private-sibling'], prerequisites: [], importance: 2,
+    }, 'application', '前一题')
+    expect(Array.from(prompt)).toHaveLength(4000)
+    expect(prompt).toMatch(/应用题[\s\S]+前一题[\s\S]+FCFS[\s\S]+等待时间/)
+    expect(prompt).not.toContain('private-sibling')
+  })
 
   it('recovers the exact active item and draft without regenerating or trusting corrupt feedback', () => {
     const { items } = readPractice()

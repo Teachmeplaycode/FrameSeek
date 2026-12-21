@@ -1,4 +1,6 @@
 """Data-only adaptive practice, mounted locally and through the Recall app."""
+import base64
+import io
 import json
 from types import SimpleNamespace
 
@@ -6,6 +8,7 @@ import pytest
 from fastapi import FastAPI
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
+from PIL import Image
 
 from modules.llm import LLMError
 from modules.study import router, workbench as wb
@@ -17,6 +20,14 @@ FILES = {"kind": "files", "label": "补全代码", "files": [SOURCE]}
 TREE = {"kind": "tree", "label": "插入", "values": [4, 2, 7]}
 SHEET = {"title": "按班级查询", "task": "完成查询", "layout": "side", "blocks": [TABLE, FILES]}
 REVIEW = {"score": 80, "summary": "考虑空集合", "referenceAnswer": "return List.of()", "issues": []}
+WRITTEN = {"kind": "text", "label": "题一", "placeholder": "过程"}
+MIXED = {**SHEET, "blocks": [WRITTEN, TABLE, {**WRITTEN, "label": "题二"}]}
+
+
+def photo(color):
+    output = io.BytesIO()
+    Image.new("RGB", (30, 15), color=color).save(output, "PNG")
+    return "data:image/png;base64," + base64.b64encode(output.getvalue()).decode()
 
 
 @pytest.fixture
@@ -113,3 +124,56 @@ def test_recall_standalone_uses_configured_generator(monkeypatch):
     response = TestClient(main.app).post("/api/workbench", json={"prompt": "完整原题", "keepTask": True})
     assert response.status_code == 200
     assert response.json() == {**SHEET, "task": "完整原题"}
+
+
+def test_review_routes_multiple_photos_in_block_order_with_no_text_fallback(api):
+    client, model = api
+    a, b = photo("red"), photo("blue")
+    data = {"sheet": MIXED, "images": [{"block": 2, "image": b}, {"block": 0, "image": a}]}
+    request = wb.ReviewRequest.model_validate(data)
+    assert wb.visual(request)
+    assert wb.messages(request)[1]["content"] == [
+        {"type": "text", "text": request.model_dump_json(exclude={"images"})},
+        {"type": "text", "text": "学生作答图 · 第 1 个区块【题一】"},
+        {"type": "image_url", "image_url": {"url": a}},
+        {"type": "text", "text": "学生作答图 · 第 3 个区块【题二】"},
+        {"type": "image_url", "image_url": {"url": b}},
+    ]
+    assert wb.parse_workbench(json.dumps(REVIEW), request)["model"] == "AI 视觉评阅"
+    response = client.post("/api/study/workbench", json=data)
+    assert response.status_code == 422 and "视觉模型" in response.json()["detail"]
+    assert not model.calls
+
+
+def test_rejects_invalid_photos_duplicates_and_non_writing_destinations(api):
+    client, model = api
+    image = photo("white")
+    for images in ([], [{"block": 0, "image": "data:image/png;base64,broken"}],
+                   [{"block": i, "image": image} for i in (0, 0)],
+                   [{"block": 1, "image": image}], [{"block": 3, "image": image}]):
+        response = client.post("/api/study/workbench", json={"sheet": MIXED, "images": images})
+        assert response.status_code == 422
+    assert not model.calls
+
+
+def test_recall_standalone_picks_vision_grader_only_for_photos(monkeypatch):
+    from modules.study.recall import main, language_review
+
+    async def settings(kind, has_image):
+        assert kind == "short" and has_image
+        return {"generator": "api"}, "vision"
+
+    async def answer(client, config, system, content, instruction, parse, **kwargs):
+        assert "直接依据原图" in system
+        assert content[-1]["image_url"]["url"] == image
+        assert content[-2]["text"].endswith("【题二】")
+        return parse(json.dumps(REVIEW))
+
+    image = photo("green")
+    monkeypatch.setattr(language_review, "language_reviewer_settings", settings)
+    monkeypatch.setattr(language_review.ai_import, "chat_json", answer)
+    response = TestClient(main.app).post("/api/workbench", json={
+        "sheet": MIXED, "answer": "补充文字", "images": [{"block": 2, "image": image}],
+    })
+    assert response.status_code == 200
+    assert response.json() == {**REVIEW, "model": "AI 视觉评阅"}

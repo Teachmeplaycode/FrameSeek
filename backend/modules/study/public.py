@@ -56,7 +56,7 @@ class PublicStudy:
         try:
             limit = (9 if upload else 15) << 20
             if not upload and not request.url.path.endswith((
-                "/ask", "/explain-figure", "/language/review", "/organize-notes", "/organize-document",
+                "/ask", "/explain-figure", "/language/review", "/organize-notes", "/organize-document", "/workbench",
             )):
                 limit = 256 << 10
             body = bytearray()

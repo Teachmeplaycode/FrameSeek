@@ -4,7 +4,7 @@ import {
   Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { answerText, validWork, validWorkbench, type Work } from '../services/workbench/spec'
+import { practiceAnswer, validWork, validWorkbench, type Work } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
@@ -48,8 +48,8 @@ const practiceWork = computed(() => {
   return practice.value && validWork(work, practice.value) ? work : []
 })
 function setPractice(work: Work) {
-  if (!practice.value || !currentQuestion.value || locked.value) return
-  store.setAnswer(currentQuestion.value.id, answerText(practice.value, work), { practice: work })
+  if (!practice.value || !currentQuestion.value || store.submitting || currentChecking.value) return
+  store.setAnswer(currentQuestion.value.id, practiceAnswer(practice.value, work), { practice: work })
 }
 const liveCurrentQuestion = computed(() => {
   const q = currentQuestion.value
@@ -442,12 +442,13 @@ onBeforeUnmount(() => {
       <div class="quiz-stage__main">
         <CodeStatementRepair v-if="currentQuestion && needsStatement" :key="currentQuestion.id" :question="currentQuestion" />
         <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id"
-          :sheet="practice" :work="practiceWork" :locked="locked || currentChecking" @change="setPractice">
+          :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+          @busy="editingAnswerImage = $event" @change="setPractice">
           <div class="practice-grading">
             <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
-            <span v-if="answerTooLong(currentQuestion, currentSource)" class="error-line" role="alert">作答超过 12,000 字符，请精简后再交卷。</span>
+            <span v-if="answerTooLong(currentQuestion, store.answers[currentQuestion.id])" class="error-line" role="alert">作答超过 12,000 字符，请精简后再交卷。</span>
             <template v-else>
-              <span>AI 仅静态评阅题目和正式作答，不会运行代码。</span>
+              <span>{{ Array.isArray(store.answers[currentQuestion.id]) ? '评阅时会将作答图和文字一起发送给视觉模型。' : 'AI 仅静态评阅题目和正式作答，不会运行代码。' }}</span>
               <button v-if="instantMode && !currentInstantResult?.languageReview" type="button" class="btn-dark btn-sm"
                 :disabled="!currentAnswered || currentChecking || locked" @click="store.checkQuestionNow(currentQuestion.id)">
                 {{ currentChecking ? 'AI 判题中…' : '判这一题' }}
@@ -456,7 +457,7 @@ onBeforeUnmount(() => {
           </div>
           <section v-if="instantMode && currentInstantResult && !currentChecking" ref="feedbackHead"
             class="instant-feedback card" aria-live="polite">
-            <strong v-if="currentInstantResult.languageReview">AI 静态评阅 · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
+            <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
             <p>{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}</p>
             <p v-for="(issue, i) in currentInstantResult.languageReview?.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
             <details v-if="currentExpectedAnswer"><summary>查看参考作法</summary><pre>{{ currentExpectedAnswer }}</pre></details>
@@ -648,6 +649,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .quiz-page {
+  position: relative;
   height: calc(100dvh - var(--header-height));
   min-height: 0;
   display: grid;

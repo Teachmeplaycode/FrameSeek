@@ -95,6 +95,7 @@ onBeforeUnmount(() => {
       :shortcut-hint="shortcutHint"
       placeholder="写出关键步骤、思路或结论…"
       show-tools
+      show-calculator
       show-symbols
       show-preview
       show-expand

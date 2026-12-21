@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, nextTick, ref, useId, watch } from 'vue'
-import { AlignLeft, Check, ClipboardCheck, Loader2, PanelBottomClose, PanelBottomOpen, Play, Send, Sparkles, StepForward, X } from 'lucide-vue-next'
+import { AlignLeft, Check, ClipboardCheck, ListFilter, Loader2, PanelBottomClose, PanelBottomOpen, Play, Send, Sparkles, StepForward, X } from 'lucide-vue-next'
 import WorkspaceDivider from './WorkspaceDivider.vue'
 import StudyFilter from './StudyFilter.vue'
 import { codeLanguageOptions } from './studyOptions'
@@ -181,11 +181,17 @@ async function execute(mode: 'run' | 'submit') {
             :disabled="!editor || Boolean(busy) || locked" @click="editor?.format()">
             <AlignLeft :size="17" aria-hidden="true" />
           </button>
+          <button type="button" class="quiz-tool" aria-label="本地代码补全" title="本地代码补全"
+            aria-keyshortcuts="Control+Space Alt+/" aria-description="输入时自动显示，按 Tab 或回车选用。"
+            :disabled="!editor || Boolean(busy) || locked" @mousedown.prevent @click="editor?.suggest()">
+            <ListFilter :size="17" aria-hidden="true" />
+          </button>
           <button v-if="!web" type="button" class="quiz-tool" aria-label="辅助补全" title="辅助补全"
             aria-description="停顿后提示下一步，Tab 接受，Esc 忽略。" :aria-pressed="assistEnabled" @click="assistEnabled = !assistEnabled">
             <Sparkles :size="17" aria-hidden="true" />
           </button>
           <button v-if="assistEnabled" type="button" class="quiz-tool" aria-label="补一步" title="补一步"
+            aria-keyshortcuts="Control+Shift+Space"
             :disabled="!editor || Boolean(busy) || locked || assistStatus.phase === 'loading'" @click="editor?.complete()">
             <StepForward :size="17" aria-hidden="true" />
           </button>

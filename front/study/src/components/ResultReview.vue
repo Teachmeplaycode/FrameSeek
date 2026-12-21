@@ -18,6 +18,7 @@ import ExplanationText from './ExplanationText.vue'
 import { canGenerateQuestionExplanation } from '../services/importers/questionExplanation'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
+import PracticeAnswerView from './workbench/PracticeAnswerView.vue'
 import NoteSourceLink from './NoteSourceLink.vue'
 import ReviewLearning from './ReviewLearning.vue'
 import { buildLearningAttempt } from '../services/learning/trace'
@@ -261,8 +262,9 @@ function isExpectedOption(label: string): boolean {
     <div class="compare-grid">
       <section>
         <span><PencilLine :size="14" /> 你的答案</span>
-        <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
-        <pre v-else-if="props.result.question.type === 'code' || props.result.question.workbench" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <PracticeAnswerView v-if="props.result.question.workbench" :sheet="props.result.question.workbench" :value="props.result.userAnswer" />
+        <MathAnswerView v-else-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
+        <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>

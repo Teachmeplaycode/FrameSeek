@@ -770,7 +770,7 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
     async def build_workbench(request: workbench.WorkbenchRequest | workbench.ReviewRequest):
         if visitors.enabled():
             raise HTTPException(403, "请通过学习账号生成实操题")
-        return await workbench.compose_local(get_client, request)
+        return await workbench.compose_local(get_client, request, vision_enabled)
 
     @router.get("/sources")
     async def list_question_sources():

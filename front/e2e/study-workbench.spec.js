@@ -18,6 +18,153 @@ test.beforeEach(async ({ page }) => {
   await new MockApi(page).install()
 })
 
+test('Java completion uses the current exercise and Tab accepts without an AI request', async ({ page }) => {
+  const requests = []
+  page.on('request', request => {
+    if (request.method() === 'POST') requests.push(request.url())
+  })
+  await page.goto(url)
+  await button(page, '学生查询').click()
+  const editor = page.locator('.practice-files .cm-content')
+  await editor.click()
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText('int f(String name) { return name')
+  await editor.press('.')
+  await expect(page.locator('.cm-tooltip-autocomplete')).toContainText('charAt')
+  await page.keyboard.type('leng')
+  await expect(page.locator('.cm-tooltip-autocomplete [aria-selected=true]')).toContainText('length')
+  await editor.press('Tab')
+  await expect(editor).toContainText('name.length()')
+  expect(requests.filter(u => /workbench|complet|assist/.test(u))).toEqual([])
+})
+
+test('one photo per written sub-question survives reload and reaches the correct review slot', async ({ page }) => {
+  const calls = []
+  await page.route('**/api/study/workbench', route => {
+    const request = route.request().postDataJSON()
+    calls.push(request)
+    return route.fulfill({ json: request.sheet
+      ? { score: 86, summary: '图中步骤清晰', referenceAnswer: '略', issues: [], model: 'AI 视觉评阅' }
+      : { ...sheet, blocks: [sheet.blocks[0], sheet.blocks[3], { ...sheet.blocks[3], label: '推导' }] } })
+  })
+  await page.goto(url)
+  await page.getByLabel('想练什么？').fill('计算两道小题')
+  await button(page, '生成答题区').click()
+  const upload = page.locator('.writing input[type=file]').last()
+  await upload.setInputFiles('e2e/fixtures/frame.jpg')
+  await expect(page.getByText('已在本机保存')).toBeVisible()
+  await page.reload()
+  await expect(page.getByAltText('推导的作答图片')).toBeVisible()
+  await expect(page.getByAltText('解释的作答图片')).toHaveCount(0)
+  await button(page, '预览作答').click()
+  await expect(page.locator('.practice-submission img')).toHaveCount(1)
+  expect(calls).toHaveLength(1)
+  await button(page, 'AI 视觉评阅').click()
+  await expect(page.getByText('图中步骤清晰')).toBeVisible()
+  expect(calls[1].images).toEqual([{ block: 2, image: expect.stringMatching(/^data:image\/jpeg;base64,/) }])
+  expect(calls[1].answer).not.toContain('base64')
+  await button(page, '移除图片').click()
+  await expect(button(page, 'AI 静态评阅')).toBeDisabled()
+  await expect(page.getByText('图中步骤清晰')).toHaveCount(0)
+})
+
+test('the browser calculator only inserts requested output and isolates table cells from written answers', async ({ page }) => {
+  await page.goto(url)
+  await button(page, '进程调度').click()
+  const cell = page.getByLabel('第 2 行 等待', { exact: true })
+  await cell.click()
+  await button(page, '表格计算').click()
+  const table = page.locator('.table-calc')
+  await table.getByLabel('计算语言').selectOption('javascript')
+  const cm = table.locator('.cm-content')
+  await cm.click()
+  await cm.press('ControlOrMeta+a')
+  await page.keyboard.insertText('4 - 1')
+  await cm.press('ControlOrMeta+Enter')
+  await expect(table.locator('.output')).toHaveText('3')
+  await expect(cell).toHaveValue('')
+  await button(table, '填入第 2 行「等待」').click()
+  await expect(cell).toHaveValue('3')
+  await expect(page.getByLabel('第 1 行 等待', { exact: true })).toHaveValue('')
+  await button(table, '收起代码计算').click()
+  await button(page, '代码计算').click()
+  const writing = page.locator('.writing')
+  await writing.getByLabel('计算语言').selectOption('javascript')
+  await writing.locator('.run').click()
+  await expect(writing.locator('.output')).toHaveText('22')
+  await button(writing, '插入结果').click()
+  await expect(writing.locator('textarea')).toHaveValue('22')
+  await button(page, '预览作答').click()
+  await expect(page.locator('.practice-submission')).not.toContainText('console.log')
+  await writing.locator('.cm-content').press('End')
+  await page.keyboard.insertText(' ')
+  await expect(button(writing, '插入结果')).toBeDisabled()
+  await button(writing, '插入代码块').click()
+  await expect(writing.locator('textarea')).toHaveValue(/```javascript[\s\S]+console.log/)
+})
+
+test('previously inserted calculations load on demand without execution or answer changes', async ({ page }) => {
+  await page.goto(url)
+  await button(page, '进程调度').click()
+  const writing = page.locator('.writing')
+  const input = writing.locator('textarea')
+  const original = '等待时间\n```python\nprint(3)\n```\n```javascript\nconsole.log((3 + 5) / 4)\n```'
+  await input.fill(original)
+  await expect(page.getByText('已在本机保存')).toBeVisible()
+  await page.reload()
+  await button(page, '代码计算').click()
+  await writing.getByLabel('复用代码块').selectOption('2')
+  await expect(writing.getByLabel('计算语言')).toHaveValue('javascript')
+  await expect(writing.locator('.cm-content')).toContainText('console.log((3 + 5) / 4)')
+  await expect(button(writing, '插入结果')).toBeDisabled()
+  await writing.locator('.run').click()
+  await expect(writing.locator('.output')).toHaveText('2')
+  await expect(input).toHaveValue(original)
+  await writing.locator('.cm-content').press('ControlOrMeta+z')
+  await expect(writing.locator('.cm-content')).toContainText('values.reduce')
+  await expect(button(writing, '插入结果')).toBeDisabled()
+})
+
+test('recitation can generate by knowledge point, preserve drafts on mode change and track self-ratings', async ({ page }) => {
+  const calls = []
+  await page.route('**/api/study/workbench', route => {
+    const request = route.request().postDataJSON()
+    calls.push(request)
+    return route.fulfill({ json: request.sheet
+      ? { score: 87, summary: '顺序正确', referenceAnswer: '先到先服务', issues: [], model: 'AI 静态评阅' }
+      : sheet })
+  })
+  await page.goto(url)
+  await button(page, '题库').click()
+  const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [], studySet: {
+    title: '操作系统', questions: [], knowledge: [
+      { id: 'a', title: '先来先服务', summary: '按到达时间排序', keyPoints: ['非抢占'], importance: 3 },
+      { id: 'b', title: '页面置换', summary: '替换一个内存页', keyPoints: ['先进先出'], importance: 1 },
+    ],
+  } }
+  await page.locator('.library-page input[type=file]').setInputFiles({
+    name: '练习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
+  })
+  await button(page.locator('.app-tabs'), '背诵').click()
+  await expect(button(page, '动态练习')).toHaveAttribute('aria-pressed', 'true')
+  await expect(page.locator('.recite-sheet__title')).toContainText('先来先服务')
+  expect(calls).toEqual([])
+  await page.getByLabel('出题方式').selectOption('application')
+  await button(page, '生成练习').click()
+  await page.getByRole('textbox', { name: '解释', exact: true }).fill('先到的进程先执行')
+  expect(calls[0].prompt).toContain('按到达时间排序')
+  expect(calls[0].prompt).not.toContain('页面置换')
+  for (const name of ['螺旋记忆', '闪卡', '默写', '动态练习']) await button(page, name).click()
+  await expect(page.getByRole('textbox', { name: '解释', exact: true })).toHaveValue('先到的进程先执行')
+  await button(page, 'AI 评阅').click()
+  await expect(page.getByText('参考分 87 / 100')).toBeVisible()
+  await expect(page.getByText('知识点原文')).toBeVisible()
+  await page.locator('.recite-rating-grid button').nth(2).click()
+  await expect(page.locator('.recite-sheet__title')).toContainText('页面置换')
+  await expect(page.locator('.practice-board')).toHaveCount(0)
+  expect(calls).toHaveLength(2)
+})
+
 test('the host opens practical exercises without a bank and stores each tool independently', async ({ page }) => {
   await page.goto('/')
   await openStudySection(page, 'quiz')

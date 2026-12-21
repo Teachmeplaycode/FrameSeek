@@ -19,7 +19,7 @@ export type EditorFormatCommand =
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useId, watch, type Component } from 'vue'
 import {
-  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, IndentDecrease, IndentIncrease, Italic, List,
+  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, IndentDecrease, IndentIncrease, Italic, List, SquareTerminal,
   ListOrdered, Maximize2, Minimize2, Minus, PencilLine, PenLine, Plus, Quote, Redo2, RotateCcw, Sigma, SquareFunction,
   Table2, Undo2,
 } from 'lucide-vue-next'
@@ -39,6 +39,8 @@ const props = defineProps<{
   showFormat?: boolean
   showSymbols?: boolean
   symbolsOpen?: boolean
+  showCalculator?: boolean
+  calculatorOpen?: boolean
   showPreview?: boolean
   previewMode?: boolean
   showExpand?: boolean
@@ -53,6 +55,7 @@ const emit = defineEmits<{
   undo: []
   redo: []
   toggleSymbols: []
+  toggleCalculator: []
   togglePreview: []
   toggleExpand: []
   copy: []
@@ -399,6 +402,11 @@ onBeforeUnmount(() => {
 
         <div class="ae-toolbar__utilities">
           <slot name="extra" />
+          <button v-if="editable && showCalculator" class="ae-btn ae-btn--text ae-btn--calc" type="button"
+            aria-label="代码计算" title="插入可运行的代码块" :aria-expanded="!!calculatorOpen" :disabled="formatLocked"
+            @mousedown.prevent @click="emit('toggleCalculator')">
+            <SquareTerminal :size="15" aria-hidden="true" />计算
+          </button>
           <button
             v-if="previewVisible"
             type="button"
@@ -794,6 +802,10 @@ onBeforeUnmount(() => {
   }
 }
 
+@container ae-toolbar (min-width: 621px) and (max-width: 790px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn { padding-inline: 4px; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit { gap: 2px; }
+}
 @container ae-toolbar (max-width: 560px) {
   .ae-btn__label {
     display: none;
@@ -812,6 +824,10 @@ onBeforeUnmount(() => {
 @container ae-toolbar (max-width: 400px) {
   .ae-toolbar__bar {
     padding-inline: 12px 4px;
+    column-gap: 4px;
+  }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading {
+    flex: 0 1 auto;
   }
 
   .ae-toolbar__edit {

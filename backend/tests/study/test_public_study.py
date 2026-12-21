@@ -324,6 +324,29 @@ def test_vision_grader_gets_the_original_image_without_frame_descriptions(api, m
     assert model.calls[0][-1]["content"][-1]["image_url"]["url"] == image
 
 
+def test_public_workbench_image_uses_vision_grader_and_large_photo_body_limit(api, monkeypatch):
+    import app
+    from modules.llm.vision import VisionRouter
+
+    client, model = api
+    _register(client)
+    text = StudyModel()
+    router = VisionRouter(text, model)
+    monkeypatch.setattr(app, "get_task_llm", lambda task: router)
+    model.reply = SCORE
+    image = io.BytesIO()
+    Image.new("RGB", (380, 300), color="white").save(image, "PNG", compress_level=0)
+    url = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()
+    assert len(url) > 256 * 1024
+    data = {"sheet": {"title": "运算", "task": "计算 2 + 3", "layout": "top",
+                      "blocks": [{"kind": "text", "label": "解答", "placeholder": "过程"}]},
+            "images": [{"block": 0, "image": url}]}
+    response = client.post(BASE + "/workbench", json=data)
+    assert response.status_code == 200 and response.json()["model"] == "AI 视觉评阅"
+    assert not text.calls and not router.cache
+    assert model.calls[0][-1]["content"][-1]["image_url"]["url"] == url
+
+
 def test_material_chat_passes_bounded_instruction_as_user_data_only(api):
     client, model = api
     _register(client)

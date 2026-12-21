@@ -7,6 +7,7 @@ import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { isVisualOnlyQuestion } from '../services/questions/visualQuestion'
 import MathAnswerView from './MathAnswerView.vue'
+import PracticeAnswerView from './workbench/PracticeAnswerView.vue'
 import MathText from './MathText.vue'
 
 const emit = defineEmits<{ close: []; edit: [index: number] }>()
@@ -41,9 +42,10 @@ function edit(index: number) {
             <button type="button" class="btn-ghost btn-sm" @click="edit(index)">返回修改</button>
           </header>
           <p class="muted small">{{ promptExcerpt(question.stem) }}</p>
-          <MathAnswerView v-if="isMathQuestionType(question.type) || isVisualOnlyQuestion(question) || hasShortDrawing(question, store.answers[question.id])"
+          <PracticeAnswerView v-if="question.workbench" :sheet="question.workbench" :value="store.answers[question.id]" />
+          <MathAnswerView v-else-if="isMathQuestionType(question.type) || isVisualOnlyQuestion(question) || hasShortDrawing(question, store.answers[question.id])"
             :type="isMathQuestionType(question.type) ? question.type : undefined" :value="store.answers[question.id]" />
-          <pre v-else-if="question.type === 'code' || question.workbench">{{ store.answers[question.id] || '未作答' }}</pre>
+          <pre v-else-if="question.type === 'code'">{{ store.answers[question.id] || '未作答' }}</pre>
           <p v-else-if="Array.isArray(store.answers[question.id])">{{ (store.answers[question.id] as string[]).map((item) => item || '未填写').join(' ｜ ') || '未作答' }}</p>
           <MathText v-else :text="String(store.answers[question.id] || '未作答')" :infer="false" />
           <p v-if="answerTooLong(question, store.answers[question.id])" class="error-line">

@@ -49,8 +49,11 @@ async def invalid_ocr_storage(_, exc: OcrPathError) -> JSONResponse:
 
 @app.post("/api/workbench")
 async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
+    if workbench.visual(data):
+        from .language_review import review_workbench_images
+        return await review_workbench_images(data)
     return await ai_service.request_answer_model(
-        data.model_dump(), workbench.messages(data)[0]["content"], "只回复完整的 JSON 对象。",
+        data.model_dump(exclude={"images"}), workbench.messages(data)[0]["content"], "只回复完整的 JSON 对象。",
         lambda raw: workbench.parse_workbench(raw, data), "实操练习",
     )
 

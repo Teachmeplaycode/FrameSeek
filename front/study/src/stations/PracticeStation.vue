@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref } from 'vue'
 import { BookmarkPlus, Check, ChevronDown, FileSearch, History, Loader2, Maximize2, Minimize2, RotateCcw, Sparkles, Trash2, X } from 'lucide-vue-next'
 import PracticeBoard from '../components/workbench/PracticeBoard.vue'
+import PracticeAnswerView from '../components/workbench/PracticeAnswerView.vue'
 import { composeWorkbench, reviewWorkbench } from '../services/workbench/api'
 import { examples } from '../services/workbench/examples'
-import { forgetPractice, practiceBank, readPractice, savePractice, type PracticeItem } from '../services/workbench/history'
-import { answerText, type Work } from '../services/workbench/spec'
+import { forgetPractice, practiceBank, readPractice, restorePractice, persistPractice, type PracticeItem } from '../services/workbench/history'
+import { practiceAnswer, practiceParts, type Work } from '../services/workbench/spec'
 import { saveImportedStudySet } from '../services/db/indexedDb'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { requestStudyLogin } from '../frameSeekBridge'
@@ -30,15 +31,19 @@ const sourceQuestion = computed(() => {
   return q.stem.trim()
 })
 const signedOut = publicStudyMode() && !publicStudySignedIn()
-const answer = computed(() => answerText(current.value.sheet, current.value.work))
-const tooLong = computed(() => exceedsReviewLimit(answer.value))
+const answer = computed(() => practiceAnswer(current.value.sheet, current.value.work))
+const parts = computed(() => practiceParts(current.value.sheet, answer.value))
+const tooLong = computed(() => exceedsReviewLimit(parts.value.text))
+const saving = ref(false)
+const restoring = ref(true)
+const restoreFailed = ref(false)
 const modified = computed(() => current.value.work.some(c => c.length > 0))
 const saved = computed(() => store.recentSets.some(set => set.id === current.value.bank))
 const warning = ref('')
 const error = ref('')
 const preview = ref(false)
 const focused = ref(false)
-const busy = ref<'compose' | 'review' | 'save' | ''>('')
+const busy = ref<'compose' | 'review' | 'save' | 'image' | ''>('')
 const confirmation = ref<'reset' | 'remove'>()
 const dialog = ref<HTMLDialogElement>()
 const revision = ref(0)
@@ -46,8 +51,27 @@ const input = ref<HTMLTextAreaElement>()
 const feedback = ref<HTMLElement>()
 let controller: AbortController | undefined
 
-function persist() {
-  warning.value = savePractice(current.value, items.value) ? '' : '浏览器存储不可用，本次修改尚未保存。请先复制你的作答。'
+async function restore() {
+  restoreFailed.value = false
+  restoring.value = true
+  try {
+    const history = await restorePractice()
+    items.value = history.items
+    active.value = history.active
+    prompt.value = current.value.prompt
+    keepTask.value = current.value.keepTask
+  } catch { restoreFailed.value = true }
+  finally { restoring.value = false }
+}
+onMounted(restore)
+let saveId = 0
+async function persist() {
+  const id = ++saveId
+  saving.value = true
+  const ok = await persistPractice(current.value, items.value)
+  if (saveId !== id) return
+  saving.value = false
+  warning.value = ok ? '' : '浏览器存储不可用，本次修改尚未保存。请先复制你的作答。'
 }
 function reuseQuestion() {
   if (!sourceQuestion.value) return
@@ -144,7 +168,11 @@ async function saveToLibrary() {
 </script>
 
 <template>
-  <section class="practice-station" :class="{ 'is-focused': focused }" @keydown.esc="focused = false">
+  <section v-if="restoring" class="practice-station" role="status">正在恢复实操题…</section>
+  <section v-else-if="restoreFailed" class="practice-station" role="alert">
+    图片草稿暂时无法读取，已保留原有记录。<button class="btn-outline" @click="restore">重新读取</button>
+  </section>
+  <section v-else class="practice-station" :class="{ 'is-focused': focused }" @keydown.esc="focused = false">
     <header class="practice-head">
       <h1>实操题</h1>
       <div class="practice-tools">
@@ -203,27 +231,28 @@ async function saveToLibrary() {
       </div>
     </dialog>
 
-    <PracticeBoard :key="active + ':' + revision" :sheet="current.sheet" :work="current.work" :locked="!!busy" :origin="isExample ? '内置示例' : 'AI 生成'"
-      @change="change">
+    <PracticeBoard :key="active + ':' + revision" :sheet="current.sheet" :work="current.work" :locked="!!busy && busy !== 'image'" :origin="isExample ? '内置示例' : 'AI 生成'"
+      @busy="busy = $event ? 'image' : ''" @change="change">
       <div class="answer-bar">
         <button type="button" class="btn-ghost btn-sm" :disabled="!!busy || !modified" @click="ask('reset')"><RotateCcw :size="14" />重置</button>
-        <span v-if="!warning && modified" class="autosave" role="status">已在本机保存</span>
+        <span v-if="!warning && modified" class="autosave" role="status">{{ saving ? '正在保存…' : '已在本机保存' }}</span>
         <button type="button" class="btn-outline btn-sm" :aria-expanded="preview" :disabled="!!busy" @click="preview = !preview">
           <X v-if="preview" :size="15" /><FileSearch v-else :size="15" />{{ preview ? '收起预览' : '预览作答' }}
         </button>
         <button v-if="busy === 'review'" type="button" class="btn-outline btn-sm" @click="cancel"><Loader2 class="spin" :size="16" />评阅中 · 取消</button>
         <button v-else type="button" class="btn-dark btn-sm" :disabled="!!busy || !answer || tooLong" @click="signedOut ? requestStudyLogin() : request('review')">
-          <Sparkles :size="15" />{{ signedOut ? '登录后评阅' : 'AI 静态评阅' }}
+          <Sparkles :size="15" />{{ signedOut ? '登录后评阅' : parts.images.length ? 'AI 视觉评阅' : 'AI 静态评阅' }}
         </button>
       </div>
       <div v-if="preview" class="answer-preview">
         <strong>正式作答</strong>
-        <pre>{{ answer || '还没有作答。题目材料和未修改的模板不计入答案。' }}</pre>
+        <PracticeAnswerView v-if="answer" :sheet="current.sheet" :value="answer" />
+        <pre v-else>还没有作答。题目材料和未修改的模板不计入答案。</pre>
       </div>
       <p v-if="tooLong" class="review-note" role="alert">作答超过 12,000 字符，请缩短后再送评。</p>
-      <p v-else-if="!current.review" class="review-note">点击评阅才会将题目与正式作答发送给模型。</p>
+      <p v-else-if="!current.review" class="review-note">{{ parts.images.length ? '点击评阅才会将本题文字和 ' + parts.images.length + ' 张作答图发送给视觉模型。' : '点击评阅才会将题目与正式作答发送给模型。' }}</p>
       <section v-if="current.review" ref="feedback" class="answer-preview" aria-label="评阅反馈">
-        <header><strong>AI 静态评阅 · 参考分 {{ current.review.score }} / 100</strong></header>
+        <header><strong>{{ parts.images.length ? 'AI 视觉评阅' : 'AI 静态评阅' }} · 参考分 {{ current.review.score }} / 100</strong></header>
         <p>{{ current.review.summary }}</p>
         <p v-for="(issue, i) of current.review.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
         <details><summary>查看参考作法</summary><pre>{{ current.review.referenceAnswer }}</pre></details>
@@ -235,7 +264,7 @@ async function saveToLibrary() {
 <style scoped>
 .practice-station { width: min(1260px, 100%); padding: clamp(18px, 3vh, 32px) var(--gutter) 50px; margin-inline: auto; min-width: 0; }
 .practice-station.is-focused { width: min(1560px, 100%); padding-top: 12px; }
-.is-focused :deep(.practice-code .cm-editor) { height: clamp(320px, 58vh, 800px); }
+.is-focused :deep(.practice-files .practice-code .cm-editor) { height: clamp(320px, 58vh, 800px); }
 .practice-head, .practice-tools, .generate-actions, .history, .generate label, .practice-examples, .practice-examples button, .answer-bar, .confirm {
   display: flex; align-items: center; flex-wrap: wrap; gap: 9px;
 }
