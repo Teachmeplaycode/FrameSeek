@@ -822,3 +822,78 @@ it('persists background import-quiz results without interrupting an active quiz'
   expect(store.slideIndex).toBe(3)
   expect(store.answers).toEqual({ q_active: 'A' })
 })
+
+it('allows navigating to mistakes while public-import is running and preserves current view on completion', async () => {
+  vi.spyOn(identity, 'getStudyScope').mockReturnValue('scope')
+  vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
+  const { send, result, store } = await setupBridge()
+  const existingSet = {
+    id: 'set_existing',
+    title: '旧题库',
+    sourceFile: 'old.txt',
+    questions: [{ id: 'q_old', type: 'choice' as const, stem: '旧题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const generatedSet = {
+    id: 'set_generated',
+    title: '新公开站题库',
+    sourceFile: 'new.txt',
+    questions: [{ id: 'q_new', type: 'choice' as const, stem: '新题', options: [{ label: 'A', text: '乙' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 2,
+    updatedAt: 2,
+  }
+  store.recentSets = [existingSet]
+  vi.spyOn(store, 'loadStudySet').mockImplementation(async (set) => {
+    store.currentSet = set
+  })
+  let finishImport!: () => void
+  vi.spyOn(store, 'importFiles').mockImplementation(async () => {
+    store.importing = true
+    await new Promise<void>((resolve) => { finishImport = resolve })
+    store.recentSets = [generatedSet, ...store.recentSets]
+    store.importBatch = [{ id: 'item-1', name: 'new.txt', status: 'complete', studySetId: generatedSet.id }]
+    store.importing = false
+  })
+
+  const file = new File(['hello'], 'new.txt')
+  send({ type: 'public-import', requestId: 'pub-bg', study_scope: 'scope', mode: 'material', file, useAi: true })
+  await flushPromises()
+  send({ type: 'navigate', view: 'mistakes', study_scope: 'scope' })
+  await flushPromises()
+
+  expect(store.station).toBe('mistakes')
+  expect(store.currentSet?.id).toBe('set_existing')
+
+  finishImport()
+  const reply = await result('pub-bg')
+  expect(reply).toMatchObject({ ok: true, setId: generatedSet.id, backgroundSaved: true })
+  expect(store.station).toBe('mistakes')
+  expect(store.currentSet?.id).toBe('set_existing')
+})
+
+it('preserves explicit foreground import-quiz opening when user is on mistakes without an unfinished quiz', async () => {
+  const { send, result, store } = await setupBridge()
+  store.station = 'mistakes'
+  const persisted = {
+    id: 'set_video_22222222-2222-4222-8222-222222222222',
+    title: '前景打开题库',
+    sourceFile: 'fg.txt',
+    questions: [{ id: 'q_fg', type: 'choice' as const, stem: '前景题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 2,
+    updatedAt: 2,
+  }
+  vi.spyOn(store, 'persistImportedFile').mockResolvedValue(persisted)
+  const loadSpy = vi.spyOn(store, 'loadStudySet').mockResolvedValue(undefined)
+  vi.spyOn(store, 'loadSetSummaries').mockResolvedValue(undefined)
+
+  send({
+    type: 'import-quiz',
+    requestId: 'fg-import',
+    persistId: '22222222-2222-4222-8222-222222222222',
+    payload: { title: '前景打开题库', sourceFile: 'fg.txt', questions: persisted.questions },
+  })
+  const reply = await result('fg-import')
+  expect(reply).toMatchObject({ ok: true, setId: persisted.id, backgroundSaved: false })
+  expect(loadSpy).toHaveBeenCalledWith(persisted)
+})

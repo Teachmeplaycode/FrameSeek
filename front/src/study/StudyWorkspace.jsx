@@ -252,7 +252,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         const payload = await response.json()
         // A chat quiz is produced for the one job in its verified artifact URL.
         payload.questions = bindVideoSources(payload.questions, artifact[1], artifact[1])
-        await callFrame('import-quiz', { persistId, payload }, signal)
+        const saved = await callFrame('import-quiz', { persistId, payload, background: true }, signal)
+        await callFrame('open-set', { setId: saved.setId }, signal)
       }
       signal.throwIfAborted()
       latest.current.onOpenPractice()
@@ -768,6 +769,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       }, signal, 180_000)
       const result = { id: saved.setId, title: saved.title, count: saved.count, imported: !generate, warnings: saved.warnings }
       setTurns(items => items.map(turn => turn.id === id ? { ...turn, result, summary: saved.repairNote, syncNote: saved.syncNote } : turn))
+      if (latest.current?.frameVisible) {
+        setBackgroundReady({ id: saved.setId, title: saved.title, count: saved.count })
+      }
       noteAttachment.current = null
       setFile(null)
       setDraft('')
@@ -1010,6 +1014,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       pendingQuizOpenRef.current = false
       setPracticeFrameOpen(false)
       if (view !== 'practice') onNavigateStudy?.('practice')
+      requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
       return
     }
     pendingQuizOpenRef.current = false
@@ -1059,7 +1064,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} />
             ) : null}
             {showFrame && !settingsOpen && !focusOpen && busy ? (
-              <button type="button" className="study-bg-pill" onClick={backToPractice} title="后台出题进行中，点击返回对话查看进度">
+              <button type="button" className="study-bg-pill" onClick={() => handleModeSwitch('practice')} title="后台出题进行中，点击返回对话查看进度">
                 <span className="study-bg-pill__dot" aria-hidden="true" />
                 <span>{progress || '后台出题中…'}</span>
               </button>

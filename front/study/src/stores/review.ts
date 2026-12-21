@@ -1,6 +1,4 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { importHostedNotes } from '../services/importers/noteExercise'
-import { importPublicFile } from '../services/importers/publicImport'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
@@ -55,15 +53,9 @@ import { applyLanguageReview, canSelfAssessResult, gradeQuestion, gradeQuiz, isM
 import { canonicalChoiceKey, validateIntakeQuestion } from '../services/importers/intakeQuestion'
 import { PRACTICE_QUESTION_TYPES } from '../types'
 import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
-import { rescanPageWithBrowserOcr } from '../services/importers/browserOcr'
-import { fetchOcrUpdate, importStudyFile } from '../services/importers/fileImporter'
-import { buildQuestionsFromImport, buildQuestionsFromOcrPages, isAnnotatedWordBank } from '../services/importers/importedQuestions'
 import { promptNeedsImage } from '../services/importers/conditionReference'
 import { cropConflict, importedAssetsToStudyAssets } from '../services/importers/ocrVisuals'
 import { questionFigureFields, questionFigureIds } from '../services/questions/questionFigureFields'
-import { restoreStoredDocxFigures } from '../services/importers/restoreStoredDocxFigures'
-import { restoreStoredWordKeys } from '../services/importers/exportedWordRecovery'
-import { restoreStoredDocxQuestions } from '../services/importers/restoreStoredDocxQuestions'
 import { applyDocxChoiceSnapshot, applyDocxFigureSnapshot, applyDocxSectionSnapshot } from '../services/db/organizationSnapshot'
 import { createManualVisualQuestion } from '../services/questions/manualVisualQuestion'
 import { withBlankReview } from '../services/questions/blankAnswers'
@@ -82,7 +74,6 @@ import { ratingsFromRound } from '../services/knowledge/roundMemory'
 import { applyResults, mistakeId } from '../services/mistakes/mistakeBook'
 import { computeMastery, graphMetrics as computeGraphMetrics, type GraphMetrics } from '../services/knowledge/mastery'
 import { clearQuizDraft, readQuizDraft, writeQuizDraft } from '../services/quiz/draft'
-import { downloadStudyBankArchive, isBankArchiveFileName, MAX_BANK_ARCHIVE_BYTES, parseStudyBankArchive } from '../services/db/bankArchive'
 import { readLocal, removeLocal, writeLocal } from '../services/db/browserStorage'
 import {
   clampBox,
@@ -103,6 +94,8 @@ function answerSignature(value: string | string[] | undefined): string {
 }
 
 const PENDING_KNOWLEDGE_SET_KEY = 'review.pending-knowledge-set'
+const MAX_BANK_ARCHIVE_BYTES = 50 * 1024 * 1024
+const isBankArchiveFileName = (fileName: string) => /\.json$/i.test(String(fileName || '').trim())
 
 let ocrPollTimer: ReturnType<typeof setTimeout> | null = null
 let ocrPollGeneration = 0
@@ -246,11 +239,13 @@ export const useReviewStore = defineStore('review', {
         : null
       if (!target) throw new Error('未找到可导出的题库')
       const assets = await listStudyAssets(target.id)
+      const { downloadStudyBankArchive } = await import('../services/db/bankArchive')
       return downloadStudyBankArchive(target, assets)
     },
 
     async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
       const text = await file.text()
+      const { parseStudyBankArchive } = await import('../services/db/bankArchive')
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
       if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
       if (accountBanksEnabled() && this.syncNewBanks) studySet.bankSync = { revision: '', pending: true }
@@ -347,8 +342,8 @@ export const useReviewStore = defineStore('review', {
               set = await this.persistBankArchive(file, settings.useAi)
             } else if (publicStudyMode()) {
               const imported = noteSelection
-                ? await importHostedNotes(file, noteSelection, settings.instruction, signal)
-                : await importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
+                ? await (await import('../services/importers/noteExercise')).importHostedNotes(file, noteSelection, settings.instruction, signal)
+                : await (await import('../services/importers/publicImport')).importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
               signal.throwIfAborted()
               if (noteSource) {
                 if (!noteIsCurrent()) throw new Error('学习账号已切换。')
@@ -377,6 +372,7 @@ export const useReviewStore = defineStore('review', {
               signal.throwIfAborted()
               set = await this.persistImportedFile(imported, item.jobId)
             } else {
+              const { importStudyFile } = await import('../services/importers/fileImporter')
               let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr }, signal)
               if (multiFile) imported = await this.collectOcrImport(imported, signal)
               signal.throwIfAborted()
@@ -411,8 +407,13 @@ export const useReviewStore = defineStore('review', {
           }
         }
         if (singleResult) {
-          this.quizConfig.reviewMode = 'random'
-          await this.loadStudySet(singleResult)
+          const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
+          const onExternalStation = this.station === 'mistakes' || this.station === 'graph' || this.station === 'recite' || this.station === 'memory' || this.station === 'library'
+          const inPracticeSlide = this.station === null && this.slideIndex >= 2
+          if (!activeQuiz && !onExternalStation && !inPracticeSlide) {
+            this.quizConfig.reviewMode = 'random'
+            await this.loadStudySet(singleResult)
+          }
         }
         void this.loadSetSummaries()
       } catch (error) {
@@ -434,6 +435,7 @@ export const useReviewStore = defineStore('review', {
       if (file.size > 25 * 1024 * 1024) throw new Error('文件不能超过 25MB')
       if (publicStudyMode()) {
         const repair = publicStudySignedIn() && this.aiImportEnabled
+        const { importPublicFile } = await import('../services/importers/publicImport')
         const imported = await importPublicFile(file, 'questions', repair, signal)
         signal?.throwIfAborted()
         const set = await this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: !repair })
@@ -443,6 +445,10 @@ export const useReviewStore = defineStore('review', {
       // Annotated Word banks can be used immediately, including on machines without a model.
       // Keep the existing full inspection pipeline for unstructured or ambiguous documents.
       if (/\.docx?$/i.test(file.name)) {
+        const [{ importStudyFile }, { isAnnotatedWordBank }] = await Promise.all([
+          import('../services/importers/fileImporter'),
+          import('../services/importers/importedQuestions'),
+        ])
         const imported = await importStudyFile(file, { textOcrEnabled: false }, signal).catch(error => {
           // DOCX has an independent server reader. A legacy DOC requires the local decoder.
           if (/\.doc$/i.test(file.name)) throw error
@@ -518,6 +524,7 @@ export const useReviewStore = defineStore('review', {
       const warnings = new Set(imported.importWarnings)
       const unassigned = new Set(imported.unassignedFigureAssetIds)
       let text = imported.text
+      const { fetchOcrUpdate } = await import('../services/importers/fileImporter')
       while (ocr.status === 'processing') {
         signal.throwIfAborted()
         const progress = await fetchOcrUpdate(jobId, ocr.processedPages ?? 0, signal)
@@ -563,6 +570,7 @@ export const useReviewStore = defineStore('review', {
           if (copies.size !== carry.size) throw new Error('上一版题图缺失，请重新打开原题库检查。')
         }
       }
+      const { buildQuestionsFromImport } = await import('../services/importers/importedQuestions')
       const questions = buildQuestionsFromImport(imported, ref => figureIds.has(ref) ? ref : copies.get(ref))
       if (!questions.length && !knowledge && !imported.ocr?.pages.length && !source?.organize) {
         throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
@@ -655,6 +663,7 @@ export const useReviewStore = defineStore('review', {
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
+        const { restoreStoredDocxFigures } = await import('../services/importers/restoreStoredDocxFigures')
         const saved = await restoreStoredDocxFigures(studySet).catch(() => undefined)
         if (saved) {
           this.recentSets = this.recentSets.map((set) => set.id === saved.id ? saved : set)
@@ -667,6 +676,7 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet !== activeSet) return
       if (!activeSet.inspectedDocument && activeSet.sourceAssetId && /\.docx$/i.test(activeSet.sourceFile) &&
         (!activeSet.docxSectionsRecovered || !activeSet.docxChoicesRecovered)) {
+        const { restoreStoredDocxQuestions } = await import('../services/importers/restoreStoredDocxQuestions')
         const saved = await restoreStoredDocxQuestions(activeSet).catch(() => undefined)
         if (saved) {
           this.recentSets = this.recentSets.map((set) => set.id === saved.id ? saved : set)
@@ -677,6 +687,7 @@ export const useReviewStore = defineStore('review', {
         }
       }
       if (this.currentSet !== activeSet) return
+      const { restoreStoredWordKeys } = await import('../services/importers/exportedWordRecovery')
       const recovered = await restoreStoredWordKeys(activeSet, () => this.currentSet === activeSet).catch(() => undefined)
       if (this.currentSet !== activeSet) return
       if (recovered) {
@@ -1121,6 +1132,7 @@ export const useReviewStore = defineStore('review', {
       if (!this.currentSet?.ocr || this.currentSet.ocr.jobId !== jobId) return true
 
       const set = this.currentSet
+      const { fetchOcrUpdate } = await import('../services/importers/fileImporter')
       const imported = await fetchOcrUpdate(jobId, set.ocr?.processedPages ?? 0)
       if (!this.ocrPolling || this.currentSet !== set) return true
       await this.mergeOcrUpdate(imported)
@@ -1154,6 +1166,7 @@ export const useReviewStore = defineStore('review', {
       }
 
       if (newlyRecognizedPages.length) {
+        const { buildQuestionsFromImport } = await import('../services/importers/importedQuestions')
         const available = new Set([...(imported.figureAssets ?? []).map(asset => asset.id), ...Object.keys(this.assetUrls)])
         const questions = buildQuestionsFromImport({ ...imported, ocr: { ...imported.ocr, pages: newlyRecognizedPages } },
           ref => available.has(ref) ? ref : undefined, Object.keys(this.assetUrls))
@@ -1184,6 +1197,7 @@ export const useReviewStore = defineStore('review', {
       this.browserOcrDraft = null
 
       try {
+        const { rescanPageWithBrowserOcr } = await import('../services/importers/browserOcr')
         const draft = await rescanPageWithBrowserOcr(page, assetUrl)
         this.browserOcrDraft = {
           ...draft,
@@ -1205,6 +1219,7 @@ export const useReviewStore = defineStore('review', {
         this.currentSet.ocr.pages.filter((page) => page.pageNumber !== draft.pageNumber),
         [draft],
       )
+      const { buildQuestionsFromOcrPages } = await import('../services/importers/importedQuestions')
       this.currentSet.questions = [
         ...this.currentSet.questions.filter((question) => question.visual?.pageNumber !== draft.pageNumber),
         ...buildQuestionsFromOcrPages([draft], 'ocr'),
