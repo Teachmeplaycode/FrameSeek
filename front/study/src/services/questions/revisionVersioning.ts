@@ -33,6 +33,10 @@ export function isLightQuestionRevision(original: ParsedQuestion, incoming: Pars
   if (original.type !== incoming.type) return false
   if (normalizePromptText(original.stem) !== normalizePromptText(incoming.stem)) return false
   if (normalizePromptText(original.passage ?? '') !== normalizePromptText(incoming.passage ?? '')) return false
+  const origFigs = (original.figureAssetIds ?? []).filter(Boolean)
+  const nextFigs = (incoming.figureAssetIds ?? []).filter(Boolean)
+  if (origFigs.length !== nextFigs.length || origFigs.some((id, idx) => id !== nextFigs[idx])) return false
+  if ((original.visual?.assetId ?? '') !== (incoming.visual?.assetId ?? '')) return false
   const origOpts = normalizeOptions(original.options)
   const nextOpts = normalizeOptions(incoming.options)
   if (origOpts.length !== nextOpts.length) return false
@@ -126,14 +130,11 @@ export function applyInPlaceRevision(
         if (original && !usedIds.has(original.id)) {
           usedIds.add(original.id)
           retainedSourceIds.add(original.id)
+          const preserved = cloneValue(original)
           nextQuestions.push({
-            ...incoming,
+            ...preserved,
             id: original.id,
             contentVersion: original.contentVersion ?? 1,
-            ...(original.derivedFrom ? { derivedFrom: original.derivedFrom } : {}),
-            ...(original.noteSource && !incoming.noteSource ? { noteSource: cloneValue(original.noteSource) } : {}),
-            ...(original.sourceVideoId && !incoming.sourceVideoId ? { sourceVideoId: original.sourceVideoId } : {}),
-            ...(original.verification && !incoming.verification ? { verification: cloneValue(original.verification) } : {}),
             archived: undefined,
           })
           continue

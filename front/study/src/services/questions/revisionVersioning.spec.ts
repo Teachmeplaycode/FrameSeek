@@ -171,4 +171,31 @@ describe('revisionVersioning (S1-1)', () => {
     const rolled = rollbackStudySetSnapshot(updated, 1, 4000)
     expect(rolled.knowledge).toBeUndefined()
   })
+
+  it('preserves concurrent user edits on kept questions and treats diagram replacements as semantic rewrites', () => {
+    const editedKeep = makeQuestion({ id: 'q1', stem: '用户刚修正过的题干', answer: 'B' })
+    const diagramQ = makeQuestion({ id: 'q2', stem: '求图示电路的等效电阻。', figureAssetIds: ['fig_v1'], options: [], type: 'calculation', answer: '4Ω' })
+    const bank = makeBank([editedKeep, diagramQ])
+
+    const updated = applyInPlaceRevision(
+      bank,
+      [
+        makeQuestion({ id: 'q1', stem: '旧题干', answer: 'A' }), // stale echoed keep
+        makeQuestion({ id: 'q2_new', stem: '求图示电路的等效电阻。', figureAssetIds: ['fig_v2'], options: [], type: 'calculation', answer: '6Ω' }),
+      ],
+      [
+        { op: 'keep', sourceIndex: 1, sourceId: 'q1', targetIndex: 1 },
+        { op: 'revise', sourceIndex: 2, sourceId: 'q2', targetIndex: 2 },
+      ],
+      { now: 5000 },
+    )
+
+    // Kept question retains latest saved user edit rather than stale echoed incoming row
+    expect(updated.questions[0].stem).toBe('用户刚修正过的题干')
+    expect(updated.questions[0].answer).toBe('B')
+    // Replaced diagram is a semantic rewrite: new ID, derivedFrom old ID, old question archived
+    expect(updated.questions[1].id).not.toBe('q2')
+    expect(updated.questions[1].derivedFrom).toBe('q2')
+    expect(updated.archivedQuestions?.map((q) => q.id)).toContain('q2')
+  })
 })
