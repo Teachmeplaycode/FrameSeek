@@ -693,6 +693,7 @@ export type AttemptEventPayload = {
   originKind?: QuestionOriginKind
   deferred?: boolean
   hintsUsed?: number
+  codeTested?: boolean
 }
 
 export type SelfAssessEventPayload = {
@@ -741,6 +742,7 @@ export type LegacyAttemptRecord = {
   originKind?: QuestionOriginKind
   deferred?: boolean
   hintsUsed?: number
+  codeTested?: boolean
 }
 
 export type LegacyBaselinePayload = {

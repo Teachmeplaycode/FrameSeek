@@ -1802,6 +1802,7 @@ export const useReviewStore = defineStore('review', {
               score: item.score,
               userAnswer: item.userAnswer,
               ...(item.hintsUsed ? { hintsUsed: item.hintsUsed } : {}),
+              ...(item.codeResult && item.question.programming?.tests.length ? { codeTested: true } : {}),
               ...(item.question.originKind === 'source_variant' && item.question.derivedFrom
                 ? { derivedFrom: item.question.derivedFrom, originKind: 'source_variant' as const }
                 : {}),

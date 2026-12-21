@@ -131,6 +131,7 @@ export function sanitizeEventForQueue(
       ...(p.originKind ? { originKind: p.originKind } : {}),
       ...(p.deferred ? { deferred: true } : {}),
       ...(typeof p.hintsUsed === 'number' && p.hintsUsed > 0 ? { hintsUsed: Math.min(20, Math.floor(p.hintsUsed)) } : {}),
+      ...(p.codeTested ? { codeTested: true } : {}),
     }
     if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.userAnswer !== undefined) {
       if (typeof cleaned.userAnswer === 'string') cleaned.userAnswer = clampUtf8Bytes(cleaned.userAnswer, 1000)
@@ -289,6 +290,7 @@ type AttemptNode = {
   originKind?: QuestionOriginKind
   deferred?: boolean
   hintsUsed?: number
+  codeTested?: boolean
   isLegacy?: boolean
   scoreProtected?: boolean
 }
@@ -307,6 +309,15 @@ function buildSyntheticGraded(question: ParsedQuestion, node: AttemptNode): Grad
     status: node.status,
     detail: '',
     ...(node.hintsUsed ? { hintsUsed: node.hintsUsed } : {}),
+    ...(node.codeTested ? {
+      codeResult: {
+        verdict: node.status === 'correct' ? 'accepted' : 'wrong_answer',
+        passed: node.status === 'correct' ? 1 : 0,
+        total: 1,
+        durationMs: 0,
+        cases: [],
+      },
+    } : {}),
   }
 }
 
@@ -397,6 +408,7 @@ export function reduceLearningEvents(
       originKind: parentId ? 'source_variant' : legacy.originKind,
       deferred: legacy.deferred,
       hintsUsed: legacy.hintsUsed,
+      codeTested: legacy.codeTested,
       isLegacy: true,
     }
     attemptNodes.push(node)
@@ -449,6 +461,7 @@ export function reduceLearningEvents(
           originKind: parentId ? 'source_variant' : p.originKind,
           deferred: p.deferred,
           hintsUsed: p.hintsUsed,
+          codeTested: p.codeTested,
         }
         attemptNodes.push(node)
         attemptByKey.set(attemptKey, node)
@@ -515,9 +528,10 @@ export function reduceLearningEvents(
         || ev.contentVersion > prevCorr.contentVersion
         || (ev.contentVersion === prevCorr.contentVersion && ev.at >= prevCorr.at)
       ) {
+        const mergedExplanation = p.explanation !== undefined ? p.explanation : prevCorr?.explanation
         corrections.set(ev.questionId, {
           answer: p.answer,
-          ...(p.explanation !== undefined ? { explanation: p.explanation } : {}),
+          ...(mergedExplanation !== undefined ? { explanation: mergedExplanation } : {}),
           contentVersion: ev.contentVersion,
           at: ev.at,
         })
@@ -600,6 +614,8 @@ export function reduceLearningEvents(
   const mistakesByQ = new Map<string, MistakeEntry>()
   const removedMistakeIds = new Set<string>()
   const legacyMistakeMetaByQ = new Map<string, Pick<MistakeEntry, 'reason' | 'note' | 'resolved' | 'resolvedAt'>>()
+  const legacyRemovedMistakeQ = new Set<string>()
+  const metaTouchedFieldsByQ = new Map<string, { reason?: boolean; note?: boolean }>()
 
   for (const qId of touchedQuestions) {
     const baseMistake = baselineMistakesByQ.get(qId)
@@ -611,6 +627,10 @@ export function reduceLearningEvents(
           resolved: baseMistake.resolved,
           resolvedAt: baseMistake.resolvedAt,
         })
+      } else if (baselineStatsByQ.has(qId)) {
+        // Legacy stats exist for this question, yet it was absent from baseline mistakes:
+        // the user removed it from the mistake book prior to event tracking.
+        legacyRemovedMistakeQ.add(qId)
       }
       continue
     }
@@ -726,17 +746,19 @@ export function reduceLearningEvents(
         updatedAt: Math.max(prev?.updatedAt ?? 0, node.updatedAt),
       })
 
-      applyOutcomeToMistake(
-        mistakesByQ,
-        removedMistakeIds,
-        studySetId,
-        node.questionId,
-        node.status,
-        node.score,
-        node.at,
-        node.userAnswer,
-        currentMistakesByQ.get(node.questionId)?.lastAnswer,
-      )
+      if (!(node.isLegacy && legacyRemovedMistakeQ.has(node.questionId))) {
+        applyOutcomeToMistake(
+          mistakesByQ,
+          removedMistakeIds,
+          studySetId,
+          node.questionId,
+          node.status,
+          node.score,
+          node.at,
+          node.userAnswer,
+          currentMistakesByQ.get(node.questionId)?.lastAnswer,
+        )
+      }
       // Re-attach pre-event legacy note/reason/manual-resolution independently of regraded contentVersion.
       const legacyMeta = legacyMistakeMetaByQ.get(node.questionId)
       if (legacyMeta && node.isLegacy) {
@@ -776,8 +798,16 @@ export function reduceLearningEvents(
         resolvedAt: action.at,
       }
       const next: MistakeEntry = { ...base }
-      if ('reason' in p) next.reason = p.reason ?? undefined
-      if ('note' in p && typeof p.note === 'string') next.note = p.note
+      const touchedFields = metaTouchedFieldsByQ.get(action.questionId) ?? {}
+      if ('reason' in p) {
+        next.reason = p.reason ?? undefined
+        touchedFields.reason = true
+      }
+      if ('note' in p && typeof p.note === 'string') {
+        next.note = p.note
+        touchedFields.note = true
+      }
+      metaTouchedFieldsByQ.set(action.questionId, touchedFields)
       if ('resolved' in p && typeof p.resolved === 'boolean') {
         next.resolved = p.resolved
         next.resolvedAt = p.resolved ? action.at : undefined
@@ -809,15 +839,18 @@ export function reduceLearningEvents(
   }
 
   // Preserve pre-event annotated mistakes (note/reason) as resolved even when a correction upgrades
-  // all wrong attempts to correct, unless explicitly removed via a mistake_meta removal event.
+  // all wrong attempts to correct, unless explicitly removed or explicitly cleared via mistake_meta.
   for (const [qId, legacyMeta] of legacyMistakeMetaByQ) {
     const mId = mistakeId(studySetId, qId)
     if (removedMistakeIds.has(mId)) continue
-    if (!legacyMeta.reason && !legacyMeta.note.trim()) continue
+    const touched = metaTouchedFieldsByQ.get(qId)
+    const effectiveReason = touched?.reason ? undefined : legacyMeta.reason
+    const effectiveNote = touched?.note ? '' : legacyMeta.note
+    if (!effectiveReason && !effectiveNote.trim()) continue
     const existingEntry = mistakesByQ.get(qId)
     if (existingEntry) {
-      if (legacyMeta.reason && !existingEntry.reason) existingEntry.reason = legacyMeta.reason
-      if (legacyMeta.note && !existingEntry.note) existingEntry.note = legacyMeta.note
+      if (effectiveReason && !existingEntry.reason) existingEntry.reason = effectiveReason
+      if (effectiveNote && !existingEntry.note) existingEntry.note = effectiveNote
     } else {
       const baseMistake = baselineMistakesByQ.get(qId)
       const stat = statsByQ.get(qId)
@@ -833,8 +866,8 @@ export function reduceLearningEvents(
         wrongCount: 0,
         lastStatus: stat?.lastStatus ?? 'correct',
         lastScore: stat?.lastScore ?? 1,
-        reason: legacyMeta.reason,
-        note: legacyMeta.note,
+        reason: effectiveReason,
+        note: effectiveNote,
         correctStreak: 0,
         resolved: true,
         resolvedAt: stat?.updatedAt ?? legacyMeta.resolvedAt ?? baseMistake?.lastWrongAt ?? 0,
@@ -882,6 +915,7 @@ function extractLegacyAttempts(
           : {}),
         ...(res.status === 'review' && res.detail === '保留为待复习' ? { deferred: true } : {}),
         ...(res.hintsUsed ? { hintsUsed: res.hintsUsed } : {}),
+        ...(res.codeResult && res.question.programming?.tests.length ? { codeTested: true } : {}),
       })
     }
   }
@@ -1302,6 +1336,7 @@ async function runSyncAccountLearningEvents(
   options: {
     linkedBankIds?: Iterable<string>
     backfillBankId?: string
+    reconcileBankId?: string
   } = {},
 ): Promise<{ updatedBankIds: string[]; studySetUpdatedIds: string[]; pushed: number; pulled: number }> {
   if (!accountBanksEnabled() || signal.aborted) {
@@ -1320,7 +1355,13 @@ async function runSyncAccountLearningEvents(
   const updatedBankIds = new Set<string>()
   const studySetUpdatedIds = new Set<string>()
 
-  // 0. Recover any pending reconciliations left over from an earlier interrupted pull.
+  // 0. Recover any pending reconciliations left over from an earlier interrupted pull,
+  // plus any explicitly replaced bank so archive refreshes never undo stored corrections.
+  if (options.reconcileBankId && localIds.has(options.reconcileBankId)) {
+    const pending = readPendingReconcileBanks()
+    pending.add(options.reconcileBankId)
+    writePendingReconcileBanks(pending)
+  }
   await drainPendingReconciliations(localIds, signal, updatedBankIds, studySetUpdatedIds)
 
   // 1. Push unsynced events belonging to linked account banks (isolating permanently rejected items).
@@ -1416,6 +1457,7 @@ export async function syncAccountLearningEvents(
   options: {
     linkedBankIds?: Iterable<string>
     backfillBankId?: string
+    reconcileBankId?: string
   } = {},
 ): Promise<{ updatedBankIds: string[]; studySetUpdatedIds: string[]; pushed: number; pulled: number }> {
   if (!accountBanksEnabled() || signal.aborted) {

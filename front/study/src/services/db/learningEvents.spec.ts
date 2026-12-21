@@ -629,4 +629,125 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       variantPassed: 1,
     })
   })
+
+  it('respects explicit annotation clears, pre-event removals, chained correction explanations, and test-backed code verdicts', () => {
+    const legacyRemovedStat: QuestionReviewStat = {
+      id: `${SET_ID}::q_pre_rm`,
+      studySetId: SET_ID,
+      questionId: 'q_pre_rm',
+      attempts: 1,
+      correctCount: 0,
+      reviewCount: 0,
+      wrongCount: 1,
+      correctStreak: 0,
+      lastStatus: 'wrong',
+      lastScore: 0,
+      lastAttemptAt: 300,
+      updatedAt: 300,
+    }
+    const legacyAnnotated: MistakeEntry = {
+      id: `${SET_ID}::q_clr`,
+      studySetId: SET_ID,
+      questionId: 'q_clr',
+      wrongCount: 1,
+      firstWrongAt: 300,
+      lastWrongAt: 300,
+      lastAnswer: 'X',
+      lastStatus: 'wrong',
+      lastScore: 0,
+      reason: 'careless',
+      note: '旧笔记',
+      correctStreak: 0,
+      resolved: false,
+    }
+    const codeQ: ParsedQuestion = {
+      id: 'q_code',
+      type: 'code',
+      stem: '输出 a+b',
+      options: [],
+      answer: 'print(a+b)',
+      programming: { language: 'python', tests: [{ input: '1 2', expected: '3', public: true }] },
+      raw: '',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+
+    const reduced = reduceLearningEvents(SET_ID, [
+      // Pre-event removed mistake gets a later correct attempt -> stays absent from mistakes
+      ev({
+        eventId: 'ev_pre_rm_ok',
+        questionId: 'q_pre_rm',
+        kind: 'attempt',
+        at: 1_000,
+        payload: { attemptId: 'att_ok', status: 'correct', score: 1, userAnswer: 'A' },
+      }),
+      // Legacy annotated mistake explicitly clears reason and note
+      ev({
+        eventId: 'ev_clr_meta',
+        questionId: 'q_clr',
+        kind: 'mistake_meta',
+        at: 1_100,
+        payload: { reason: null, note: '' },
+      }),
+      // Chained corrections: v2 sets explanation, v3 changes answer only -> keeps v2 explanation
+      ev({
+        eventId: 'ev_chain_v2',
+        questionId: 'q_chain',
+        contentVersion: 2,
+        kind: 'correction',
+        at: 1_200,
+        payload: { answer: 'B', explanation: '详细解析' },
+      }),
+      ev({
+        eventId: 'ev_chain_v3',
+        questionId: 'q_chain',
+        contentVersion: 3,
+        kind: 'correction',
+        at: 1_300,
+        payload: { answer: 'C' },
+      }),
+      // Test-backed programming wrong attempt stays wrong after reference-only correction
+      ev({
+        eventId: 'ev_code_w',
+        questionId: 'q_code',
+        contentVersion: 1,
+        kind: 'attempt',
+        at: 1_400,
+        payload: { attemptId: 'att_code', status: 'wrong', score: 0, userAnswer: 'print(0)', codeTested: true },
+      }),
+      ev({
+        eventId: 'ev_code_fix',
+        questionId: 'q_code',
+        contentVersion: 2,
+        kind: 'correction',
+        at: 1_500,
+        payload: { answer: 'print(int(a)+int(b))', answerChanged: true },
+      }),
+    ], {
+      baseline: {
+        reviewStats: [legacyRemovedStat],
+        mistakes: [legacyAnnotated],
+        knowledgeStats: [],
+        legacyAttempts: [
+          { attemptId: 'att_pre_rm', questionId: 'q_pre_rm', at: 300, status: 'wrong', score: 0, userAnswer: 'B' },
+          { attemptId: 'att_clr', questionId: 'q_clr', at: 300, status: 'wrong', score: 0, userAnswer: 'X' },
+        ],
+      },
+      questions: [codeQ],
+    })
+
+    expect(reduced.mistakes.find((m) => m.questionId === 'q_pre_rm')).toBeUndefined()
+    expect(reduced.mistakes.find((m) => m.questionId === 'q_clr')).toMatchObject({ reason: undefined, note: '' })
+    expect(reduced.corrections.get('q_chain')).toEqual({
+      answer: 'C',
+      explanation: '详细解析',
+      contentVersion: 3,
+      at: 1_300,
+    })
+    expect(reduced.reviewStats.find((s) => s.questionId === 'q_code')).toMatchObject({
+      wrongCount: 1,
+      lastStatus: 'wrong',
+    })
+  })
 })

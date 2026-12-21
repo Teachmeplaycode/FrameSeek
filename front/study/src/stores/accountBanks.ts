@@ -107,7 +107,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
     void review.loadSetSummaries()
   }
 
-  async function syncEvents(backfillBankId?: string) {
+  async function syncEvents(backfillBankId?: string, reconcileBankId?: string) {
     if (signal.aborted) return
     try {
       const mod = await import('../services/db/learningEvents')
@@ -117,6 +117,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       await mod.syncAccountLearningEvents(signal, {
         linkedBankIds: items.value.map((entry) => entry.id),
         backfillBankId,
+        reconcileBankId,
       })
     } catch {
       // Offline or transient failures leave unsynced events in IndexedDB for the next sync.
@@ -223,7 +224,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       review.recentSets = await listStudySets()
       if (review.currentSet?.id === id) await review.loadStudySet(saved, 'refresh-bank')
       review.bankSyncNotes[id] = '已同步到本机'
-      await syncEvents(local ? undefined : id)
+      await syncEvents(local ? undefined : id, id)
       void review.loadSetSummaries()
       return saved
     } catch (error) {
