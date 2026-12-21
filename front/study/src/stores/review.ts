@@ -7,6 +7,7 @@ import type {
   CodeLanguage,
   CodeSubmission,
   GradedQuestion,
+  ImportedOcrAsset,
   ImportedText,
   KnowledgeMastery,
   KnowledgePoint,
@@ -24,6 +25,7 @@ import type {
 } from '../types'
 import {
   clearStudySets,
+  applyManualAnswerCorrection,
   getStoredStudySet,
   deleteStudySet as deleteStoredStudySet,
   listStudyAssets,
@@ -2079,6 +2081,124 @@ export const useReviewStore = defineStore('review', {
       const id = mistakeId(this.currentSet.id, questionId)
       this.mistakes = this.mistakes.filter((item) => item.id !== id)
       await deleteMistake(id)
+    },
+
+    async correctQuestionAnswer(questionId: string, newAnswer: string, newExplanation?: string) {
+      if (!this.currentSet) throw new Error('当前没有打开题库。')
+      const setId = this.currentSet.id
+      const { studySet, updatedQuestion, updatedAttempt } = await applyManualAnswerCorrection(
+        setId,
+        questionId,
+        newAnswer,
+        newExplanation,
+        this.latestAttempt?.id,
+      )
+      this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
+      if (this.currentSet?.id === setId) {
+        this.currentSet.questions = studySet.questions
+        this.currentSet.updatedAt = studySet.updatedAt
+        if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
+      }
+      this.quizQuestions = this.quizQuestions.map((q) => (q.id === questionId
+        ? {
+          ...q,
+          answer: updatedQuestion.answer,
+          explanation: updatedQuestion.explanation,
+          contentVersion: updatedQuestion.contentVersion,
+          manualOverride: updatedQuestion.manualOverride,
+          answerNeedsReview: undefined,
+          verification: updatedQuestion.verification,
+        }
+        : q))
+      if (this.instantChecks[questionId]) {
+        const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        const { result: regraded } = regradeWithScoreProtection(this.instantChecks[questionId], updatedQuestion)
+        this.instantChecks = { ...this.instantChecks, [questionId]: regraded }
+      }
+      if (updatedAttempt) {
+        this.latestAttempt = updatedAttempt
+        this.results = updatedAttempt.results
+      } else if (this.results.some((r) => r.question.id === questionId)) {
+        const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        this.results = this.results.map((r) => (r.question.id === questionId ? regradeWithScoreProtection(r, updatedQuestion).result : r))
+      }
+      ;[this.mistakes, this.reviewStats] = await Promise.all([listMistakes(setId), listReviewStats(setId)])
+      void this.loadSetSummaries()
+      return updatedQuestion
+    },
+
+    async attachVariantQuestion(
+      parentSetId: string,
+      parentQuestionId: string,
+      incomingVariant: ParsedQuestion,
+      figureAssets: ImportedOcrAsset[] = [],
+    ): Promise<{ studySet: StudySet; variant: ParsedQuestion }> {
+      const parentSet = (await getStoredStudySet(parentSetId)) ?? this.recentSets.find((s) => s.id === parentSetId)
+      if (!parentSet) throw new Error('找不到原题库，无法挂载变式题。')
+      const parentQuestion = parentSet.questions.find((q) => q.id === parentQuestionId)
+        ?? parentSet.archivedQuestions?.find((q) => q.id === parentQuestionId)
+      if (!parentQuestion) throw new Error('找不到原题，无法挂载变式题。')
+
+      const now = Date.now()
+      const existingAssets = await listStudyAssets(parentSet.id)
+      const existingAssetIds = new Set(existingAssets.map((a) => a.id))
+      const figureMap = new Map<string, string>()
+      const remapped = figureAssets.map((asset) => {
+        const targetId = existingAssetIds.has(asset.id) ? createId('figure') : asset.id
+        figureMap.set(asset.id, targetId)
+        return targetId === asset.id ? asset : { ...asset, id: targetId }
+      })
+      const newAssets = importedAssetsToStudyAssets(remapped, parentSet.id, now)
+      const usedIds = new Set([
+        ...parentSet.questions.map((q) => q.id),
+        ...(parentSet.archivedQuestions ?? []).map((q) => q.id),
+      ])
+      let variantId = incomingVariant.id && !usedIds.has(incomingVariant.id) ? incomingVariant.id : createId('q')
+      while (usedIds.has(variantId)) variantId = createId('q')
+      const variant: ParsedQuestion = {
+        ...cloneStudySet({ ...parentSet, questions: [incomingVariant] }).questions[0],
+        id: variantId,
+        derivedFrom: parentQuestionId,
+        originKind: 'source_variant',
+        sourceTag: incomingVariant.sourceTag || '错题变式',
+        contentVersion: 1,
+        enabled: true,
+        archived: undefined,
+        ...(incomingVariant.knowledgeIds?.length ? {} : parentQuestion.knowledgeIds?.length ? { knowledgeIds: [...parentQuestion.knowledgeIds] } : {}),
+        ...(incomingVariant.figureAssetIds?.length ? { figureAssetIds: incomingVariant.figureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
+        ...(incomingVariant.explanationFigureAssetIds?.length ? { explanationFigureAssetIds: incomingVariant.explanationFigureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
+      }
+
+      const prevVersion = parentSet.bankVersion ?? 1
+      const snapshot = {
+        version: prevVersion,
+        updatedAt: parentSet.updatedAt,
+        title: parentSet.title,
+        ...(parentSet.lastRevisionSummary ? { summary: parentSet.lastRevisionSummary } : {}),
+        questions: cloneStudySet(parentSet).questions,
+        ...(parentSet.knowledge?.length ? { knowledge: cloneStudySet(parentSet).knowledge } : {}),
+      }
+      const updated: StudySet = {
+        ...cloneStudySet(parentSet),
+        bankVersion: prevVersion + 1,
+        lastRevisionSummary: '已为错题新增 1 道变式练习',
+        revisionHistory: [...(parentSet.revisionHistory ?? []), snapshot].slice(-10),
+        questions: [...cloneStudySet(parentSet).questions, variant],
+        updatedAt: now,
+      }
+      if (newAssets.length) await saveStudyAssets(newAssets)
+      await saveStudySet(updated, parentSet)
+      const persisted = (await getStoredStudySet(updated.id)) ?? (updated.bankSync ? { ...updated, bankSync: { ...updated.bankSync, pending: true } } : updated)
+      this.recentSets = [persisted, ...this.recentSets.filter((s) => s.id !== persisted.id)]
+      if (this.currentSet?.id === persisted.id && !(this.quizQuestions.length && !this.results.length)) {
+        this.currentSet.questions = persisted.questions
+        this.currentSet.bankVersion = persisted.bankVersion
+        this.currentSet.revisionHistory = persisted.revisionHistory
+        this.currentSet.updatedAt = persisted.updatedAt
+        if (persisted.bankSync) this.currentSet.bankSync = persisted.bankSync
+      }
+      void this.loadSetSummaries()
+      return { studySet: persisted, variant }
     },
 
     practiceMistakes(questionIds: string[]) {

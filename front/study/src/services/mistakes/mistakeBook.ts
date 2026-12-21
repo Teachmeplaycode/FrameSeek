@@ -24,12 +24,52 @@ export function mistakeId(studySetId: string, questionId: string) {
  */
 export function applyResults(existing: MistakeEntry[], results: GradedQuestion[], studySetId: string, at = Date.now()) {
   const byQuestion = new Map(existing.map((entry) => [entry.questionId, entry]))
-  const changed: MistakeEntry[] = []
+  const changedById = new Map<string, MistakeEntry>()
   let added = 0
   let resolved = 0
   for (const result of results) {
     if (isUnansweredResult(result) || isAnswerUnverified(result.question)) continue
     const questionId = result.question.id
+    const parentId = result.question.derivedFrom
+    const parentEntry = parentId && parentId !== questionId ? byQuestion.get(parentId) : undefined
+
+    // Variant writeback: practicing a derived variant updates its parent mistake card
+    // and supports "original + variant" mastery without blocking fallback original-only mastery.
+    if (parentEntry) {
+      const variantAttempts = (parentEntry.variantAttempts ?? 0) + 1
+      if (result.status === 'correct') {
+        const variantPassed = (parentEntry.variantPassed ?? 0) + 1
+        const nextStreak = parentEntry.resolved ? parentEntry.correctStreak : parentEntry.correctStreak + 1
+        const justResolved = !parentEntry.resolved && nextStreak >= RESOLVE_STREAK
+        if (justResolved) resolved += 1
+        const nextParent: MistakeEntry = {
+          ...parentEntry,
+          variantAttempts,
+          variantPassed,
+          lastVariantAt: at,
+          correctStreak: nextStreak,
+          resolved: parentEntry.resolved || justResolved,
+          resolvedAt: justResolved ? at : parentEntry.resolvedAt,
+        }
+        byQuestion.set(parentEntry.questionId, nextParent)
+        changedById.set(parentEntry.id, nextParent)
+      } else if (result.status === 'wrong' || result.status === 'partial') {
+        if (parentEntry.resolved) added += 1
+        const nextParent: MistakeEntry = {
+          ...parentEntry,
+          variantAttempts,
+          lastVariantAt: at,
+          correctStreak: 0,
+          resolved: false,
+          resolvedAt: undefined,
+        }
+        byQuestion.set(parentEntry.questionId, nextParent)
+        changedById.set(parentEntry.id, nextParent)
+      }
+      // Do not also clutter the mistake book with a separate orphan mistake when the variant itself passed.
+      if (result.status === 'correct') continue
+    }
+
     const entry = byQuestion.get(questionId)
     if (result.status === 'wrong' || result.status === 'partial') {
       if (!entry || entry.resolved) added += 1
@@ -47,17 +87,29 @@ export function applyResults(existing: MistakeEntry[], results: GradedQuestion[]
         note: entry?.note ?? '',
         correctStreak: 0,
         resolved: false,
+        ...(entry?.answerCorrected ? { answerCorrected: false } : {}),
+        ...(entry?.variantAttempts ? { variantAttempts: entry.variantAttempts } : {}),
+        ...(entry?.variantPassed ? { variantPassed: entry.variantPassed } : {}),
+        ...(entry?.lastVariantAt ? { lastVariantAt: entry.lastVariantAt } : {}),
       }
       byQuestion.set(questionId, next)
-      changed.push(next)
+      changedById.set(next.id, next)
     } else if (result.status === 'correct' && entry && !entry.resolved) {
       const streak = entry.correctStreak + 1
       const done = streak >= RESOLVE_STREAK
       if (done) resolved += 1
-      const next = { ...entry, correctStreak: streak, resolved: done, resolvedAt: done ? at : undefined, lastStatus: result.status, lastScore: result.score }
+      const next: MistakeEntry = {
+        ...entry,
+        correctStreak: streak,
+        resolved: done,
+        resolvedAt: done ? at : undefined,
+        lastStatus: result.status,
+        lastScore: result.score,
+        ...(entry.answerCorrected && done ? { answerCorrected: false } : {}),
+      }
       byQuestion.set(questionId, next)
-      changed.push(next)
+      changedById.set(next.id, next)
     }
   }
-  return { changed, added, resolved }
+  return { changed: [...changedById.values()], added, resolved }
 }

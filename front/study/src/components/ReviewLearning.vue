@@ -135,6 +135,7 @@ function time(seconds: number) {
 function startDrill() {
   if (!isLru.value) {
     if (localStudy()) window.parent.postMessage({ channel, type: 'request-practice', freshPractice: true,
+      ...(setId ? { variantOf: { setId, questionId: props.question.id } } : {}),
       questionCount: 1, practiceTopic: topic.value, instruction: '请围绕' + topic.value + '的' + (kinds[current.value.mistake as keyof typeof kinds] || '关键步骤')
         + '出一道变式练习，换一组条件，附逐步解析。' }, location.origin)
     return

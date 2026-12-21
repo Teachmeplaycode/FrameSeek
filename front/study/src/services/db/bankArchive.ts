@@ -5,6 +5,7 @@ import {
   type CodeTest,
   type ImportMode,
   type KnowledgePoint,
+  type ManualAnswerOverride,
   type OcrEngineKind,
   type OcrReviewState,
   type ParsedQuestion,
@@ -442,6 +443,24 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       confidence: typeof rec.confidence === 'number' && Number.isFinite(rec.confidence) ? rec.confidence : 1,
       warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w): w is string => typeof w === 'string') : [],
       ...(verification ? { verification } : {}),
+      ...(rec.manualOverride && typeof rec.manualOverride === 'object'
+        && typeof (rec.manualOverride as Record<string, unknown>).answer === 'string'
+        && typeof (rec.manualOverride as Record<string, unknown>).contentVersion === 'number'
+        && Number.isInteger((rec.manualOverride as Record<string, unknown>).contentVersion)
+        && ((rec.manualOverride as Record<string, unknown>).contentVersion as number) >= 1
+        && typeof (rec.manualOverride as Record<string, unknown>).confirmedAt === 'number'
+        && Number.isFinite((rec.manualOverride as Record<string, unknown>).confirmedAt)
+        ? {
+          manualOverride: {
+            answer: String((rec.manualOverride as Record<string, unknown>).answer),
+            contentVersion: (rec.manualOverride as Record<string, unknown>).contentVersion as number,
+            confirmedAt: (rec.manualOverride as Record<string, unknown>).confirmedAt as number,
+            ...(typeof (rec.manualOverride as Record<string, unknown>).explanation === 'string'
+              ? { explanation: String((rec.manualOverride as Record<string, unknown>).explanation) }
+              : {}),
+          } satisfies ManualAnswerOverride,
+        }
+        : {}),
       ...(typeof rec.contentVersion === 'number' && Number.isInteger(rec.contentVersion) && rec.contentVersion >= 1
         ? { contentVersion: rec.contentVersion }
         : {}),

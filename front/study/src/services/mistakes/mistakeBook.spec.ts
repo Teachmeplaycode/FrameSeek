@@ -109,6 +109,42 @@ describe('mistake book', () => {
     expect(filteredResults(state).map((r) => r.question.id)).toEqual(['q_mb'])
     expect(filteredResults({ ...state, resultFilter: 'unanswered' }).map((r) => r.question.id)).toEqual(['q_eb'])
   })
+
+  it('writes variant practice outcomes back to the parent mistake and supports original + variant mastery', () => {
+    const firstWrong = applyResults([], [result('q1', 'wrong', 0)], 's', 100)
+    const origRightOnce = applyResults(firstWrong.changed, [result('q1', 'correct', 1)], 's', 200)
+    expect(origRightOnce.changed[0].correctStreak).toBe(1)
+    expect(origRightOnce.changed[0].resolved).toBe(false)
+
+    // Passing a derived variant advances streak to 2 and resolves the parent mistake
+    const variantPass = result('q1_var', 'correct', 1, [], undefined, {
+      question: {
+        id: 'q1_var', type: 'choice', sourceType: 'choice', stem: '变式题', options: [],
+        answer: 'A', derivedFrom: 'q1', raw: '', confidence: 1, warnings: [], enabled: true,
+      },
+    })
+    const afterVariant = applyResults(origRightOnce.changed, [variantPass], 's', 300)
+    expect(afterVariant.resolved).toBe(1)
+    expect(afterVariant.changed).toHaveLength(1)
+    expect(afterVariant.changed[0]).toMatchObject({
+      questionId: 'q1',
+      resolved: true,
+      variantAttempts: 1,
+      variantPassed: 1,
+      lastVariantAt: 300,
+    })
+
+    // Failing another variant reopens the parent mistake
+    const variantFail = result('q1_var2', 'wrong', 0, [], undefined, {
+      question: {
+        id: 'q1_var2', type: 'choice', sourceType: 'choice', stem: '变式题2', options: [],
+        answer: 'A', derivedFrom: 'q1', raw: '', confidence: 1, warnings: [], enabled: true,
+      },
+    })
+    const reopened = applyResults(afterVariant.changed, [variantFail], 's', 400)
+    const parentAfterFail = reopened.changed.find((e) => e.questionId === 'q1')
+    expect(parentAfterFail).toMatchObject({ resolved: false, correctStreak: 0, variantAttempts: 2, variantPassed: 1 })
+  })
 })
 
 describe('round memory', () => {

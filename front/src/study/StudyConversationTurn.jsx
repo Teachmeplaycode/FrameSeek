@@ -98,7 +98,7 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
                   {result ? <span className="study-chat__bank-title"><IconBook size={17} /><span>{result.title}</span></span> : null}
                   <div className="study-chat__bank-actions">
                     {canStartDirectly ? (
-                      <button className="study-chat__open study-chat__open--primary" type="button" disabled={busy} onClick={() => onPracticeBank(bankId)}>
+                      <button className="study-chat__open study-chat__open--primary" type="button" disabled={busy} onClick={() => onPracticeBank(bankId, result?.variantQuestionId)}>
                         直接开练<IconArrowRight size={15} />
                       </button>
                     ) : null}

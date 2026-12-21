@@ -27,6 +27,7 @@ vi.mock('../services/judge/codeReview', () => ({
 
 vi.mock('../services/db/indexedDb', () => ({
   clearStudySets: vi.fn(() => Promise.resolve()),
+  applyManualAnswerCorrection: vi.fn(() => Promise.resolve({})),
   getStoredStudySet: vi.fn(() => Promise.resolve(undefined)),
   deleteStudyAssets: vi.fn(() => Promise.resolve()),
   listStudyAssets: vi.fn(() => Promise.resolve([])),
@@ -1366,6 +1367,55 @@ describe('review store learning loop', () => {
     expect(restored.bankVersion).toBe(7)
     expect(restored.questions[1].answer).toBe('数组有序')
     expect(restored.revisionHistory?.map((h) => h.version)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('attaches a mistake variant directly to the parent bank with derivedFrom and bumps bankVersion', async () => {
+    const store = useReviewStore()
+    const parentSet: StudySet = {
+      ...makeStudySet(),
+      id: 'set_parent',
+      bankVersion: 1,
+      questions: [
+        {
+          id: 'q_parent',
+          type: 'short',
+          stem: '原错题：简述死锁四个必要条件',
+          options: [],
+          answer: '互斥、占有且等待、不可剥夺、循环等待',
+          knowledgeIds: ['kp_deadlock'],
+          raw: '原错题',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+      ],
+    }
+    let saved: StudySet = parentSet
+    store.recentSets = [parentSet]
+    store.currentSet = parentSet
+    vi.mocked(getStoredStudySet).mockImplementation(async (id) => (id === saved.id ? saved : undefined))
+    vi.mocked(saveStudySet).mockImplementation(async (next) => { saved = next })
+    vi.mocked(listStudyAssets).mockResolvedValue([])
+
+    const { studySet, variant } = await store.attachVariantQuestion('set_parent', 'q_parent', {
+      id: 'q_var_raw',
+      type: 'short',
+      stem: '变式题：银行家算法破坏了哪个死锁条件？',
+      options: [],
+      answer: '避免进入不安全状态（破坏循环等待/资源分配风险）',
+      raw: '变式题',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    })
+
+    expect(studySet.id).toBe('set_parent')
+    expect(studySet.bankVersion).toBe(2)
+    expect(studySet.questions).toHaveLength(2)
+    expect(variant.derivedFrom).toBe('q_parent')
+    expect(variant.originKind).toBe('source_variant')
+    expect(variant.knowledgeIds).toEqual(['kp_deadlock'])
+    expect(store.recentSets).toHaveLength(1)
   })
 })
 

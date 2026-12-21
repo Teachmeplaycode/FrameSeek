@@ -19,6 +19,7 @@ import { explanationComplete } from '../services/questions/choiceReasons'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import QuestionActionMenu from '../components/QuestionActionMenu.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -392,6 +393,7 @@ onBeforeUnmount(() => {
             <MessageCircleQuestion aria-hidden="true" />
             <span v-if="currentTutorMessages.length" class="tutor-dot" aria-hidden="true"></span>
           </button>
+          <QuestionActionMenu v-if="currentQuestion && !needsStatement" :question="currentQuestion" allow-rewrite compact />
           <button type="button" class="quiz-tool" :aria-label="expanded ? '退出专注' : '专注作答'"
             :title="expanded ? '退出专注（Esc）' : '专注作答'" :aria-pressed="expanded" @click="setFocus(!expanded)">
             <Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />

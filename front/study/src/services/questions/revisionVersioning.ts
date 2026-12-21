@@ -8,19 +8,26 @@ function cloneValue<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
-function normalizePromptText(text: string): string {
+function normalizePromptText(text: string, preserveIndentation = false): string {
   // Normalize width and prose punctuation/whitespace while preserving case,
   // mathematical, logical, comparison, grouping, and programming symbols.
-  return String(text || '')
-    .normalize('NFKC')
+  const normalized = String(text || '').normalize('NFKC').replace(/\r\n?/g, '\n')
+  if (preserveIndentation) {
+    return normalized
+      .split('\n')
+      .map((line) => line.replace(/[ \t]+$/g, ''))
+      .join('\n')
+      .trim()
+  }
+  return normalized
     .replace(/[，。、；：！？“”‘’《》]/g, ' ')
     .replace(/(^|\s)[,.?;:]+|[,.?;:]+(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')
     .trim()
 }
 
-function normalizeOptions(options: QuestionOption[] | undefined): string[] {
-  return (options ?? []).map((opt) => `${opt.label.trim().toUpperCase()}:${normalizePromptText(opt.text)}`)
+function normalizeOptions(options: QuestionOption[] | undefined, preserveIndentation = false): string[] {
+  return (options ?? []).map((opt) => `${opt.label.trim().toUpperCase()}:${normalizePromptText(opt.text, preserveIndentation)}`)
 }
 
 /**
@@ -30,14 +37,15 @@ function normalizeOptions(options: QuestionOption[] | undefined): string[] {
  */
 export function isLightQuestionRevision(original: ParsedQuestion, incoming: ParsedQuestion): boolean {
   if (original.type !== incoming.type) return false
-  if (normalizePromptText(original.stem) !== normalizePromptText(incoming.stem)) return false
-  if (normalizePromptText(original.passage ?? '') !== normalizePromptText(incoming.passage ?? '')) return false
+  const keepIndent = original.type === 'code' || /```/.test(original.stem) || /```/.test(incoming.stem)
+  if (normalizePromptText(original.stem, keepIndent) !== normalizePromptText(incoming.stem, keepIndent)) return false
+  if (normalizePromptText(original.passage ?? '', keepIndent) !== normalizePromptText(incoming.passage ?? '', keepIndent)) return false
   const origFigs = (original.figureAssetIds ?? []).filter(Boolean)
   const nextFigs = (incoming.figureAssetIds ?? []).filter(Boolean)
   if (origFigs.length !== nextFigs.length || origFigs.some((id, idx) => id !== nextFigs[idx])) return false
   if ((original.visual?.assetId ?? '') !== (incoming.visual?.assetId ?? '')) return false
-  const origOpts = normalizeOptions(original.options)
-  const nextOpts = normalizeOptions(incoming.options)
+  const origOpts = normalizeOptions(original.options, keepIndent)
+  const nextOpts = normalizeOptions(incoming.options, keepIndent)
   if (origOpts.length !== nextOpts.length) return false
   return origOpts.every((val, idx) => val === nextOpts[idx])
 }

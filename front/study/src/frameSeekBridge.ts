@@ -670,6 +670,36 @@ export function useFrameSeekBridge(store: ReviewStore) {
         }
         return
       }
+      if (message.type === 'attach-variant') {
+        try {
+          const parentSetId = typeof message.parentSetId === 'string' ? message.parentSetId.trim() : ''
+          const parentQuestionId = typeof message.parentQuestionId === 'string' ? message.parentQuestionId.trim() : ''
+          if (!parentSetId || !parentQuestionId || !isQuizPayload(message.payload)) {
+            throw new Error('变式题数据不完整。')
+          }
+          if (store.importing || store.submitting) throw new Error('请等待当前学习任务结束，再挂载变式题。')
+          const { studySet, variant } = await store.attachVariantQuestion(
+            parentSetId,
+            parentQuestionId,
+            message.payload.questions[0],
+            message.payload.figureAssets,
+          )
+          const picturedCount = variant.figureAssetIds?.length ? 1 : 0
+          send({
+            type: 'import-result',
+            requestId,
+            ok: true,
+            setId: studySet.id,
+            variantQuestionId: variant.id,
+            picturedCount,
+            bankVersion: studySet.bankVersion ?? 1,
+            backgroundSaved: true,
+          })
+        } catch (error) {
+          send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法挂载变式题' })
+        }
+        return
+      }
       if (message.type !== 'import-quiz') return
       try {
         if (!isQuizPayload(message.payload)) throw new Error('出题结果不完整')
