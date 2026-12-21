@@ -120,7 +120,7 @@ describe('mistake book', () => {
     const variantPass = result('q1_var', 'correct', 1, [], undefined, {
       question: {
         id: 'q1_var', type: 'choice', sourceType: 'choice', stem: '变式题', options: [],
-        answer: 'A', derivedFrom: 'q1', raw: '', confidence: 1, warnings: [], enabled: true,
+        answer: 'A', derivedFrom: 'q1', originKind: 'source_variant', raw: '', confidence: 1, warnings: [], enabled: true,
       },
     })
     const afterVariant = applyResults(origRightOnce.changed, [variantPass], 's', 300)
@@ -134,11 +134,21 @@ describe('mistake book', () => {
       lastVariantAt: 300,
     })
 
+    // Semantic revision descendants (derivedFrom without originKind='source_variant') do not mutate parent mistake
+    const semanticRewriteFail = result('q1_sem', 'wrong', 0, [], undefined, {
+      question: {
+        id: 'q1_sem', type: 'choice', sourceType: 'choice', stem: '改写题', options: [],
+        answer: 'A', derivedFrom: 'q1', raw: '', confidence: 1, warnings: [], enabled: true,
+      },
+    })
+    const afterSemantic = applyResults(afterVariant.changed, [semanticRewriteFail], 's', 350)
+    expect(afterSemantic.changed.map((e) => e.questionId)).toEqual(['q1_sem'])
+
     // Failing another variant reopens the parent mistake
     const variantFail = result('q1_var2', 'wrong', 0, [], undefined, {
       question: {
         id: 'q1_var2', type: 'choice', sourceType: 'choice', stem: '变式题2', options: [],
-        answer: 'A', derivedFrom: 'q1', raw: '', confidence: 1, warnings: [], enabled: true,
+        answer: 'A', derivedFrom: 'q1', originKind: 'source_variant', raw: '', confidence: 1, warnings: [], enabled: true,
       },
     })
     const reopened = applyResults(afterVariant.changed, [variantFail], 's', 400)

@@ -4,7 +4,7 @@ import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
-import { applyResults, mistakeId } from '../mistakes/mistakeBook'
+import { applyResults, isAttachedVariant, mistakeId } from '../mistakes/mistakeBook'
 import { questionFigureIds } from '../questions/questionFigureFields'
 import { restoreQuestionType } from '../questions/questionTypes'
 import { restoreLegacyWriting } from '../questions/legacyWriting'
@@ -137,21 +137,21 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
           } else {
             const { changed } = applyResults(mistake ? [mistake] : [], [pending], saved.studySetId, saved.createdAt)
             await Promise.all(changed.map((entry) => mistakes.put(cloneForDb(entry))))
-            if (pending.question.derivedFrom) {
-              const parentId = pending.question.derivedFrom
-              const parentKey = mistakeId(saved.studySetId, parentId)
-              const existingParent = await mistakes.get(parentKey)
-              history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
-              const rebuiltParent = replayMistake(history, saved, parentId)
-              if (rebuiltParent) {
-                await mistakes.put(cloneForDb({
-                  ...rebuiltParent,
-                  reason: existingParent?.reason ?? rebuiltParent.reason,
-                  note: existingParent?.note ?? rebuiltParent.note,
-                }))
-              }
-            }
           }
+        }
+      }
+      if (isAttachedVariant(pending.question) && pending.question.derivedFrom) {
+        const parentId = pending.question.derivedFrom
+        const parentKey = mistakeId(saved.studySetId, parentId)
+        const existingParent = await mistakes.get(parentKey)
+        history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
+        const rebuiltParent = replayMistake(history, saved, parentId)
+        if (rebuiltParent) {
+          await mistakes.put(cloneForDb({
+            ...rebuiltParent,
+            reason: existingParent?.reason ?? rebuiltParent.reason,
+            note: existingParent?.note ?? rebuiltParent.note,
+          }))
         }
       }
     }
@@ -173,7 +173,7 @@ function replayMistake(history: Attempt[], repaired: Attempt, questionId: string
   for (const attempt of history) {
     const source = attempt.id === repaired.id ? repaired : attempt
     const relevant = source.results.filter(
-      (item) => item.question.id === questionId || item.question.derivedFrom === questionId,
+      (item) => item.question.id === questionId || (isAttachedVariant(item.question) && item.question.derivedFrom === questionId),
     )
     if (relevant.length) {
       const { changed } = applyResults(entry ? [entry] : [], relevant, repaired.studySetId, source.createdAt)
@@ -396,7 +396,7 @@ export async function applyManualAnswerCorrection(
         }))
       }
 
-      if (target.derivedFrom && latestAction === 'recompute') {
+      if (isAttachedVariant(target) && target.derivedFrom && latestAction === 'recompute') {
         const parentId = target.derivedFrom
         const parentMistakeId = mistakeId(studySetId, parentId)
         const existingParentMistake = await mistakesStore.get(parentMistakeId)

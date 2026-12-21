@@ -1,9 +1,13 @@
-import type { GradedQuestion, MistakeEntry, MistakeReason } from '../../types'
+import type { GradedQuestion, MistakeEntry, MistakeReason, ParsedQuestion } from '../../types'
 import { isUnansweredResult } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
 
 /** Consecutive correct answers needed before a mistake counts as mastered. */
 export const RESOLVE_STREAK = 2
+
+export function isAttachedVariant(question: Pick<ParsedQuestion, 'derivedFrom' | 'originKind'>): boolean {
+  return Boolean(question.derivedFrom && question.originKind === 'source_variant')
+}
 
 export const MISTAKE_REASONS: { id: MistakeReason; label: string }[] = [
   { id: 'concept', label: '概念不清' },
@@ -30,7 +34,7 @@ export function applyResults(existing: MistakeEntry[], results: GradedQuestion[]
   for (const result of results) {
     if (isUnansweredResult(result) || isAnswerUnverified(result.question)) continue
     const questionId = result.question.id
-    const parentId = result.question.derivedFrom
+    const parentId = isAttachedVariant(result.question) ? result.question.derivedFrom : undefined
     const parentEntry = parentId && parentId !== questionId ? byQuestion.get(parentId) : undefined
 
     // Variant writeback: practicing a derived variant updates its parent mistake card
