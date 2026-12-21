@@ -230,6 +230,10 @@ export async function saveStudySet(studySet: StudySet, expected?: StudySet): Pro
   const saved = await tx.store.get(studySet.id)
   const next = cloneForDb(studySet)
   if (expected) assertStudySetUnchanged(saved, expected)
+  if (saved && (saved.bankVersion ?? 1) > (next.bankVersion ?? 1)) {
+    await tx.done
+    throw new Error('此题库已更新到新版本，请重新打开最新版本后再保存。')
+  }
   if (saved?.bankSync?.revision !== next.bankSync?.revision) {
     await tx.done
     throw new Error('此题库在其他窗口有变动，请刷新后重新打开。')

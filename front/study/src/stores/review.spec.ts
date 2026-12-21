@@ -2,7 +2,7 @@ import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
-import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
+import { getStoredStudySet, listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
 import * as drafts from '../services/quiz/draft'
 import { questionsFromOcrPages } from '../services/importers/ocrVisuals'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
@@ -27,6 +27,7 @@ vi.mock('../services/judge/codeReview', () => ({
 
 vi.mock('../services/db/indexedDb', () => ({
   clearStudySets: vi.fn(() => Promise.resolve()),
+  getStoredStudySet: vi.fn(() => Promise.resolve(undefined)),
   deleteStudyAssets: vi.fn(() => Promise.resolve()),
   listStudyAssets: vi.fn(() => Promise.resolve([])),
   listReviewStats: vi.fn(() => Promise.resolve([])),
@@ -1281,6 +1282,90 @@ describe('review store learning loop', () => {
     expect(reviseAttemptLanguageReviews).toHaveBeenCalled()
     expect(vi.mocked(listReviewStats).mock.calls.length).toBeGreaterThan(callsStatsBefore)
     expect(vi.mocked(listMistakes).mock.calls.length).toBeGreaterThan(callsMistakesBefore)
+  })
+
+  it('revises an existing bank in place across 5 turns without duplicating banks or figure assets, and supports rollback', async () => {
+    const store = useReviewStore()
+    const initialSet: StudySet = {
+      ...makeStudySet(),
+      id: 'set_video_base',
+      bankVersion: 1,
+      questions: [
+        {
+          id: 'q_keep',
+          type: 'choice',
+          stem: '含图原题',
+          options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }],
+          answer: 'A',
+          figureAssetIds: ['fig_orig'],
+          raw: '含图原题',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+        {
+          id: 'q_edit',
+          type: 'short',
+          stem: '简述二分查找前提',
+          options: [],
+          answer: '数组有序',
+          raw: '简述二分查找前提',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+      ],
+    }
+    let stored: StudySet = initialSet
+    store.recentSets = [initialSet]
+    vi.mocked(getStoredStudySet).mockImplementation(async (id) => (id === stored.id ? stored : undefined))
+    vi.mocked(saveStudySet).mockImplementation(async (next) => { stored = next })
+    vi.mocked(listStudyAssets).mockResolvedValue([
+      { id: 'fig_orig', studySetId: 'set_video_base', mimeType: 'image/png', width: 100, height: 80, blob: new Blob(['img']), createdAt: 1 },
+    ])
+    vi.mocked(saveStudyAssets).mockClear()
+
+    for (let i = 1; i <= 5; i += 1) {
+      const updated = await store.persistImportedFile(
+        {
+          title: `算法题库 v${i + 1}`,
+          sourceFile: 'algo.txt',
+          text: '',
+          revisionSummary: `第 ${i} 轮修订`,
+          revisionOps: [
+            { op: 'keep', sourceIndex: 1, sourceId: 'q_keep', targetIndex: 1 },
+            { op: 'revise', sourceIndex: 2, sourceId: 'q_edit', targetIndex: 2 },
+          ],
+          questions: [
+            { ...stored.questions[0] },
+            { ...stored.questions[1], answer: `有序数组（第 ${i} 版）`, explanation: `补充说明 ${i}` },
+          ],
+        },
+        `video_turn_${i}`,
+        undefined,
+        'set_video_base',
+      )
+      expect(updated.id).toBe('set_video_base')
+      expect(updated.bankVersion).toBe(i + 1)
+    }
+
+    // Still exactly 1 bank in recentSets, and existing figure asset was never copied/duplicated
+    expect(store.recentSets).toHaveLength(1)
+    expect(store.recentSets[0].id).toBe('set_video_base')
+    expect(store.recentSets[0].bankVersion).toBe(6)
+    expect(store.recentSets[0].questions[0].id).toBe('q_keep')
+    expect(store.recentSets[0].questions[0].figureAssetIds).toEqual(['fig_orig'])
+    expect(store.recentSets[0].questions[1].id).toBe('q_edit')
+    expect(store.recentSets[0].questions[1].contentVersion).toBe(6)
+    expect(saveStudyAssets).not.toHaveBeenCalled()
+
+    // Roll back to v1 generates v7 while preserving history
+    store.currentSet = stored
+    const restored = await store.rollbackStudySetVersion(1)
+    expect(restored.id).toBe('set_video_base')
+    expect(restored.bankVersion).toBe(7)
+    expect(restored.questions[1].answer).toBe('数组有序')
+    expect(restored.revisionHistory?.map((h) => h.version)).toEqual([1, 2, 3, 4, 5, 6])
   })
 })
 

@@ -701,6 +701,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       title: quiz.title,
       count: quiz.questions.length,
       picturedCount: saved.picturedCount,
+      bankVersion: saved.bankVersion ?? (revision.previousSetId ? 2 : 1),
       imported,
       revised: Boolean(revision.previousSetId),
       warnings: quiz.importWarnings || [],
@@ -964,7 +965,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       if (view !== 'practice') onNavigateStudy?.('practice')
     })
   }
-  const openBank = (setId) => openPracticeView('open-set', { setId }, '正在打开题库')
+  const openBank = (setId, bankVersion) => openPracticeView('open-set', { setId, ...(bankVersion ? { bankVersion } : {}) }, '正在打开题库')
   const practiceBank = (setId) => openPracticeView('open-set', { setId, action: 'practice' }, '正在开始练习')
   const openImport = () => openPracticeView('open-import', {}, '正在打开导入')
   const openLibrary = () => openPracticeView('open-library', {}, '正在打开题库')

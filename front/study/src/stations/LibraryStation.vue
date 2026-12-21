@@ -109,7 +109,10 @@ async function openBank(row: LibraryRow, target: OpenTarget, localOnly = false) 
     const newer = link && !link.pending && row.entry && link.revision !== row.entry.revision
     const set = !localOnly && (!row.set || newer) && row.entry ? await account?.pull(row.entry) : row.set
     if (!set) return
-    if (store.currentSet?.id !== set.id) await store.loadStudySet(set)
+    if (store.currentSet?.id !== set.id || (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
+      await store.loadStudySet(set)
+    }
+    store.viewingRevisionVersion = null
     if (target === 'practice' && store.enabledQuestions.length) store.openPractice()
     else if (target === 'practice') store.goTo(1)
     else if (target === 'preview') store.goTo(1)
@@ -256,7 +259,7 @@ async function submitEdit() {
           </div>
 
           <div class="library-bank__details small">
-            <span v-if="!row.set?.inspectedDocument || row.set.aiOrganization?.status === 'complete'">{{ row.questionCount }} 道题<template v-if="row.enabled !== row.questionCount"> · {{ row.enabled }} 道可练</template></span>
+            <span v-if="!row.set?.inspectedDocument || row.set.aiOrganization?.status === 'complete'">{{ row.questionCount }} 道题<template v-if="row.enabled !== row.questionCount"> · {{ row.enabled }} 道可练</template><template v-if="(row.set?.bankVersion ?? 1) > 1"> · v{{ row.set?.bankVersion }}</template></span>
             <span v-if="row.knowledgeCount">{{ row.knowledgeCount }} 个知识点</span>
             <span v-if="!row.set && row.entry?.imageCount">{{ row.entry.imageCount }} 张题图</span>
             <time class="muted" :datetime="new Date(row.updatedAt).toISOString()">更新于 {{ dateFormatter.format(row.updatedAt) }}</time>

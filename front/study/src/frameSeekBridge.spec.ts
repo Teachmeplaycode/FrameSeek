@@ -995,3 +995,37 @@ it('preserves a parked unfinished quiz when import-quiz completes after returnin
   expect(reply).toMatchObject({ ok: true, setId: incoming.id, backgroundSaved: true })
   expect(loadSpy).not.toHaveBeenCalled()
 })
+
+it('prompts for confirmation when opening a newer version of the currently practiced bank', async () => {
+  const { send, result, store } = await setupBridge()
+  const v1 = {
+    id: 'set_ver',
+    bankVersion: 1,
+    title: '版本题库',
+    sourceFile: 'ver.txt',
+    questions: [{ id: 'q1', type: 'choice' as const, stem: '原题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const v2 = {
+    ...v1,
+    bankVersion: 2,
+    updatedAt: 2,
+    questions: [{ id: 'q1', type: 'choice' as const, stem: '原题', options: [{ label: 'A', text: '甲' }], answer: 'A', contentVersion: 2, raw: '', confidence: 1, warnings: [], enabled: true }],
+  }
+  store.currentSet = v1
+  store.recentSets = [v2]
+  store.quizQuestions = [{ ...v1.questions[0], sourceType: 'choice' }]
+  store.answers = { q1: 'A' }
+  store.slideIndex = 3
+
+  const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(false)
+  const loadSpy = vi.spyOn(store, 'loadStudySet').mockResolvedValue(undefined)
+
+  send({ type: 'open-set', requestId: 'open-v2', setId: 'set_ver', action: 'practice' })
+  const reply = await result('open-v2')
+  expect(confirmSpy).toHaveBeenCalledTimes(1)
+  expect(reply).toMatchObject({ ok: true, cancelled: true })
+  expect(loadSpy).not.toHaveBeenCalled()
+  expect(store.answers).toEqual({ q1: 'A' })
+})

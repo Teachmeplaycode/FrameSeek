@@ -40,7 +40,12 @@ const activeTutorEntry = computed(() => entries.value.find((item) => item.questi
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 let noteSavedTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
-const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
+const questionById = computed(() => {
+  const map = new Map<string, ParsedQuestion>()
+  for (const question of store.currentSet?.archivedQuestions ?? []) map.set(question.id, question)
+  for (const question of store.currentSet?.questions ?? []) map.set(question.id, question)
+  return map
+})
 const entries = computed(() => store.mistakes
   .filter((entry) => questionById.value.has(entry.questionId))
   .sort((a, b) => Number(a.resolved) - Number(b.resolved) || b.wrongCount - a.wrongCount || b.lastWrongAt - a.lastWrongAt))

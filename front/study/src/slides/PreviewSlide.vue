@@ -70,7 +70,35 @@ async function showPendingMath() {
   selectQuestion(first, true)
 }
 
+function guardLatest<T extends unknown[]>(fn: (...args: T) => void) {
+  return (...args: T) => {
+    if (viewingRevision.value) {
+      aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再编辑。'
+      return
+    }
+    fn(...args)
+  }
+}
+
+const guardedUpdateQuestion = guardLatest((...args: Parameters<typeof store.updateQuestion>) => store.updateQuestion(...args))
+const guardedConfirmOcr = guardLatest((...args: Parameters<typeof store.confirmOcrQuestion>) => store.confirmOcrQuestion(...args))
+const guardedConfirmAnswer = guardLatest((...args: Parameters<typeof store.confirmQuestionAnswer>) => store.confirmQuestionAnswer(...args))
+const guardedUpdateOption = guardLatest((...args: Parameters<typeof store.updateOption>) => store.updateOption(...args))
+const guardedAddOption = guardLatest((...args: Parameters<typeof store.addOption>) => store.addOption(...args))
+const guardedRemoveOption = guardLatest((...args: Parameters<typeof store.removeOption>) => store.removeOption(...args))
+const guardedSplitQuestion = guardLatest((...args: Parameters<typeof store.splitQuestion>) => store.splitQuestion(...args))
+const guardedMergeWithNext = guardLatest((...args: Parameters<typeof store.mergeWithNext>) => store.mergeWithNext(...args))
+const guardedSetQuestionIgnored = guardLatest((...args: Parameters<typeof store.setQuestionIgnored>) => store.setQuestionIgnored(...args))
+const guardedUpdateVisual = guardLatest((...args: Parameters<typeof store.updateQuestionVisual>) => store.updateQuestionVisual(...args))
+const guardedSetPageIgnored = guardLatest((...args: Parameters<typeof store.setPageIgnored>) => store.setPageIgnored(...args))
+const guardedRescanPage = guardLatest((...args: Parameters<typeof store.requestBrowserRescan>) => store.requestBrowserRescan(...args))
+const guardedAddManualBox = guardLatest((pageNumber: number, box: OcrBox) => addManualBox(pageNumber, box))
+
 async function savePreview(practice: boolean) {
+  if (viewingRevision.value) {
+    aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再保存或练习。'
+    return
+  }
   store.error = ''
   try {
     if (practice) await store.finishPreview()
@@ -145,7 +173,25 @@ function requestRegenerate(question: ParsedQuestion, autoSubmit = false) {
 }
 
 const inspecting = computed(() => store.currentSet?.inspectedDocument && store.currentSet.aiOrganization?.status !== 'complete')
-const questions = computed(() => store.currentSet?.questions ?? [])
+const viewingRevision = computed(() => store.viewingRevisionVersion != null
+  ? (store.currentSet?.revisionHistory?.find((entry) => entry.version === store.viewingRevisionVersion) ?? null)
+  : null)
+const latestPreviousRevision = computed(() => {
+  const history = store.currentSet?.revisionHistory
+  return history?.length ? history[history.length - 1] : null
+})
+const questions = computed(() => viewingRevision.value ? viewingRevision.value.questions : (store.currentSet?.questions ?? []))
+
+async function rollbackToVersion(version: number) {
+  store.error = ''
+  aiActionNote.value = ''
+  try {
+    const restored = await store.rollbackStudySetVersion(version)
+    aiActionNote.value = `已回退至 v${version}，生成新版本 v${restored.bankVersion ?? 1}。`
+  } catch (cause) {
+    store.error = cause instanceof Error ? cause.message : '回退版本失败'
+  }
+}
 const missingPassageIds = computed(() => new Set(
   questions.value.filter((question) => needsReadingPassage(question, store.currentSet?.origin)).map((question) => question.id),
 ))
@@ -415,6 +461,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <h1>题库</h1>
           <p class="muted">
             {{ store.currentSet?.sourceFile }} · {{ questions.length }} 题 · 启用 {{ store.enabledQuestions.length }}
+            <template v-if="(store.currentSet?.bankVersion ?? 1) > 1"> · v{{ viewingRevision ? viewingRevision.version : store.currentSet?.bankVersion }}</template>
             <span v-if="store.currentSet && store.bankSyncNotes[store.currentSet.id]" role="status"> · {{ store.bankSyncNotes[store.currentSet.id] }}</span>
             <template v-if="verificationStats.total">
               · 已验证 {{ verificationStats.verified }}
@@ -437,7 +484,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <Download :size="16" /> 导出题库
         </button>
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :disabled="store.importing || store.submitting || (!questions.length && !store.hasKnowledge)" @error="aiActionNote = $event" />
-        <div class="menu-wrap">
+        <div v-if="!viewingRevision" class="menu-wrap">
           <button type="button" class="btn-outline" :aria-expanded="showSettings" @click="showSettings = !showSettings"><SlidersHorizontal :size="16" /> 批量</button>
           <div v-if="showSettings" class="menu card">
             <button type="button" @click="store.setAllQuestionsEnabled(true); showSettings = false">全部启用</button>
@@ -446,6 +493,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, true); showSettings = false">忽略第 {{ selectedPageNumber }} 页</button>
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, false); showSettings = false">恢复第 {{ selectedPageNumber }} 页</button>
             </template>
+            <button v-if="latestPreviousRevision && !viewingRevision" type="button" @click="rollbackToVersion(latestPreviousRevision.version); showSettings = false">回退至 v{{ latestPreviousRevision.version }}</button>
             <div class="menu-field">
               <span>缺答案的题改成</span>
               <StudyFilter compact label="缺答案的题改成" placeholder="选择题型" model-value="" :options="missingTypeOptions"
@@ -453,12 +501,22 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             </div>
           </div>
         </div>
-        <button type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
-        <button type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
+        <button v-if="!viewingRevision" type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
+        <button v-if="!viewingRevision" type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
       </div>
     </header>
 
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+    <div v-if="viewingRevision" class="banner banner--triage" role="status">
+      <span>
+        <strong>正在查看历史版本 v{{ viewingRevision.version }}</strong>
+        · 当前最新为 v{{ store.currentSet?.bankVersion ?? 1 }}
+      </span>
+      <div class="banner__actions">
+        <button type="button" class="btn-outline btn-sm" @click="rollbackToVersion(viewingRevision.version)">恢复为最新版本</button>
+        <button type="button" class="btn-ghost btn-sm" @click="store.viewingRevisionVersion = null">返回最新版 v{{ store.currentSet?.bankVersion ?? 1 }}</button>
+      </div>
+    </div>
     <div v-if="hasPrimaryTriageBanner || store.currentSet?.aiOrganization || secondaryBannerCount > 0" class="banners">
       <ImportOrganizationStatus
         v-if="store.currentSet?.aiOrganization"
@@ -535,9 +593,9 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       </template>
     </div>
 
-    <BatchConflictCard :questions="questions" @inspect="showSourceQuestion" />
+    <BatchConflictCard v-if="!viewingRevision" :questions="questions" @inspect="showSourceQuestion" />
 
-    <BankSourceRecheck v-if="store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
+    <BankSourceRecheck v-if="!viewingRevision && store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">
@@ -605,11 +663,11 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :show-ignored="previewFilter === 'ignored'"
           @select="selectQuestion"
           @page="selectPage"
-          @update-box="store.updateQuestionVisual"
-          @ignore-question="store.setQuestionIgnored"
-          @ignore-page="store.setPageIgnored"
-          @rescan-page="store.requestBrowserRescan"
-          @add-box="addManualBox"
+          @update-box="guardedUpdateVisual"
+          @ignore-question="guardedSetQuestionIgnored"
+          @ignore-page="guardedSetPageIgnored"
+          @rescan-page="guardedRescanPage"
+          @add-box="guardedAddManualBox"
         />
       </aside>
 
@@ -620,13 +678,13 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :key="question.id"
           class="question-editor-row"
           :class="{ dragging: draggedQuestionId === question.id }"
-          draggable="true"
+          :draggable="!viewingRevision"
           @click="selectQuestion(question)"
           @focusin="selectQuestion(question)"
-          @dragstart="onDragStart(question.id, $event)"
+          @dragstart="!viewingRevision && onDragStart(question.id, $event)"
           @dragend="draggedQuestionId = ''"
           @dragover.prevent
-          @drop="onDrop(question.id)"
+          @drop="!viewingRevision && onDrop(question.id)"
         >
           <QuestionEditor
             :question="question"
@@ -635,21 +693,21 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :asset-url="question.visual ? store.assetUrls[question.visual.assetId] : undefined"
             :figure-urls="store.assetUrls"
             :passage-missing="missingPassageIds.has(question.id)"
-            :can-merge-next="questionIndex(question) < questions.length - 1"
+            :can-merge-next="!viewingRevision && questionIndex(question) < questions.length - 1"
             :ai-explaining="aiExplainingId === question.id"
-            :hide-regenerate="publicStudyMode()"
-            @patch="store.updateQuestion"
+            :hide-regenerate="publicStudyMode() || Boolean(viewingRevision)"
+            @patch="guardedUpdateQuestion"
             :ocr-block="question.ocrReviewState === 'needs_review' ? store.ocrConfirmationBlock(question) : ''"
-            @confirm-ocr="store.confirmOcrQuestion"
-            @confirm-answer="store.confirmQuestionAnswer"
-            @option="store.updateOption"
-            @add-option="store.addOption"
-            @remove-option="store.removeOption"
-            @split="store.splitQuestion"
-            @merge-next="store.mergeWithNext"
-            @ignore="store.setQuestionIgnored"
-            @ai-explain="generateExplanation(question)"
-            @ai-regenerate="(autoSubmit) => requestRegenerate(question, Boolean(autoSubmit))"
+            @confirm-ocr="guardedConfirmOcr"
+            @confirm-answer="guardedConfirmAnswer"
+            @option="guardedUpdateOption"
+            @add-option="guardedAddOption"
+            @remove-option="guardedRemoveOption"
+            @split="guardedSplitQuestion"
+            @merge-next="guardedMergeWithNext"
+            @ignore="guardedSetQuestionIgnored"
+            @ai-explain="!viewingRevision && generateExplanation(question)"
+            @ai-regenerate="(autoSubmit) => !viewingRevision && requestRegenerate(question, Boolean(autoSubmit))"
           />
         </div>
 

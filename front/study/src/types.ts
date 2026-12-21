@@ -179,6 +179,12 @@ export type ParsedQuestion = {
   confidence: number
   warnings: string[]
   verification?: QuestionVerification
+  /** Monotonic per-question content version for light in-place edits (default 1). */
+  contentVersion?: number
+  /** Parent question ID when rewritten semantically or spawned as a variant. */
+  derivedFrom?: string
+  /** Soft-deleted questions retained for historical attempt/mistake traceability. */
+  archived?: boolean
   enabled: boolean
   ignored?: boolean
   ocrReviewState?: OcrReviewState
@@ -204,10 +210,33 @@ export type StudySetAiOrganization = {
   recoveredIds?: string[]
 }
 
+export type QuestionRevisionOp = {
+  op: 'keep' | 'revise' | 'new'
+  sourceIndex?: number | null
+  sourceId?: string | null
+  targetIndex: number
+}
+
+export type StudySetRevisionEntry = {
+  version: number
+  updatedAt: number
+  title: string
+  summary?: string
+  questions: ParsedQuestion[]
+  knowledge?: KnowledgePoint[]
+}
+
 export type StudySet = {
   id: string
   /** Only present for a bank explicitly linked to this site's account. Never exported. */
   bankSync?: { revision: string; pending: boolean; preparing?: boolean }
+  /** Business version incremented on each in-place revision or rollback (default 1). */
+  bankVersion?: number
+  lastRevisionSummary?: string
+  appliedRevisionJobs?: string[]
+  revisionHistory?: StudySetRevisionEntry[]
+  /** Soft-deleted questions from prior revisions, excluded from active practice. */
+  archivedQuestions?: ParsedQuestion[]
   title: string
   sourceFile: string
   sourceAssetId?: string
@@ -379,6 +408,8 @@ export type ImportedText = {
   questionLinks?: Record<string, string[]>
   typeReview?: QuestionTypeReview
   importWarnings?: string[]
+  revisionOps?: QuestionRevisionOp[]
+  revisionSummary?: string
   ocr?: ImportedOcr
   figureAssets?: ImportedOcrAsset[]
   /** Source-only classification, including unassigned images in answer appendices. */

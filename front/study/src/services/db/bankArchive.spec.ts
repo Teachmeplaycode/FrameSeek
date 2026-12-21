@@ -252,4 +252,50 @@ describe('study bank JSON archive export & import', () => {
     expect(q.verification).toBeUndefined()
     expect(() => repairQuestionStructure(q)).not.toThrow()
   })
+
+  it('round-trips bankVersion, revisionHistory, archivedQuestions, and remaps historical figure assets', async () => {
+    const pngBlob = new Blob([new Uint8Array([137, 80, 78, 71])], { type: 'image/png' })
+    const versionedSet = {
+      id: 'set_v2',
+      bankVersion: 2,
+      lastRevisionSummary: '已修订第 1 题',
+      title: '版本化题库',
+      sourceFile: 'v2.docx',
+      questions: [
+        { id: 'q_new', type: 'short' as const, stem: '新题', options: [], answer: '新答案', derivedFrom: 'q_old', contentVersion: 1, raw: '新题', confidence: 1, warnings: [], enabled: true },
+      ],
+      archivedQuestions: [
+        { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', archived: true, enabled: false, figureAssetIds: ['fig_old'], sourceVideoId: 'private-video-1', noteSource: { rootId: 'private-root', documentId: 'doc-1', revision: 'r1', ranges: [[0, 4]] as [number, number][] }, raw: '旧题', confidence: 1, warnings: [] },
+      ],
+      revisionHistory: [
+        {
+          version: 1,
+          updatedAt: 100,
+          title: '版本化题库 v1',
+          questions: [
+            { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', figureAssetIds: ['fig_old'], sourceVideoId: 'private-video-1', noteSource: { rootId: 'private-root', documentId: 'doc-1', revision: 'r1', ranges: [[0, 4]] as [number, number][] }, raw: '旧题', confidence: 1, warnings: [], enabled: true },
+          ],
+        },
+      ],
+      createdAt: 100,
+      updatedAt: 200,
+    }
+    const json = await serializeStudyBankArchive(versionedSet, [
+      { id: 'fig_old', studySetId: 'set_v2', mimeType: 'image/png', width: 80, height: 60, blob: pngBlob, createdAt: 100 },
+    ])
+    expect(json).not.toContain('private-root')
+    expect(json).not.toContain('private-video-1')
+    const { studySet, assets } = parseStudyBankArchive(json, 'v2.frameseek.json')
+    expect(studySet.bankVersion).toBe(2)
+    expect(studySet.lastRevisionSummary).toBe('已修订第 1 题')
+    expect(studySet.questions[0].derivedFrom).toBe('q_old')
+    expect(studySet.archivedQuestions).toHaveLength(1)
+    expect(studySet.archivedQuestions?.[0].archived).toBe(true)
+    expect(studySet.archivedQuestions?.[0].enabled).toBe(false)
+    expect(studySet.revisionHistory).toHaveLength(1)
+    expect(studySet.revisionHistory?.[0].version).toBe(1)
+    expect(assets).toHaveLength(1)
+    expect(studySet.revisionHistory?.[0].questions[0].figureAssetIds).toEqual([assets[0].id])
+    expect(studySet.archivedQuestions?.[0].figureAssetIds).toEqual([assets[0].id])
+  })
 })

@@ -39,7 +39,8 @@ export function needsReadingPassage(question: ParsedQuestion, origin?: ImportMod
 
 export function isPracticeQuestion(question: ParsedQuestion, origin?: ImportMode): boolean {
   const ordered = orderedChoice(question)
-  return question.ocrReviewState !== 'needs_review' && question.ocrReviewState !== 'ignored'
+  return !question.archived
+    && question.ocrReviewState !== 'needs_review' && question.ocrReviewState !== 'ignored'
     && !isCodeReferenceOnly(question) && question.enabled && !question.ignored && !question.answerNeedsReview && !question.optionNeedsReview
     && (!ordered || Boolean(ordered.labels))
     && !inspectBlankAnswer(question)?.warning && !needsReadingPassage(question, origin)

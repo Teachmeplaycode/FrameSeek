@@ -61,9 +61,10 @@ function StudyObservations({ observations }) {
 
 function resultLabel(turn) {
   if (turn.result) {
-    const { count, revised, imported } = turn.result
-    if (revised) return `已调整题库 · 共 ${count} 道题`
-    return `${imported ? '已整理' : '已生成'} ${count} 道题`
+    const { count, revised, imported, bankVersion } = turn.result
+    const ver = bankVersion > 1 ? `v${bankVersion} · ` : ''
+    if (revised) return `${ver}已调整题库 · 共 ${count} 道题`
+    return `${ver}${imported ? '已整理' : '已生成'} ${count} 道题`
   }
   if (turn.documentStatus === 'complete') return `已整理 ${turn.documentCount} 道题`
   if (turn.documentStatus === 'failed') return '文档检查未完成'
@@ -101,7 +102,7 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
                         直接开练<IconArrowRight size={15} />
                       </button>
                     ) : null}
-                    <button className="study-chat__open" type="button" disabled={busy} onClick={() => onOpenBank(bankId)}>
+                    <button className="study-chat__open" type="button" disabled={busy} onClick={() => onOpenBank(bankId, result?.bankVersion)}>
                       {documentPending ? '查看处理进度' : '打开题库'}<IconArrowRight size={15} />
                     </button>
                   </div>
