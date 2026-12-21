@@ -938,3 +938,60 @@ it('preserves live practice when desktop intake-bank completes in the background
   expect(store.currentSet?.id).toBe('set_live')
   expect(store.answers).toEqual({ q_live: 'A' })
 })
+
+it('preserves a parked unfinished quiz when import-quiz completes after returning to conversation', async () => {
+  const { send, result, store } = await setupBridge()
+  const quizSet = {
+    id: 'set_parked',
+    title: '暂存的测验',
+    sourceFile: 'parked.txt',
+    questions: [{ id: 'q_parked', type: 'choice' as const, stem: '暂存题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  const otherSet = {
+    id: 'set_other',
+    title: '另一套题库',
+    sourceFile: 'other.txt',
+    questions: [{ id: 'q_other', type: 'choice' as const, stem: '其他题', options: [{ label: 'A', text: '乙' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  store.recentSets = [quizSet, otherSet]
+  store.currentSet = quizSet
+  store.quizQuestions = [{ ...quizSet.questions[0], sourceType: 'choice' }]
+  store.answers = { q_parked: 'A' }
+  store.slideIndex = 3
+
+  const loadSpy = vi.spyOn(store, 'loadStudySet').mockImplementation(async (set) => {
+    store.currentSet = set
+    store.quizQuestions = []
+    store.answers = {}
+  })
+  send({ type: 'navigate', view: 'mistakes', studySetId: 'set_other' })
+  await flushPromises()
+  expect(store.currentSet?.id).toBe('set_other')
+  expect(store.quizQuestions).toEqual([])
+
+  const incoming = {
+    id: 'set_video_44444444-4444-4444-8444-444444444444',
+    title: '新生成题库',
+    sourceFile: 'gen.txt',
+    questions: [{ id: 'q_gen', type: 'choice' as const, stem: '新题', options: [{ label: 'A', text: '丙' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 2,
+    updatedAt: 2,
+  }
+  vi.spyOn(store, 'persistImportedFile').mockResolvedValue(incoming)
+  vi.spyOn(store, 'loadSetSummaries').mockResolvedValue(undefined)
+  loadSpy.mockClear()
+
+  send({
+    type: 'import-quiz',
+    requestId: 'parked-bg',
+    persistId: '44444444-4444-4444-8444-444444444444',
+    payload: { title: '新生成题库', sourceFile: 'gen.txt', questions: incoming.questions },
+  })
+  const reply = await result('parked-bg')
+  expect(reply).toMatchObject({ ok: true, setId: incoming.id, backgroundSaved: true })
+  expect(loadSpy).not.toHaveBeenCalled()
+})

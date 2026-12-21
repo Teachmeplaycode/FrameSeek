@@ -630,8 +630,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
         try {
           if (!(message.file instanceof File) || !UUID.test(message.persistId)) throw new Error('未收到题库源文件')
           const set = await store.intakeQuestionBank(message.file, controller.signal, `video_${message.persistId}`)
-          const activeQuiz = Boolean(store.quizQuestions.length && !store.results.length)
-          const backgroundSaved = Boolean(message.background) || activeQuiz
+          const hasUnfinished = Boolean((store.quizQuestions.length && !store.results.length)
+            || (savedPractice?.quizQuestions.length && !savedPractice.results.length))
+          const backgroundSaved = Boolean(message.background) || hasUnfinished
           if (!backgroundSaved) {
             await store.loadStudySet(set)
             savedPractice = null
@@ -658,8 +659,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const imported = { ...message.payload, text: message.payload.text || '',
           questions: previous ? restoreNoteSources(questions, previous.questions) : questions }
         const set = await store.persistImportedFile(imported, `video_${persistId}`, source, message.previousSetId)
-        const activeQuiz = Boolean(store.quizQuestions.length && !store.results.length)
-        const backgroundSaved = Boolean(message.background) || activeQuiz
+        const hasUnfinished = Boolean((store.quizQuestions.length && !store.results.length)
+          || (savedPractice?.quizQuestions.length && !savedPractice.results.length))
+        const backgroundSaved = Boolean(message.background) || hasUnfinished
         if (!backgroundSaved) {
           await store.loadStudySet(set)
           savedPractice = null
