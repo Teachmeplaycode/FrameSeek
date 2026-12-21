@@ -2258,6 +2258,7 @@ export const useReviewStore = defineStore('review', {
         newExplanation,
         targetAttemptId,
       )
+      const answerChanged = previousAnswer !== updatedQuestion.answer.trim()
       void import('../services/db/learningEvents')
         .then((mod) => mod.recordLocalLearningEvents([{
           studySetId: setId,
@@ -2267,6 +2268,7 @@ export const useReviewStore = defineStore('review', {
           at: updatedQuestion.manualOverride?.confirmedAt ?? Date.now(),
           payload: {
             answer: updatedQuestion.answer,
+            answerChanged,
             ...(newExplanation !== undefined ? { explanation: updatedQuestion.explanation ?? '' } : {}),
             ...(regradedAttempts?.length ? { regradedAttempts } : {}),
             ...(answerCorrected ? { answerCorrected: true } : {}),
@@ -2281,7 +2283,6 @@ export const useReviewStore = defineStore('review', {
       this.currentSet.updatedAt = studySet.updatedAt
       if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
 
-      const answerChanged = previousAnswer !== updatedQuestion.answer.trim()
       if (answerChanged) {
         delete this.prefetchedReviews[questionId]
         delete this.codeReviews[questionId]

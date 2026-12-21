@@ -46,6 +46,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       review.knowledgeStats = knowledgeStats
       if (storedSet) {
         const storedById = new Map(storedSet.questions.map((q) => [q.id, q]))
+        const updatedQuestions = new Map<string, typeof storedSet.questions[number]>()
         review.currentSet.questions = review.currentSet.questions.map((q) => {
           const updated = storedById.get(q.id)
           if (!updated) return q
@@ -53,8 +54,54 @@ export const useAccountBanks = defineStore('account-banks', () => {
           const nextVer = updated.contentVersion ?? 1
           const curAt = q.manualOverride?.confirmedAt ?? 0
           const nextAt = updated.manualOverride?.confirmedAt ?? 0
-          return nextVer > curVer || (nextVer === curVer && nextAt > curAt) ? updated : q
+          if (nextVer > curVer || (nextVer === curVer && nextAt > curAt)) {
+            updatedQuestions.set(q.id, updated)
+            return updated
+          }
+          return q
         })
+        if (updatedQuestions.size && review.quizQuestions.length) {
+          const needsCloze = review.quizQuestions.some((q) => {
+            const u = updatedQuestions.get(q.id)
+            return Boolean(u && q.type === 'cloze' && q.cloze && q.answer.trim() !== u.answer.trim())
+          })
+          const clozeMod = needsCloze ? await import('../services/quiz/cloze') : undefined
+          if (signal.aborted || review.currentSet?.id !== currentId) return
+          let quizTouched = false
+          review.quizQuestions = review.quizQuestions.map((q) => {
+            const u = updatedQuestions.get(q.id)
+            if (!u) return q
+            quizTouched = true
+            const ansChanged = q.answer.trim() !== u.answer.trim()
+            if (ansChanged) {
+              delete review.prefetchedReviews[q.id]
+              delete review.codeReviews[q.id]
+            }
+            const nextCloze = ansChanged && q.type === 'cloze' && q.cloze && clozeMod
+              ? clozeMod.generateCloze(u.answer, review.quizConfig.clozeRatio)
+              : undefined
+            if (nextCloze) {
+              review.answers = { ...review.answers, [q.id]: Array(nextCloze.blanks.length).fill('') }
+            }
+            return {
+              ...q,
+              answer: u.answer,
+              answerSource: u.answerSource,
+              explanation: u.explanation,
+              explanationSource: u.explanationSource,
+              explanationEdited: u.explanationEdited,
+              blankAnswers: u.blankAnswers,
+              contentVersion: u.contentVersion,
+              manualOverride: u.manualOverride,
+              answerNeedsReview: undefined,
+              verification: u.verification,
+              ...(nextCloze ? { cloze: nextCloze } : {}),
+            }
+          })
+          if (quizTouched && review.results.length === 0) {
+            await review.persistQuizDraft(true)
+          }
+        }
       }
     }
     void review.loadSetSummaries()

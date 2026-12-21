@@ -21,7 +21,7 @@ from .base import StorageError
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 _MAX_BODY_BYTES = 512 << 10
 _MAX_BATCH_EVENTS = 200
-_MAX_EVENT_PAYLOAD_BYTES = 8192
+_MAX_EVENT_PAYLOAD_BYTES = 16384
 _MAX_OWNER_EVENTS = 20_000
 _MAX_OWNER_BYTES = 16 << 20
 _DEFAULT_LIMIT = 200
@@ -117,7 +117,7 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
                 raise StorageError(422, "题目来源类型无效。")
             cleaned["originKind"] = ok
     elif kind == "correction":
-        allowed = {"answer", "explanation", "regradedAttempts", "answerCorrected"}
+        allowed = {"answer", "explanation", "answerChanged", "regradedAttempts", "answerCorrected"}
         if not set(payload) <= allowed:
             raise StorageError(422, "纠错事件包含不支持的字段。")
         answer = payload.get("answer")
@@ -129,6 +129,10 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             if not isinstance(expl, str) or len(expl) > 4000:
                 raise StorageError(422, "更正解析无效或过长。")
             cleaned["explanation"] = expl.strip()
+        if "answerChanged" in payload:
+            if type(payload["answerChanged"]) is not bool:
+                raise StorageError(422, "答案变更标记无效。")
+            cleaned["answerChanged"] = payload["answerChanged"]
         if "answerCorrected" in payload:
             if type(payload["answerCorrected"]) is not bool:
                 raise StorageError(422, "纠错标记无效。")

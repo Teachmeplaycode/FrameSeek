@@ -34,7 +34,7 @@ const MAX_PULL_PAGES = 50
 const EVENT_ENDPOINT = '/api/study/learning-events'
 const SYNC_DEBOUNCE_MS = 1200
 const BASELINE_PREFIX = '__baseline__::'
-const MAX_PAYLOAD_BYTES = 8192
+const MAX_PAYLOAD_BYTES = 16000
 
 export type AppliedCorrection = {
   answer: string
@@ -67,15 +67,16 @@ export function isBaselineEvent(event: LearningEvent): boolean {
   return event.kind === 'baseline' || event.eventId.startsWith(BASELINE_PREFIX)
 }
 
-export function createLearningEventId(prefix = 'ev'): string {
-  const bytes = new Uint8Array(8)
+export function createLearningEventId(prefix = 'ev', order = 0, at = Date.now()): string {
+  const bytes = new Uint8Array(6)
   if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') {
     crypto.getRandomValues(bytes)
   } else {
     for (let i = 0; i < bytes.length; i++) bytes[i] = Math.floor(Math.random() * 256)
   }
   const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('')
-  return `${prefix}_${Date.now().toString(36)}_${hex}`
+  const ord = String(Math.max(0, Math.floor(order))).padStart(4, '0')
+  return `${prefix}_${Math.max(0, Math.floor(at)).toString(36)}_${ord}_${hex}`
 }
 
 function reviewStatId(studySetId: string, questionId: string): string {
@@ -101,7 +102,21 @@ function utf8Bytes(text: string): number {
   return new TextEncoder().encode(text).length
 }
 
-/** Clamp event payload fields to server schema limits before enqueueing so no oversized note blocks sync. */
+function clampUtf8Bytes(text: string, maxBytes: number): string {
+  if (maxBytes <= 0) return ''
+  if (utf8Bytes(text) <= maxBytes) return text
+  const chars = Array.from(text)
+  let lo = 0
+  let hi = chars.length
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2)
+    if (utf8Bytes(chars.slice(0, mid).join('')) <= maxBytes) lo = mid
+    else hi = mid - 1
+  }
+  return chars.slice(0, lo).join('')
+}
+
+/** Clamp event payload fields to server schema & UTF-8 byte limits before enqueueing so no oversized note/correction blocks sync. */
 export function sanitizeEventForQueue(
   event: Omit<LearningEvent, 'eventId' | 'synced' | 'seq'>,
 ): Omit<LearningEvent, 'eventId' | 'synced' | 'seq'> {
@@ -117,8 +132,8 @@ export function sanitizeEventForQueue(
       ...(p.deferred ? { deferred: true } : {}),
     }
     if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.userAnswer !== undefined) {
-      if (typeof cleaned.userAnswer === 'string') cleaned.userAnswer = clampString(cleaned.userAnswer, 300)
-      else cleaned.userAnswer = cleaned.userAnswer.slice(0, 10).map((s) => clampString(s, 100))
+      if (typeof cleaned.userAnswer === 'string') cleaned.userAnswer = clampUtf8Bytes(cleaned.userAnswer, 1000)
+      else cleaned.userAnswer = cleaned.userAnswer.slice(0, 10).map((s) => clampUtf8Bytes(s, 200))
     }
     return { ...event, payload: cleaned }
   }
@@ -129,6 +144,9 @@ export function sanitizeEventForQueue(
     if ('note' in p && typeof p.note === 'string') cleaned.note = clampString(p.note, 2000)
     if ('resolved' in p && typeof p.resolved === 'boolean') cleaned.resolved = p.resolved
     if ('removed' in p && typeof p.removed === 'boolean') cleaned.removed = p.removed
+    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.note) {
+      cleaned.note = clampUtf8Bytes(cleaned.note, MAX_PAYLOAD_BYTES - 256)
+    }
     return { ...event, payload: cleaned }
   }
   if (event.kind === 'correction') {
@@ -136,14 +154,24 @@ export function sanitizeEventForQueue(
     const cleaned: CorrectionEventPayload = {
       answer: clampString(p.answer.trim(), 2000),
       ...(p.explanation !== undefined ? { explanation: clampString(p.explanation.trim(), 4000) } : {}),
+      ...(p.answerChanged !== undefined ? { answerChanged: p.answerChanged } : {}),
       ...(p.answerCorrected ? { answerCorrected: true } : {}),
       ...(p.regradedAttempts?.length ? { regradedAttempts: p.regradedAttempts.slice(-50) } : {}),
     }
-    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.explanation) {
-      cleaned.explanation = clampString(cleaned.explanation, 1500)
-    }
-    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.regradedAttempts) {
-      cleaned.regradedAttempts = cleaned.regradedAttempts.slice(-20)
+    while (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES) {
+      if (cleaned.explanation && cleaned.explanation.length > 0) {
+        const excess = utf8Bytes(JSON.stringify(cleaned)) - MAX_PAYLOAD_BYTES
+        const targetBytes = Math.max(0, utf8Bytes(cleaned.explanation) - excess - 64)
+        cleaned.explanation = clampUtf8Bytes(cleaned.explanation, targetBytes)
+      } else if (cleaned.regradedAttempts && cleaned.regradedAttempts.length > 1) {
+        cleaned.regradedAttempts = cleaned.regradedAttempts.slice(-Math.floor(cleaned.regradedAttempts.length / 2))
+      } else if (cleaned.regradedAttempts?.length) {
+        delete cleaned.regradedAttempts
+      } else {
+        const excess = utf8Bytes(JSON.stringify(cleaned)) - MAX_PAYLOAD_BYTES
+        cleaned.answer = clampUtf8Bytes(cleaned.answer, Math.max(1, utf8Bytes(cleaned.answer) - excess - 64))
+        break
+      }
     }
     return { ...event, payload: cleaned }
   }
@@ -346,7 +374,7 @@ export function reduceLearningEvents(
     return ok === 'source_variant' && df && df !== questionId ? df : undefined
   }
 
-  for (const legacy of [...(options.baseline?.legacyAttempts ?? [])].sort((a, b) => (a.at - b.at) || a.attemptId.localeCompare(b.attemptId))) {
+  for (const [legacyIdx, legacy] of [...(options.baseline?.legacyAttempts ?? [])].entries()) {
     const attemptKey = `${legacy.attemptId}::${legacy.questionId}`
     if (attemptByKey.has(attemptKey)) continue
     const parentId = resolveVariantParent(legacy.questionId, legacy.originKind, legacy.derivedFrom)
@@ -357,7 +385,7 @@ export function reduceLearningEvents(
       contentVersion: 0,
       at: legacy.at,
       updatedAt: legacy.at,
-      eventId: `legacy_${legacy.attemptId}_${legacy.questionId}`,
+      eventId: `legacy_${String(legacyIdx).padStart(6, '0')}_${legacy.attemptId}_${legacy.questionId}`,
       status: legacy.status,
       score: legacy.score,
       userAnswer: legacy.userAnswer,
@@ -491,7 +519,14 @@ export function reduceLearningEvents(
       const explicitByAttemptId = new Map((p.regradedAttempts ?? []).map((item) => [item.attemptId, item]))
       const matchedExplicitIds = new Set<string>()
       const baseQuestion = questionById.get(ev.questionId)
-      const correctedQuestion = baseQuestion ? applyCorrectionToQuestion(baseQuestion, p.answer, p.explanation) : undefined
+      const answerDidChange = p.answerChanged !== false
+      // Build an immutable pre-correction question snapshot independent of whether studySet.questions
+      // has already been updated by an earlier reconciliation pass.
+      const priorAnswerSnapshot = answerDidChange
+        ? (prevCorr?.answer && prevCorr.answer.trim() !== p.answer.trim() ? prevCorr.answer : '\0__prior_answer__')
+        : p.answer
+      const priorQuestionSnapshot = baseQuestion ? { ...clone(baseQuestion), answer: priorAnswerSnapshot } : undefined
+      const correctedQuestion = priorQuestionSnapshot ? applyCorrectionToQuestion(priorQuestionSnapshot, p.answer, p.explanation) : undefined
       let sawScoreProtected = Boolean(p.answerCorrected)
 
       for (const node of attemptNodes) {
@@ -501,22 +536,26 @@ export function reduceLearningEvents(
           matchedExplicitIds.add(node.attemptId!)
           node.status = explicit.status
           node.score = explicit.score
+          node.contentVersion = Math.max(node.contentVersion, ev.contentVersion)
           node.updatedAt = Math.max(node.updatedAt, ev.at)
           node.scoreProtected = explicit.scoreProtected
           if (explicit.scoreProtected) sawScoreProtected = true
         } else if (
-          correctedQuestion
+          answerDidChange
+          && priorQuestionSnapshot
+          && correctedQuestion
           && node.userAnswer !== undefined
           && node.at <= ev.at
           && node.contentVersion < ev.contentVersion
         ) {
           const { result: regraded, mistakeAction } = regradeWithScoreProtection(
-            buildSyntheticGraded(baseQuestion!, node),
+            buildSyntheticGraded(priorQuestionSnapshot, node),
             correctedQuestion,
             ev.at,
           )
           node.status = regraded.status
           node.score = regraded.score
+          node.contentVersion = ev.contentVersion
           node.updatedAt = Math.max(node.updatedAt, ev.at)
           if (mistakeAction === 'mark_corrected_review') {
             node.scoreProtected = true
@@ -1362,9 +1401,9 @@ export async function recordLocalLearningEvents(
   events: readonly Omit<LearningEvent, 'eventId' | 'synced' | 'seq'>[],
 ): Promise<LearningEvent[]> {
   if (!events.length) return []
-  const stamped: LearningEvent[] = events.map((ev) => ({
+  const stamped: LearningEvent[] = events.map((ev, index) => ({
     ...sanitizeEventForQueue(ev),
-    eventId: createLearningEventId('ev'),
+    eventId: createLearningEventId('ev', index, ev.at),
     synced: 0,
   }))
   await putLearningEvents(stamped)

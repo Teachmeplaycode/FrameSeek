@@ -712,6 +712,7 @@ export type RegradedAttemptOutcome = {
 export type CorrectionEventPayload = {
   answer: string
   explanation?: string
+  answerChanged?: boolean
   regradedAttempts?: RegradedAttemptOutcome[]
   answerCorrected?: boolean
 }

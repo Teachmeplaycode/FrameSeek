@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { KnowledgeStat, LearningEvent, LegacyBaselinePayload, MistakeEntry, ParsedQuestion, QuestionReviewStat } from '../../types'
-import { reduceLearningEvents, sanitizeEventForQueue } from './learningEvents'
+import { createLearningEventId, reduceLearningEvents, sanitizeEventForQueue } from './learningEvents'
 
 const SET_ID = 'set_sync_test'
 
@@ -450,5 +450,100 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       followUp: currentStatWithNewerFollowUp.followUp,
     })
     expect(withoutLegacyAttempts.mistakes.find((m) => m.questionId === 'q_old')).toBeUndefined()
+  })
+
+  it('regrades remote subjective attempts identically even after studySet.questions already has the corrected answer', () => {
+    const preSaveQuestion: ParsedQuestion = {
+      id: 'q_short',
+      type: 'short',
+      stem: '简述闭包',
+      options: [],
+      answer: '旧参考答案',
+      raw: '',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const postSaveQuestion: ParsedQuestion = {
+      ...preSaveQuestion,
+      answer: '新参考答案',
+      contentVersion: 2,
+    }
+    const events: LearningEvent[] = [
+      ev({
+        eventId: 'ev_remote_wrong',
+        questionId: 'q_short',
+        contentVersion: 1,
+        kind: 'attempt',
+        at: 1_000,
+        payload: { attemptId: 'att_remote', status: 'wrong', score: 0, userAnswer: '函数记住了词法作用域' },
+      }),
+      ev({
+        eventId: 'ev_fix_short',
+        questionId: 'q_short',
+        contentVersion: 2,
+        kind: 'correction',
+        at: 2_000,
+        payload: { answer: '新参考答案', answerChanged: true },
+      }),
+    ]
+
+    const firstReplay = reduceLearningEvents(SET_ID, events, { questions: [preSaveQuestion] })
+    const secondReplay = reduceLearningEvents(SET_ID, events, { questions: [postSaveQuestion] })
+    expect(secondReplay).toEqual(firstReplay)
+    expect(secondReplay.reviewStats.find((s) => s.questionId === 'q_short')).toMatchObject({
+      attempts: 1,
+      reviewCount: 1,
+      wrongCount: 0,
+      lastStatus: 'review',
+    })
+  })
+
+  it('enforces final UTF-8 byte budget on multibyte correction payloads and preserves within-round result ordering', () => {
+    const multibyteCorrection = sanitizeEventForQueue({
+      studySetId: SET_ID,
+      questionId: 'q_cn',
+      contentVersion: 2,
+      kind: 'correction',
+      at: 2_000,
+      payload: {
+        answer: '中'.repeat(2000),
+        explanation: '解'.repeat(4000),
+      },
+    })
+    expect(new TextEncoder().encode(JSON.stringify(multibyteCorrection.payload)).length).toBeLessThanOrEqual(16000)
+
+    // Same-timestamp round: original (index 0, correct) then variant (index 1, wrong)
+    // must leave parent mistake streak at 0 regardless of random suffix.
+    const roundAt = 5_000
+    const events: LearningEvent[] = [
+      ev({
+        eventId: createLearningEventId('ev', 0, 1_000),
+        questionId: 'q_parent',
+        kind: 'attempt',
+        at: 1_000,
+        payload: { attemptId: 'att_0', status: 'wrong', score: 0, userAnswer: 'wrong' },
+      }),
+      ev({
+        eventId: createLearningEventId('ev', 0, roundAt),
+        questionId: 'q_parent',
+        kind: 'attempt',
+        at: roundAt,
+        payload: { attemptId: 'att_1', status: 'correct', score: 1, userAnswer: 'right' },
+      }),
+      ev({
+        eventId: createLearningEventId('ev', 1, roundAt),
+        questionId: 'q_var',
+        kind: 'attempt',
+        at: roundAt,
+        payload: { attemptId: 'att_1', status: 'wrong', score: 0, userAnswer: 'bad', derivedFrom: 'q_parent', originKind: 'source_variant' },
+      }),
+    ]
+    const reduced = reduceLearningEvents(SET_ID, events)
+    expect(reduced.mistakes.find((m) => m.questionId === 'q_parent')).toMatchObject({
+      correctStreak: 0,
+      resolved: false,
+      variantAttempts: 1,
+    })
   })
 })
