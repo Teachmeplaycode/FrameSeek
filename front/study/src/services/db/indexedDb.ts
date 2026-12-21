@@ -204,20 +204,23 @@ export async function applyManualAnswerCorrection(
     if (!target) throw new Error('找不到要更正的题目。')
 
     const nextContentVersion = (target.contentVersion ?? 1) + 1
+    const answerChanged = target.answer.trim() !== trimmedAnswer
     target.answer = trimmedAnswer
-    const hasStructuredLanguageBlanks = (target.type === 'passage_cloze' && !target.options?.length)
-      || (target.type === 'vocabulary' && Boolean(target.blankAnswers?.length))
-    if (target.type === 'blank' || hasStructuredLanguageBlanks) {
-      const rebuiltGroups = resolveBlankAnswers({
-        ...target,
-        type: 'blank',
-        answer: trimmedAnswer,
-        blankAnswers: undefined,
-      })
-      if (rebuiltGroups.length) target.blankAnswers = rebuiltGroups
-      else delete target.blankAnswers
-    } else if (target.blankAnswers) {
-      delete target.blankAnswers
+    if (answerChanged) {
+      const hasStructuredLanguageBlanks = (target.type === 'passage_cloze' && !target.options?.length)
+        || (target.type === 'vocabulary' && Boolean(target.blankAnswers?.length))
+      if (target.type === 'blank' || hasStructuredLanguageBlanks) {
+        const rebuiltGroups = resolveBlankAnswers({
+          ...target,
+          type: 'blank',
+          answer: trimmedAnswer,
+          blankAnswers: undefined,
+        })
+        if (rebuiltGroups.length) target.blankAnswers = rebuiltGroups
+        else delete target.blankAnswers
+      } else if (target.blankAnswers) {
+        delete target.blankAnswers
+      }
     }
     if (newExplanation !== undefined) {
       const cleaned = newExplanation.trim()
@@ -350,25 +353,40 @@ export async function applyManualAnswerCorrection(
           }
         }
       } else if (latestAction === 'mark_corrected_review') {
-        // Score-protected: never increment wrongCount; surface in mistakes/review with answerCorrected marker.
-        const marker: MistakeEntry = existingMistake
-          ? { ...existingMistake, resolved: false, resolvedAt: undefined, answerCorrected: true }
-          : {
-            id: mId,
-            studySetId,
-            questionId,
-            wrongCount: 0,
-            firstWrongAt: now,
-            lastWrongAt: now,
-            lastAnswer: latestResult.userAnswer,
-            lastStatus: latestResult.status,
-            lastScore: latestResult.score,
-            note: '',
-            correctStreak: 0,
-            resolved: false,
-            answerCorrected: true,
+        // Score-protected: recompute historical wrong counts first so upgraded earlier attempts
+        // are not left stale, then surface in mistakes/review with answerCorrected marker.
+        const rebuilt = replayMistake(allAttempts, latestAffectedAttempt, questionId)
+        const baseMarker: MistakeEntry = rebuilt
+          ? {
+            ...rebuilt,
+            reason: existingMistake?.reason ?? rebuilt.reason,
+            note: existingMistake?.note ?? rebuilt.note,
+            ...(rebuilt.variantAttempts ? {} : existingMistake?.variantAttempts ? { variantAttempts: existingMistake.variantAttempts } : {}),
+            ...(rebuilt.variantPassed ? {} : existingMistake?.variantPassed ? { variantPassed: existingMistake.variantPassed } : {}),
+            ...(rebuilt.lastVariantAt ? {} : existingMistake?.lastVariantAt ? { lastVariantAt: existingMistake.lastVariantAt } : {}),
           }
-        await mistakesStore.put(cloneForDb(marker))
+          : existingMistake
+            ? { ...existingMistake, wrongCount: 0, lastStatus: latestResult.status, lastScore: latestResult.score }
+            : {
+              id: mId,
+              studySetId,
+              questionId,
+              wrongCount: 0,
+              firstWrongAt: now,
+              lastWrongAt: now,
+              lastAnswer: latestResult.userAnswer,
+              lastStatus: latestResult.status,
+              lastScore: latestResult.score,
+              note: '',
+              correctStreak: 0,
+              resolved: false,
+            }
+        await mistakesStore.put(cloneForDb({
+          ...baseMarker,
+          resolved: false,
+          resolvedAt: undefined,
+          answerCorrected: true,
+        }))
       }
 
       if (target.derivedFrom && latestAction === 'recompute') {

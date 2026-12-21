@@ -315,4 +315,79 @@ describe('answerCorrection (S1-2)', () => {
     expect(confirmedVocab.result.status).toBe('correct')
     expect(confirmedVocab.result.score).toBe(1)
   })
+
+  it('clears stale codeReview on reference change and keeps score-protected subjective results in round score', async () => {
+    const { isScoreIncluded, summarizeScore } = await import('../grading/grader')
+    const codeQ: ParsedQuestion = {
+      id: 'q_code_corr',
+      type: 'code',
+      stem: 'Write add(a, b)',
+      options: [],
+      answer: 'return a + b',
+      raw: 'code',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const oldCodeRes: GradedQuestion = {
+      question: { ...codeQ, sourceType: 'code' },
+      userAnswer: 'return a - b',
+      expectedAnswer: 'return a + b',
+      score: 0.6,
+      status: 'partial',
+      detail: 'AI 评判 60 分',
+      codeReview: {
+        verdict: 'partial',
+        score: 60,
+        summary: '符号错误',
+        requirements: [],
+        issues: [],
+        suggestion: '',
+        run: null,
+        model: 'm',
+        reviewedAt: 1,
+        source: 'return a - b',
+        language: 'python',
+      },
+    }
+    const codeUpdated = regradeWithScoreProtection(oldCodeRes, { ...codeQ, answer: 'return a - b', contentVersion: 2 }, 7500)
+    expect(codeUpdated.result.codeReview).toBeUndefined()
+    expect(codeUpdated.result.status).toBe('review')
+    expect(codeUpdated.result.score).toBe(0.6)
+
+    const openReading: ParsedQuestion = {
+      id: 'q_read_prot',
+      type: 'reading',
+      passage: 'Passage text.',
+      stem: 'Explain the theme.',
+      options: [],
+      answer: 'Old theme',
+      raw: 'reading',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const fullReadingRes: GradedQuestion = {
+      question: { ...openReading, sourceType: 'reading' },
+      userAnswer: 'Old theme',
+      expectedAnswer: 'Old theme',
+      score: 1,
+      status: 'correct',
+      detail: 'AI 判题',
+      languageReview: { score: 100, summary: '准确', referenceAnswer: 'Old theme', issues: [], model: 'm' },
+    }
+    const wrongChoice: GradedQuestion = {
+      question: { ...makeChoice({ answer: 'A' }), sourceType: 'choice' },
+      userAnswer: 'B',
+      expectedAnswer: 'A',
+      score: 0,
+      status: 'wrong',
+      detail: '回答错误',
+    }
+    const protectedReading = regradeWithScoreProtection(fullReadingRes, { ...openReading, answer: 'New theme', contentVersion: 2 }, 7600)
+    expect(protectedReading.result.languageReview).toBeUndefined()
+    expect(protectedReading.result.correction?.scoreProtected).toBe(true)
+    expect(isScoreIncluded(protectedReading.result)).toBe(true)
+    expect(summarizeScore([protectedReading.result, wrongChoice])).toBe(50)
+  })
 })

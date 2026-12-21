@@ -116,13 +116,13 @@ export function regradeWithScoreProtection(
 
   // Subjective / AI-graded questions: never drop score; surface as 待评分 when not already full credit.
   const keepScore = existing.score >= 1 || existing.status === 'correct'
-  const clearStaleReview = previousAnswer.trim() !== correctedAnswer.trim()
+  const clearStaleReview = (existing.question.answer || '').trim() !== correctedAnswer.trim()
   return {
     result: {
       ...existing,
       question: nextQuestion,
       expectedAnswer: correctedAnswer,
-      ...(clearStaleReview ? { languageReview: undefined } : {}),
+      ...(clearStaleReview ? { languageReview: undefined, codeReview: undefined } : {}),
       status: keepScore ? existing.status : 'review',
       score: keepScore ? existing.score : existing.score,
       detail: keepScore
