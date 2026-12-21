@@ -19,6 +19,7 @@ import { explanationComplete } from '../services/questions/choiceReasons'
 import MathText from '../components/MathText.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import QuestionActionMenu from '../components/QuestionActionMenu.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -463,6 +464,7 @@ onBeforeUnmount(() => {
           >
             <template #grading>
               <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+              <QuestionActionMenu :question="currentQuestion" allow-rewrite compact />
             </template>
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button

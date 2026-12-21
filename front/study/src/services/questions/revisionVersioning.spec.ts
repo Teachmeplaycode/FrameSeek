@@ -61,6 +61,11 @@ describe('revisionVersioning (S1-1)', () => {
     const caseLower = makeQuestion({ type: 'code', stem: 'Return "abc" for input x', options: [], answer: 'abc' })
     const caseUpper = makeQuestion({ type: 'code', stem: 'Return "ABC" for input x', options: [], answer: 'ABC' })
     expect(isLightQuestionRevision(caseLower, caseUpper)).toBe(false)
+
+    // Python indentation changes in code prompts are semantic rewrites
+    const py1 = makeQuestion({ type: 'code', stem: 'for i in range(3):\n    print(i)\nprint("done")', options: [], answer: '0 1 2 done' })
+    const py2 = makeQuestion({ type: 'code', stem: 'for i in range(3):\n    print(i)\n    print("done")', options: [], answer: '0 done ...' })
+    expect(isLightQuestionRevision(py1, py2)).toBe(false)
   })
 
   it('applies keep, light revise, semantic revise, new, and archives removed questions in place', () => {

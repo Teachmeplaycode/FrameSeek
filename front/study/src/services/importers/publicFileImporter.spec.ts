@@ -69,7 +69,11 @@ it('preserves the local upload path without requiring an account or a public fil
 
 it('recognizes stale-deploy dynamic module load errors across Safari and Chromium', async () => {
   const { isDynamicModuleLoadError } = await import('./fileImporter')
+  const { formatModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } = await import('../moduleLoadError')
   expect(isDynamicModuleLoadError(new TypeError('Importing a module script failed.'))).toBe(true)
   expect(isDynamicModuleLoadError(new TypeError('Failed to fetch dynamically imported module: https://linyi.work/ZhenXun/study/assets/docxText.js'))).toBe(true)
+  expect(isDynamicModuleLoadError(new Error('Unable to preload CSS for ./assets/foo.css'))).toBe(true)
   expect(isDynamicModuleLoadError(new Error('Invalid zip archive'))).toBe(false)
+  expect(formatModuleLoadError(new TypeError('Importing a module script failed.'), '导入失败')).toBe(MODULE_LOAD_ERROR_MESSAGE)
+  expect(formatModuleLoadError(new Error('文件损坏'), '导入失败')).toBe('文件损坏')
 })

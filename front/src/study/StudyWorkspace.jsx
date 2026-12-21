@@ -412,9 +412,17 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           ? String(message.questionCount)
           : ''
         const fresh = message.freshPractice === true
+        const rawVariantOf = message.variantOf && typeof message.variantOf === 'object'
+          && typeof message.variantOf.setId === 'string' && typeof message.variantOf.questionId === 'string'
+          ? { setId: message.variantOf.setId.trim(), questionId: message.variantOf.questionId.trim() }
+          : null
+        const variantOf = rawVariantOf?.setId && rawVariantOf?.questionId ? rawVariantOf : null
         if (fresh) {
           const current = latest.current
-          const example = variantMaterial(message.practiceTopic)
+          const customMaterial = typeof message.sourceMaterialText === 'string' && message.sourceMaterialText.trim()
+            ? { title: (typeof message.practiceTopic === 'string' && message.practiceTopic.trim() ? message.practiceTopic.trim() : '错题变式').slice(0, 120), text: message.sourceMaterialText.trim().slice(0, 12_000) }
+            : null
+          const example = variantMaterial(message.practiceTopic) || customMaterial
           if (publicDemo || targetSetId || !current.frameVisible || !example) return
           if (request.current || quizOpening.current || current.unsaved) {
             window.alert('请先回到练习对话，完成当前任务或保存题库。')
@@ -430,7 +438,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setSourceIds([])
           // Keep old question cards available, but never feed their history
           // or bank ID into the new request.
-          setContext({ ...EMPTY_CONTEXT, material: example })
+          setContext({ ...EMPTY_CONTEXT, material: example, ...(variantOf ? { variantOf } : {}) })
           setWeb(false)
           followEnd.current = true
           setError('')
@@ -669,23 +677,44 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   const storeQuiz = async (quiz, turnId, imported, source, signal, revision = {}) => {
     setProgress('正在保存到题库')
-    const saveOnce = () => callFrame(
-      'import-quiz',
-      {
-        payload: quiz,
-        persistId: turnId,
-        source,
-        previousSetId: revision.previousSetId,
-        background: Boolean(latest.current?.frameVisible),
-      },
-      signal,
-    )
+    const attachVariant = Boolean(revision.variantOf?.setId && revision.variantOf?.questionId && quiz.questions.length === 1)
+    const saveOnce = () => attachVariant
+      ? callFrame(
+        'attach-variant',
+        {
+          parentSetId: revision.variantOf.setId,
+          parentQuestionId: revision.variantOf.questionId,
+          persistId: turnId,
+          payload: quiz,
+        },
+        signal,
+      )
+      : callFrame(
+        'import-quiz',
+        {
+          payload: quiz,
+          persistId: turnId,
+          source,
+          previousSetId: revision.previousSetId,
+          background: Boolean(latest.current?.frameVisible),
+        },
+        signal,
+      )
     let saved
     for (let attempt = 0; attempt < 3; attempt += 1) {
       try {
         saved = await saveOnce()
         break
       } catch (cause) {
+        if (attachVariant && /找不到原题/.test(String(cause?.message || ''))) {
+          // Graceful fallback if parent bank/question was removed before variant finished.
+          saved = await callFrame(
+            'import-quiz',
+            { payload: quiz, persistId: turnId, source, background: Boolean(latest.current?.frameVisible) },
+            signal,
+          )
+          break
+        }
         if (attempt === 2 || signal.aborted || !String(cause?.message || '').includes('请等待当前学习任务结束')) {
           throw cause
         }
@@ -702,19 +731,23 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       count: quiz.questions.length,
       picturedCount: saved.picturedCount,
       bankVersion: saved.bankVersion ?? (revision.previousSetId ? 2 : 1),
+      ...(saved.variantQuestionId ? { variantQuestionId: saved.variantQuestionId } : {}),
       imported,
-      revised: Boolean(revision.previousSetId),
+      revised: Boolean(revision.previousSetId || saved.variantQuestionId),
       warnings: quiz.importWarnings || [],
       verificationSummary: quiz.verificationSummary || null,
     }
     setTurns((items) => items.map((turn) => turn.id === turnId
-      ? { ...turn, result, summary: quiz.revisionSummary, error: null, stopped: false }
+      ? { ...turn, result, summary: quiz.revisionSummary || (saved.variantQuestionId ? '已挂载至原题库并关联原错题。' : ''), error: null, stopped: false }
       : turn))
     setUnsaved(null)
     if (saved.backgroundSaved && latest.current?.frameVisible) {
       setBackgroundReady({ id: saved.setId, title: quiz.title, count: quiz.questions.length })
     }
-    if (revision.context) setContext({ ...revision.context, bankId: !imported ? saved.setId : null })
+    if (revision.context) {
+      const { variantOf: _doneVariant, ...restContext } = revision.context
+      setContext({ ...restContext, bankId: !imported && !saved.variantQuestionId ? saved.setId : null })
+    }
   }
 
   const execute = async (work, turnId) => {
@@ -935,7 +968,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         { role: 'assistant', content: `已整理《${quiz.title}》，共 ${quiz.questions.length} 道题。` }].slice(-8)
       const retainedMaterial = next.material || (!next.sources.length && quiz.text
         ? { title: quiz.title.slice(0, 180), text: quiz.text.slice(0, 36_000) } : null)
-      const revision = { previousSetId: inherited.bankId, context: { ...next, material: retainedMaterial, history } }
+      const revision = {
+        previousSetId: inherited.bankId,
+        variantOf: !imported ? inherited.variantOf : null,
+        context: { ...next, material: retainedMaterial, history },
+      }
       setUnsaved({ quiz, turnId, imported, source, revision })
       await storeQuiz(quiz, turnId, imported, source, signal, revision)
     }, turnId)
@@ -966,7 +1003,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     })
   }
   const openBank = (setId, bankVersion) => openPracticeView('open-set', { setId, ...(bankVersion ? { bankVersion } : {}) }, '正在打开题库')
-  const practiceBank = (setId) => openPracticeView('open-set', { setId, action: 'practice' }, '正在开始练习')
+  const practiceBank = (setId, questionId) => openPracticeView(
+    'open-set',
+    questionId ? { setId, action: 'retry', questionId } : { setId, action: 'practice' },
+    '正在开始练习',
+  )
   const openImport = () => openPracticeView('open-import', {}, '正在打开导入')
   const openLibrary = () => openPracticeView('open-library', {}, '正在打开题库')
   const prefsSummary = useMemo(() => {

@@ -15,6 +15,7 @@ import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
 import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import QuestionActionMenu from '../components/QuestionActionMenu.vue'
 import LiquidPill from '../components/LiquidPill.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
@@ -116,6 +117,45 @@ const typeOptions = computed(() => [...typeCounts.value].map(([value, count]) =>
 
 function question(entry: MistakeEntry) {
   return questionById.value.get(entry.questionId)!
+}
+
+const variantsByParent = computed(() => {
+  const map = new Map<string, ParsedQuestion[]>()
+  for (const q of store.enabledQuestions) {
+    if (!q.derivedFrom || q.originKind !== 'source_variant') continue
+    const list = map.get(q.derivedFrom) ?? []
+    list.push(q)
+    map.set(q.derivedFrom, list)
+  }
+  return map
+})
+
+function practiceVariant(entry: MistakeEntry) {
+  const attached = variantsByParent.value.get(entry.questionId)
+  if (attached?.length) {
+    store.practiceMistakes([attached[attached.length - 1].id])
+    return
+  }
+  const set = store.currentSet
+  const item = question(entry)
+  if (!set || !localStudy()) return
+  if (window.parent !== window) {
+    window.parent.postMessage({
+      channel: 'frameseek-study',
+      type: 'request-practice',
+      freshPractice: true,
+      variantOf: { setId: set.id, questionId: item.id },
+      questionCount: 1,
+      practiceTopic: item.stem.slice(0, 80),
+      sourceMaterialText: [
+        item.passage ? `原文材料：${item.passage}` : '',
+        item.stem,
+        ...item.options.map((o) => `${o.label}. ${o.text}`),
+        item.answer ? `参考答案：${item.answer}` : '',
+      ].filter(Boolean).join('\n'),
+      instruction: `请围绕这道错题的核心考点出一道同类型变式练习，更换数值或场景条件，并附逐步解析。`,
+    }, window.location.origin)
+  }
 }
 
 const learning = computed(() => new Map(localStudy() ? entries.value.map(entry => {
@@ -284,6 +324,9 @@ function resetFilters() {
           <header class="mistake-card__meta">
             <span class="type-pill">{{ visualQuestionTypeLabel(question(entry)) }}</span>
             <span v-for="id in question(entry).knowledgeIds ?? []" :key="id" class="chip chip--static">{{ titleOf(id) }}</span>
+            <span v-if="question(entry).archived" class="level-tag">已归档</span>
+            <span v-if="entry.answerCorrected" class="level-tag level-learning">答案已更正 · 建议复查</span>
+            <span v-if="entry.variantAttempts" class="level-tag">变式通过 {{ entry.variantPassed ?? 0 }}/{{ entry.variantAttempts }}</span>
             <span class="mistake-card__count">错 {{ entry.wrongCount }} 次 · {{ ago(entry.lastWrongAt) }}</span>
             <span v-if="entry.resolved" class="level-tag level-mastered"><Check :size="12" /> 已掌握</span>
             <span v-else-if="entry.correctStreak" class="level-tag level-learning">已连对 {{ entry.correctStreak }} 次</span>
@@ -356,12 +399,19 @@ function resetFilters() {
           <footer class="mistake-card__actions">
             <NoteSourceLink :source="question(entry).noteSource" :question-id="entry.questionId" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
+            <button
+              v-if="variantsByParent.get(entry.questionId)?.length || (localStudy() && !question(entry).archived)"
+              type="button"
+              class="btn-outline btn-sm"
+              @click="practiceVariant(entry)"
+            ><RotateCcw :size="14" /> {{ variantsByParent.get(entry.questionId)?.length ? '重练变式' : '练变式题' }}</button>
             <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}
             </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
             <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
+            <QuestionActionMenu :question="question(entry)" allow-rewrite compact />
           </footer>
         </article>
 

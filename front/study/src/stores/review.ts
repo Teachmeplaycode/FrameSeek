@@ -1,4 +1,5 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
@@ -7,6 +8,7 @@ import type {
   CodeLanguage,
   CodeSubmission,
   GradedQuestion,
+  ImportedOcrAsset,
   ImportedText,
   KnowledgeMastery,
   KnowledgePoint,
@@ -24,6 +26,7 @@ import type {
 } from '../types'
 import {
   clearStudySets,
+  applyManualAnswerCorrection,
   getStoredStudySet,
   deleteStudySet as deleteStoredStudySet,
   listStudyAssets,
@@ -399,7 +402,7 @@ export const useReviewStore = defineStore('review', {
               }
             } else {
               item.status = 'failed'
-              item.error = cause instanceof Error ? cause.message : '导入失败'
+              item.error = formatModuleLoadError(cause, '导入失败')
               if (this.aiJob?.status === 'failed' || this.aiJob?.status === 'cancelled' || (cause instanceof Error && 'status' in cause && cause.status === 404)) {
                 item.jobId = undefined
               }
@@ -417,7 +420,7 @@ export const useReviewStore = defineStore('review', {
         }
         void this.loadSetSummaries()
       } catch (error) {
-        this.error = error instanceof Error ? error.message : '打开导入结果失败'
+        this.error = formatModuleLoadError(error, '打开导入结果失败')
       } finally {
         // Note retries must return to the host to revalidate revisions.
         if (settings.noteSelection || settings.noteSource) {
@@ -450,8 +453,9 @@ export const useReviewStore = defineStore('review', {
           import('../services/importers/importedQuestions'),
         ])
         const imported = await importStudyFile(file, { textOcrEnabled: false }, signal).catch(error => {
-          // DOCX has an independent server reader. A legacy DOC requires the local decoder.
-          if (/\.doc$/i.test(file.name)) throw error
+          // DOCX has an independent server reader. A legacy DOC requires the local decoder,
+          // and stale-deploy chunk errors should surface a reload hint instead of silently degrading.
+          if (isDynamicModuleLoadError(error) || /\.doc$/i.test(file.name)) throw error
           return undefined
         })
         signal?.throwIfAborted()
@@ -1636,6 +1640,12 @@ export const useReviewStore = defineStore('review', {
           target.score *= hintPenalty(target.hintsUsed)
           target.detail += ` · 使用 ${target.hintsUsed} 次提示`
         }
+        if (target.correction && target.score + 1e-9 < target.correction.previousScore) {
+          target.score = target.correction.previousScore
+          target.status = target.correction.previousStatus
+          target.correction = { ...target.correction, scoreProtected: true }
+          target.detail = `${target.detail}（已保留更正前成绩）`
+        }
         this.results = [...this.results]
         if (this.latestAttempt && this.latestAttempt.id === currentAttemptId) {
           const studySetId = this.latestAttempt.studySetId
@@ -1793,6 +1803,12 @@ export const useReviewStore = defineStore('review', {
                 result.score *= hintPenalty(result.hintsUsed)
                 result.detail += ` · 使用 ${result.hintsUsed} 次提示`
               }
+              if (result.correction && result.score + 1e-9 < result.correction.previousScore) {
+                result.score = result.correction.previousScore
+                result.status = result.correction.previousStatus
+                result.correction = { ...result.correction, scoreProtected: true }
+                result.detail = `${result.detail}（已保留更正前成绩）`
+              }
             } else {
               const message = review.reason instanceof Error ? review.reason.message : '判题服务暂时不可用'
               result.detail = `AI 判题未完成：${message}`
@@ -1902,11 +1918,16 @@ export const useReviewStore = defineStore('review', {
       if (isCodeReferenceOnly(question)) throw new Error('编程题面未补齐，暂不判分')
       const source = this.answers[question.id]
       if (typeof source !== 'string' || !source.trim()) throw new Error('请先写代码')
+      const setId = this.currentSet?.id
+      const expectedRef = question.answer
       this.reviewingCode = question.id
       try {
-        const review = await requestCodeReview({ language: this.codeLanguageFor(question), source, problem: question.stem, reference: question.answer })
-        this.codeReviews[question.id] = review
-        this.persistQuizDraft()
+        const review = await requestCodeReview({ language: this.codeLanguageFor(question), source, problem: question.stem, reference: expectedRef })
+        const live = this.quizQuestions.find((q) => q.id === question.id)
+        if (this.currentSet?.id === setId && live && live.answer === expectedRef && this.answers[question.id] === source) {
+          this.codeReviews[question.id] = review
+          this.persistQuizDraft()
+        }
         return review
       } finally {
         if (this.reviewingCode === question.id) this.reviewingCode = null
@@ -2079,6 +2100,191 @@ export const useReviewStore = defineStore('review', {
       const id = mistakeId(this.currentSet.id, questionId)
       this.mistakes = this.mistakes.filter((item) => item.id !== id)
       await deleteMistake(id)
+    },
+
+    async correctQuestionAnswer(questionId: string, newAnswer: string, newExplanation?: string) {
+      if (!this.currentSet) throw new Error('当前没有打开题库。')
+      const setId = this.currentSet.id
+      const previousAnswer = this.currentSet.questions.find((q) => q.id === questionId)?.answer.trim() ?? ''
+      const targetAttemptId = this.latestAttempt?.id
+      const { studySet, updatedQuestion, updatedAttempt } = await applyManualAnswerCorrection(
+        setId,
+        questionId,
+        newAnswer,
+        newExplanation,
+        targetAttemptId,
+      )
+      this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
+      void this.loadSetSummaries()
+      if (this.currentSet?.id !== setId) return updatedQuestion
+
+      this.currentSet.questions = this.currentSet.questions.map((q) => (q.id === questionId ? updatedQuestion : q))
+      this.currentSet.updatedAt = studySet.updatedAt
+      if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
+
+      const answerChanged = previousAnswer !== updatedQuestion.answer.trim()
+      if (answerChanged) {
+        delete this.prefetchedReviews[questionId]
+        delete this.codeReviews[questionId]
+      }
+      const updatedInQuiz = this.quizQuestions.some((q) => q.id === questionId)
+      const needsClozeRebuild = this.quizQuestions.some(
+        (q) => q.id === questionId && q.type === 'cloze' && Boolean(q.cloze) && q.answer.trim() !== updatedQuestion.answer.trim(),
+      )
+      const rebuiltCloze = needsClozeRebuild
+        ? (await import('../services/quiz/cloze')).generateCloze(updatedQuestion.answer, this.quizConfig.clozeRatio)
+        : undefined
+      if (this.currentSet?.id !== setId) return updatedQuestion
+      this.quizQuestions = this.quizQuestions.map((q) => (q.id === questionId
+        ? {
+          ...q,
+          answer: updatedQuestion.answer,
+          answerSource: updatedQuestion.answerSource,
+          explanation: updatedQuestion.explanation,
+          explanationSource: updatedQuestion.explanationSource,
+          explanationEdited: updatedQuestion.explanationEdited,
+          blankAnswers: updatedQuestion.blankAnswers,
+          contentVersion: updatedQuestion.contentVersion,
+          manualOverride: updatedQuestion.manualOverride,
+          answerNeedsReview: undefined,
+          verification: updatedQuestion.verification,
+          ...(rebuiltCloze ? { cloze: rebuiltCloze } : {}),
+        }
+        : q))
+      if (rebuiltCloze) {
+        this.answers = { ...this.answers, [questionId]: Array(rebuiltCloze.blanks.length).fill('') }
+      }
+      if (this.instantChecks[questionId]) {
+        const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        if (this.currentSet?.id !== setId) return updatedQuestion
+        const { result: regraded } = regradeWithScoreProtection(this.instantChecks[questionId], updatedQuestion)
+        this.instantChecks = { ...this.instantChecks, [questionId]: regraded }
+      }
+      const viewingSubmittedResults = this.results.length > 0
+      if (updatedInQuiz && !viewingSubmittedResults) {
+        await this.persistQuizDraft()
+      }
+      if (this.currentSet?.id !== setId) return updatedQuestion
+      if (updatedAttempt) {
+        if (!this.latestAttempt || this.latestAttempt.id === updatedAttempt.id) {
+          this.latestAttempt = updatedAttempt
+        }
+        if (viewingSubmittedResults && this.attemptId === updatedAttempt.id) {
+          this.results = updatedAttempt.results
+        }
+      } else if (viewingSubmittedResults && this.results.some((r) => r.question.id === questionId)) {
+        const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        if (this.currentSet?.id !== setId) return updatedQuestion
+        this.results = this.results.map((r) => (r.question.id === questionId ? regradeWithScoreProtection(r, updatedQuestion).result : r))
+      }
+      const [mistakes, reviewStats] = await Promise.all([listMistakes(setId), listReviewStats(setId)])
+      if (this.currentSet?.id === setId) {
+        this.mistakes = mistakes
+        this.reviewStats = reviewStats
+      }
+      return updatedQuestion
+    },
+
+    async attachVariantQuestion(
+      parentSetId: string,
+      parentQuestionId: string,
+      incomingVariant: ParsedQuestion,
+      figureAssets: ImportedOcrAsset[] = [],
+      jobId?: string,
+    ): Promise<{ studySet: StudySet; variant: ParsedQuestion }> {
+      const parentSet = (await getStoredStudySet(parentSetId)) ?? this.recentSets.find((s) => s.id === parentSetId)
+      if (!parentSet) throw new Error('找不到原题库，无法挂载变式题。')
+      const parentQuestion = parentSet.questions.find((q) => q.id === parentQuestionId)
+        ?? parentSet.archivedQuestions?.find((q) => q.id === parentQuestionId)
+      if (!parentQuestion) throw new Error('找不到原题，无法挂载变式题。')
+
+      const variantJobKey = jobId ? `variant:${jobId}` : undefined
+      const deterministicId = jobId ? `q_var_${jobId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}` : undefined
+      if (variantJobKey && parentSet.appliedRevisionJobs?.includes(variantJobKey)) {
+        const existingVariant = (deterministicId ? parentSet.questions.find((q) => q.id === deterministicId) : undefined)
+          ?? [...parentSet.questions].reverse().find((q) => q.derivedFrom === parentQuestionId)
+        if (existingVariant) {
+          this.recentSets = [parentSet, ...this.recentSets.filter((s) => s.id !== parentSet.id)]
+          if (this.currentSet?.id === parentSet.id && !(this.quizQuestions.length && !this.results.length)) {
+            if (!this.currentSet.questions.some((q) => q.id === existingVariant.id)) {
+              this.currentSet.questions = [...this.currentSet.questions, existingVariant]
+            }
+          }
+          return { studySet: parentSet, variant: existingVariant }
+        }
+      }
+
+      const now = Date.now()
+      const existingAssets = await listStudyAssets(parentSet.id)
+      const existingAssetIds = new Set(existingAssets.map((a) => a.id))
+      const figureMap = new Map<string, string>()
+      const remapped = figureAssets.map((asset) => {
+        const targetId = existingAssetIds.has(asset.id) ? createId('figure') : asset.id
+        figureMap.set(asset.id, targetId)
+        return targetId === asset.id ? asset : { ...asset, id: targetId }
+      })
+      const newAssets = importedAssetsToStudyAssets(remapped, parentSet.id, now)
+      const usedIds = new Set([
+        ...parentSet.questions.map((q) => q.id),
+        ...(parentSet.archivedQuestions ?? []).map((q) => q.id),
+      ])
+      let variantId = deterministicId && !usedIds.has(deterministicId)
+        ? deterministicId
+        : (incomingVariant.id && !usedIds.has(incomingVariant.id) ? incomingVariant.id : createId('q'))
+      while (usedIds.has(variantId)) variantId = createId('q')
+      const validParentKnowledge = new Set((parentSet.knowledge ?? []).map((k) => k.id))
+      const matchedIncomingKnowledge = (incomingVariant.knowledgeIds ?? []).filter((id) => validParentKnowledge.has(id))
+      const mappedKnowledgeIds = matchedIncomingKnowledge.length
+        ? matchedIncomingKnowledge
+        : (parentQuestion.knowledgeIds?.length ? [...parentQuestion.knowledgeIds] : undefined)
+      const variant: ParsedQuestion = {
+        ...cloneStudySet({ ...parentSet, questions: [incomingVariant] }).questions[0],
+        id: variantId,
+        derivedFrom: parentQuestionId,
+        originKind: 'source_variant',
+        sourceTag: incomingVariant.sourceTag || '错题变式',
+        contentVersion: 1,
+        enabled: true,
+        archived: undefined,
+        knowledgeIds: mappedKnowledgeIds,
+        ...(incomingVariant.figureAssetIds?.length ? { figureAssetIds: incomingVariant.figureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
+        ...(incomingVariant.explanationFigureAssetIds?.length ? { explanationFigureAssetIds: incomingVariant.explanationFigureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
+      }
+
+      const prevVersion = parentSet.bankVersion ?? 1
+      const snapshot = {
+        version: prevVersion,
+        updatedAt: parentSet.updatedAt,
+        title: parentSet.title,
+        ...(parentSet.lastRevisionSummary ? { summary: parentSet.lastRevisionSummary } : {}),
+        questions: cloneStudySet(parentSet).questions,
+        ...(parentSet.knowledge?.length ? { knowledge: cloneStudySet(parentSet).knowledge } : {}),
+      }
+      const updated: StudySet = {
+        ...cloneStudySet(parentSet),
+        bankVersion: prevVersion + 1,
+        lastRevisionSummary: '已为错题新增 1 道变式练习',
+        revisionHistory: [...(parentSet.revisionHistory ?? []), snapshot].slice(-10),
+        ...(variantJobKey ? { appliedRevisionJobs: [...(parentSet.appliedRevisionJobs ?? []), variantJobKey].slice(-20) } : {}),
+        questions: [...cloneStudySet(parentSet).questions, variant],
+        updatedAt: now,
+      }
+      if (newAssets.length) await saveStudyAssets(newAssets)
+      await saveStudySet(updated, parentSet)
+      const persisted = (await getStoredStudySet(updated.id)) ?? (updated.bankSync ? { ...updated, bankSync: { ...updated.bankSync, pending: true } } : updated)
+      this.recentSets = [persisted, ...this.recentSets.filter((s) => s.id !== persisted.id)]
+      if (this.currentSet?.id === persisted.id && !(this.quizQuestions.length && !this.results.length)) {
+        if (!this.currentSet.questions.some((q) => q.id === variant.id)) {
+          this.currentSet.questions = [...this.currentSet.questions, variant]
+        }
+        this.currentSet.bankVersion = persisted.bankVersion
+        this.currentSet.revisionHistory = persisted.revisionHistory
+        this.currentSet.updatedAt = persisted.updatedAt
+        if (persisted.bankSync) this.currentSet.bankSync = persisted.bankSync
+        if (newAssets.length) await this.loadAssetUrls(persisted.id)
+      }
+      void this.loadSetSummaries()
+      return { studySet: persisted, variant }
     },
 
     practiceMistakes(questionIds: string[]) {

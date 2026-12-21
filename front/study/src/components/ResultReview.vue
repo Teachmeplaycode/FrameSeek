@@ -25,6 +25,7 @@ import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
 import QuestionTutor from './QuestionTutor.vue'
+import QuestionActionMenu from './QuestionActionMenu.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 
 const props = defineProps<{
@@ -197,6 +198,9 @@ function isExpectedOption(label: string): boolean {
         {{ trustBadge.label }}
       </span>
       <span v-if="unverifiedAnswer" class="trust-reference-note">仅供参考 · 不计入错题本</span>
+      <span v-if="props.result.correction" class="trust-badge trust-badge--verified" :title="`原答案：${props.result.correction.previousAnswer || '空'} → 已更正为：${props.result.correction.correctedAnswer}`">
+        {{ props.result.correction.scoreProtected ? '答案已更正 · 成绩不扣分' : '答案已更正' }}
+      </span>
     </header>
 
     <ReadingPassage v-if="type === 'reading' && props.result.question.passage?.trim()" :passage="props.result.question.passage" />
@@ -332,6 +336,7 @@ function isExpectedOption(label: string): boolean {
         >
           <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
         </button>
+        <QuestionActionMenu :question="props.result.question" allow-rewrite compact />
       </div>
     </footer>
     <QuestionTutor

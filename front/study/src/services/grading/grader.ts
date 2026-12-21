@@ -107,7 +107,7 @@ export function applyLanguageReview(result: GradedQuestion, review: LanguageRevi
 
 export function isScoreIncluded(result: GradedQuestion): boolean {
   const { question, codeResult } = result
-  if (result.languageReview) return true
+  if (result.languageReview || result.correction?.scoreProtected || (result.correction && result.score > 0)) return true
   if (isVisualOnlyQuestion(question)) return false
   if (isMathQuestionType(question.type)) return false
   if (question.type === 'code') return Boolean(codeResult?.total || result.codeReview)

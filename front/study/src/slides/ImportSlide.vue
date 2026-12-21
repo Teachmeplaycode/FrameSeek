@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { requestStudyLogin } from '../frameSeekBridge'
 import { computed, onMounted, watch } from 'vue'
 import { ArrowRight, BrainCircuit, Check, Loader2, Minus, Plus, Swords, X } from 'lucide-vue-next'
@@ -30,7 +31,8 @@ const batch = computed(() => store.importBatch)
 const batchCompleted = computed(() => batch.value.filter((item) => item.status === 'complete').length)
 const batchFailed = computed(() => batch.value.filter((item) => item.status === 'failed').length)
 const batchCancelled = computed(() => batch.value.filter((item) => item.status === 'cancelled').length)
-const needsReloadForImport = computed(() => batch.value.some((item) => item.status === 'failed' && Boolean(item.error?.includes('刷新页面'))))
+const needsReloadForImport = computed(() => batch.value.some((item) => item.status === 'failed'
+  && (Boolean(item.error?.includes('刷新页面')) || isDynamicModuleLoadError(item.error))))
 const batchHandled = computed(() => batchCompleted.value + batchFailed.value + batchCancelled.value)
 
 function reloadWorkspace() {

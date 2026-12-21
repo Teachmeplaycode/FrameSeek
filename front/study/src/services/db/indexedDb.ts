@@ -4,7 +4,7 @@ import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
-import { applyResults, mistakeId } from '../mistakes/mistakeBook'
+import { applyResults, isAttachedVariant, mistakeId } from '../mistakes/mistakeBook'
 import { questionFigureIds } from '../questions/questionFigureFields'
 import { restoreQuestionType } from '../questions/questionTypes'
 import { restoreLegacyWriting } from '../questions/legacyWriting'
@@ -101,9 +101,17 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
       pending.languageReview = grade.languageReview
       pending.aiFeedbackOnly = grade.aiFeedbackOnly
       pending.expectedAnswer = grade.expectedAnswer
-      pending.score = grade.score
-      pending.status = grade.status
-      pending.detail = grade.detail
+      const scoreFloor = pending.correction?.previousScore
+      if (scoreFloor !== undefined && grade.score + 1e-9 < scoreFloor) {
+        pending.score = scoreFloor
+        pending.status = pending.correction?.previousStatus ?? previousStatus
+        pending.detail = grade.detail.includes('不扣分') ? grade.detail : `${grade.detail}（已保留更正前成绩）`
+        pending.correction = { ...pending.correction!, scoreProtected: true }
+      } else {
+        pending.score = grade.score
+        pending.status = grade.status
+        pending.detail = grade.detail
+      }
       if (grade.hintsUsed !== undefined) pending.hintsUsed = grade.hintsUsed
       changed = true
 
@@ -132,9 +140,26 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
           }
         }
       }
+      if (isAttachedVariant(pending.question) && pending.question.derivedFrom) {
+        const parentId = pending.question.derivedFrom
+        const parentKey = mistakeId(saved.studySetId, parentId)
+        const existingParent = await mistakes.get(parentKey)
+        if ((existingParent?.resolvedAt ?? 0) <= saved.createdAt) {
+          history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
+          const rebuiltParent = replayMistake(history, saved, parentId)
+          if (rebuiltParent) {
+            await mistakes.put(cloneForDb({
+              ...rebuiltParent,
+              reason: existingParent?.reason ?? rebuiltParent.reason,
+              note: existingParent?.note ?? rebuiltParent.note,
+            }))
+          }
+        }
+      }
     }
     if (changed) {
-      saved.score = summarizeScore(saved.results)
+      const nextScore = summarizeScore(saved.results)
+      saved.score = saved.results.some((item) => item.correction) ? Math.max(saved.score, nextScore) : nextScore
       await attempts.put(cloneForDb(saved))
     }
     await tx.done
@@ -149,13 +174,268 @@ function replayMistake(history: Attempt[], repaired: Attempt, questionId: string
   let entry: MistakeEntry | undefined
   for (const attempt of history) {
     const source = attempt.id === repaired.id ? repaired : attempt
-    const result = source.results.find((item) => item.question.id === questionId)
-    if (result) {
-      const { changed } = applyResults(entry ? [entry] : [], [result], repaired.studySetId, source.createdAt)
-      entry = changed[0] ?? entry
+    const relevant = source.results.filter(
+      (item) => item.question.id === questionId || (isAttachedVariant(item.question) && item.question.derivedFrom === questionId),
+    )
+    if (relevant.length) {
+      const { changed } = applyResults(entry ? [entry] : [], relevant, repaired.studySetId, source.createdAt)
+      const updatedParent = changed.find((item) => item.questionId === questionId)
+      if (updatedParent) entry = updatedParent
     }
   }
   return entry
+}
+
+export async function applyManualAnswerCorrection(
+  studySetId: string,
+  questionId: string,
+  newAnswer: string,
+  newExplanation?: string,
+  currentAttemptId?: string,
+): Promise<{ studySet: StudySet; updatedQuestion: ParsedQuestion; updatedAttempt?: Attempt }> {
+  const trimmedAnswer = newAnswer.trim()
+  if (!trimmedAnswer) throw new Error('更正后的参考答案不能为空。')
+  const [{ regradeWithScoreProtection }, { resolveBlankAnswers }] = await Promise.all([
+    import('../questions/answerCorrection'),
+    import('../questions/blankAnswers'),
+  ])
+  const now = Date.now()
+  const db = await getDb()
+  const tx = db.transaction(['studySets', 'attempts', 'reviewStats', 'mistakes'], 'readwrite')
+  const setsStore = tx.objectStore('studySets')
+  const attemptsStore = tx.objectStore('attempts')
+  const statsStore = tx.objectStore('reviewStats')
+  const mistakesStore = tx.objectStore('mistakes')
+  try {
+    const savedSet = await setsStore.get(studySetId)
+    if (!savedSet) throw new Error('找不到对应题库。')
+    const target = savedSet.questions.find((q) => q.id === questionId)
+    if (!target) throw new Error('找不到要更正的题目。')
+
+    const nextContentVersion = (target.contentVersion ?? 1) + 1
+    const answerChanged = target.answer.trim() !== trimmedAnswer
+    target.answer = trimmedAnswer
+    if (answerChanged) {
+      const hasStructuredLanguageBlanks = (target.type === 'passage_cloze' && !target.options?.length)
+        || (target.type === 'vocabulary' && Boolean(target.blankAnswers?.length))
+      if (target.type === 'blank' || hasStructuredLanguageBlanks) {
+        const rebuiltGroups = resolveBlankAnswers({
+          ...target,
+          type: 'blank',
+          answer: trimmedAnswer,
+          blankAnswers: undefined,
+        })
+        if (rebuiltGroups.length) target.blankAnswers = rebuiltGroups
+        else delete target.blankAnswers
+      } else if (target.blankAnswers) {
+        delete target.blankAnswers
+      }
+    }
+    if (newExplanation !== undefined) {
+      const cleaned = newExplanation.trim()
+      if (cleaned) {
+        target.explanation = cleaned
+        target.explanationEdited = true
+      } else {
+        delete target.explanation
+        delete target.explanationEdited
+      }
+      delete target.explanationSource
+      delete target.explanationTask
+      delete target.originalExplanation
+    }
+    target.contentVersion = nextContentVersion
+    target.manualOverride = {
+      answer: trimmedAnswer,
+      contentVersion: nextContentVersion,
+      confirmedAt: now,
+      ...(newExplanation?.trim() ? { explanation: newExplanation.trim() } : {}),
+    }
+    target.answerNeedsReview = undefined
+    target.answerSource = 'source'
+    target.verification = {
+      ...(target.verification ?? { status: 'verified' }),
+      status: 'verified',
+      manuallyConfirmed: true,
+      issues: [],
+    }
+    savedSet.updatedAt = now
+    if (savedSet.bankSync) savedSet.bankSync = { ...savedSet.bankSync, pending: true }
+    await setsStore.put(cloneForDb(savedSet))
+
+    const allAttempts = (await attemptsStore.index('studySetId').getAll(studySetId)).sort((a, b) => a.createdAt - b.createdAt)
+    let updatedCurrentAttempt: Attempt | undefined
+    let latestAction: 'none' | 'recompute' | 'mark_corrected_review' = 'none'
+    let latestAffectedAttempt: Attempt | undefined
+    let latestResult: GradedQuestion | undefined
+
+    for (const attempt of allAttempts) {
+      const idx = attempt.results.findIndex((item) => item.question.id === questionId)
+      if (idx < 0) continue
+      const before = attempt.results[idx]
+      const { result: nextResult, mistakeAction } = regradeWithScoreProtection(before, target, now)
+      attempt.results[idx] = nextResult
+      attempt.score = Math.max(attempt.score, summarizeScore(attempt.results))
+      await attemptsStore.put(cloneForDb(attempt))
+      if (currentAttemptId && attempt.id === currentAttemptId) updatedCurrentAttempt = cloneForDb(attempt)
+      latestAffectedAttempt = attempt
+      latestResult = nextResult
+      if (mistakeAction !== 'none') latestAction = mistakeAction
+    }
+
+    if (latestAffectedAttempt && latestResult) {
+      const statId = createReviewStatId(studySetId, questionId)
+      const existingStat = await statsStore.get(statId)
+      let attemptsCount = 0
+      let correctCount = 0
+      let reviewCount = 0
+      let wrongCount = 0
+      let correctStreak = 0
+      let lastStatus: GradeStatus = latestResult.status
+      let lastScore = latestResult.score
+      let lastAttemptAt = latestAffectedAttempt.createdAt
+      let deferred: true | undefined
+      for (const attempt of allAttempts) {
+        const res = attempt.results.find((item) => item.question.id === questionId)
+        if (!res || isUnansweredResult(res) || isAnswerUnverified(res.question)) continue
+        attemptsCount += 1
+        if (res.status === 'correct') {
+          correctCount += 1
+          correctStreak += 1
+        } else if (res.status === 'wrong') {
+          wrongCount += 1
+          correctStreak = 0
+        } else {
+          reviewCount += 1
+          correctStreak = 0
+        }
+        lastStatus = res.status
+        lastScore = res.score
+        lastAttemptAt = attempt.createdAt
+        deferred = res.status === 'review' && res.detail === DEFERRED_BY_USER ? true : undefined
+      }
+      if (attemptsCount > 0) {
+        const rebuiltStat: QuestionReviewStat = {
+          ...(existingStat?.followUp ? { followUp: existingStat.followUp } : {}),
+          id: statId,
+          studySetId,
+          questionId,
+          attempts: attemptsCount,
+          correctCount,
+          reviewCount,
+          wrongCount,
+          correctStreak,
+          lastStatus,
+          lastScore,
+          ...(deferred ? { deferred: true } : {}),
+          lastAttemptAt,
+          updatedAt: now,
+        }
+        await statsStore.put(rebuiltStat)
+      }
+      const mId = mistakeId(studySetId, questionId)
+      const existingMistake = await mistakesStore.get(mId)
+      if (latestAction === 'recompute') {
+        const rebuilt = replayMistake(allAttempts, latestAffectedAttempt, questionId)
+        if (rebuilt) {
+          await mistakesStore.put(cloneForDb({
+            ...rebuilt,
+            reason: existingMistake?.reason ?? rebuilt.reason,
+            note: existingMistake?.note ?? rebuilt.note,
+            ...(rebuilt.variantAttempts ? {} : existingMistake?.variantAttempts ? { variantAttempts: existingMistake.variantAttempts } : {}),
+            ...(rebuilt.variantPassed ? {} : existingMistake?.variantPassed ? { variantPassed: existingMistake.variantPassed } : {}),
+            ...(rebuilt.lastVariantAt ? {} : existingMistake?.lastVariantAt ? { lastVariantAt: existingMistake.lastVariantAt } : {}),
+          }))
+        } else if (existingMistake) {
+          if (existingMistake.reason || existingMistake.note.trim()) {
+            await mistakesStore.put(cloneForDb({
+              ...existingMistake,
+              wrongCount: 0,
+              lastStatus: latestResult.status,
+              lastScore: latestResult.score,
+              resolved: true,
+              resolvedAt: now,
+              answerCorrected: false,
+            }))
+          } else {
+            await mistakesStore.delete(mId)
+          }
+        }
+      } else if (latestAction === 'mark_corrected_review') {
+        // Score-protected: recompute historical wrong counts first so upgraded earlier attempts
+        // are not left stale, then surface in mistakes/review with answerCorrected marker.
+        const rebuilt = replayMistake(allAttempts, latestAffectedAttempt, questionId)
+        const baseMarker: MistakeEntry = rebuilt
+          ? {
+            ...rebuilt,
+            reason: existingMistake?.reason ?? rebuilt.reason,
+            note: existingMistake?.note ?? rebuilt.note,
+            ...(rebuilt.variantAttempts ? {} : existingMistake?.variantAttempts ? { variantAttempts: existingMistake.variantAttempts } : {}),
+            ...(rebuilt.variantPassed ? {} : existingMistake?.variantPassed ? { variantPassed: existingMistake.variantPassed } : {}),
+            ...(rebuilt.lastVariantAt ? {} : existingMistake?.lastVariantAt ? { lastVariantAt: existingMistake.lastVariantAt } : {}),
+          }
+          : existingMistake
+            ? { ...existingMistake, wrongCount: 0, lastStatus: latestResult.status, lastScore: latestResult.score }
+            : {
+              id: mId,
+              studySetId,
+              questionId,
+              wrongCount: 0,
+              firstWrongAt: now,
+              lastWrongAt: now,
+              lastAnswer: latestResult.userAnswer,
+              lastStatus: latestResult.status,
+              lastScore: latestResult.score,
+              note: '',
+              correctStreak: 0,
+              resolved: false,
+            }
+        await mistakesStore.put(cloneForDb({
+          ...baseMarker,
+          resolved: false,
+          resolvedAt: undefined,
+          answerCorrected: true,
+        }))
+      }
+
+      if (isAttachedVariant(target) && target.derivedFrom && latestAction === 'recompute') {
+        const parentId = target.derivedFrom
+        const parentMistakeId = mistakeId(studySetId, parentId)
+        const existingParentMistake = await mistakesStore.get(parentMistakeId)
+        const rebuiltParent = replayMistake(allAttempts, latestAffectedAttempt, parentId)
+        if (rebuiltParent) {
+          await mistakesStore.put(cloneForDb({
+            ...rebuiltParent,
+            reason: existingParentMistake?.reason ?? rebuiltParent.reason,
+            note: existingParentMistake?.note ?? rebuiltParent.note,
+          }))
+        } else if (existingParentMistake) {
+          if (existingParentMistake.reason || existingParentMistake.note.trim()) {
+            await mistakesStore.put(cloneForDb({
+              ...existingParentMistake,
+              wrongCount: 0,
+              resolved: true,
+              resolvedAt: now,
+              answerCorrected: false,
+            }))
+          } else {
+            await mistakesStore.delete(parentMistakeId)
+          }
+        }
+      }
+    }
+
+    await tx.done
+    return {
+      studySet: cloneForDb(savedSet),
+      updatedQuestion: cloneForDb(target),
+      ...(updatedCurrentAttempt ? { updatedAttempt: updatedCurrentAttempt } : {}),
+    }
+  } catch (error) {
+    try { tx.abort() } catch { /* Already aborted or closed. */ }
+    await tx.done.catch(() => {})
+    throw error
+  }
 }
 
 type ReviewDb = DBSchema & {

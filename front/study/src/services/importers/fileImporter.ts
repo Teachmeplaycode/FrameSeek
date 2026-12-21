@@ -1,5 +1,6 @@
 import { studyFetch } from '../studyFetch'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../studyIdentity'
+import { isDynamicModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } from '../moduleLoadError'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { parseImportedQuestions } from './importedQuestions'
 
@@ -7,13 +8,8 @@ const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
 const OCR_EXTENSIONS = new Set(['pdf', ...IMAGE_EXTENSIONS])
 const PPT_EXTENSIONS = new Set(['ppt', 'pptx'])
-const MODULE_LOAD_ERROR_RE = /importing a module script failed|failed to fetch dynamically imported module|error loading dynamically imported module|chunkloaderror|loading (?:css )?chunk/i
-const MODULE_LOAD_ERROR_MESSAGE = '文档解析组件加载失败（站点可能刚更新或网络波动），请刷新页面后重新导入。'
 
-export function isDynamicModuleLoadError(error: unknown): boolean {
-  const message = error instanceof Error ? `${error.name} ${error.message}` : String(error ?? '')
-  return MODULE_LOAD_ERROR_RE.test(message)
-}
+export { isDynamicModuleLoadError }
 
 async function loadImporterModule<T>(loader: () => Promise<T>): Promise<T> {
   try {

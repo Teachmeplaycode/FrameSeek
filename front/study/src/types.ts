@@ -121,6 +121,22 @@ export type VerificationSummary = {
   basicChecked?: number
 }
 
+export type ManualAnswerOverride = {
+  answer: string
+  contentVersion: number
+  confirmedAt: number
+  explanation?: string
+}
+
+export type AnswerCorrectionRecord = {
+  previousAnswer: string
+  correctedAnswer: string
+  previousStatus: GradeStatus
+  previousScore: number
+  correctedAt: number
+  scoreProtected?: boolean
+}
+
 export type AnswerLayout = {
   components: ('paper' | 'table' | 'timeline' | 'drawing')[]
   refs?: ('stem' | `figure:${number}`)[]
@@ -179,6 +195,8 @@ export type ParsedQuestion = {
   confidence: number
   warnings: string[]
   verification?: QuestionVerification
+  /** Independent user-confirmed answer override; takes precedence over AI on the same contentVersion. */
+  manualOverride?: ManualAnswerOverride
   /** Monotonic per-question content version for light in-place edits (default 1). */
   contentVersion?: number
   /** Parent question ID when rewritten semantically or spawned as a variant. */
@@ -363,6 +381,7 @@ export type GradedQuestion = {
   languageReview?: LanguageReview
   aiFeedbackOnly?: boolean
   hintsUsed?: number
+  correction?: AnswerCorrectionRecord
 }
 
 export type Attempt = {
@@ -633,6 +652,11 @@ export type MistakeEntry = {
   correctStreak: number
   resolved: boolean
   resolvedAt?: number
+  /** Flagged when reference answer was corrected after a previously-correct attempt (score protected). */
+  answerCorrected?: boolean
+  variantAttempts?: number
+  variantPassed?: number
+  lastVariantAt?: number
 }
 
 /** Graph-wide mastery at a point in time, for the trend line. */

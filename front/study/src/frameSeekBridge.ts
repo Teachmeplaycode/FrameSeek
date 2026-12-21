@@ -3,6 +3,7 @@ import { questionFigureIds } from './services/questions/questionFigureFields'
 import type { previewBackup } from './services/db/bankSync'
 import { getStoredStudySet, saveImportedStudySet } from './services/db/indexedDb'
 import { accountBanksEnabled, getStudyScope, publicStudySignedIn } from './services/studyIdentity'
+import { formatModuleLoadError } from './services/moduleLoadError'
 import { frameSeekBase } from './services/recallApi'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { aiRequest } from './services/importers/aiImporter'
@@ -433,7 +434,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
             count: set.questions.length, ...(repairNote && { repairNote }), warnings: [...(item.importWarnings ?? [])],
             ...(backgroundSaved ? { backgroundSaved: true } : {}) })
         } catch (error) {
-          send({ type: 'public-import-result', requestId, ok: false, error: error instanceof Error ? error.message : '导入失败，请重试。' })
+          send({ type: 'public-import-result', requestId, ok: false, error: formatModuleLoadError(error, '导入失败，请重试。') })
         } finally {
           if (publicRequest === requestId) {
             publicRequest = ''
@@ -647,7 +648,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           }
           send({ type: 'open-result', requestId, ok: true })
         } catch (error) {
-          send({ type: 'open-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法打开题库' })
+          send({ type: 'open-result', requestId, ok: false, error: formatModuleLoadError(error, '无法打开题库') })
         }
         return
       }
@@ -666,7 +667,39 @@ export function useFrameSeekBridge(store: ReviewStore) {
           void store.loadSetSummaries()
           send({ type: 'import-result', requestId, ok: true, setId: set.id, title: set.title, count: set.questions.length, backgroundSaved })
         } catch (error) {
-          send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存题库源文件' })
+          send({ type: 'import-result', requestId, ok: false, error: formatModuleLoadError(error, '无法保存题库源文件') })
+        }
+        return
+      }
+      if (message.type === 'attach-variant') {
+        try {
+          const parentSetId = typeof message.parentSetId === 'string' ? message.parentSetId.trim() : ''
+          const parentQuestionId = typeof message.parentQuestionId === 'string' ? message.parentQuestionId.trim() : ''
+          if (!parentSetId || !parentQuestionId || !isQuizPayload(message.payload)) {
+            throw new Error('变式题数据不完整。')
+          }
+          if (store.importing || store.submitting) throw new Error('请等待当前学习任务结束，再挂载变式题。')
+          const persistId = typeof message.persistId === 'string' && UUID.test(message.persistId) ? message.persistId : undefined
+          const { studySet, variant } = await store.attachVariantQuestion(
+            parentSetId,
+            parentQuestionId,
+            message.payload.questions[0],
+            message.payload.figureAssets,
+            persistId,
+          )
+          const picturedCount = variant.figureAssetIds?.length ? 1 : 0
+          send({
+            type: 'import-result',
+            requestId,
+            ok: true,
+            setId: studySet.id,
+            variantQuestionId: variant.id,
+            picturedCount,
+            bankVersion: studySet.bankVersion ?? 1,
+            backgroundSaved: true,
+          })
+        } catch (error) {
+          send({ type: 'import-result', requestId, ok: false, error: formatModuleLoadError(error, '无法挂载变式题') })
         }
         return
       }
@@ -697,7 +730,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const picturedCount = set.questions.filter(q => q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text')).length
         send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount, backgroundSaved, bankVersion: set.bankVersion ?? 1 })
       } catch (error) {
-        send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })
+        send({ type: 'import-result', requestId, ok: false, error: formatModuleLoadError(error, '无法保存出题结果') })
       }
       } finally {
         const currentSection = sectionFromStore(store)
@@ -705,7 +738,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         syncingFromHost = false
         store.hostNavigating = false
       }
-    }).catch((error) => { store.error = error instanceof Error ? error.message : '无法打开学习工作区' })
+    }).catch((error) => { store.error = formatModuleLoadError(error, '无法打开学习工作区') })
   }
 
   watch(() => store.recentSets.map((set) => ({
