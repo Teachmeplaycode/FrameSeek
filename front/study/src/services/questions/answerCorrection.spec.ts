@@ -417,5 +417,22 @@ describe('answerCorrection (S1-2)', () => {
     expect(codeTestKept.result.status).toBe('partial')
     expect(codeTestKept.result.score).toBe(0.5)
     expect(codeTestKept.mistakeAction).toBe('none')
+
+    // Repeated corrections on a pending subjective answer preserve previousStatus floor and clear aiFeedbackOnly
+    const firstCorr = regradeWithScoreProtection(
+      { ...partialReadingRes, aiFeedbackOnly: true },
+      { ...openReading, answer: 'Second theme', contentVersion: 2 },
+      7900,
+    )
+    expect(firstCorr.result.aiFeedbackOnly).toBeUndefined()
+    expect(firstCorr.result.status).toBe('review')
+    expect(firstCorr.result.correction?.previousStatus).toBe('partial')
+    const secondCorr = regradeWithScoreProtection(
+      firstCorr.result,
+      { ...openReading, answer: 'Third theme', contentVersion: 3 },
+      8000,
+    )
+    expect(secondCorr.result.correction?.previousStatus).toBe('partial')
+    expect(secondCorr.result.correction?.previousScore).toBe(0.6)
   })
 })

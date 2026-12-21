@@ -75,8 +75,8 @@ export function regradeWithScoreProtection(
   const baseRecord: AnswerCorrectionRecord = {
     previousAnswer,
     correctedAnswer,
-    previousStatus: existing.status,
-    previousScore: existing.score,
+    previousStatus: existing.status === 'review' && existing.correction ? existing.correction.previousStatus : existing.status,
+    previousScore: existing.correction ? Math.max(existing.score, existing.correction.previousScore) : existing.score,
     correctedAt: now,
   }
 
@@ -137,6 +137,7 @@ export function regradeWithScoreProtection(
       expectedAnswer: correctedAnswer,
       languageReview: undefined,
       codeReview: undefined,
+      aiFeedbackOnly: undefined,
       status: keepScore ? existing.status : 'review',
       score: existing.score,
       detail: keepScore
