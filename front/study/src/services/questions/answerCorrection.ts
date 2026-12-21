@@ -114,10 +114,12 @@ export function regradeWithScoreProtection(
     }
   }
 
-  // Subjective / AI-graded questions: preserve completed grade on explanation-only edits;
+  // Subjective / AI-graded questions: preserve completed grade on explanation-only edits
+  // and on test-backed programming verdicts whose test cases did not change;
   // when the reference answer changes, never drop score and surface as 待评分 if not full credit.
   const clearStaleReview = (existing.question.answer || '').trim() !== correctedAnswer.trim()
-  if (!clearStaleReview) {
+  const hasTestBackedCodeVerdict = Boolean(existing.codeResult?.total && existing.codeResult.total > 0)
+  if (!clearStaleReview || hasTestBackedCodeVerdict) {
     return {
       result: {
         ...existing,

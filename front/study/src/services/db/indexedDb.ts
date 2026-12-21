@@ -135,15 +135,22 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
               await mistakes.put({ ...mistake, wrongCount: 0, lastStatus: pending.status, lastScore: pending.score, resolved: true, resolvedAt: saved.createdAt })
             } else await mistakes.delete(mistake.id)
           } else {
-            const parentMistake = pending.question.derivedFrom
-              ? await mistakes.get(mistakeId(saved.studySetId, pending.question.derivedFrom))
-              : undefined
-            const existingMistakes = [
-              ...(mistake ? [mistake] : []),
-              ...(parentMistake && parentMistake.id !== mistake?.id ? [parentMistake] : []),
-            ]
-            const { changed } = applyResults(existingMistakes, [pending], saved.studySetId, saved.createdAt)
+            const { changed } = applyResults(mistake ? [mistake] : [], [pending], saved.studySetId, saved.createdAt)
             await Promise.all(changed.map((entry) => mistakes.put(cloneForDb(entry))))
+            if (pending.question.derivedFrom) {
+              const parentId = pending.question.derivedFrom
+              const parentKey = mistakeId(saved.studySetId, parentId)
+              const existingParent = await mistakes.get(parentKey)
+              history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
+              const rebuiltParent = replayMistake(history, saved, parentId)
+              if (rebuiltParent) {
+                await mistakes.put(cloneForDb({
+                  ...rebuiltParent,
+                  reason: existingParent?.reason ?? rebuiltParent.reason,
+                  note: existingParent?.note ?? rebuiltParent.note,
+                }))
+              }
+            }
           }
         }
       }

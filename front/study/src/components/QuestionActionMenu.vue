@@ -143,9 +143,9 @@ function triggerVariant() {
       <form v-else class="question-action-form" @submit.prevent="saveCorrection">
         <label class="question-action-field">
           <span>更正参考答案</span>
-          <input
+          <textarea
             v-model="draftAnswer"
-            type="text"
+            rows="2"
             aria-label="更正参考答案"
             placeholder="输入新的参考答案"
             :disabled="saving"

@@ -402,5 +402,20 @@ describe('answerCorrection (S1-2)', () => {
     expect(explOnly.result.score).toBe(0.6)
     expect(explOnly.result.languageReview?.score).toBe(60)
     expect(explOnly.mistakeAction).toBe('none')
+
+    // Test-backed code verdict stays authoritative even if textual reference changes
+    const testBackedCode: GradedQuestion = {
+      question: { ...codeQ, sourceType: 'code' },
+      userAnswer: 'return a - b',
+      expectedAnswer: 'return a + b',
+      score: 0.5,
+      status: 'partial',
+      detail: '部分通过 · 1/2 个用例',
+      codeResult: { verdict: 'wrong_answer', passed: 1, total: 2, durationMs: 12, cases: [] },
+    }
+    const codeTestKept = regradeWithScoreProtection(testBackedCode, { ...codeQ, answer: 'return a + b  # alt', contentVersion: 2 }, 7800)
+    expect(codeTestKept.result.status).toBe('partial')
+    expect(codeTestKept.result.score).toBe(0.5)
+    expect(codeTestKept.mistakeAction).toBe('none')
   })
 })
