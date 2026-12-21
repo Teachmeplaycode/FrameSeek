@@ -728,10 +728,23 @@ export type RecallRatingEventPayload = {
   rating: RecallRating
 }
 
+export type LegacyAttemptRecord = {
+  attemptId: string
+  questionId: string
+  at: number
+  status: GradeStatus
+  score: number
+  userAnswer?: string | string[]
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+  deferred?: boolean
+}
+
 export type LegacyBaselinePayload = {
   reviewStats: QuestionReviewStat[]
   mistakes: MistakeEntry[]
   knowledgeStats: KnowledgeStat[]
+  legacyAttempts?: LegacyAttemptRecord[]
 }
 
 export type LearningEventPayload =

@@ -364,4 +364,91 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
     })
     expect((oversizedAnswer.payload as { userAnswer: string }).userAnswer.length).toBe(1000)
   })
+
+  it('applies correction regrades to legacy baseline history and prefers current followUp over baseline copy', () => {
+    const legacyStat: QuestionReviewStat = {
+      id: `${SET_ID}::q_old`,
+      studySetId: SET_ID,
+      questionId: 'q_old',
+      attempts: 1,
+      correctCount: 0,
+      reviewCount: 0,
+      wrongCount: 1,
+      correctStreak: 0,
+      lastStatus: 'wrong',
+      lastScore: 0,
+      lastAttemptAt: 400,
+      updatedAt: 400,
+      followUp: { videos: [{ key: 'v1', playedAt: 400 }], retries: 1, passed: 0 },
+    }
+    const currentStatWithNewerFollowUp: QuestionReviewStat = {
+      ...legacyStat,
+      followUp: { videos: [{ key: 'v1', playedAt: 400 }, { key: 'v2', playedAt: 900 }], retries: 3, passed: 2 },
+    }
+    const legacyMistake: MistakeEntry = {
+      id: `${SET_ID}::q_old`,
+      studySetId: SET_ID,
+      questionId: 'q_old',
+      wrongCount: 1,
+      firstWrongAt: 400,
+      lastWrongAt: 400,
+      lastAnswer: 'B',
+      lastStatus: 'wrong',
+      lastScore: 0,
+      note: '',
+      correctStreak: 0,
+      resolved: false,
+    }
+    const events: LearningEvent[] = [
+      ev({
+        eventId: 'ev_fix_legacy',
+        questionId: 'q_old',
+        contentVersion: 2,
+        kind: 'correction',
+        at: 1_000,
+        payload: {
+          answer: 'B',
+          regradedAttempts: [{ attemptId: 'att_legacy_1', status: 'correct', score: 1 }],
+        },
+      }),
+    ]
+
+    // Case 1: baseline carries legacyAttempts (full fidelity)
+    const withLegacyAttempts = reduceLearningEvents(SET_ID, events, {
+      baseline: {
+        reviewStats: [legacyStat],
+        mistakes: [legacyMistake],
+        knowledgeStats: [],
+        legacyAttempts: [{ attemptId: 'att_legacy_1', questionId: 'q_old', at: 400, status: 'wrong', score: 0, userAnswer: 'B' }],
+      },
+      currentReviewStats: [currentStatWithNewerFollowUp],
+    })
+    expect(withLegacyAttempts.reviewStats.find((s) => s.questionId === 'q_old')).toMatchObject({
+      attempts: 1,
+      correctCount: 1,
+      wrongCount: 0,
+      lastStatus: 'correct',
+      followUp: currentStatWithNewerFollowUp.followUp,
+    })
+    expect(withLegacyAttempts.mistakes.find((m) => m.questionId === 'q_old')).toBeUndefined()
+    expect(withLegacyAttempts.removedMistakeIds).toContain(`${SET_ID}::q_old`)
+
+    // Case 2: baseline without legacyAttempts still updates counts & preserves current followUp
+    const withoutLegacyAttempts = reduceLearningEvents(SET_ID, events, {
+      baseline: {
+        reviewStats: [legacyStat],
+        mistakes: [legacyMistake],
+        knowledgeStats: [],
+      },
+      currentReviewStats: [currentStatWithNewerFollowUp],
+    })
+    expect(withoutLegacyAttempts.reviewStats.find((s) => s.questionId === 'q_old')).toMatchObject({
+      attempts: 1,
+      correctCount: 1,
+      wrongCount: 0,
+      lastStatus: 'correct',
+      followUp: currentStatWithNewerFollowUp.followUp,
+    })
+    expect(withoutLegacyAttempts.mistakes.find((m) => m.questionId === 'q_old')).toBeUndefined()
+  })
 })

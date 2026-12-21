@@ -1650,12 +1650,38 @@ export const useReviewStore = defineStore('review', {
         this.results = [...this.results]
         if (this.latestAttempt && this.latestAttempt.id === currentAttemptId) {
           const studySetId = this.latestAttempt.studySetId
+          const prior = this.latestAttempt.results.find((item) => item.question.id === questionId)
+          await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(studySetId)).catch(() => {})
           await reviseAttemptLanguageReviews({ ...this.latestAttempt, results: this.results })
           const [attempts, stats, mistakes] = await Promise.all([
             listAttempts(studySetId), listReviewStats(studySetId), listMistakes(studySetId),
           ])
+          const saved = attempts.find((item) => item.id === currentAttemptId)
+          const savedResult = saved?.results.find((item) => item.question.id === questionId)
+          if (
+            savedResult
+            && savedResult.languageReview
+            && (!prior || savedResult.status !== prior.status || Math.abs(savedResult.score - prior.score) > 1e-9 || !prior.languageReview)
+          ) {
+            void import('../services/db/learningEvents')
+              .then((mod) => mod.recordLocalLearningEvents([{
+                studySetId,
+                questionId,
+                contentVersion: savedResult.question.contentVersion ?? 1,
+                kind: 'self_assess',
+                at: Date.now(),
+                payload: {
+                  attemptId: currentAttemptId,
+                  status: savedResult.status,
+                  score: savedResult.score,
+                  ...(savedResult.question.originKind === 'source_variant' && savedResult.question.derivedFrom
+                    ? { derivedFrom: savedResult.question.derivedFrom, originKind: 'source_variant' as const }
+                    : {}),
+                },
+              }]))
+              .catch(() => {})
+          }
           if (this.attemptId === currentAttemptId && this.currentSet?.id === studySetId) {
-            const saved = attempts.find((item) => item.id === currentAttemptId)
             this.latestAttempt = saved ?? attempts[0] ?? { ...this.latestAttempt, results: this.results }
             this.reviewStats = stats
             this.mistakes = mistakes
