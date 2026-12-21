@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
 import { followUp, type ReviewEvent } from '../learning/followUp'
-import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
+import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, LearningEvent, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
 import { applyResults, isAttachedVariant, mistakeId } from '../mistakes/mistakeBook'
@@ -192,7 +192,13 @@ export async function applyManualAnswerCorrection(
   newAnswer: string,
   newExplanation?: string,
   currentAttemptId?: string,
-): Promise<{ studySet: StudySet; updatedQuestion: ParsedQuestion; updatedAttempt?: Attempt }> {
+): Promise<{
+  studySet: StudySet
+  updatedQuestion: ParsedQuestion
+  updatedAttempt?: Attempt
+  regradedAttempts: { attemptId: string; status: GradeStatus; score: number; scoreProtected?: boolean }[]
+  answerCorrected: boolean
+}> {
   const trimmedAnswer = newAnswer.trim()
   if (!trimmedAnswer) throw new Error('更正后的参考答案不能为空。')
   const [{ regradeWithScoreProtection }, { resolveBlankAnswers }] = await Promise.all([
@@ -268,6 +274,7 @@ export async function applyManualAnswerCorrection(
     let latestAction: 'none' | 'recompute' | 'mark_corrected_review' = 'none'
     let latestAffectedAttempt: Attempt | undefined
     let latestResult: GradedQuestion | undefined
+    const regradedAttempts: { attemptId: string; status: GradeStatus; score: number; scoreProtected?: boolean }[] = []
 
     for (const attempt of allAttempts) {
       const idx = attempt.results.findIndex((item) => item.question.id === questionId)
@@ -277,6 +284,14 @@ export async function applyManualAnswerCorrection(
       attempt.results[idx] = nextResult
       attempt.score = Math.max(attempt.score, summarizeScore(attempt.results))
       await attemptsStore.put(cloneForDb(attempt))
+      if (!isUnansweredResult(nextResult) && !isAnswerUnverified(nextResult.question)) {
+        regradedAttempts.push({
+          attemptId: attempt.id,
+          status: nextResult.status,
+          score: nextResult.score,
+          ...(nextResult.correction?.scoreProtected ? { scoreProtected: true } : {}),
+        })
+      }
       if (currentAttemptId && attempt.id === currentAttemptId) updatedCurrentAttempt = cloneForDb(attempt)
       latestAffectedAttempt = attempt
       latestResult = nextResult
@@ -430,6 +445,8 @@ export async function applyManualAnswerCorrection(
       studySet: cloneForDb(savedSet),
       updatedQuestion: cloneForDb(target),
       ...(updatedCurrentAttempt ? { updatedAttempt: updatedCurrentAttempt } : {}),
+      regradedAttempts,
+      answerCorrected: latestAction === 'mark_corrected_review',
     }
   } catch (error) {
     try { tx.abort() } catch { /* Already aborted or closed. */ }
@@ -490,10 +507,18 @@ type ReviewDb = DBSchema & {
       studySetId: string
     }
   }
+  learningEvents: {
+    key: string
+    value: LearningEvent
+    indexes: {
+      studySetId: string
+      synced: number
+    }
+  }
 }
 
 let dbPromise: Promise<IDBPDatabase<ReviewDb>> | null = null
-const studySetRecordStores = ['attempts', 'reviewStats', 'assets', 'knowledgeStats', 'mistakes', 'snapshots'] as const
+const studySetRecordStores = ['attempts', 'reviewStats', 'assets', 'knowledgeStats', 'mistakes', 'snapshots', 'learningEvents'] as const
 
 // Starting practice saves even an unchanged bank. Its save time and a completed
 // upload can change while the user waits for AI. Check the revision separately.
@@ -921,7 +946,7 @@ export async function clearStudySets(): Promise<void> {
 
 export async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
   const name = studyStorageKey('review-slide-tool')
-  dbPromise ??= openDB<ReviewDb>(name, 5, {
+  dbPromise ??= openDB<ReviewDb>(name, 6, {
     upgrade(db) {
       if (!db.objectStoreNames.contains('studySets')) {
         const studySets = db.createObjectStore('studySets', { keyPath: 'id' })
@@ -958,6 +983,12 @@ export async function getDb(): Promise<IDBPDatabase<ReviewDb>> {
       if (!db.objectStoreNames.contains('snapshots')) {
         const snapshots = db.createObjectStore('snapshots', { keyPath: 'id' })
         snapshots.createIndex('studySetId', 'studySetId')
+      }
+
+      if (!db.objectStoreNames.contains('learningEvents')) {
+        const learningEvents = db.createObjectStore('learningEvents', { keyPath: 'eventId' })
+        learningEvents.createIndex('studySetId', 'studySetId')
+        learningEvents.createIndex('synced', 'synced')
       }
     },
   })

@@ -681,3 +681,95 @@ export type RoundSummary = {
   mistakesAdded: number
   mistakesResolved: number
 }
+
+export type LearningEventKind = 'attempt' | 'self_assess' | 'correction' | 'mistake_meta' | 'recall_rating' | 'baseline'
+
+export type AttemptEventPayload = {
+  attemptId?: string
+  status: GradeStatus
+  score: number
+  userAnswer?: string | string[]
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+  deferred?: boolean
+  hintsUsed?: number
+  codeTested?: boolean
+}
+
+export type SelfAssessEventPayload = {
+  attemptId?: string
+  status: GradeStatus
+  score: number
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+}
+
+export type RegradedAttemptOutcome = {
+  attemptId: string
+  status: GradeStatus
+  score: number
+  scoreProtected?: boolean
+}
+
+export type CorrectionEventPayload = {
+  answer: string
+  explanation?: string
+  answerChanged?: boolean
+  regradedAttempts?: RegradedAttemptOutcome[]
+  answerCorrected?: boolean
+}
+
+export type MistakeMetaEventPayload = {
+  reason?: MistakeReason | null
+  note?: string
+  resolved?: boolean
+  removed?: boolean
+}
+
+export type RecallRatingEventPayload = {
+  knowledgeId: string
+  rating: RecallRating
+}
+
+export type LegacyAttemptRecord = {
+  attemptId: string
+  questionId: string
+  at: number
+  status: GradeStatus
+  score: number
+  userAnswer?: string | string[]
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+  deferred?: boolean
+  hintsUsed?: number
+  codeTested?: boolean
+}
+
+export type LegacyBaselinePayload = {
+  reviewStats: QuestionReviewStat[]
+  mistakes: MistakeEntry[]
+  knowledgeStats: KnowledgeStat[]
+  legacyAttempts?: LegacyAttemptRecord[]
+}
+
+export type LearningEventPayload =
+  | AttemptEventPayload
+  | SelfAssessEventPayload
+  | CorrectionEventPayload
+  | MistakeMetaEventPayload
+  | RecallRatingEventPayload
+  | LegacyBaselinePayload
+
+export type LearningEvent = {
+  eventId: string
+  studySetId: string
+  questionId: string
+  contentVersion: number
+  kind: LearningEventKind
+  at: number
+  payload: LearningEventPayload
+  /** 0 = pending local upload, 1 = synced/local-baseline, 2 = permanently rejected by server. */
+  synced?: 0 | 1 | 2
+  /** Server-assigned monotonic sequence number once synced. */
+  seq?: number
+}
