@@ -2100,20 +2100,28 @@ export const useReviewStore = defineStore('review', {
     async correctQuestionAnswer(questionId: string, newAnswer: string, newExplanation?: string) {
       if (!this.currentSet) throw new Error('当前没有打开题库。')
       const setId = this.currentSet.id
+      const previousAnswer = this.currentSet.questions.find((q) => q.id === questionId)?.answer.trim() ?? ''
+      const targetAttemptId = this.latestAttempt?.id
       const { studySet, updatedQuestion, updatedAttempt } = await applyManualAnswerCorrection(
         setId,
         questionId,
         newAnswer,
         newExplanation,
-        this.latestAttempt?.id,
+        targetAttemptId,
       )
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
-      if (this.currentSet?.id === setId) {
-        this.currentSet.questions = studySet.questions
-        this.currentSet.updatedAt = studySet.updatedAt
-        if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
+      void this.loadSetSummaries()
+      if (this.currentSet?.id !== setId) return updatedQuestion
+
+      this.currentSet.questions = studySet.questions
+      this.currentSet.updatedAt = studySet.updatedAt
+      if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
+
+      const answerChanged = previousAnswer !== updatedQuestion.answer.trim()
+      if (answerChanged) {
+        delete this.prefetchedReviews[questionId]
+        delete this.codeReviews[questionId]
       }
-      delete this.prefetchedReviews[questionId]
       const updatedInQuiz = this.quizQuestions.some((q) => q.id === questionId)
       const needsClozeRebuild = this.quizQuestions.some(
         (q) => q.id === questionId && q.type === 'cloze' && Boolean(q.cloze) && q.answer.trim() !== updatedQuestion.answer.trim(),
@@ -2121,6 +2129,7 @@ export const useReviewStore = defineStore('review', {
       const rebuiltCloze = needsClozeRebuild
         ? (await import('../services/quiz/cloze')).generateCloze(updatedQuestion.answer, this.quizConfig.clozeRatio)
         : undefined
+      if (this.currentSet?.id !== setId) return updatedQuestion
       this.quizQuestions = this.quizQuestions.map((q) => (q.id === questionId
         ? {
           ...q,
@@ -2145,6 +2154,7 @@ export const useReviewStore = defineStore('review', {
       }
       if (this.instantChecks[questionId]) {
         const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        if (this.currentSet?.id !== setId) return updatedQuestion
         const { result: regraded } = regradeWithScoreProtection(this.instantChecks[questionId], updatedQuestion)
         this.instantChecks = { ...this.instantChecks, [questionId]: regraded }
       }
@@ -2152,15 +2162,24 @@ export const useReviewStore = defineStore('review', {
       if (updatedInQuiz && !viewingSubmittedResults) {
         await this.persistQuizDraft()
       }
+      if (this.currentSet?.id !== setId) return updatedQuestion
       if (updatedAttempt) {
-        this.latestAttempt = updatedAttempt
-        if (viewingSubmittedResults) this.results = updatedAttempt.results
+        if (!this.latestAttempt || this.latestAttempt.id === updatedAttempt.id) {
+          this.latestAttempt = updatedAttempt
+        }
+        if (viewingSubmittedResults && this.attemptId === updatedAttempt.id) {
+          this.results = updatedAttempt.results
+        }
       } else if (viewingSubmittedResults && this.results.some((r) => r.question.id === questionId)) {
         const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
+        if (this.currentSet?.id !== setId) return updatedQuestion
         this.results = this.results.map((r) => (r.question.id === questionId ? regradeWithScoreProtection(r, updatedQuestion).result : r))
       }
-      ;[this.mistakes, this.reviewStats] = await Promise.all([listMistakes(setId), listReviewStats(setId)])
-      void this.loadSetSummaries()
+      const [mistakes, reviewStats] = await Promise.all([listMistakes(setId), listReviewStats(setId)])
+      if (this.currentSet?.id === setId) {
+        this.mistakes = mistakes
+        this.reviewStats = reviewStats
+      }
       return updatedQuestion
     },
 

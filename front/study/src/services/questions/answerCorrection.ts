@@ -114,17 +114,29 @@ export function regradeWithScoreProtection(
     }
   }
 
-  // Subjective / AI-graded questions: never drop score; surface as 待评分 when not already full credit.
-  const keepScore = existing.score >= 1 || existing.status === 'correct'
+  // Subjective / AI-graded questions: preserve completed grade on explanation-only edits;
+  // when the reference answer changes, never drop score and surface as 待评分 if not full credit.
   const clearStaleReview = (existing.question.answer || '').trim() !== correctedAnswer.trim()
+  if (!clearStaleReview) {
+    return {
+      result: {
+        ...existing,
+        question: nextQuestion,
+        expectedAnswer: correctedAnswer,
+      },
+      mistakeAction: 'none',
+    }
+  }
+  const keepScore = existing.score >= 1 || existing.status === 'correct'
   return {
     result: {
       ...existing,
       question: nextQuestion,
       expectedAnswer: correctedAnswer,
-      ...(clearStaleReview ? { languageReview: undefined, codeReview: undefined } : {}),
+      languageReview: undefined,
+      codeReview: undefined,
       status: keepScore ? existing.status : 'review',
-      score: keepScore ? existing.score : existing.score,
+      score: existing.score,
       detail: keepScore
         ? '参考答案已更正（本轮成绩不扣分，已标为建议复查）'
         : '参考答案已更正，待重新评分',

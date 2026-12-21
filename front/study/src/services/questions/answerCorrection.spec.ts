@@ -389,5 +389,18 @@ describe('answerCorrection (S1-2)', () => {
     expect(protectedReading.result.correction?.scoreProtected).toBe(true)
     expect(isScoreIncluded(protectedReading.result)).toBe(true)
     expect(summarizeScore([protectedReading.result, wrongChoice])).toBe(50)
+
+    // Explanation-only edit on a partially credited subjective answer keeps its grade intact
+    const partialReadingRes: GradedQuestion = {
+      ...fullReadingRes,
+      score: 0.6,
+      status: 'partial',
+      languageReview: { score: 60, summary: '部分准确', referenceAnswer: 'Old theme', issues: [], model: 'm' },
+    }
+    const explOnly = regradeWithScoreProtection(partialReadingRes, { ...openReading, explanation: '补充解析', contentVersion: 2 }, 7700)
+    expect(explOnly.result.status).toBe('partial')
+    expect(explOnly.result.score).toBe(0.6)
+    expect(explOnly.result.languageReview?.score).toBe(60)
+    expect(explOnly.mistakeAction).toBe('none')
   })
 })
