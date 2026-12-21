@@ -2152,10 +2152,7 @@ export const useReviewStore = defineStore('review', {
         }
         : q))
       if (rebuiltCloze) {
-        const currentAns = this.answers[questionId]
-        if (!Array.isArray(currentAns) || currentAns.length !== rebuiltCloze.blanks.length) {
-          this.answers = { ...this.answers, [questionId]: Array(rebuiltCloze.blanks.length).fill('') }
-        }
+        this.answers = { ...this.answers, [questionId]: Array(rebuiltCloze.blanks.length).fill('') }
       }
       if (this.instantChecks[questionId]) {
         const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
