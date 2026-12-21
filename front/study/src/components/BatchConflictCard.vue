@@ -13,19 +13,55 @@ const emit = defineEmits<{
   inspect: [questionId: string]
 }>()
 
+type PatchKey =
+  | 'type' | 'suggestedType' | 'warnings' | 'confidence'
+  | 'answer' | 'options' | 'blankAnswers' | 'answerSource'
+  | 'explanation' | 'explanationSource' | 'answerNeedsReview' | 'optionNeedsReview'
+  | 'suggestedAnswer' | 'suggestedOptions' | 'answerRepairNote' | 'verification'
+
+type QuestionPatchEntry = {
+  id: string
+  keys: PatchKey[]
+  before: Partial<ParsedQuestion>
+  after: Partial<ParsedQuestion>
+}
+
 type UndoSnapshot = {
   label: string
   count: number
-  before: ParsedQuestion[]
+  persist: boolean
+  entries: QuestionPatchEntry[]
 }
+
+const TYPE_PATCH_KEYS: PatchKey[] = ['type', 'suggestedType', 'warnings', 'confidence']
+const ANSWER_PATCH_KEYS: PatchKey[] = [
+  'answer', 'options', 'blankAnswers', 'answerSource',
+  'explanation', 'explanationSource', 'answerNeedsReview', 'optionNeedsReview',
+  'suggestedAnswer', 'suggestedOptions', 'answerRepairNote', 'warnings', 'verification', 'confidence',
+]
 
 const store = useReviewStore()
 const expandedGroups = ref<Record<string, boolean>>({})
 const lastUndo = ref<UndoSnapshot | null>(null)
+const undoNote = ref('')
 const toastVisible = ref(false)
 let toastTimer: ReturnType<typeof setTimeout> | undefined
 
 const groups = computed(() => buildConflictGroups(props.questions))
+
+function pickFields(question: ParsedQuestion, keys: PatchKey[]): Partial<ParsedQuestion> {
+  const picked: Record<string, unknown> = {}
+  for (const key of keys) {
+    if (question[key] !== undefined) {
+      picked[key] = JSON.parse(JSON.stringify(question[key]))
+    }
+  }
+  return picked as Partial<ParsedQuestion>
+}
+
+function sameValue(a: unknown, b: unknown): boolean {
+  return JSON.stringify(a) === JSON.stringify(b)
+}
 
 function toggleExpand(id: string) {
   expandedGroups.value = { ...expandedGroups.value, [id]: !expandedGroups.value[id] }
@@ -37,11 +73,13 @@ function visibleSamples(group: ConflictGroup) {
 
 function applyGroup(group: ConflictGroup) {
   if (!store.currentSet || store.submitting || store.importing) return
-  const targetIds = new Set(group.questionIds)
-  const before = store.currentSet.questions
-    .filter((item) => targetIds.has(item.id))
-    .map((item) => JSON.parse(JSON.stringify(item)) as ParsedQuestion)
-  if (!before.length) return
+  const keys = group.kind === 'type' ? TYPE_PATCH_KEYS : ANSWER_PATCH_KEYS
+  const beforeMap = new Map<string, Partial<ParsedQuestion>>()
+  for (const id of group.questionIds) {
+    const current = store.currentSet.questions.find((item) => item.id === id)
+    if (current) beforeMap.set(id, pickFields(current, keys))
+  }
+  if (!beforeMap.size) return
 
   if (group.kind === 'type' && group.targetType) {
     for (const id of group.questionIds) {
@@ -60,10 +98,19 @@ function applyGroup(group: ConflictGroup) {
     }
   }
 
+  const entries: QuestionPatchEntry[] = []
+  for (const [id, before] of beforeMap) {
+    const updated = store.currentSet.questions.find((item) => item.id === id)
+    if (!updated) continue
+    entries.push({ id, keys, before, after: pickFields(updated, keys) })
+  }
+
+  undoNote.value = ''
   lastUndo.value = {
     label: group.actionLabel,
-    count: before.length,
-    before,
+    count: entries.length,
+    persist: group.kind === 'answer',
+    entries,
   }
   toastVisible.value = true
   clearTimeout(toastTimer)
@@ -72,22 +119,54 @@ function applyGroup(group: ConflictGroup) {
   }, 10_000)
 }
 
-function undoLastBatch() {
+async function undoLastBatch() {
   if (!lastUndo.value || !store.currentSet) return
-  const snapshotById = new Map(lastUndo.value.before.map((item) => [item.id, item]))
-  store.currentSet.questions = store.currentSet.questions.map((item) => snapshotById.get(item.id) ?? item)
+  const snapshot = lastUndo.value
+  let reverted = 0
+  let skipped = 0
+  const targetSet = store.currentSet
+  for (const entry of snapshot.entries) {
+    const current = targetSet.questions.find((item) => item.id === entry.id)
+    if (!current) continue
+    const stillMatchesBatch = entry.keys.every((key) => sameValue(current[key], entry.after[key]))
+    if (!stillMatchesBatch) {
+      skipped += 1
+      continue
+    }
+    for (const key of entry.keys) {
+      if (entry.before[key] === undefined) {
+        delete (current as Record<string, unknown>)[key]
+      } else {
+        (current as Record<string, unknown>)[key] = JSON.parse(JSON.stringify(entry.before[key]))
+      }
+    }
+    reverted += 1
+  }
   store.touchCurrentSet()
   store.clampQuizCount()
   lastUndo.value = null
   toastVisible.value = false
   clearTimeout(toastTimer)
+  undoNote.value = skipped
+    ? `已撤回 ${reverted} 题，保留 ${skipped} 道后续手动编辑的题。`
+    : ''
+  if (snapshot.persist && reverted > 0) {
+    try {
+      await store.saveCurrentSet()
+    } catch {
+      if (store.currentSet === targetSet) {
+        store.error = '撤回结果暂未保存到本机，请手动点击「保存」。'
+      }
+    }
+  }
 }
 
 onBeforeUnmount(() => clearTimeout(toastTimer))
 </script>
 
 <template>
-  <section v-if="groups.length || lastUndo" class="batch-conflict" aria-label="批量纠正冲突题">
+  <section v-if="groups.length || lastUndo || undoNote" class="batch-conflict" aria-label="批量纠正冲突题">
+    <p v-if="undoNote" class="batch-conflict__history muted small" role="status">{{ undoNote }}</p>
     <div v-if="toastVisible && lastUndo" class="batch-conflict__toast" role="status" aria-live="polite">
       <span>已批量更新 {{ lastUndo.count }} 题（{{ lastUndo.label }}）</span>
       <button type="button" class="btn-outline btn-sm" @click="undoLastBatch">

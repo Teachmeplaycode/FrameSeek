@@ -1,6 +1,6 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { ParsedQuestion } from '../../types'
 import BatchConflictCard from '../../components/BatchConflictCard.vue'
 import { useReviewStore } from '../../stores/review'
@@ -140,8 +140,58 @@ describe('S0-3 grouped single-field batch conflict repair and undo', () => {
     expect(store.currentSet.questions.map((q) => q.id)).toEqual(['q1', 'q2', 'q3'])
     expect(wrapper.get('.batch-conflict__toast').text()).toContain('已批量更新 3 题')
 
+    // Subsequent edits to untouched fields (stem) survive undo, while edits to the batch field (type) are not clobbered
+    store.updateQuestion('q1', { stem: '手动完善后的分析题干' })
+    store.updateQuestion('q2', { type: 'calculation' })
+
     await wrapper.get('.batch-conflict__toast button').trigger('click')
-    expect(store.currentSet.questions.map((q) => q.type)).toEqual(['true_false', 'true_false', 'true_false'])
+    await flushPromises()
+    expect(store.currentSet.questions[0].type).toBe('true_false')
+    expect(store.currentSet.questions[0].stem).toBe('手动完善后的分析题干')
+    expect(store.currentSet.questions[1].type).toBe('calculation')
+    expect(store.currentSet.questions[2].type).toBe('true_false')
+    expect(wrapper.text()).toContain('保留 1 道后续手动编辑的题')
+    wrapper.unmount()
+  })
+
+  it('persists undo when reverting batch-accepted suggested answers', async () => {
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    const saveSpy = vi.spyOn(store, 'saveCurrentSet').mockResolvedValue(undefined)
+    store.currentSet = {
+      id: 'set_ans',
+      title: '建议答案卷',
+      sourceFile: 'ans.docx',
+      questions: [{
+        id: 'qa1',
+        type: 'choice',
+        sourceSection: '选择题',
+        stem: '哪项正确？',
+        options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }],
+        answer: '',
+        answerNeedsReview: true,
+        suggestedAnswer: 'A',
+        raw: '',
+        confidence: 0.5,
+        warnings: ['未识别到标准答案'],
+        enabled: true,
+      }],
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const wrapper = mount(BatchConflictCard, {
+      props: { questions: store.currentSet.questions },
+      global: { plugins: [pinia] },
+    })
+    await wrapper.get('.batch-conflict__head button').trigger('click')
+    expect(store.currentSet.questions[0].answer).toBe('A')
+    saveSpy.mockClear()
+
+    await wrapper.get('.batch-conflict__toast button').trigger('click')
+    await flushPromises()
+    expect(store.currentSet.questions[0].answer).toBe('')
+    expect(store.currentSet.questions[0].answerNeedsReview).toBe(true)
+    expect(saveSpy).toHaveBeenCalledTimes(1)
     wrapper.unmount()
   })
 })
