@@ -1918,11 +1918,16 @@ export const useReviewStore = defineStore('review', {
       if (isCodeReferenceOnly(question)) throw new Error('编程题面未补齐，暂不判分')
       const source = this.answers[question.id]
       if (typeof source !== 'string' || !source.trim()) throw new Error('请先写代码')
+      const setId = this.currentSet?.id
+      const expectedRef = question.answer
       this.reviewingCode = question.id
       try {
-        const review = await requestCodeReview({ language: this.codeLanguageFor(question), source, problem: question.stem, reference: question.answer })
-        this.codeReviews[question.id] = review
-        this.persistQuizDraft()
+        const review = await requestCodeReview({ language: this.codeLanguageFor(question), source, problem: question.stem, reference: expectedRef })
+        const live = this.quizQuestions.find((q) => q.id === question.id)
+        if (this.currentSet?.id === setId && live && live.answer === expectedRef && this.answers[question.id] === source) {
+          this.codeReviews[question.id] = review
+          this.persistQuizDraft()
+        }
         return review
       } finally {
         if (this.reviewingCode === question.id) this.reviewingCode = null
@@ -2113,7 +2118,7 @@ export const useReviewStore = defineStore('review', {
       void this.loadSetSummaries()
       if (this.currentSet?.id !== setId) return updatedQuestion
 
-      this.currentSet.questions = studySet.questions
+      this.currentSet.questions = this.currentSet.questions.map((q) => (q.id === questionId ? updatedQuestion : q))
       this.currentSet.updatedAt = studySet.updatedAt
       if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
 
