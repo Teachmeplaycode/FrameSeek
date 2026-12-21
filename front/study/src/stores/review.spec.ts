@@ -1430,6 +1430,8 @@ describe('review store learning loop', () => {
     vi.mocked(applyManualAnswerCorrection).mockResolvedValueOnce({
       studySet: updatedSet,
       updatedQuestion: updatedSet.questions[0],
+      regradedAttempts: [],
+      answerCorrected: false,
     })
     const persistSpy = vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
     store.currentSet = set

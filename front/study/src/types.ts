@@ -682,37 +682,56 @@ export type RoundSummary = {
   mistakesResolved: number
 }
 
-export type LearningEventKind = 'attempt' | 'self_assess' | 'correction' | 'mistake_meta' | 'recall_rating'
+export type LearningEventKind = 'attempt' | 'self_assess' | 'correction' | 'mistake_meta' | 'recall_rating' | 'baseline'
 
 export type AttemptEventPayload = {
+  attemptId?: string
   status: GradeStatus
   score: number
+  userAnswer?: string | string[]
   derivedFrom?: string
   originKind?: QuestionOriginKind
   deferred?: boolean
 }
 
 export type SelfAssessEventPayload = {
+  attemptId?: string
   status: GradeStatus
   score: number
   derivedFrom?: string
   originKind?: QuestionOriginKind
 }
 
+export type RegradedAttemptOutcome = {
+  attemptId: string
+  status: GradeStatus
+  score: number
+  scoreProtected?: boolean
+}
+
 export type CorrectionEventPayload = {
   answer: string
   explanation?: string
+  regradedAttempts?: RegradedAttemptOutcome[]
+  answerCorrected?: boolean
 }
 
 export type MistakeMetaEventPayload = {
   reason?: MistakeReason | null
   note?: string
   resolved?: boolean
+  removed?: boolean
 }
 
 export type RecallRatingEventPayload = {
   knowledgeId: string
   rating: RecallRating
+}
+
+export type LegacyBaselinePayload = {
+  reviewStats: QuestionReviewStat[]
+  mistakes: MistakeEntry[]
+  knowledgeStats: KnowledgeStat[]
 }
 
 export type LearningEventPayload =
@@ -721,6 +740,7 @@ export type LearningEventPayload =
   | CorrectionEventPayload
   | MistakeMetaEventPayload
   | RecallRatingEventPayload
+  | LegacyBaselinePayload
 
 export type LearningEvent = {
   eventId: string
@@ -730,8 +750,8 @@ export type LearningEvent = {
   kind: LearningEventKind
   at: number
   payload: LearningEventPayload
-  /** 0 = pending local upload, 1 = acknowledged/downloaded from account server. */
-  synced?: 0 | 1
+  /** 0 = pending local upload, 1 = synced/local-baseline, 2 = permanently rejected by server. */
+  synced?: 0 | 1 | 2
   /** Server-assigned monotonic sequence number once synced. */
   seq?: number
 }

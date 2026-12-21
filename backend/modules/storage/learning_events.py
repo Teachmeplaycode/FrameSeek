@@ -21,7 +21,7 @@ from .base import StorageError
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 _MAX_BODY_BYTES = 512 << 10
 _MAX_BATCH_EVENTS = 200
-_MAX_EVENT_PAYLOAD_BYTES = 4096
+_MAX_EVENT_PAYLOAD_BYTES = 8192
 _MAX_OWNER_EVENTS = 20_000
 _MAX_OWNER_BYTES = 16 << 20
 _DEFAULT_LIMIT = 200
@@ -41,12 +41,22 @@ _VALID_ORIGINS = frozenset({"authoritative", "source_variant", "ai_generated", "
 _ALLOWED_EVENT_KEYS = frozenset({"eventId", "studySetId", "questionId", "contentVersion", "kind", "at", "payload"})
 
 
+def _validate_user_answer(value: Any) -> str | list[str]:
+    if isinstance(value, str):
+        if len(value) > 1000:
+            raise StorageError(422, "作答快照过长。")
+        return value
+    if isinstance(value, list) and len(value) <= 20 and all(isinstance(item, str) and len(item) <= 300 for item in value):
+        return value
+    raise StorageError(422, "作答快照格式无效。")
+
+
 def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
     if not isinstance(payload, dict):
         raise StorageError(422, "学习事件内容格式无效。")
     cleaned: dict[str, Any] = {}
     if kind == "attempt":
-        allowed = {"status", "score", "derivedFrom", "originKind", "deferred"}
+        allowed = {"attemptId", "status", "score", "userAnswer", "derivedFrom", "originKind", "deferred"}
         if not set(payload) <= allowed:
             raise StorageError(422, "作答事件包含不支持的字段。")
         status = payload.get("status")
@@ -57,6 +67,13 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             raise StorageError(422, "作答分值无效。")
         cleaned["status"] = status
         cleaned["score"] = round(float(score), 4)
+        if "attemptId" in payload and payload["attemptId"] is not None:
+            aid = payload["attemptId"]
+            if not isinstance(aid, str) or not _ENTITY_ID_RE.fullmatch(aid):
+                raise StorageError(422, "作答轮次标识无效。")
+            cleaned["attemptId"] = aid
+        if "userAnswer" in payload and payload["userAnswer"] is not None:
+            cleaned["userAnswer"] = _validate_user_answer(payload["userAnswer"])
         if "derivedFrom" in payload and payload["derivedFrom"] is not None:
             df = payload["derivedFrom"]
             if not isinstance(df, str) or not _ENTITY_ID_RE.fullmatch(df):
@@ -73,7 +90,7 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             if payload["deferred"]:
                 cleaned["deferred"] = True
     elif kind == "self_assess":
-        allowed = {"status", "score", "derivedFrom", "originKind"}
+        allowed = {"attemptId", "status", "score", "derivedFrom", "originKind"}
         if not set(payload) <= allowed:
             raise StorageError(422, "自评事件包含不支持的字段。")
         status = payload.get("status")
@@ -84,6 +101,11 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             raise StorageError(422, "自评分值无效。")
         cleaned["status"] = status
         cleaned["score"] = round(float(score), 4)
+        if "attemptId" in payload and payload["attemptId"] is not None:
+            aid = payload["attemptId"]
+            if not isinstance(aid, str) or not _ENTITY_ID_RE.fullmatch(aid):
+                raise StorageError(422, "作答轮次标识无效。")
+            cleaned["attemptId"] = aid
         if "derivedFrom" in payload and payload["derivedFrom"] is not None:
             df = payload["derivedFrom"]
             if not isinstance(df, str) or not _ENTITY_ID_RE.fullmatch(df):
@@ -95,7 +117,7 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
                 raise StorageError(422, "题目来源类型无效。")
             cleaned["originKind"] = ok
     elif kind == "correction":
-        allowed = {"answer", "explanation"}
+        allowed = {"answer", "explanation", "regradedAttempts", "answerCorrected"}
         if not set(payload) <= allowed:
             raise StorageError(422, "纠错事件包含不支持的字段。")
         answer = payload.get("answer")
@@ -107,8 +129,39 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             if not isinstance(expl, str) or len(expl) > 4000:
                 raise StorageError(422, "更正解析无效或过长。")
             cleaned["explanation"] = expl.strip()
+        if "answerCorrected" in payload:
+            if type(payload["answerCorrected"]) is not bool:
+                raise StorageError(422, "纠错标记无效。")
+            if payload["answerCorrected"]:
+                cleaned["answerCorrected"] = True
+        if "regradedAttempts" in payload and payload["regradedAttempts"] is not None:
+            regraded = payload["regradedAttempts"]
+            if not isinstance(regraded, list) or len(regraded) > 50:
+                raise StorageError(422, "重判结果列表无效。")
+            cleaned_regraded: list[dict[str, Any]] = []
+            for entry in regraded:
+                if not isinstance(entry, dict) or not set(entry) <= {"attemptId", "status", "score", "scoreProtected"}:
+                    raise StorageError(422, "重判条目格式无效。")
+                aid = entry.get("attemptId")
+                st = entry.get("status")
+                sc = entry.get("score")
+                if not isinstance(aid, str) or not _ENTITY_ID_RE.fullmatch(aid):
+                    raise StorageError(422, "重判作答轮次标识无效。")
+                if st not in _VALID_STATUSES:
+                    raise StorageError(422, "重判状态无效。")
+                if isinstance(sc, bool) or not isinstance(sc, (int, float)) or not (0.0 <= float(sc) <= 1.0):
+                    raise StorageError(422, "重判分值无效。")
+                item: dict[str, Any] = {"attemptId": aid, "status": st, "score": round(float(sc), 4)}
+                if "scoreProtected" in entry:
+                    if type(entry["scoreProtected"]) is not bool:
+                        raise StorageError(422, "重判保护标记无效。")
+                    if entry["scoreProtected"]:
+                        item["scoreProtected"] = True
+                cleaned_regraded.append(item)
+            if cleaned_regraded:
+                cleaned["regradedAttempts"] = cleaned_regraded
     elif kind == "mistake_meta":
-        allowed = {"reason", "note", "resolved"}
+        allowed = {"reason", "note", "resolved", "removed"}
         if not set(payload) <= allowed or not payload:
             raise StorageError(422, "错题标注事件字段无效。")
         if "reason" in payload:
@@ -125,6 +178,10 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
             if type(payload["resolved"]) is not bool:
                 raise StorageError(422, "掌握状态标记无效。")
             cleaned["resolved"] = payload["resolved"]
+        if "removed" in payload:
+            if type(payload["removed"]) is not bool:
+                raise StorageError(422, "移除标记无效。")
+            cleaned["removed"] = payload["removed"]
     elif kind == "recall_rating":
         allowed = {"knowledgeId", "rating"}
         if not set(payload) <= allowed:

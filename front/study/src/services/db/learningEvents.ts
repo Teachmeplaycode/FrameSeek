@@ -2,11 +2,14 @@ import type {
   AttemptEventPayload,
   CorrectionEventPayload,
   GradeStatus,
+  GradedQuestion,
   KnowledgeStat,
   LearningEvent,
+  LegacyBaselinePayload,
   MistakeEntry,
   MistakeMetaEventPayload,
   ParsedQuestion,
+  QuestionOriginKind,
   QuestionReviewStat,
   RecallRatingEventPayload,
   SelfAssessEventPayload,
@@ -16,23 +19,18 @@ import { frameSeekBase } from '../recallApi'
 import { accountBanksEnabled, getStudyScope, studyRequestHeaders, studyStorageKey } from '../studyIdentity'
 import { scheduleRecall } from '../knowledge/recall'
 import { RESOLVE_STREAK, mistakeId } from '../mistakes/mistakeBook'
+import { regradeWithScoreProtection } from '../questions/answerCorrection'
 import { resolveBlankAnswers } from '../questions/blankAnswers'
 import { checkAccount } from './accountBanks'
-import {
-  createKnowledgeStatId,
-  getDb,
-  getStoredStudySet,
-  listKnowledgeStats,
-  listMistakes,
-  listReviewStats,
-  listStudySets,
-} from './indexedDb'
+import { getDb, listStudySets } from './indexedDb'
 
 const PUSH_BATCH_SIZE = 200
 const PULL_PAGE_LIMIT = 200
 const MAX_PULL_PAGES = 50
 const EVENT_ENDPOINT = '/api/study/learning-events'
 const SYNC_DEBOUNCE_MS = 1200
+const BASELINE_PREFIX = '__baseline__::'
+const MAX_PAYLOAD_BYTES = 8192
 
 export type AppliedCorrection = {
   answer: string
@@ -44,8 +42,25 @@ export type AppliedCorrection = {
 export type ReducedLearningState = {
   reviewStats: QuestionReviewStat[]
   mistakes: MistakeEntry[]
+  removedMistakeIds: string[]
   knowledgeStats: KnowledgeStat[]
   corrections: Map<string, AppliedCorrection>
+}
+
+class LearningEventHttpError extends Error {
+  status: number
+  constructor(status: number, message: string) {
+    super(message)
+    this.status = status
+  }
+}
+
+export function baselineEventId(studySetId: string): string {
+  return `${BASELINE_PREFIX}${studySetId}`
+}
+
+export function isBaselineEvent(event: LearningEvent): boolean {
+  return event.kind === 'baseline' || event.eventId.startsWith(BASELINE_PREFIX)
 }
 
 export function createLearningEventId(prefix = 'ev'): string {
@@ -67,10 +82,74 @@ function clone<T>(value: T): T {
   return JSON.parse(JSON.stringify(value)) as T
 }
 
+function clampString(value: string, maxLen: number): string {
+  return value.length <= maxLen ? value : value.slice(0, maxLen)
+}
+
+function sanitizeUserAnswer(value: string | string[] | undefined): string | string[] | undefined {
+  if (value === undefined) return undefined
+  if (typeof value === 'string') return clampString(value, 1000)
+  if (Array.isArray(value)) return value.slice(0, 20).map((item) => clampString(String(item ?? ''), 300))
+  return undefined
+}
+
+function utf8Bytes(text: string): number {
+  return new TextEncoder().encode(text).length
+}
+
+/** Clamp event payload fields to server schema limits before enqueueing so no oversized note blocks sync. */
+export function sanitizeEventForQueue(
+  event: Omit<LearningEvent, 'eventId' | 'synced' | 'seq'>,
+): Omit<LearningEvent, 'eventId' | 'synced' | 'seq'> {
+  if (event.kind === 'attempt') {
+    const p = event.payload as AttemptEventPayload
+    const cleaned: AttemptEventPayload = {
+      status: p.status,
+      score: Math.min(1, Math.max(0, Number(p.score) || 0)),
+      ...(p.attemptId ? { attemptId: p.attemptId } : {}),
+      ...(p.userAnswer !== undefined ? { userAnswer: sanitizeUserAnswer(p.userAnswer) } : {}),
+      ...(p.derivedFrom ? { derivedFrom: p.derivedFrom } : {}),
+      ...(p.originKind ? { originKind: p.originKind } : {}),
+      ...(p.deferred ? { deferred: true } : {}),
+    }
+    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.userAnswer !== undefined) {
+      if (typeof cleaned.userAnswer === 'string') cleaned.userAnswer = clampString(cleaned.userAnswer, 300)
+      else cleaned.userAnswer = cleaned.userAnswer.slice(0, 10).map((s) => clampString(s, 100))
+    }
+    return { ...event, payload: cleaned }
+  }
+  if (event.kind === 'mistake_meta') {
+    const p = event.payload as MistakeMetaEventPayload
+    const cleaned: MistakeMetaEventPayload = {}
+    if ('reason' in p) cleaned.reason = p.reason ?? null
+    if ('note' in p && typeof p.note === 'string') cleaned.note = clampString(p.note, 2000)
+    if ('resolved' in p && typeof p.resolved === 'boolean') cleaned.resolved = p.resolved
+    if ('removed' in p && typeof p.removed === 'boolean') cleaned.removed = p.removed
+    return { ...event, payload: cleaned }
+  }
+  if (event.kind === 'correction') {
+    const p = event.payload as CorrectionEventPayload
+    const cleaned: CorrectionEventPayload = {
+      answer: clampString(p.answer.trim(), 2000),
+      ...(p.explanation !== undefined ? { explanation: clampString(p.explanation.trim(), 4000) } : {}),
+      ...(p.answerCorrected ? { answerCorrected: true } : {}),
+      ...(p.regradedAttempts?.length ? { regradedAttempts: p.regradedAttempts.slice(-50) } : {}),
+    }
+    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.explanation) {
+      cleaned.explanation = clampString(cleaned.explanation, 1500)
+    }
+    if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.regradedAttempts) {
+      cleaned.regradedAttempts = cleaned.regradedAttempts.slice(-20)
+    }
+    return { ...event, payload: cleaned }
+  }
+  return event
+}
+
 function sortEventsChronologically(events: readonly LearningEvent[]): LearningEvent[] {
   const deduped = new Map<string, LearningEvent>()
   for (const event of events) {
-    if (!event?.eventId) continue
+    if (!event?.eventId || isBaselineEvent(event)) continue
     const prev = deduped.get(event.eventId)
     if (!prev || (event.synced === 1 && prev.synced !== 1)) {
       deduped.set(event.eventId, event)
@@ -115,23 +194,27 @@ function applyVariantToParentMistake(
 
 function applyOutcomeToMistake(
   mistakesByQuestion: Map<string, MistakeEntry>,
+  removedMistakeIds: Set<string>,
   studySetId: string,
   questionId: string,
   status: GradeStatus,
   score: number,
   at: number,
+  userAnswer?: string | string[],
   fallbackLastAnswer?: string | string[],
 ) {
+  const mId = mistakeId(studySetId, questionId)
   const entry = mistakesByQuestion.get(questionId)
   if (status === 'wrong' || status === 'partial') {
+    removedMistakeIds.delete(mId)
     mistakesByQuestion.set(questionId, {
-      id: mistakeId(studySetId, questionId),
+      id: mId,
       studySetId,
       questionId,
       wrongCount: (entry?.wrongCount ?? 0) + 1,
       firstWrongAt: entry?.firstWrongAt ?? at,
       lastWrongAt: at,
-      lastAnswer: entry?.lastAnswer ?? fallbackLastAnswer ?? '',
+      lastAnswer: userAnswer ?? entry?.lastAnswer ?? fallbackLastAnswer ?? '',
       lastStatus: status,
       lastScore: score,
       reason: entry?.reason,
@@ -158,230 +241,212 @@ function applyOutcomeToMistake(
   }
 }
 
+type AttemptNode = {
+  attemptKey: string
+  attemptId?: string
+  questionId: string
+  contentVersion: number
+  at: number
+  updatedAt: number
+  eventId: string
+  status: GradeStatus
+  score: number
+  userAnswer?: string | string[]
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+  deferred?: boolean
+  scoreProtected?: boolean
+}
+
+type TimelineAction =
+  | { kind: 'attempt'; at: number; orderKey: string; node: AttemptNode }
+  | { kind: 'mistake_meta'; at: number; orderKey: string; questionId: string; payload: MistakeMetaEventPayload }
+  | { kind: 'correction_mark'; at: number; orderKey: string; questionId: string; lastStatus: GradeStatus; lastScore: number; userAnswer?: string | string[] }
+
+function buildSyntheticGraded(question: ParsedQuestion, node: AttemptNode): GradedQuestion {
+  return {
+    question: { ...question, sourceType: question.type },
+    userAnswer: node.userAnswer ?? '',
+    expectedAnswer: question.answer,
+    score: node.score,
+    status: node.status,
+    detail: '',
+  }
+}
+
+function applyCorrectionToQuestion(base: ParsedQuestion, answer: string, explanation?: string): ParsedQuestion {
+  const next: ParsedQuestion = { ...clone(base), answer }
+  if (base.answer.trim() !== answer.trim()) {
+    const hasStructuredLanguageBlanks = (base.type === 'passage_cloze' && !base.options?.length)
+      || (base.type === 'vocabulary' && Boolean(base.blankAnswers?.length))
+    if (base.type === 'blank' || hasStructuredLanguageBlanks) {
+      const rebuilt = resolveBlankAnswers({ ...next, type: 'blank', answer, blankAnswers: undefined })
+      if (rebuilt.length) next.blankAnswers = rebuilt
+      else delete next.blankAnswers
+    } else if (next.blankAnswers) {
+      delete next.blankAnswers
+    }
+  }
+  if (explanation !== undefined) {
+    if (explanation) next.explanation = explanation
+    else delete next.explanation
+  }
+  return next
+}
+
 /**
  * Pure deterministic reducer: given all learning events for one bank (in any order,
- * possibly with duplicates) plus optional existing local projections, produces the
- * converged reviewStats, mistakes, knowledgeStats, and question-level corrections.
- *
- * Pre-existing local records created strictly before the earliest tracked event for
- * an entity are preserved as legacy baselines; once events cover an entity from its
- * start, replay is 100% order-independent and converges identically across devices.
+ * possibly with duplicates) plus an immutable legacy baseline (captured once before
+ * event tracking began), produces converged reviewStats, mistakes, removedMistakeIds,
+ * knowledgeStats, and question-level corrections.
  */
 export function reduceLearningEvents(
   studySetId: string,
   rawEvents: readonly LearningEvent[],
-  existing: {
-    reviewStats?: readonly QuestionReviewStat[]
-    mistakes?: readonly MistakeEntry[]
-    knowledgeStats?: readonly KnowledgeStat[]
-    questions?: readonly Pick<ParsedQuestion, 'id' | 'derivedFrom' | 'originKind'>[]
+  options: {
+    /** Immutable pre-event baseline for banks that had learning history before S2-1. */
+    baseline?: LegacyBaselinePayload
+    /** Current projections used ONLY for preserving local-only fields like `followUp`. */
+    currentReviewStats?: readonly QuestionReviewStat[]
+    currentMistakes?: readonly MistakeEntry[]
+    questions?: readonly ParsedQuestion[]
   } = {},
 ): ReducedLearningState {
   const events = sortEventsChronologically(rawEvents.filter((ev) => ev.studySetId === studySetId))
-  const existingStatsByQ = new Map((existing.reviewStats ?? []).map((s) => [s.questionId, s]))
-  const existingMistakesByQ = new Map((existing.mistakes ?? []).map((m) => [m.questionId, m]))
-  const existingKnowledgeById = new Map((existing.knowledgeStats ?? []).map((k) => [k.knowledgeId, k]))
-  const questionMetaById = new Map((existing.questions ?? []).map((q) => [q.id, q]))
+  const baselineStatsByQ = new Map((options.baseline?.reviewStats ?? []).map((s) => [s.questionId, s]))
+  const baselineMistakesByQ = new Map((options.baseline?.mistakes ?? []).map((m) => [m.questionId, m]))
+  const baselineKnowledgeById = new Map((options.baseline?.knowledgeStats ?? []).map((k) => [k.knowledgeId, k]))
+  const currentStatsByQ = new Map((options.currentReviewStats ?? []).map((s) => [s.questionId, s]))
+  const currentMistakesByQ = new Map((options.currentMistakes ?? []).map((m) => [m.questionId, m]))
+  const questionById = new Map((options.questions ?? []).map((q) => [q.id, q]))
 
-  const earliestQuestionEventAt = new Map<string, number>()
-  const earliestKnowledgeEventAt = new Map<string, number>()
+  // Pass 1: Build resolved attempt nodes (binding self_assess to its attemptId, and
+  // applying correction regrades cleanly) and collect knowledge ratings + corrections.
+  const attemptNodes: AttemptNode[] = []
+  const attemptByKey = new Map<string, AttemptNode>()
+  const lastAttemptByQ = new Map<string, AttemptNode>()
+  const metaEvents: { at: number; orderKey: string; questionId: string; payload: MistakeMetaEventPayload }[] = []
+  const correctionMarks: { at: number; orderKey: string; questionId: string }[] = []
+  const corrections = new Map<string, AppliedCorrection>()
+  const knowledgeById = new Map<string, KnowledgeStat>()
   const touchedQuestions = new Set<string>()
   const touchedKnowledge = new Set<string>()
 
+  const resolveVariantParent = (questionId: string, originKind?: QuestionOriginKind, derivedFrom?: string) => {
+    const meta = questionById.get(questionId)
+    const ok = originKind ?? meta?.originKind
+    const df = derivedFrom ?? (ok === 'source_variant' ? meta?.derivedFrom : undefined)
+    return ok === 'source_variant' && df && df !== questionId ? df : undefined
+  }
+
   for (const ev of events) {
     if (ev.kind === 'recall_rating') {
-      const payload = ev.payload as RecallRatingEventPayload
-      const kid = payload.knowledgeId || ev.questionId
-      touchedKnowledge.add(kid)
-      if (!earliestKnowledgeEventAt.has(kid)) earliestKnowledgeEventAt.set(kid, ev.at)
-      continue
-    }
-    if (ev.kind === 'attempt' || ev.kind === 'self_assess' || ev.kind === 'mistake_meta') {
-      touchedQuestions.add(ev.questionId)
-      if (!earliestQuestionEventAt.has(ev.questionId)) earliestQuestionEventAt.set(ev.questionId, ev.at)
-      if (ev.kind === 'attempt' || ev.kind === 'self_assess') {
-        const p = ev.payload as AttemptEventPayload | SelfAssessEventPayload
-        const meta = questionMetaById.get(ev.questionId)
-        const originKind = p.originKind ?? meta?.originKind
-        const derivedFrom = p.derivedFrom ?? (originKind === 'source_variant' ? meta?.derivedFrom : undefined)
-        if (originKind === 'source_variant' && derivedFrom && derivedFrom !== ev.questionId) {
-          touchedQuestions.add(derivedFrom)
-          if (!earliestQuestionEventAt.has(derivedFrom)) earliestQuestionEventAt.set(derivedFrom, ev.at)
-        }
-      }
-    }
-  }
-
-  const statsByQ = new Map<string, QuestionReviewStat>()
-  const mistakesByQ = new Map<string, MistakeEntry>()
-  const knowledgeById = new Map<string, KnowledgeStat>()
-  const corrections = new Map<string, AppliedCorrection>()
-
-  // Seed legacy pre-event baselines ONLY if local state strictly predates the first tracked event.
-  for (const qId of touchedQuestions) {
-    const firstAt = earliestQuestionEventAt.get(qId) ?? Infinity
-    const oldStat = existingStatsByQ.get(qId)
-    if (oldStat && oldStat.lastAttemptAt < firstAt) {
-      statsByQ.set(qId, clone(oldStat))
-    }
-    const oldMistake = existingMistakesByQ.get(qId)
-    if (oldMistake && oldMistake.firstWrongAt < firstAt) {
-      mistakesByQ.set(qId, clone(oldMistake))
-    }
-  }
-  for (const kid of touchedKnowledge) {
-    const firstAt = earliestKnowledgeEventAt.get(kid) ?? Infinity
-    const oldK = existingKnowledgeById.get(kid)
-    if (oldK && oldK.lastReviewedAt < firstAt) {
-      knowledgeById.set(kid, clone(oldK))
-    }
-  }
-
-  for (const ev of events) {
-    if (ev.kind === 'attempt') {
-      const p = ev.payload as AttemptEventPayload
-      const prev = statsByQ.get(ev.questionId)
-      const isCorrect = p.status === 'correct'
-      const isReview = p.status === 'partial' || p.status === 'review'
-      const isWrong = p.status === 'wrong'
-      const followUp = prev?.followUp ?? existingStatsByQ.get(ev.questionId)?.followUp
-      statsByQ.set(ev.questionId, {
-        ...(followUp ? { followUp: clone(followUp) } : {}),
-        id: reviewStatId(studySetId, ev.questionId),
-        studySetId,
-        questionId: ev.questionId,
-        attempts: (prev?.attempts ?? 0) + 1,
-        correctCount: (prev?.correctCount ?? 0) + (isCorrect ? 1 : 0),
-        reviewCount: (prev?.reviewCount ?? 0) + (isReview ? 1 : 0),
-        wrongCount: (prev?.wrongCount ?? 0) + (isWrong ? 1 : 0),
-        correctStreak: isCorrect ? (prev?.correctStreak ?? 0) + 1 : 0,
-        lastStatus: p.status,
-        lastScore: p.score,
-        ...(p.deferred ? { deferred: true } : {}),
-        lastAttemptAt: ev.at,
-        updatedAt: ev.at,
-      })
-
-      const meta = questionMetaById.get(ev.questionId)
-      const originKind = p.originKind ?? meta?.originKind
-      const derivedFrom = p.derivedFrom ?? (originKind === 'source_variant' ? meta?.derivedFrom : undefined)
-      if (originKind === 'source_variant' && derivedFrom && derivedFrom !== ev.questionId) {
-        applyVariantToParentMistake(mistakesByQ, derivedFrom, p.status, ev.at)
-      }
-      applyOutcomeToMistake(
-        mistakesByQ,
-        studySetId,
-        ev.questionId,
-        p.status,
-        p.score,
-        ev.at,
-        existingMistakesByQ.get(ev.questionId)?.lastAnswer,
-      )
-    } else if (ev.kind === 'self_assess') {
-      const p = ev.payload as SelfAssessEventPayload
-      const prev = statsByQ.get(ev.questionId)
-      const followUp = prev?.followUp ?? existingStatsByQ.get(ev.questionId)?.followUp
-      if (prev) {
-        const prevStatus = prev.lastStatus
-        const next: QuestionReviewStat = {
-          ...prev,
-          ...(followUp ? { followUp: clone(followUp) } : {}),
-          correctCount: Math.max(0, prev.correctCount + Number(p.status === 'correct') - Number(prevStatus === 'correct')),
-          wrongCount: Math.max(0, prev.wrongCount + Number(p.status === 'wrong') - Number(prevStatus === 'wrong')),
-          reviewCount: Math.max(
-            0,
-            prev.reviewCount
-              + Number(p.status === 'review' || p.status === 'partial')
-              - Number(prevStatus === 'review' || prevStatus === 'partial'),
-          ),
-          correctStreak: p.status === 'correct' ? Math.max(1, prev.correctStreak) : 0,
-          lastStatus: p.status,
-          lastScore: p.score,
-          deferred: p.status === 'review' ? true : undefined,
-          updatedAt: Math.max(prev.updatedAt, ev.at),
-        }
-        statsByQ.set(ev.questionId, next)
-      } else {
-        const isCorrect = p.status === 'correct'
-        const isReview = p.status === 'partial' || p.status === 'review'
-        const isWrong = p.status === 'wrong'
-        statsByQ.set(ev.questionId, {
-          ...(followUp ? { followUp: clone(followUp) } : {}),
-          id: reviewStatId(studySetId, ev.questionId),
-          studySetId,
-          questionId: ev.questionId,
-          attempts: 1,
-          correctCount: isCorrect ? 1 : 0,
-          reviewCount: isReview ? 1 : 0,
-          wrongCount: isWrong ? 1 : 0,
-          correctStreak: isCorrect ? 1 : 0,
-          lastStatus: p.status,
-          lastScore: p.score,
-          ...(p.status === 'review' ? { deferred: true } : {}),
-          lastAttemptAt: ev.at,
-          updatedAt: ev.at,
-        })
-      }
-
-      const meta = questionMetaById.get(ev.questionId)
-      const originKind = p.originKind ?? meta?.originKind
-      const derivedFrom = p.derivedFrom ?? (originKind === 'source_variant' ? meta?.derivedFrom : undefined)
-      if (originKind === 'source_variant' && derivedFrom && derivedFrom !== ev.questionId) {
-        applyVariantToParentMistake(mistakesByQ, derivedFrom, p.status, ev.at)
-      }
-      applyOutcomeToMistake(
-        mistakesByQ,
-        studySetId,
-        ev.questionId,
-        p.status,
-        p.score,
-        ev.at,
-        existingMistakesByQ.get(ev.questionId)?.lastAnswer,
-      )
-    } else if (ev.kind === 'mistake_meta') {
-      const p = ev.payload as MistakeMetaEventPayload
-      const existingEntry = mistakesByQ.get(ev.questionId)
-      const base: MistakeEntry = existingEntry ?? {
-        id: mistakeId(studySetId, ev.questionId),
-        studySetId,
-        questionId: ev.questionId,
-        wrongCount: 0,
-        firstWrongAt: ev.at,
-        lastWrongAt: ev.at,
-        lastAnswer: existingMistakesByQ.get(ev.questionId)?.lastAnswer ?? '',
-        lastStatus: 'wrong',
-        lastScore: 0,
-        note: '',
-        correctStreak: 0,
-        resolved: false,
-      }
-      const next: MistakeEntry = { ...base }
-      if ('reason' in p) next.reason = p.reason ?? undefined
-      if ('note' in p && typeof p.note === 'string') next.note = p.note
-      if ('resolved' in p && typeof p.resolved === 'boolean') {
-        next.resolved = p.resolved
-        next.resolvedAt = p.resolved ? ev.at : undefined
-        next.correctStreak = 0
-      }
-      mistakesByQ.set(ev.questionId, next)
-    } else if (ev.kind === 'recall_rating') {
       const p = ev.payload as RecallRatingEventPayload
       const kid = p.knowledgeId || ev.questionId
-      const prev = knowledgeById.get(kid)
+      touchedKnowledge.add(kid)
+      const prev = knowledgeById.get(kid) ?? (baselineKnowledgeById.has(kid) ? clone(baselineKnowledgeById.get(kid)!) : undefined)
       const next = scheduleRecall(
         prev,
         p.rating,
-        { id: createKnowledgeStatId(studySetId, kid), studySetId, knowledgeId: kid },
+        { id: `${studySetId}::${kid}`, studySetId, knowledgeId: kid },
         ev.at,
       )
       knowledgeById.set(kid, next)
-    } else if (ev.kind === 'correction') {
+      continue
+    }
+
+    if (ev.kind === 'attempt') {
+      const p = ev.payload as AttemptEventPayload
+      touchedQuestions.add(ev.questionId)
+      const parentId = resolveVariantParent(ev.questionId, p.originKind, p.derivedFrom)
+      if (parentId) touchedQuestions.add(parentId)
+      const attemptKey = p.attemptId ? `${p.attemptId}::${ev.questionId}` : ev.eventId
+      const existingNode = attemptByKey.get(attemptKey)
+      if (existingNode) {
+        existingNode.status = p.status
+        existingNode.score = p.score
+        existingNode.updatedAt = Math.max(existingNode.updatedAt, ev.at)
+        if (p.userAnswer !== undefined) existingNode.userAnswer = p.userAnswer
+      } else {
+        const node: AttemptNode = {
+          attemptKey,
+          attemptId: p.attemptId,
+          questionId: ev.questionId,
+          contentVersion: ev.contentVersion,
+          at: ev.at,
+          updatedAt: ev.at,
+          eventId: ev.eventId,
+          status: p.status,
+          score: p.score,
+          userAnswer: p.userAnswer,
+          derivedFrom: parentId,
+          originKind: parentId ? 'source_variant' : p.originKind,
+          deferred: p.deferred,
+        }
+        attemptNodes.push(node)
+        attemptByKey.set(attemptKey, node)
+        lastAttemptByQ.set(ev.questionId, node)
+      }
+      continue
+    }
+
+    if (ev.kind === 'self_assess') {
+      const p = ev.payload as SelfAssessEventPayload
+      touchedQuestions.add(ev.questionId)
+      const parentId = resolveVariantParent(ev.questionId, p.originKind, p.derivedFrom)
+      if (parentId) touchedQuestions.add(parentId)
+      const target = p.attemptId
+        ? attemptByKey.get(`${p.attemptId}::${ev.questionId}`)
+        : lastAttemptByQ.get(ev.questionId)
+      if (target) {
+        target.status = p.status
+        target.score = p.score
+        target.deferred = p.status === 'review' ? true : undefined
+        target.updatedAt = Math.max(target.updatedAt, ev.at)
+      } else {
+        const attemptKey = p.attemptId ? `${p.attemptId}::${ev.questionId}` : ev.eventId
+        const node: AttemptNode = {
+          attemptKey,
+          attemptId: p.attemptId,
+          questionId: ev.questionId,
+          contentVersion: ev.contentVersion,
+          at: ev.at,
+          updatedAt: ev.at,
+          eventId: ev.eventId,
+          status: p.status,
+          score: p.score,
+          derivedFrom: parentId,
+          originKind: parentId ? 'source_variant' : p.originKind,
+          deferred: p.status === 'review' ? true : undefined,
+        }
+        attemptNodes.push(node)
+        attemptByKey.set(attemptKey, node)
+        lastAttemptByQ.set(ev.questionId, node)
+      }
+      continue
+    }
+
+    if (ev.kind === 'mistake_meta') {
+      touchedQuestions.add(ev.questionId)
+      metaEvents.push({
+        at: ev.at,
+        orderKey: ev.eventId,
+        questionId: ev.questionId,
+        payload: ev.payload as MistakeMetaEventPayload,
+      })
+      continue
+    }
+
+    if (ev.kind === 'correction') {
       const p = ev.payload as CorrectionEventPayload
-      const prev = corrections.get(ev.questionId)
+      touchedQuestions.add(ev.questionId)
+      const parentId = resolveVariantParent(ev.questionId)
+      if (parentId) touchedQuestions.add(parentId)
+      const prevCorr = corrections.get(ev.questionId)
       if (
-        !prev
-        || ev.contentVersion > prev.contentVersion
-        || (ev.contentVersion === prev.contentVersion && ev.at >= prev.at)
+        !prevCorr
+        || ev.contentVersion > prevCorr.contentVersion
+        || (ev.contentVersion === prevCorr.contentVersion && ev.at >= prevCorr.at)
       ) {
         corrections.set(ev.questionId, {
           answer: p.answer,
@@ -390,14 +455,237 @@ export function reduceLearningEvents(
           at: ev.at,
         })
       }
+
+      const explicitByAttemptId = new Map((p.regradedAttempts ?? []).map((item) => [item.attemptId, item]))
+      const baseQuestion = questionById.get(ev.questionId)
+      const correctedQuestion = baseQuestion ? applyCorrectionToQuestion(baseQuestion, p.answer, p.explanation) : undefined
+      let sawScoreProtected = Boolean(p.answerCorrected)
+
+      for (const node of attemptNodes) {
+        if (node.questionId !== ev.questionId) continue
+        const explicit = node.attemptId ? explicitByAttemptId.get(node.attemptId) : undefined
+        if (explicit) {
+          node.status = explicit.status
+          node.score = explicit.score
+          node.updatedAt = Math.max(node.updatedAt, ev.at)
+          node.scoreProtected = explicit.scoreProtected
+          if (explicit.scoreProtected) sawScoreProtected = true
+        } else if (
+          correctedQuestion
+          && node.userAnswer !== undefined
+          && node.at <= ev.at
+          && node.contentVersion < ev.contentVersion
+        ) {
+          const { result: regraded, mistakeAction } = regradeWithScoreProtection(
+            buildSyntheticGraded(baseQuestion!, node),
+            correctedQuestion,
+            ev.at,
+          )
+          node.status = regraded.status
+          node.score = regraded.score
+          node.updatedAt = Math.max(node.updatedAt, ev.at)
+          if (mistakeAction === 'mark_corrected_review') {
+            node.scoreProtected = true
+            sawScoreProtected = true
+          }
+        }
+      }
+
+      if (sawScoreProtected) {
+        correctionMarks.push({ at: ev.at, orderKey: ev.eventId, questionId: ev.questionId })
+      }
+    }
+  }
+
+  // Pass 2: Seed projections from IMMUTABLE baseline for all touched questions.
+  const statsByQ = new Map<string, QuestionReviewStat>()
+  const mistakesByQ = new Map<string, MistakeEntry>()
+  const removedMistakeIds = new Set<string>()
+
+  for (const qId of touchedQuestions) {
+    const baseStat = baselineStatsByQ.get(qId)
+    if (baseStat) statsByQ.set(qId, clone(baseStat))
+    const baseMistake = baselineMistakesByQ.get(qId)
+    if (baseMistake) mistakesByQ.set(qId, clone(baseMistake))
+  }
+
+  // Build sorted timeline of resolved attempts + mistake_meta + score-protected correction markers.
+  const timeline: TimelineAction[] = [
+    ...attemptNodes.map<TimelineAction>((node) => ({ kind: 'attempt', at: node.at, orderKey: node.eventId, node })),
+    ...metaEvents.map<TimelineAction>((m) => ({ kind: 'mistake_meta', ...m })),
+    ...correctionMarks.map<TimelineAction>((c) => {
+      const latest = [...attemptNodes].reverse().find((n) => n.questionId === c.questionId)
+      return {
+        kind: 'correction_mark',
+        at: c.at,
+        orderKey: c.orderKey,
+        questionId: c.questionId,
+        lastStatus: latest?.status ?? 'correct',
+        lastScore: latest?.score ?? 1,
+        userAnswer: latest?.userAnswer,
+      }
+    }),
+  ].sort((a, b) => (a.at - b.at) || a.orderKey.localeCompare(b.orderKey))
+
+  for (const action of timeline) {
+    if (action.kind === 'attempt') {
+      const node = action.node
+      const prev = statsByQ.get(node.questionId)
+      const isCorrect = node.status === 'correct'
+      const isReview = node.status === 'partial' || node.status === 'review'
+      const isWrong = node.status === 'wrong'
+      const followUp = prev?.followUp ?? currentStatsByQ.get(node.questionId)?.followUp
+      statsByQ.set(node.questionId, {
+        ...(followUp ? { followUp: clone(followUp) } : {}),
+        id: reviewStatId(studySetId, node.questionId),
+        studySetId,
+        questionId: node.questionId,
+        attempts: (prev?.attempts ?? 0) + 1,
+        correctCount: (prev?.correctCount ?? 0) + (isCorrect ? 1 : 0),
+        reviewCount: (prev?.reviewCount ?? 0) + (isReview ? 1 : 0),
+        wrongCount: (prev?.wrongCount ?? 0) + (isWrong ? 1 : 0),
+        correctStreak: isCorrect ? (prev?.correctStreak ?? 0) + 1 : 0,
+        lastStatus: node.status,
+        lastScore: node.score,
+        ...(node.deferred ? { deferred: true } : {}),
+        lastAttemptAt: node.at,
+        updatedAt: Math.max(prev?.updatedAt ?? 0, node.updatedAt),
+      })
+
+      if (node.originKind === 'source_variant' && node.derivedFrom && node.derivedFrom !== node.questionId) {
+        applyVariantToParentMistake(mistakesByQ, node.derivedFrom, node.status, node.at)
+      }
+      applyOutcomeToMistake(
+        mistakesByQ,
+        removedMistakeIds,
+        studySetId,
+        node.questionId,
+        node.status,
+        node.score,
+        node.at,
+        node.userAnswer,
+        currentMistakesByQ.get(node.questionId)?.lastAnswer,
+      )
+    } else if (action.kind === 'mistake_meta') {
+      const p = action.payload
+      const mId = mistakeId(studySetId, action.questionId)
+      if (p.removed === true) {
+        mistakesByQ.delete(action.questionId)
+        removedMistakeIds.add(mId)
+        continue
+      }
+      removedMistakeIds.delete(mId)
+      const existingEntry = mistakesByQ.get(action.questionId)
+      const base: MistakeEntry = existingEntry ?? {
+        id: mId,
+        studySetId,
+        questionId: action.questionId,
+        wrongCount: 0,
+        firstWrongAt: action.at,
+        lastWrongAt: action.at,
+        lastAnswer: currentMistakesByQ.get(action.questionId)?.lastAnswer ?? '',
+        lastStatus: 'correct',
+        lastScore: 1,
+        note: '',
+        correctStreak: 0,
+        resolved: true,
+        resolvedAt: action.at,
+      }
+      const next: MistakeEntry = { ...base }
+      if ('reason' in p) next.reason = p.reason ?? undefined
+      if ('note' in p && typeof p.note === 'string') next.note = p.note
+      if ('resolved' in p && typeof p.resolved === 'boolean') {
+        next.resolved = p.resolved
+        next.resolvedAt = p.resolved ? action.at : undefined
+        next.correctStreak = 0
+      }
+      mistakesByQ.set(action.questionId, next)
+    } else if (action.kind === 'correction_mark') {
+      const mId = mistakeId(studySetId, action.questionId)
+      removedMistakeIds.delete(mId)
+      const existingEntry = mistakesByQ.get(action.questionId)
+      mistakesByQ.set(action.questionId, existingEntry
+        ? { ...existingEntry, resolved: false, resolvedAt: undefined, answerCorrected: true }
+        : {
+          id: mId,
+          studySetId,
+          questionId: action.questionId,
+          wrongCount: 0,
+          firstWrongAt: action.at,
+          lastWrongAt: action.at,
+          lastAnswer: action.userAnswer ?? currentMistakesByQ.get(action.questionId)?.lastAnswer ?? '',
+          lastStatus: action.lastStatus,
+          lastScore: action.lastScore,
+          note: '',
+          correctStreak: 0,
+          resolved: false,
+          answerCorrected: true,
+        })
+    }
+  }
+
+  // If a question was touched by correction/attempt and has NO active mistake entry (e.g. a correction
+  // turned its only wrong attempt into correct, and no note/reason exists), remove any stale mistake row!
+  for (const qId of touchedQuestions) {
+    if (!mistakesByQ.has(qId)) {
+      removedMistakeIds.add(mistakeId(studySetId, qId))
     }
   }
 
   return {
     reviewStats: [...statsByQ.values()],
     mistakes: [...mistakesByQ.values()],
+    removedMistakeIds: [...removedMistakeIds],
     knowledgeStats: [...knowledgeById.values()],
     corrections,
+  }
+}
+
+/**
+ * Snapshot pre-S2-1 local projections once into an immutable baseline record BEFORE
+ * the first post-S2-1 mutation runs on a bank. No-op once captured.
+ */
+export async function ensureLegacyBaseline(studySetId: string): Promise<void> {
+  const db = await getDb()
+  const tx = db.transaction(['learningEvents', 'reviewStats', 'mistakes', 'knowledgeStats'], 'readwrite')
+  try {
+    const baseId = baselineEventId(studySetId)
+    const eventsStore = tx.objectStore('learningEvents')
+    const existingBaseline = await eventsStore.get(baseId)
+    if (existingBaseline) {
+      await tx.done
+      return
+    }
+    const existingEvents = await eventsStore.index('studySetId').getAll(studySetId)
+    if (existingEvents.some((ev) => !isBaselineEvent(ev))) {
+      await tx.done
+      return
+    }
+    const [reviewStats, mistakes, knowledgeStats] = await Promise.all([
+      tx.objectStore('reviewStats').index('studySetId').getAll(studySetId),
+      tx.objectStore('mistakes').index('studySetId').getAll(studySetId),
+      tx.objectStore('knowledgeStats').index('studySetId').getAll(studySetId),
+    ])
+    const baselineEvent: LearningEvent = {
+      eventId: baseId,
+      studySetId,
+      questionId: '__baseline__',
+      contentVersion: 1,
+      kind: 'baseline',
+      at: 0,
+      synced: 1,
+      payload: {
+        reviewStats: clone(reviewStats),
+        mistakes: clone(mistakes),
+        knowledgeStats: clone(knowledgeStats),
+      },
+    }
+    await eventsStore.put(baselineEvent)
+    await tx.done
+  } catch (error) {
+    try { tx.abort() } catch { /* Already aborted or closed. */ }
+    await tx.done.catch(() => {})
+    throw error
   }
 }
 
@@ -413,27 +701,31 @@ export async function putLearningEvents(events: readonly LearningEvent[]): Promi
 
 export async function listLearningEvents(studySetId: string): Promise<LearningEvent[]> {
   const db = await getDb()
-  return db.getAllFromIndex('learningEvents', 'studySetId', studySetId)
+  return (await db.getAllFromIndex('learningEvents', 'studySetId', studySetId)).filter((ev) => !isBaselineEvent(ev))
 }
 
 export async function listUnsyncedLearningEvents(): Promise<LearningEvent[]> {
   const db = await getDb()
-  return db.getAllFromIndex('learningEvents', 'synced', 0)
+  return (await db.getAllFromIndex('learningEvents', 'synced', 0)).filter((ev) => !isBaselineEvent(ev))
 }
 
-async function markLearningEventsSynced(eventIds: readonly string[]): Promise<void> {
+async function markLearningEventsState(eventIds: readonly string[], state: 1 | 2): Promise<void> {
   if (!eventIds.length) return
   const db = await getDb()
   const tx = db.transaction('learningEvents', 'readwrite')
   for (const eventId of eventIds) {
     const existing = await tx.store.get(eventId)
-    if (existing && existing.synced !== 1) await tx.store.put({ ...existing, synced: 1 })
+    if (existing && existing.synced !== state) await tx.store.put({ ...existing, synced: state })
   }
   await tx.done
 }
 
 function cursorStorageKey(): string {
   return studyStorageKey('learning-event-cursor')
+}
+
+function pendingBanksStorageKey(): string {
+  return studyStorageKey('learning-event-pending-banks')
 }
 
 export function readLearningEventCursor(): number {
@@ -450,6 +742,23 @@ export function writeLearningEventCursor(cursor: number): void {
   if (!Number.isSafeInteger(cursor) || cursor < 0) return
   try {
     localStorage.setItem(cursorStorageKey(), String(cursor))
+  } catch { /* ignore storage quota errors */ }
+}
+
+function readPendingReconcileBanks(): Set<string> {
+  try {
+    const raw = localStorage.getItem(pendingBanksStorageKey())
+    const parsed = raw ? JSON.parse(raw) : []
+    return new Set(Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [])
+  } catch {
+    return new Set()
+  }
+}
+
+function writePendingReconcileBanks(bankIds: ReadonlySet<string>): void {
+  try {
+    if (!bankIds.size) localStorage.removeItem(pendingBanksStorageKey())
+    else localStorage.setItem(pendingBanksStorageKey(), JSON.stringify([...bankIds]))
   } catch { /* ignore storage quota errors */ }
 }
 
@@ -489,38 +798,106 @@ async function requestEvents(
   checkAccount(scope)
   if (!res.ok) {
     const detail = (await res.json().catch(() => null))?.detail
-    throw new Error(typeof detail === 'string' ? detail : '同步学习记录失败，请稍后重试。')
+    throw new LearningEventHttpError(res.status, typeof detail === 'string' ? detail : '同步学习记录失败，请稍后重试。')
   }
   return res.json()
 }
 
+function isPermanentSingleEventRejection(error: unknown): boolean {
+  if (!(error instanceof LearningEventHttpError)) return false
+  if (error.status === 422) return true
+  if (error.status === 413 && !error.message.includes('空间已满')) return true
+  return false
+}
+
+function computePreEventBaseline(
+  events: readonly LearningEvent[],
+  existingStats: readonly QuestionReviewStat[],
+  existingMistakes: readonly MistakeEntry[],
+  existingKnowledge: readonly KnowledgeStat[],
+): LegacyBaselinePayload {
+  const earliestQAt = new Map<string, number>()
+  const earliestKAt = new Map<string, number>()
+  for (const ev of sortEventsChronologically(events)) {
+    if (ev.kind === 'recall_rating') {
+      const kid = (ev.payload as RecallRatingEventPayload).knowledgeId || ev.questionId
+      if (!earliestKAt.has(kid)) earliestKAt.set(kid, ev.at)
+    } else {
+      if (!earliestQAt.has(ev.questionId)) earliestQAt.set(ev.questionId, ev.at)
+    }
+  }
+  return {
+    reviewStats: clone(existingStats.filter((s) => {
+      const first = earliestQAt.get(s.questionId)
+      return first === undefined || s.lastAttemptAt < first
+    })),
+    mistakes: clone(existingMistakes.filter((m) => {
+      const first = earliestQAt.get(m.questionId)
+      return first === undefined || m.firstWrongAt < first
+    })),
+    knowledgeStats: clone(existingKnowledge.filter((k) => {
+      const first = earliestKAt.get(k.knowledgeId)
+      return first === undefined || k.lastReviewedAt < first
+    })),
+  }
+}
+
+/**
+ * Atomically read studySet, immutable baseline, learningEvents, and projections in ONE
+ * readwrite IndexedDB transaction, compute the deterministic reduction, and commit.
+ */
 export async function reconcileStudySetFromEvents(studySetId: string): Promise<{ updated: boolean; studySetUpdated: boolean }> {
-  const studySet = await getStoredStudySet(studySetId)
-  if (!studySet) return { updated: false, studySetUpdated: false }
-  const [events, existingStats, existingMistakes, existingKnowledge] = await Promise.all([
-    listLearningEvents(studySetId),
-    listReviewStats(studySetId),
-    listMistakes(studySetId),
-    listKnowledgeStats(studySetId),
-  ])
-  if (!events.length) return { updated: false, studySetUpdated: false }
-
-  const reduced = reduceLearningEvents(studySetId, events, {
-    reviewStats: existingStats,
-    mistakes: existingMistakes,
-    knowledgeStats: existingKnowledge,
-    questions: studySet.questions,
-  })
-
   const db = await getDb()
-  const tx = db.transaction(['studySets', 'reviewStats', 'mistakes', 'knowledgeStats'], 'readwrite')
+  const tx = db.transaction(['studySets', 'learningEvents', 'reviewStats', 'mistakes', 'knowledgeStats'], 'readwrite')
   let studySetUpdated = false
   try {
-    const latestSet = await tx.objectStore('studySets').get(studySetId)
-    if (!latestSet) {
+    const setsStore = tx.objectStore('studySets')
+    const eventsStore = tx.objectStore('learningEvents')
+    const statsStore = tx.objectStore('reviewStats')
+    const mistakesStore = tx.objectStore('mistakes')
+    const knowledgeStore = tx.objectStore('knowledgeStats')
+
+    const [latestSet, allRecords, existingStats, existingMistakes, existingKnowledge] = await Promise.all([
+      setsStore.get(studySetId),
+      eventsStore.index('studySetId').getAll(studySetId),
+      statsStore.index('studySetId').getAll(studySetId),
+      mistakesStore.index('studySetId').getAll(studySetId),
+      knowledgeStore.index('studySetId').getAll(studySetId),
+    ])
+
+    const events = allRecords.filter((ev) => !isBaselineEvent(ev))
+    if (!latestSet || !events.length) {
       await tx.done
       return { updated: false, studySetUpdated: false }
     }
+
+    const baseId = baselineEventId(studySetId)
+    let baselineRecord = allRecords.find((ev) => ev.eventId === baseId)
+    let baselinePayload: LegacyBaselinePayload
+    if (baselineRecord && baselineRecord.kind === 'baseline') {
+      baselinePayload = baselineRecord.payload as LegacyBaselinePayload
+    } else {
+      baselinePayload = computePreEventBaseline(events, existingStats, existingMistakes, existingKnowledge)
+      baselineRecord = {
+        eventId: baseId,
+        studySetId,
+        questionId: '__baseline__',
+        contentVersion: 1,
+        kind: 'baseline',
+        at: 0,
+        synced: 1,
+        payload: baselinePayload,
+      }
+      await eventsStore.put(baselineRecord)
+    }
+
+    const reduced = reduceLearningEvents(studySetId, events, {
+      baseline: baselinePayload,
+      currentReviewStats: existingStats,
+      currentMistakes: existingMistakes,
+      questions: latestSet.questions,
+    })
+
     if (reduced.corrections.size) {
       for (const question of latestSet.questions) {
         const corr = reduced.corrections.get(question.id)
@@ -573,12 +950,14 @@ export async function reconcileStudySetFromEvents(studySetId: string): Promise<{
           studySetUpdated = true
         }
       }
-      if (studySetUpdated) await tx.objectStore('studySets').put(clone(latestSet))
+      if (studySetUpdated) await setsStore.put(clone(latestSet))
     }
+
     await Promise.all([
-      ...reduced.reviewStats.map((stat) => tx.objectStore('reviewStats').put(clone(stat))),
-      ...reduced.mistakes.map((entry) => tx.objectStore('mistakes').put(clone(entry))),
-      ...reduced.knowledgeStats.map((stat) => tx.objectStore('knowledgeStats').put(clone(stat))),
+      ...reduced.reviewStats.map((stat) => statsStore.put(clone(stat))),
+      ...reduced.mistakes.map((entry) => mistakesStore.put(clone(entry))),
+      ...reduced.removedMistakeIds.map((id) => mistakesStore.delete(id)),
+      ...reduced.knowledgeStats.map((stat) => knowledgeStore.put(clone(stat))),
       tx.done,
     ])
     return { updated: true, studySetUpdated }
@@ -605,12 +984,64 @@ async function storeRemoteEvents(events: readonly LearningEvent[]): Promise<Set<
   const db = await getDb()
   const tx = db.transaction('learningEvents', 'readwrite')
   for (const event of events) {
+    if (isBaselineEvent(event)) continue
     const existing = await tx.store.get(event.eventId)
     if (!existing) newBanks.add(event.studySetId)
     await tx.store.put(clone({ ...event, synced: 1 as const }))
   }
   await tx.done
   return newBanks
+}
+
+async function pushEventBatchWithQuarantine(
+  batch: readonly LearningEvent[],
+  signal: AbortSignal,
+  scope: string | undefined,
+): Promise<number> {
+  try {
+    const body = JSON.stringify({ events: batch.map(wireEventPayload) })
+    await requestEvents('POST', signal, '', body)
+    checkAccount(scope)
+    await markLearningEventsState(batch.map((ev) => ev.eventId), 1)
+    return batch.length
+  } catch (error) {
+    if (signal.aborted || !isPermanentSingleEventRejection(error)) throw error
+    if (batch.length === 1) {
+      // Permanently invalid/oversized single event: quarantine so it never blocks future syncs.
+      await markLearningEventsState([batch[0].eventId], 2)
+      return 0
+    }
+    // Isolate bad event(s) by sending individually so valid events in the batch still upload.
+    let pushed = 0
+    for (const item of batch) {
+      if (signal.aborted) break
+      pushed += await pushEventBatchWithQuarantine([item], signal, scope)
+    }
+    return pushed
+  }
+}
+
+async function drainPendingReconciliations(
+  localIds: ReadonlySet<string>,
+  signal: AbortSignal,
+  updatedBankIds: Set<string>,
+  studySetUpdatedIds: Set<string>,
+): Promise<void> {
+  const pending = readPendingReconcileBanks()
+  if (!pending.size) return
+  for (const bankId of [...pending]) {
+    if (signal.aborted) break
+    if (!localIds.has(bankId)) {
+      pending.delete(bankId)
+      continue
+    }
+    const result = await reconcileStudySetFromEvents(bankId)
+    pending.delete(bankId)
+    writePendingReconcileBanks(pending)
+    if (result.updated) updatedBankIds.add(bankId)
+    if (result.studySetUpdated) studySetUpdatedIds.add(bankId)
+  }
+  writePendingReconcileBanks(pending)
 }
 
 async function runSyncAccountLearningEvents(
@@ -627,12 +1058,19 @@ async function runSyncAccountLearningEvents(
   checkAccount(scope)
 
   const localSets: StudySet[] = await listStudySets()
+  const localIds = new Set(localSets.map((s) => s.id))
   const linkedIds = new Set<string>(options.linkedBankIds ?? [])
   for (const set of localSets) {
     if (set.bankSync) linkedIds.add(set.id)
   }
 
-  // 1. Push unsynced events belonging to linked account banks.
+  const updatedBankIds = new Set<string>()
+  const studySetUpdatedIds = new Set<string>()
+
+  // 0. Recover any pending reconciliations left over from an earlier interrupted pull.
+  await drainPendingReconciliations(localIds, signal, updatedBankIds, studySetUpdatedIds)
+
+  // 1. Push unsynced events belonging to linked account banks (isolating permanently rejected items).
   let pushed = 0
   const unsynced = (await listUnsyncedLearningEvents())
     .filter((ev) => linkedIds.has(ev.studySetId))
@@ -641,16 +1079,30 @@ async function runSyncAccountLearningEvents(
   for (let start = 0; start < unsynced.length; start += PUSH_BATCH_SIZE) {
     if (signal.aborted) break
     const batch = unsynced.slice(start, start + PUSH_BATCH_SIZE)
-    const body = JSON.stringify({ events: batch.map(wireEventPayload) })
-    await requestEvents('POST', signal, '', body)
-    checkAccount(scope)
-    await markLearningEventsSynced(batch.map((ev) => ev.eventId))
-    pushed += batch.length
+    try {
+      pushed += await pushEventBatchWithQuarantine(batch, signal, scope)
+    } catch (error) {
+      // Auth/account/abort errors stop immediately; server quota (413) still lets pulls proceed.
+      if (signal.aborted || !(error instanceof LearningEventHttpError) || error.status === 401 || error.status === 403) {
+        throw error
+      }
+      break
+    }
   }
 
   // 2. Optional targeted backfill for a freshly downloaded bank (recovers history before cursor).
-  const affectedBanks = new Set<string>()
   let pulled = 0
+  const addPending = (bankIds: Iterable<string>) => {
+    const pending = readPendingReconcileBanks()
+    let changed = false
+    for (const id of bankIds) {
+      if (localIds.has(id) && !pending.has(id)) {
+        pending.add(id)
+        changed = true
+      }
+    }
+    if (changed) writePendingReconcileBanks(pending)
+  }
 
   if (options.backfillBankId && !signal.aborted) {
     let since = 0
@@ -663,18 +1115,18 @@ async function runSyncAccountLearningEvents(
       checkAccount(scope)
       const items = Array.isArray(data?.items) ? (data.items as LearningEvent[]) : []
       if (items.length) {
-        const newBanks = await storeRemoteEvents(items)
+        await storeRemoteEvents(items)
         pulled += items.length
-        for (const bankId of newBanks) affectedBanks.add(bankId)
       }
       const nextCursor = typeof data?.nextCursor === 'number' ? data.nextCursor : since
       if (!data?.hasMore || nextCursor <= since) break
       since = nextCursor
     }
-    affectedBanks.add(options.backfillBankId)
+    addPending([options.backfillBankId])
+    await drainPendingReconciliations(localIds, signal, updatedBankIds, studySetUpdatedIds)
   }
 
-  // 3. Incremental pull from saved cursor.
+  // 3. Incremental pull: persist pending banks & reconcile EACH page BEFORE advancing cursor.
   let cursor = readLearningEventCursor()
   for (let page = 0; page < MAX_PULL_PAGES && !signal.aborted; page++) {
     const data = await requestEvents('GET', signal, `?since=${cursor}&limit=${PULL_PAGE_LIMIT}`)
@@ -683,7 +1135,8 @@ async function runSyncAccountLearningEvents(
     if (items.length) {
       const newBanks = await storeRemoteEvents(items)
       pulled += items.length
-      for (const bankId of newBanks) affectedBanks.add(bankId)
+      addPending(newBanks)
+      await drainPendingReconciliations(localIds, signal, updatedBankIds, studySetUpdatedIds)
     }
     const nextCursor = typeof data?.nextCursor === 'number' ? data.nextCursor : cursor
     if (nextCursor > cursor) {
@@ -693,21 +1146,12 @@ async function runSyncAccountLearningEvents(
     if (!data?.hasMore || !items.length) break
   }
 
-  // 4. Deterministically reconcile locally stored banks that received new remote events (or backfill).
-  const localIds = new Set(localSets.map((s) => s.id))
-  const updatedBankIds: string[] = []
-  const studySetUpdatedIds: string[] = []
-  for (const bankId of affectedBanks) {
-    if (signal.aborted || !localIds.has(bankId)) continue
-    const result = await reconcileStudySetFromEvents(bankId)
-    if (result.updated) updatedBankIds.push(bankId)
-    if (result.studySetUpdated) studySetUpdatedIds.push(bankId)
+  const updatedList = [...updatedBankIds]
+  const setUpdatedList = [...studySetUpdatedIds]
+  if (updatedList.length && syncListener) {
+    syncListener(updatedList, setUpdatedList)
   }
-
-  if (updatedBankIds.length && syncListener) {
-    syncListener(updatedBankIds, studySetUpdatedIds)
-  }
-  return { updatedBankIds, studySetUpdatedIds, pushed, pulled }
+  return { updatedBankIds: updatedList, studySetUpdatedIds: setUpdatedList, pushed, pulled }
 }
 
 /**
@@ -752,7 +1196,7 @@ export async function recordLocalLearningEvents(
 ): Promise<LearningEvent[]> {
   if (!events.length) return []
   const stamped: LearningEvent[] = events.map((ev) => ({
-    ...ev,
+    ...sanitizeEventForQueue(ev),
     eventId: createLearningEventId('ev'),
     synced: 0,
   }))

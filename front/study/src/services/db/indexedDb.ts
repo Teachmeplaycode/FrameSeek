@@ -192,7 +192,13 @@ export async function applyManualAnswerCorrection(
   newAnswer: string,
   newExplanation?: string,
   currentAttemptId?: string,
-): Promise<{ studySet: StudySet; updatedQuestion: ParsedQuestion; updatedAttempt?: Attempt }> {
+): Promise<{
+  studySet: StudySet
+  updatedQuestion: ParsedQuestion
+  updatedAttempt?: Attempt
+  regradedAttempts: { attemptId: string; status: GradeStatus; score: number; scoreProtected?: boolean }[]
+  answerCorrected: boolean
+}> {
   const trimmedAnswer = newAnswer.trim()
   if (!trimmedAnswer) throw new Error('更正后的参考答案不能为空。')
   const [{ regradeWithScoreProtection }, { resolveBlankAnswers }] = await Promise.all([
@@ -268,6 +274,7 @@ export async function applyManualAnswerCorrection(
     let latestAction: 'none' | 'recompute' | 'mark_corrected_review' = 'none'
     let latestAffectedAttempt: Attempt | undefined
     let latestResult: GradedQuestion | undefined
+    const regradedAttempts: { attemptId: string; status: GradeStatus; score: number; scoreProtected?: boolean }[] = []
 
     for (const attempt of allAttempts) {
       const idx = attempt.results.findIndex((item) => item.question.id === questionId)
@@ -277,6 +284,14 @@ export async function applyManualAnswerCorrection(
       attempt.results[idx] = nextResult
       attempt.score = Math.max(attempt.score, summarizeScore(attempt.results))
       await attemptsStore.put(cloneForDb(attempt))
+      if (!isUnansweredResult(nextResult) && !isAnswerUnverified(nextResult.question)) {
+        regradedAttempts.push({
+          attemptId: attempt.id,
+          status: nextResult.status,
+          score: nextResult.score,
+          ...(nextResult.correction?.scoreProtected ? { scoreProtected: true } : {}),
+        })
+      }
       if (currentAttemptId && attempt.id === currentAttemptId) updatedCurrentAttempt = cloneForDb(attempt)
       latestAffectedAttempt = attempt
       latestResult = nextResult
@@ -430,6 +445,8 @@ export async function applyManualAnswerCorrection(
       studySet: cloneForDb(savedSet),
       updatedQuestion: cloneForDb(target),
       ...(updatedCurrentAttempt ? { updatedAttempt: updatedCurrentAttempt } : {}),
+      regradedAttempts,
+      answerCorrected: latestAction === 'mark_corrected_review',
     }
   } catch (error) {
     try { tx.abort() } catch { /* Already aborted or closed. */ }

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
-import type { KnowledgeStat, LearningEvent, MistakeEntry, QuestionReviewStat } from '../../types'
-import { reduceLearningEvents } from './learningEvents'
+import type { KnowledgeStat, LearningEvent, LegacyBaselinePayload, MistakeEntry, ParsedQuestion, QuestionReviewStat } from '../../types'
+import { reduceLearningEvents, sanitizeEventForQueue } from './learningEvents'
 
 const SET_ID = 'set_sync_test'
 
@@ -13,14 +13,14 @@ function ev(overrides: Partial<LearningEvent> & Pick<LearningEvent, 'eventId' | 
 }
 
 describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
-  it('converges identically across two offline devices regardless of delivery order or duplicates', () => {
+  it('converges identically across two offline devices with userAnswer, reason, note, variant, and recall', () => {
     const deviceA: LearningEvent[] = [
       ev({
         eventId: 'ev_a_wrong_1',
         questionId: 'q1',
         kind: 'attempt',
         at: 1_000,
-        payload: { status: 'wrong', score: 0 },
+        payload: { attemptId: 'att_a1', status: 'wrong', score: 0, userAnswer: 'B' },
       }),
       ev({
         eventId: 'ev_a_reason_1',
@@ -44,7 +44,7 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
         questionId: 'q1',
         kind: 'attempt',
         at: 2_000,
-        payload: { status: 'correct', score: 1 },
+        payload: { attemptId: 'att_b1', status: 'correct', score: 1, userAnswer: 'A' },
       }),
       ev({
         eventId: 'ev_b_note_1',
@@ -58,7 +58,7 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
         questionId: 'q1_var',
         kind: 'attempt',
         at: 2_500,
-        payload: { status: 'correct', score: 1, derivedFrom: 'q1', originKind: 'source_variant' },
+        payload: { attemptId: 'att_b2', status: 'correct', score: 1, userAnswer: 'C', derivedFrom: 'q1', originKind: 'source_variant' },
       }),
       ev({
         eventId: 'ev_b_recall_2',
@@ -69,9 +69,7 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       }),
     ]
 
-    // Order 1: A then B, with duplicated events from retry
     const mergedA = reduceLearningEvents(SET_ID, [...deviceA, ...deviceB, deviceA[0], deviceB[1]])
-    // Order 2: B reversed then A reversed
     const mergedB = reduceLearningEvents(SET_ID, [...[...deviceB].reverse(), ...[...deviceA].reverse()])
 
     expect(mergedA).toEqual(mergedB)
@@ -86,10 +84,11 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       lastScore: 1,
     })
 
-    // Parent mistake q1 keeps BOTH reason (from A) and note (from B), and resolves via original + variant!
+    // Mistake carries synchronized userAnswer ('B'), both reason & note, and resolves via original + variant!
     const q1Mistake = mergedA.mistakes.find((m) => m.questionId === 'q1')
     expect(q1Mistake).toMatchObject({
       wrongCount: 1,
+      lastAnswer: 'B',
       reason: 'concept',
       note: '边界条件要特判 0',
       variantAttempts: 1,
@@ -99,7 +98,6 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       resolvedAt: 2_500,
     })
 
-    // Knowledge recall curve deterministically replayed both ratings in chronological order.
     const k1 = mergedA.knowledgeStats.find((k) => k.knowledgeId === 'k1')
     expect(k1).toMatchObject({
       reviews: 2,
@@ -110,49 +108,51 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
     expect(k1!.stability).toBeGreaterThan(3)
   })
 
-  it('replaces preceding attempt outcome on self_assess without double-counting attempts', () => {
+  it('binds self_assess to its originating attemptId even when another device submits in between', () => {
     const events: LearningEvent[] = [
       ev({
-        eventId: 'ev_attempt_review',
+        eventId: 'ev_a_pending',
         questionId: 'q_subj',
         kind: 'attempt',
         at: 1_000,
-        payload: { status: 'review', score: 0 },
+        payload: { attemptId: 'att_a', status: 'review', score: 0, userAnswer: 'A answer' },
       }),
       ev({
-        eventId: 'ev_self_correct',
+        eventId: 'ev_b_wrong',
+        questionId: 'q_subj',
+        kind: 'attempt',
+        at: 2_000,
+        payload: { attemptId: 'att_b', status: 'wrong', score: 0, userAnswer: 'B wrong' },
+      }),
+      // Device A later self-assesses att_a as correct; att_b MUST remain wrong and latest!
+      ev({
+        eventId: 'ev_a_self_ok',
         questionId: 'q_subj',
         kind: 'self_assess',
-        at: 1_100,
-        payload: { status: 'correct', score: 1 },
-      }),
-      ev({
-        eventId: 'ev_self_unattempted',
-        questionId: 'q_skip',
-        kind: 'self_assess',
-        at: 1_200,
-        payload: { status: 'wrong', score: 0 },
+        at: 3_000,
+        payload: { attemptId: 'att_a', status: 'correct', score: 1 },
       }),
     ]
 
     const reduced = reduceLearningEvents(SET_ID, events)
     expect(reduced.reviewStats.find((s) => s.questionId === 'q_subj')).toMatchObject({
-      attempts: 1,
+      attempts: 2,
       correctCount: 1,
-      reviewCount: 0,
-      wrongCount: 0,
-      lastStatus: 'correct',
-      lastScore: 1,
-    })
-    expect(reduced.reviewStats.find((s) => s.questionId === 'q_skip')).toMatchObject({
-      attempts: 1,
       wrongCount: 1,
+      reviewCount: 0,
       lastStatus: 'wrong',
+      lastScore: 0,
+      lastAttemptAt: 2_000,
+      updatedAt: 3_000,
     })
-    expect(reduced.mistakes.find((m) => m.questionId === 'q_skip')?.wrongCount).toBe(1)
+    expect(reduced.mistakes.find((m) => m.questionId === 'q_subj')).toMatchObject({
+      wrongCount: 1,
+      lastAnswer: 'B wrong',
+      resolved: false,
+    })
   })
 
-  it('keeps highest contentVersion correction and preserves legacy pre-event baselines', () => {
+  it('is 100% idempotent on repeated replays over an immutable legacy baseline', () => {
     const legacyStat: QuestionReviewStat = {
       id: `${SET_ID}::q_legacy`,
       studySetId: SET_ID,
@@ -194,21 +194,19 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       lastReviewedAt: 500,
       dueAt: 500 + 5 * 86_400_000,
     }
+    const immutableBaseline: LegacyBaselinePayload = {
+      reviewStats: [legacyStat],
+      mistakes: [legacyMistake],
+      knowledgeStats: [legacyKnowledge],
+    }
 
     const events: LearningEvent[] = [
       ev({
-        eventId: 'ev_meta_legacy',
-        questionId: 'q_legacy',
-        kind: 'mistake_meta',
-        at: 1_000,
-        payload: { reason: 'reading', note: '新笔记' },
-      }),
-      ev({
-        eventId: 'ev_attempt_legacy',
+        eventId: 'ev_wrong_legacy',
         questionId: 'q_legacy',
         kind: 'attempt',
-        at: 1_100,
-        payload: { status: 'correct', score: 1 },
+        at: 1_000,
+        payload: { attemptId: 'att_l1', status: 'wrong', score: 0, userAnswer: '错答' },
       }),
       ev({
         eventId: 'ev_recall_legacy',
@@ -217,52 +215,153 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
         at: 1_200,
         payload: { knowledgeId: 'k_legacy', rating: 'hard' },
       }),
+    ]
+
+    const firstPass = reduceLearningEvents(SET_ID, events, {
+      baseline: immutableBaseline,
+      currentReviewStats: [legacyStat],
+      currentMistakes: [legacyMistake],
+    })
+    // Second replay using the mutated projections as currentReviewStats/currentMistakes,
+    // while keeping the IMMUTABLE baseline unchanged, must match firstPass exactly!
+    const secondPass = reduceLearningEvents(SET_ID, events, {
+      baseline: immutableBaseline,
+      currentReviewStats: firstPass.reviewStats,
+      currentMistakes: firstPass.mistakes,
+    })
+
+    expect(secondPass).toEqual(firstPass)
+    expect(secondPass.reviewStats.find((s) => s.questionId === 'q_legacy')).toMatchObject({
+      attempts: 4,
+      wrongCount: 2,
+      correctCount: 2,
+      followUp: legacyStat.followUp,
+    })
+    expect(secondPass.mistakes.find((m) => m.questionId === 'q_legacy')).toMatchObject({
+      wrongCount: 3,
+      lastAnswer: '错答',
+    })
+    expect(secondPass.knowledgeStats.find((k) => k.knowledgeId === 'k_legacy')?.reviews).toBe(3)
+  })
+
+  it('reconciles answer correction regrades (upgrading wrong to correct and protecting previous correct)', () => {
+    const question: ParsedQuestion = {
+      id: 'q_corr',
+      type: 'choice',
+      stem: '1 + 1 = ?',
+      options: [
+        { label: 'A', text: '1' },
+        { label: 'B', text: '2' },
+      ],
+      answer: 'A',
+      raw: '',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+
+    const events: LearningEvent[] = [
+      ev({
+        eventId: 'ev_att_wrong_before_fix',
+        questionId: 'q_corr',
+        contentVersion: 1,
+        kind: 'attempt',
+        at: 1_000,
+        payload: { attemptId: 'att_1', status: 'wrong', score: 0, userAnswer: 'B' },
+      }),
       ev({
         eventId: 'ev_corr_v2',
         questionId: 'q_corr',
         contentVersion: 2,
         kind: 'correction',
         at: 2_000,
-        payload: { answer: 'B', explanation: '更正为 B' },
-      }),
-      ev({
-        eventId: 'ev_corr_v3',
-        questionId: 'q_corr',
-        contentVersion: 3,
-        kind: 'correction',
-        at: 1_900,
-        payload: { answer: 'C', explanation: '最终确认 C' },
+        payload: {
+          answer: 'B',
+          explanation: '1+1=2',
+          regradedAttempts: [{ attemptId: 'att_1', status: 'correct', score: 1 }],
+        },
       }),
     ]
 
-    const reduced = reduceLearningEvents(SET_ID, events, {
-      reviewStats: [legacyStat],
-      mistakes: [legacyMistake],
-      knowledgeStats: [legacyKnowledge],
+    const reduced = reduceLearningEvents(SET_ID, events, { questions: [question] })
+    expect(reduced.reviewStats.find((s) => s.questionId === 'q_corr')).toMatchObject({
+      attempts: 1,
+      correctCount: 1,
+      wrongCount: 0,
+      lastStatus: 'correct',
+      lastScore: 1,
     })
-
-    // Legacy counts & followUp preserved and incremented by new event.
-    expect(reduced.reviewStats.find((s) => s.questionId === 'q_legacy')).toMatchObject({
-      attempts: 4,
-      correctCount: 3,
-      wrongCount: 1,
-      followUp: legacyStat.followUp,
-    })
-    expect(reduced.mistakes.find((m) => m.questionId === 'q_legacy')).toMatchObject({
-      wrongCount: 2,
-      lastAnswer: '旧作答',
-      reason: 'reading',
-      note: '新笔记',
-      correctStreak: 1,
-    })
-    expect(reduced.knowledgeStats.find((k) => k.knowledgeId === 'k_legacy')?.reviews).toBe(3)
-
-    // Higher contentVersion wins even if its client clock was slightly earlier.
+    // Stale mistake is removed when its only wrong attempt was corrected to right!
+    expect(reduced.mistakes.find((m) => m.questionId === 'q_corr')).toBeUndefined()
+    expect(reduced.removedMistakeIds).toContain(`${SET_ID}::q_corr`)
     expect(reduced.corrections.get('q_corr')).toEqual({
-      answer: 'C',
-      explanation: '最终确认 C',
-      contentVersion: 3,
-      at: 1_900,
+      answer: 'B',
+      explanation: '1+1=2',
+      contentVersion: 2,
+      at: 2_000,
     })
+  })
+
+  it('respects mistake removal tombstones and allows reopening only on a subsequent wrong attempt', () => {
+    const events: LearningEvent[] = [
+      ev({
+        eventId: 'ev_w1',
+        questionId: 'q_rm',
+        kind: 'attempt',
+        at: 1_000,
+        payload: { attemptId: 'att_r1', status: 'wrong', score: 0, userAnswer: 'X' },
+      }),
+      ev({
+        eventId: 'ev_rm1',
+        questionId: 'q_rm',
+        kind: 'mistake_meta',
+        at: 2_000,
+        payload: { removed: true },
+      }),
+    ]
+
+    const afterRemove = reduceLearningEvents(SET_ID, events)
+    expect(afterRemove.mistakes.find((m) => m.questionId === 'q_rm')).toBeUndefined()
+    expect(afterRemove.removedMistakeIds).toContain(`${SET_ID}::q_rm`)
+
+    // A later wrong attempt reopens it cleanly.
+    const afterReWrong = reduceLearningEvents(SET_ID, [
+      ...events,
+      ev({
+        eventId: 'ev_w2',
+        questionId: 'q_rm',
+        kind: 'attempt',
+        at: 3_000,
+        payload: { attemptId: 'att_r2', status: 'wrong', score: 0, userAnswer: 'Y' },
+      }),
+    ])
+    expect(afterReWrong.mistakes.find((m) => m.questionId === 'q_rm')).toMatchObject({
+      wrongCount: 1,
+      lastAnswer: 'Y',
+      resolved: false,
+    })
+    expect(afterReWrong.removedMistakeIds).not.toContain(`${SET_ID}::q_rm`)
+  })
+
+  it('clamps oversized mistake notes and user answers before enqueueing', () => {
+    const oversizedNote = sanitizeEventForQueue({
+      studySetId: SET_ID,
+      questionId: 'q_note',
+      contentVersion: 1,
+      kind: 'mistake_meta',
+      at: 1_000,
+      payload: { note: 'a'.repeat(3500) },
+    })
+    expect((oversizedNote.payload as { note: string }).note.length).toBe(2000)
+
+    const oversizedAnswer = sanitizeEventForQueue({
+      studySetId: SET_ID,
+      questionId: 'q_ans',
+      contentVersion: 1,
+      kind: 'attempt',
+      at: 1_000,
+      payload: { status: 'wrong', score: 0, userAnswer: 'x'.repeat(2500) },
+    })
+    expect((oversizedAnswer.payload as { userAnswer: string }).userAnswer.length).toBe(1000)
   })
 })

@@ -141,3 +141,65 @@ def test_learning_events_rejects_anonymous_and_invalid_payloads(site):
         "payload": {"status": "correct", "score": 1},
     }]})
     assert bad_bank.status_code == 422
+
+
+def test_learning_events_extended_payloads_attempt_id_user_answer_regrades_and_removal(site):
+    user = TestClient(site)
+    sign_in(user, name="扩展载荷用户")
+    now_ms = int(time.time() * 1000)
+
+    events = [
+        {
+            "eventId": "ev_ext_attempt_1",
+            "studySetId": "set_ext_1",
+            "questionId": "q_1",
+            "contentVersion": 1,
+            "kind": "attempt",
+            "at": now_ms - 3000,
+            "payload": {"attemptId": "att_1", "status": "wrong", "score": 0, "userAnswer": ["x=1", "y=2"]},
+        },
+        {
+            "eventId": "ev_ext_self_1",
+            "studySetId": "set_ext_1",
+            "questionId": "q_1",
+            "contentVersion": 1,
+            "kind": "self_assess",
+            "at": now_ms - 2000,
+            "payload": {"attemptId": "att_1", "status": "partial", "score": 0.5},
+        },
+        {
+            "eventId": "ev_ext_corr_1",
+            "studySetId": "set_ext_1",
+            "questionId": "q_1",
+            "contentVersion": 2,
+            "kind": "correction",
+            "at": now_ms - 1000,
+            "payload": {
+                "answer": "x=1; y=2",
+                "explanation": "已核对",
+                "answerCorrected": True,
+                "regradedAttempts": [
+                    {"attemptId": "att_1", "status": "correct", "score": 1.0, "scoreProtected": True},
+                ],
+            },
+        },
+        {
+            "eventId": "ev_ext_rm_1",
+            "studySetId": "set_ext_1",
+            "questionId": "q_1",
+            "contentVersion": 2,
+            "kind": "mistake_meta",
+            "at": now_ms - 500,
+            "payload": {"removed": True},
+        },
+    ]
+    res = user.post(ENDPOINT, json={"events": events})
+    assert res.status_code == 200
+    assert res.json()["accepted"] == 4
+
+    pulled = user.get(f"{ENDPOINT}?since=0&study_set_id=set_ext_1").json()["items"]
+    assert [row["eventId"] for row in pulled] == [e["eventId"] for e in events]
+    assert pulled[0]["payload"]["userAnswer"] == ["x=1", "y=2"]
+    assert pulled[1]["payload"]["attemptId"] == "att_1"
+    assert pulled[2]["payload"]["regradedAttempts"][0]["scoreProtected"] is True
+    assert pulled[3]["payload"]["removed"] is True

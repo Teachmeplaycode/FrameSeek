@@ -1759,6 +1759,7 @@ export const useReviewStore = defineStore('review', {
           createdAt,
         }
 
+        await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(studySetId)).catch(() => {})
         await saveAttempt(attempt)
         await recordReviewStats(studySetId, results, createdAt)
         const attemptEvents = results
@@ -1770,8 +1771,10 @@ export const useReviewStore = defineStore('review', {
             kind: 'attempt' as const,
             at: createdAt,
             payload: {
+              attemptId: attempt.id,
               status: item.status,
               score: item.score,
+              userAnswer: item.userAnswer,
               ...(item.question.originKind === 'source_variant' && item.question.derivedFrom
                 ? { derivedFrom: item.question.derivedFrom, originKind: 'source_variant' as const }
                 : {}),
@@ -1871,6 +1874,7 @@ export const useReviewStore = defineStore('review', {
           const prior = attempt.results[i]
           return result.languageReview && (!prior.languageReview || restoreLegacyWriting(prior.question, sourceFile) !== prior.question)
         })) {
+          await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(attempt.studySetId)).catch(() => {})
           await reviseAttemptLanguageReviews({ ...attempt, results })
           const gradedEvents = results
             .filter((result, i) => {
@@ -1884,6 +1888,7 @@ export const useReviewStore = defineStore('review', {
               kind: 'self_assess' as const,
               at: Date.now(),
               payload: {
+                attemptId: attempt.id,
                 status: item.status,
                 score: item.score,
                 ...(item.question.originKind === 'source_variant' && item.question.derivedFrom
@@ -1943,6 +1948,9 @@ export const useReviewStore = defineStore('review', {
           ? '已标记为未掌握'
           : '保留为待复习'
       try {
+        if (this.currentSet) {
+          await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(this.currentSet!.id)).catch(() => {})
+        }
         await reviseAttemptAssessment(this.attemptId, questionId, status)
         if (this.currentSet) {
           const studySetId = this.currentSet.id
@@ -1954,6 +1962,7 @@ export const useReviewStore = defineStore('review', {
               kind: 'self_assess',
               at: Date.now(),
               payload: {
+                ...(this.attemptId ? { attemptId: this.attemptId } : {}),
                 status,
                 score: result.score,
                 ...(result.question.originKind === 'source_variant' && result.question.derivedFrom
@@ -2104,6 +2113,7 @@ export const useReviewStore = defineStore('review', {
     async applyRecall(knowledgeId: string, rating: RecallRating, at = Date.now()) {
       if (!this.currentSet) return
       const studySetId = this.currentSet.id
+      await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(studySetId)).catch(() => {})
       const id = createKnowledgeStatId(studySetId, knowledgeId)
       const previous = this.knowledgeStats.find((stat) => stat.id === id)
       const next = scheduleRecall(previous, rating, { id, studySetId, knowledgeId }, at)
@@ -2161,6 +2171,7 @@ export const useReviewStore = defineStore('review', {
       const studySetId = this.currentSet.id
       const entry = this.mistakes.find((item) => item.questionId === questionId)
       if (!entry) return
+      await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(studySetId)).catch(() => {})
       const now = Date.now()
       const next = { ...entry, ...patch }
       if (patch.resolved !== undefined) {
@@ -2190,9 +2201,22 @@ export const useReviewStore = defineStore('review', {
 
     async removeMistake(questionId: string) {
       if (!this.currentSet) return
-      const id = mistakeId(this.currentSet.id, questionId)
+      const studySetId = this.currentSet.id
+      const qVer = this.currentSet.questions.find((q) => q.id === questionId)?.contentVersion ?? 1
+      await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(studySetId)).catch(() => {})
+      const id = mistakeId(studySetId, questionId)
       this.mistakes = this.mistakes.filter((item) => item.id !== id)
       await deleteMistake(id)
+      void import('../services/db/learningEvents')
+        .then((mod) => mod.recordLocalLearningEvents([{
+          studySetId,
+          questionId,
+          contentVersion: qVer,
+          kind: 'mistake_meta',
+          at: Date.now(),
+          payload: { removed: true },
+        }]))
+        .catch(() => {})
     },
 
     async correctQuestionAnswer(questionId: string, newAnswer: string, newExplanation?: string) {
@@ -2200,7 +2224,8 @@ export const useReviewStore = defineStore('review', {
       const setId = this.currentSet.id
       const previousAnswer = this.currentSet.questions.find((q) => q.id === questionId)?.answer.trim() ?? ''
       const targetAttemptId = this.latestAttempt?.id
-      const { studySet, updatedQuestion, updatedAttempt } = await applyManualAnswerCorrection(
+      await import('../services/db/learningEvents').then((m) => m.ensureLegacyBaseline(setId)).catch(() => {})
+      const { studySet, updatedQuestion, updatedAttempt, regradedAttempts, answerCorrected } = await applyManualAnswerCorrection(
         setId,
         questionId,
         newAnswer,
@@ -2217,6 +2242,8 @@ export const useReviewStore = defineStore('review', {
           payload: {
             answer: updatedQuestion.answer,
             ...(newExplanation !== undefined ? { explanation: updatedQuestion.explanation ?? '' } : {}),
+            ...(regradedAttempts?.length ? { regradedAttempts } : {}),
+            ...(answerCorrected ? { answerCorrected: true } : {}),
           },
         }]))
         .catch(() => {})
