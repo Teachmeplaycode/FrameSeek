@@ -182,7 +182,9 @@ def test_video_and_material_evidence_eliminate_front_bias(tmp_path: Path, monkey
     assert "第三章：后半段高阶应用与总结" in combined
     assert sum(len(item.text) for item in items) <= 9000
 
-    # 2. Long material exceeding MAX_MATERIAL_TEXT (36,000 chars) covers trailing chapter
+    # 2. Long material exceeding MAX_MATERIAL_TEXT (36,000 chars) is accepted by StudyMaterial
+    # and sampled across the full document including the trailing chapter
+    from modules.study.note_material import StudyMaterial
     long_doc = (
         "START_CHAPTER_MARKER\n"
         + ("前段基础讲解。\n" * 4000)
@@ -191,7 +193,8 @@ def test_video_and_material_evidence_eliminate_front_bias(tmp_path: Path, monkey
         + "\nEND_CHAPTER_MARKER\n末章压轴总结与结论。"
     )
     assert len(long_doc) > ev_mod.MAX_MATERIAL_TEXT
-    mat_items = ev_mod.material_evidence("长讲义", long_doc)
+    uploaded_mat = StudyMaterial(title="长讲义", text=long_doc)
+    mat_items = uploaded_mat.evidence("长讲义")
     mat_text = "\n".join(item.text for item in mat_items)
     assert "START_CHAPTER_MARKER" in mat_text
     assert "END_CHAPTER_MARKER" in mat_text
@@ -241,9 +244,10 @@ def test_localized_revision_prompt_slims_evidence_and_images_by_over_30_percent(
     assert slim_img_count < full_img_count
     assert slim_img_count == 1
 
-    # 2. Lexical fallback when legacy previous_bank question carries no explicit E* ref
+    # 2. Lexical fallback when legacy previous_bank question carries no explicit E* ref,
+    # even when the user's instruction contains generic words ("课程") matching E1's label.
     revision_adjustment = {
-        "本轮要求": "把第 3 题改难一点",
+        "本轮要求": "根据课程内容，把第 3 题改难一点",
         "对话历史": [],
         "题位": [
             {
@@ -256,3 +260,39 @@ def test_localized_revision_prompt_slims_evidence_and_images_by_over_30_percent(
     lexical_text = lexical_prompt[1]["content"][0]["text"]
     assert len(lexical_text) <= int(full_text_len * 0.65)
     assert "E10【课程第 10 节】" in lexical_text
+
+
+def test_repair_recheck_respects_call_cap_and_inflight_time_budget():
+    # 1. Shared max_llm_calls caps repair rechecks too
+    q = _choice(1)
+    client = _CountingVerifyClient({"知识点 1": "B"})  # Forces mismatch -> repair
+
+    async def repair_fn(failed):
+        return {0: ({**q, "answer": "B"}, "")}
+
+    repaired_res, _ = asyncio.run(qv.verify_questions_batch(
+        client,
+        [dict(q)],
+        verify_mode="tiered",
+        enable_grounding=False,
+        max_llm_calls=1,
+        repair_fn=repair_fn,
+    ))
+    assert client.calls == 1
+    assert repaired_res[0]["verification"]["status"] == "needs_review"
+
+    # 2. Slow in-flight LLM call is cancelled when remaining time budget expires
+    class _SlowClient:
+        async def stream(self, messages, usage, max_tokens=700):
+            await asyncio.sleep(5.0)
+            yield json.dumps({"solvedAnswer": "A", "selfSufficient": True})
+
+    slow_res, _ = asyncio.run(qv.verify_questions_batch(
+        _SlowClient(),
+        [_calc(1)],
+        verify_mode="tiered",
+        enable_grounding=False,
+        time_budget_seconds=0.05,
+    ))
+    assert slow_res[0]["verification"]["status"] == "needs_review"
+    assert slow_res[0].get("answerNeedsReview") is True

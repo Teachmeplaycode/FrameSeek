@@ -1244,9 +1244,13 @@ async def verify_questions_batch(
     assets_by_id = {asset["id"]: asset for asset in (figure_assets or []) if isinstance(asset, dict) and asset.get("id")}
     sem = asyncio.Semaphore(MAX_VERIFY_CONCURRENCY)
 
-    # Layer 1 & 2: Always run zero-LLM deterministic checks on every question first.
+    # Layer 1 & 2: Always run zero-LLM deterministic checks under the batch concurrency limit.
+    async def _run_det_one(q: dict[str, Any]) -> VerificationRecord:
+        async with sem:
+            return await _run_deterministic_layers(q, code_runner=code_runner)
+
     records: list[VerificationRecord] = list(
-        await asyncio.gather(*(_run_deterministic_layers(q, code_runner=code_runner) for q in questions))
+        await asyncio.gather(*(_run_det_one(q) for q in questions))
     )
 
     effective_mode: VerifyMode = "basic" if (not enable_llm or client is None) else verify_mode
@@ -1265,20 +1269,47 @@ async def verify_questions_batch(
 
     llm_calls_used = 0
 
-    def _within_time_budget() -> bool:
+    def _remaining_time() -> float | None:
         if time_budget_seconds is None:
-            return True
-        return (time.monotonic() - started) < time_budget_seconds
+            return None
+        return time_budget_seconds - (time.monotonic() - started)
+
+    def _within_time_budget() -> bool:
+        remaining = _remaining_time()
+        return remaining is None or remaining > 0.0
 
     def _calls_for(idx: int) -> int:
         ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
         has_ev = bool(enable_grounding and ev_ref and refs_map.get(ev_ref) is not None)
         return 2 if has_ev else 1
 
+    async def _await_llm_with_deadline(idx: int, rec: VerificationRecord) -> None:
+        ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
+        coro = _run_llm_layers(
+            client,
+            questions[idx],
+            rec,
+            evidence=refs_map.get(ev_ref) if ev_ref else None,
+            figure_assets_by_id=assets_by_id,
+            enable_grounding=enable_grounding,
+        )
+        remaining = _remaining_time()
+        if remaining is None:
+            await coro
+            return
+        if remaining <= 0.0:
+            coro.close()
+            rec.verification_incomplete = True
+            rec.soft_warnings.append(budget_note)
+            return
+        try:
+            await asyncio.wait_for(coro, timeout=remaining)
+        except TimeoutError:
+            rec.verification_incomplete = True
+            rec.soft_warnings.append(budget_note)
+
     # Layer 3 & 4: Priority-ordered LLM blind-solve + grounding within per-bank budget.
     if ordered_targets and client is not None and enable_llm:
-        # Dispatch in bounded priority waves so high-risk items always run before low-risk samples
-        # and budget/time guards are respected accurately.
         for wave_start in range(0, len(ordered_targets), MAX_VERIFY_CONCURRENCY):
             wave = ordered_targets[wave_start:wave_start + MAX_VERIFY_CONCURRENCY]
             runnable: list[int] = []
@@ -1292,7 +1323,6 @@ async def verify_questions_batch(
                     records[idx].verification_incomplete = True
                     records[idx].soft_warnings.append(budget_note)
             if not runnable:
-                # Mark any remaining queued high-risk items as incomplete due to budget/time.
                 for remaining_idx in ordered_targets[wave_start + MAX_VERIFY_CONCURRENCY:]:
                     if remaining_idx in high_risk_set:
                         records[remaining_idx].verification_incomplete = True
@@ -1301,15 +1331,7 @@ async def verify_questions_batch(
 
             async def _run_llm_one(idx: int) -> None:
                 async with sem:
-                    ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
-                    await _run_llm_layers(
-                        client,
-                        questions[idx],
-                        records[idx],
-                        evidence=refs_map.get(ev_ref) if ev_ref else None,
-                        figure_assets_by_id=assets_by_id,
-                        enable_grounding=enable_grounding,
-                    )
+                    await _await_llm_with_deadline(idx, records[idx])
 
             await asyncio.gather(*(_run_llm_one(idx) for idx in runnable))
 
@@ -1319,7 +1341,11 @@ async def verify_questions_batch(
     initial_issues_map: dict[int, list[str]] = {}
     if failed_items and repair_fn is not None and _within_time_budget():
         try:
-            replacements = await repair_fn(failed_items)
+            remaining = _remaining_time()
+            if remaining is not None:
+                replacements = await asyncio.wait_for(repair_fn(failed_items), timeout=max(0.01, remaining))
+            else:
+                replacements = await repair_fn(failed_items)
         except Exception:
             replacements = {}
         if replacements:
@@ -1329,6 +1355,7 @@ async def verify_questions_batch(
                 if isinstance(asset, dict) and asset.get("id")
             })
             recheck_indices = [idx for idx in replacements if 0 <= idx < len(questions)]
+            recheck_llm_allowed: set[int] = set()
             for idx in recheck_indices:
                 new_q, new_ev_ref = replacements[idx]
                 initial_issues_map[idx] = list(records[idx].hard_issues)
@@ -1336,21 +1363,19 @@ async def verify_questions_batch(
                 if idx < len(ev_ids):
                     ev_ids[idx] = new_ev_ref
                 repaired_indices.add(idx)
+                if enable_llm and client is not None and effective_mode != "basic":
+                    needed = _calls_for(idx)
+                    budget_ok = max_llm_calls is None or (llm_calls_used + needed) <= max_llm_calls
+                    if _within_time_budget() and budget_ok:
+                        llm_calls_used += needed
+                        recheck_llm_allowed.add(idx)
 
             async def _recheck_one(idx: int) -> VerificationRecord:
                 async with sem:
                     rec = await _run_deterministic_layers(questions[idx], code_runner=code_runner)
                     if enable_llm and client is not None and effective_mode != "basic":
-                        if _within_time_budget():
-                            ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
-                            await _run_llm_layers(
-                                client,
-                                questions[idx],
-                                rec,
-                                evidence=refs_map.get(ev_ref) if ev_ref else None,
-                                figure_assets_by_id=assets_by_id,
-                                enable_grounding=enable_grounding,
-                            )
+                        if idx in recheck_llm_allowed:
+                            await _await_llm_with_deadline(idx, rec)
                         else:
                             rec.verification_incomplete = True
                             rec.soft_warnings.append(budget_note)

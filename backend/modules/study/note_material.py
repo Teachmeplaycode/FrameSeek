@@ -9,8 +9,8 @@ from fastapi import HTTPException
 from pydantic import BaseModel, Field, model_validator
 
 from .evidence import (
-    MAX_FRAME_BYTES, MAX_FRAME_PIXELS, MAX_MATERIAL_TEXT, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES,
-    Evidence, FrameImage, material_evidence,
+    MAX_FRAME_BYTES, MAX_FRAME_PIXELS, MAX_MATERIAL_TEXT, MAX_MATERIAL_UPLOAD_TEXT,
+    MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, FrameImage, material_evidence,
 )
 
 
@@ -45,7 +45,7 @@ class NoteImage(BaseModel, extra="forbid"):
 
 class StudyMaterial(BaseModel):
     title: str = Field(default="学习资料", max_length=180)
-    text: str = Field(min_length=1, max_length=MAX_MATERIAL_TEXT)
+    text: str = Field(min_length=1, max_length=MAX_MATERIAL_UPLOAD_TEXT)
     section_lengths: list[Annotated[int, Field(strict=True, gt=0)]] | None = Field(
         default=None, strict=True, min_length=1, max_length=128,
         description="Selected section lengths in Unicode code points, excluding the two LF characters between sections.",
@@ -56,6 +56,8 @@ class StudyMaterial(BaseModel):
     def check_sections(self):
         if "section_lengths" not in self.model_fields_set and not self.images:
             return self
+        if len(self.text) > MAX_MATERIAL_TEXT:
+            raise ValueError(f"选定笔记内容不能超过 {MAX_MATERIAL_TEXT} 字")
         lengths = self.section_lengths
         if not lengths or sum(lengths) + 2 * (len(lengths) - 1) != len(self.text):
             raise ValueError("章节长度与学习资料不一致")

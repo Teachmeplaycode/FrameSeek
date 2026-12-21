@@ -561,8 +561,34 @@ def _scoped_sources_for_adjustment(sources: Sources, adjustment: dict | None, *,
     for match in _EVIDENCE_REF_RE.findall(str(adjustment.get("本轮要求") or "")):
         _add_ref(f"E{match}")
 
-    # 2. Lexical relevance fallback for target questions lacking explicit E* refs
-    # (and for user-directed revisions that shift focus to another section).
+    # 2. Resolve each target question's own evidence first (independently of generic focus wording),
+    # then append an optional focus-shift anchor for user-directed topic changes.
+    for slot in slots:
+        explicit_refs = [r.strip() for r in (slot.get("关联证据") or ()) if isinstance(r, str) and r.strip() in sources.refs]
+        if explicit_refs:
+            continue
+        orig = slot.get("待修订原题")
+        if not isinstance(orig, dict):
+            continue
+        q_tokens = _tokenize_for_overlap(" ".join([
+            str(orig.get("stem") or ""),
+            str(orig.get("answer") or ""),
+            str(orig.get("explanation") or ""),
+            str(orig.get("passage") or ""),
+        ]))
+        if not q_tokens:
+            continue
+        scored: list[tuple[int, int, str]] = []
+        for idx, ref in enumerate(ordered_refs):
+            ev = sources.refs[ref]
+            ev_tokens = _tokenize_for_overlap(f"{ev.label} {ev.text}")
+            overlap = len(q_tokens & ev_tokens)
+            scored.append((overlap, -idx, ref))
+        scored.sort(reverse=True)
+        for overlap, _, ref in scored[:2]:
+            if overlap > 0:
+                _add_ref(ref)
+
     focus_tokens = _tokenize_for_overlap(str(adjustment.get("本轮要求") or ""))
     if focus_tokens and not any(slot.get("校验发现问题（必须逐条修正）") for slot in slots):
         focus_scored: list[tuple[int, int, str]] = []
@@ -573,30 +599,6 @@ def _scoped_sources_for_adjustment(sources: Sources, adjustment: dict | None, *,
         focus_scored.sort(reverse=True)
         if focus_scored and focus_scored[0][0] > 0:
             _add_ref(focus_scored[0][2])
-
-    if len(anchor_refs) < len(slots):
-        query_parts = [str(adjustment.get("本轮要求") or "")]
-        for slot in slots:
-            orig = slot.get("待修订原题")
-            if isinstance(orig, dict):
-                query_parts.extend([
-                    str(orig.get("stem") or ""),
-                    str(orig.get("answer") or ""),
-                    str(orig.get("explanation") or ""),
-                    str(orig.get("passage") or ""),
-                ])
-        q_tokens = _tokenize_for_overlap(" ".join(query_parts))
-        if q_tokens:
-            scored: list[tuple[int, int, str]] = []
-            for idx, ref in enumerate(ordered_refs):
-                ev = sources.refs[ref]
-                ev_tokens = _tokenize_for_overlap(f"{ev.label} {ev.text}")
-                overlap = len(q_tokens & ev_tokens)
-                scored.append((overlap, -idx, ref))
-            scored.sort(reverse=True)
-            for overlap, _, ref in scored[:max(2, len(slots) * 2)]:
-                if overlap > 0:
-                    _add_ref(ref)
 
     if not anchor_refs:
         # Cannot reliably scope without any match: fall back to full sources to preserve accuracy.
@@ -1029,6 +1031,9 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
         text = request.material.text.strip()
         if not text:
             raise HTTPException(422, "文档中没有可检查的文字")
+        if len(text) > 36_000:
+            ev_parts = request.material.evidence(request.material.title.strip() or "学习资料")
+            text = "\n\n".join(part.text for part in ev_parts)[:36_000]
         # The reader preserves the start, middle and end for the routing decision.
         system = ("判断所给学习文档应如何处理，只输出 bank 或 material。"
                   "bank 表示已有可独立作答的试题、试卷或习题集，即使原文缺少答案、编号混乱或有带图题。"
