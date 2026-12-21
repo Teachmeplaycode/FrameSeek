@@ -237,7 +237,9 @@ export const useReviewStore = defineStore('review', {
           continue
         }
         if (this.hasKnowledge) {
+          if (this.graphMetrics.due === 0 && queue.bankIds.length) continue
           this.openStation('recite')
+          if (this.graphMetrics.due > 20) queue.bankIds.unshift(nextId)
           if (!queue.bankIds.length) this.dailyTaskQueue = null
           return
         }

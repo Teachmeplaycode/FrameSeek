@@ -68,7 +68,7 @@ const banks = computed(() => {
       if (isPracticeQuestion(question, set.origin)) enabled++
     }
     const tags = [...typeCounts.entries()].sort(([, a], [, b]) => b - a).map(([type]) => type)
-    const group = normalizeBankGroup(set.group) ?? normalizeBankGroup(entry?.group)
+    const group = normalizeBankGroup(set.group)
     return {
       set, entry, enabled, tags, id: set.id, title: set.title, ...(group ? { group } : {}),
       sourceFile: set.sourceFile,
