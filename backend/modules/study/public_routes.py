@@ -175,7 +175,10 @@ def create_app(service):
         def parse(raw):
             if document:
                 result = document_questions(raw, sources.refs, data.table_sections)
-                question_verifier.apply_basic_verification(result.get("questions") or [])
+                question_verifier.apply_basic_verification(
+                    result.get("questions") or [],
+                    bound_table_sections=set(data.table_sections),
+                )
                 return result
             questions, knowledge, assets = parse_answer(raw, sources.refs, 10, set())
             question_verifier.apply_basic_verification(questions)

@@ -640,3 +640,23 @@ def test_cross_entry_baseline_verification_marks_basic_checked_and_catches_defec
     assert checked_rows[0]["verification"]["status"] == "needs_review"
     assert checked_rows[0]["answerNeedsReview"] is True
     assert checked_summary == {"verified": 0, "autoFixed": 0, "needsReview": 1}
+
+    # 4. Document table exercises with bound table sections allow "如下表" references
+    doc_table_q = {
+        "id": "q_table",
+        "type": "choice",
+        "stem": "如下表所示，2025 年哪项指标最高？",
+        "options": [{"label": "A", "text": "吞吐量"}, {"label": "B", "text": "延迟"}],
+        "answer": "A",
+        "materialSection": 2,
+        "warnings": [],
+        "confidence": 1,
+    }
+    qv.apply_basic_verification([doc_table_q], bound_table_sections={2})
+    assert doc_table_q["verification"]["status"] == "basic_checked"
+    assert doc_table_q.get("answerNeedsReview") is None
+
+    unbound_table_q = {**doc_table_q, "id": "q_unbound", "materialSection": 5}
+    unbound_table_q.pop("verification", None)
+    qv.apply_basic_verification([unbound_table_q], bound_table_sections={2})
+    assert unbound_table_q["verification"]["status"] == "needs_review"

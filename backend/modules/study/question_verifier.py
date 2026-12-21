@@ -66,6 +66,9 @@ GROUNDING_SYSTEM = """你是学习题目的素材溯源核查员。请将题目�
 UNRESOLVED_CONTEXT_RE = re.compile(
     r"(?:视频中|课程中|老师刚才|讲师刚才|上一段|上一节|前面讲过|刚才提到|如下表|如上表|见上文|上述表格|上述代码|前述例子)"
 )
+UNRESOLVED_NON_TABLE_CONTEXT_RE = re.compile(
+    r"(?:视频中|课程中|老师刚才|讲师刚才|上一段|上一节|前面讲过|刚才提到|见上文|上述代码|前述例子)"
+)
 FIGURE_DEICTIC_RE = re.compile(
     r"(?:如下图|如图所示|(?:见|观察|根据|结合|参照)(?:下图|上图|题图|所附图|所给截图)|(?:下图|上图|题图)中)"
 )
@@ -176,7 +179,11 @@ def _normalize_plain_text(text: str) -> str:
 # Layer 1: Deterministic distractor & self-sufficiency heuristics
 # ---------------------------------------------------------------------------
 
-def analyze_question_heuristics(question: dict[str, Any]) -> tuple[list[str], list[str]]:
+def analyze_question_heuristics(
+    question: dict[str, Any],
+    *,
+    has_bound_table: bool = False,
+) -> tuple[list[str], list[str]]:
     """Return (hard_issues, soft_warnings) from fast deterministic structural/quality checks."""
     hard: list[str] = []
     soft: list[str] = []
@@ -187,7 +194,8 @@ def analyze_question_heuristics(question: dict[str, Any]) -> tuple[list[str], li
     answer = str(question.get("answer") or "")
     has_figures = bool(question.get("figureAssetIds"))
 
-    if not passage and UNRESOLVED_CONTEXT_RE.search(stem):
+    context_re = UNRESOLVED_NON_TABLE_CONTEXT_RE if has_bound_table else UNRESOLVED_CONTEXT_RE
+    if not passage and context_re.search(stem):
         if not (kind == "code" and ("```" in stem or "def " in stem or "int " in stem)):
             hard.append("题干引用了未提供的上下文（如视频口述或上文材料），题目不自足")
 
@@ -1053,7 +1061,11 @@ def summarize_verifications(questions: list[dict[str, Any]]) -> dict[str, int]:
     return summary
 
 
-def apply_basic_verification(questions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+def apply_basic_verification(
+    questions: list[dict[str, Any]],
+    *,
+    bound_table_sections: set[int] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
     """Run deterministic baseline admission checks (heuristics + SymPy math) with zero LLM latency.
 
     Never labels heuristic-only questions as ``verified``; clean questions without deep proof are
@@ -1064,7 +1076,8 @@ def apply_basic_verification(questions: list[dict[str, Any]]) -> tuple[list[dict
         if existing_status in {"verified", "auto_fixed", "needs_review"}:
             continue
         record = VerificationRecord()
-        h_hard, h_soft = analyze_question_heuristics(q)
+        has_bound_table = bool(bound_table_sections and q.get("materialSection") in bound_table_sections)
+        h_hard, h_soft = analyze_question_heuristics(q, has_bound_table=has_bound_table)
         record.hard_issues.extend(h_hard)
         record.soft_warnings.extend(h_soft)
         m_checked, m_ok, m_issues = verify_math_question(q)
