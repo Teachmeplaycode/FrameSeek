@@ -393,7 +393,6 @@ onBeforeUnmount(() => {
             <MessageCircleQuestion aria-hidden="true" />
             <span v-if="currentTutorMessages.length" class="tutor-dot" aria-hidden="true"></span>
           </button>
-          <QuestionActionMenu v-if="currentQuestion && !needsStatement" :question="currentQuestion" allow-rewrite compact />
           <button type="button" class="quiz-tool" :aria-label="expanded ? '退出专注' : '专注作答'"
             :title="expanded ? '退出专注（Esc）' : '专注作答'" :aria-pressed="expanded" @click="setFocus(!expanded)">
             <Minimize2 v-if="expanded" aria-hidden="true" /><Maximize2 v-else aria-hidden="true" />
@@ -465,6 +464,7 @@ onBeforeUnmount(() => {
           >
             <template #grading>
               <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+              <QuestionActionMenu :question="currentQuestion" allow-rewrite compact />
             </template>
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button
