@@ -661,6 +661,7 @@ def _supplement_request(request, recalled_native):
 
 def _recalled_only(sources: Sources, questions: list[dict], wanted: int) -> dict:
     """A failed AI supplement must not discard the complete exercises already found."""
+    question_verifier.apply_basic_verification(questions)
     sources.warnings.append("AI 补题未成功，仅保留题源中已匹配的完整题目。")
     return bank_result(sources, questions, ensure_knowledge_points(questions, []), [], wanted)
 
@@ -694,6 +695,7 @@ async def generate_question_events(
         yield question_agent.step("recall_sources", "recall_sources", "done", note_text)
         yield "observation", {"id": "recall-sources", "text": f"权威题源召回 · {note_text}"}
         if len(recalled_native) >= request.question_count:
+            question_verifier.apply_basic_verification(recalled_native)
             points = ensure_knowledge_points(recalled_native, [])
             yield "result", bank_result(sources, recalled_native, points, [], request.question_count)
             return
@@ -734,6 +736,7 @@ async def generate_question_events(
 
     def finish(sources, questions, points, assets):
         if recalled_native:
+            question_verifier.apply_basic_verification(recalled_native)
             combined = [*recalled_native, *questions]
             all_points = _merge_recalled_and_ai_points(recalled_native, questions, points)
             return bank_result(sources, combined, all_points, assets, request.question_count)
@@ -941,6 +944,7 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                     recalled_native, _ = await _recall_for_generation(request, sources, pool, public_providers)
                     variant_seeds = sources.variant_seeds
                     if len(recalled_native) >= request.question_count:
+                        question_verifier.apply_basic_verification(recalled_native)
                         points = ensure_knowledge_points(recalled_native, [])
                         return bank_result(sources, recalled_native, points, [], request.question_count)
 
@@ -1001,7 +1005,10 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                         figure_assets=assets,
                         repair_fn=repair_one_round,
                     )
+                if not request.verify and questions:
+                    question_verifier.apply_basic_verification(questions)
                 if recalled_native:
+                    question_verifier.apply_basic_verification(recalled_native)
                     combined = [*recalled_native, *questions]
                     points = _merge_recalled_and_ai_points(recalled_native, questions, points)
                 else:

@@ -2544,6 +2544,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 .status-correct { background: var(--mint); }
 .status-partial { background: var(--amber); }
 .status-wrong { background: var(--alert); }
+.status-unanswered { background: color-mix(in srgb, var(--line-strong) 62%, transparent); }
 .status-review { background: var(--line-strong); }
 
 .status-legend {

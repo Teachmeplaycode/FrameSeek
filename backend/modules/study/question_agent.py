@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from modules.llm import LLMError, Usage
 
+from . import question_verifier
 from .question_types import matches_allowed_types
 
 
@@ -457,7 +458,7 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
         if summary.get("autoFixed"):
             parts.append(f"{summary['autoFixed']} 题已自动修正")
         if summary.get("needsReview"):
-            parts.append(f"{summary['needsReview']} 题待复核")
+            parts.append(f"{summary['needsReview']} 题待确认")
         summary_text = "校验完成：" + ("，".join(parts) if parts else f"{len(verified_questions)} 题已复核")
         yield step("verify", "verify_questions", "done", summary_text)
         if summary.get("autoFixed") or summary.get("needsReview"):
@@ -468,6 +469,8 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
                 if (result_rows[pos].get("verification") or {}).get("status") in {"auto_fixed", "needs_review"}
             ]
             yield "observation", {"id": "verify-summary", "text": f"{summary_text} · " + " | ".join(flagged[:3])[:260]}
+    elif changed_positions:
+        question_verifier.apply_basic_verification([result_rows[i] for i in changed_positions])
 
     questions = [result_rows[i] for i in sorted(result_rows)]
     result = finish(sources, questions, points, assets)

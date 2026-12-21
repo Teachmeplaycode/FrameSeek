@@ -542,3 +542,85 @@ def test_p1_ast_guard_multi_function_compound_integral_and_multi_blank():
     }
     assert qv.answers_agree(q_blanks, "crimson; azure") is True
     assert qv.answers_agree(q_blanks, "crimson; crimson") is False
+
+
+def test_cross_entry_baseline_verification_marks_basic_checked_and_catches_defects(tmp_path, monkeypatch):
+    """A0-1: All entries share deterministic baseline checks; unchecked items are never stamped verified."""
+    from modules.study import question_sources as qs
+
+    monkeypatch.setattr(router.visitors, "enabled", lambda: False)
+    video = ResolvedVideo("bilibili", "test-base", "https://www.bilibili.com/video/test", "排序算法", 60, [])
+    job = FrameJob("session-base", video, None, tmp_path / "session-base", count=1)
+    job.transcript = Transcript("done", segments=[Segment(0, 20, "归并排序是稳定的分治排序算法。")])
+
+    # 1. Direct /api/study/questions with verify=False: clean -> basic_checked, defective -> needs_review
+    draft = {
+        "knowledge": [{"id": "k1", "title": "归并排序", "summary": "归并排序稳定"}],
+        "questions": [
+            {
+                "slot": 1, "type": "choice", "stem": "下列哪种排序算法稳定？",
+                "options": [{"label": "A", "text": "归并排序"}, {"label": "B", "text": "快速排序"}],
+                "answer": "A", "explanation": "归并排序保持相等元素相对顺序。",
+                "evidenceId": "E1", "knowledgeIds": ["k1"],
+            },
+            {
+                "slot": 2, "type": "short", "stem": "请根据老师刚才讲的案例总结复杂度。",
+                "answer": "O(n log n)", "explanation": "见课程。",
+                "evidenceId": "E1", "knowledgeIds": ["k1"],
+            },
+        ],
+    }
+    model = SequencedModel([draft])
+    pool = qs.LocalPoolProvider(tmp_path / "pool")
+    pack = qs.QuestionSourcePackInput(
+        id="pack-s01",
+        name="S0-1 题源测试",
+        sourceTag="个人题源 · 排序",
+        license="MIT",
+        questions=[
+            qs.SourceQuestionInput(
+                type="choice",
+                stem="归并排序的时间复杂度是多少？",
+                options=[qs.SourceOption(label="A", text="O(n log n)"), qs.SourceOption(label="B", text="O(n^2)")],
+                answer="A",
+                tags=["排序", "归并排序"],
+            ),
+            qs.SourceQuestionInput(
+                type="short",
+                stem="请结合视频中刚才展示的例子说明归并排序。",
+                answer="分治合并。",
+                tags=["排序", "归并排序"],
+            ),
+        ],
+    )
+    pool.save_pack(pack)
+
+    api = FastAPI()
+    api.include_router(router.create_router(
+        get_job=lambda sid: job, conversation_id=lambda _: job.id, children=lambda _: (),
+        messages=lambda _: [], get_client=lambda: model, vision_enabled=lambda: False,
+        source_pool=pool, public_source_providers=[],
+    ))
+    client = TestClient(api)
+
+    res_direct = client.post("/api/study/questions", json={
+        "session_id": "session-base", "question_count": 2, "verify": False,
+    })
+    assert res_direct.status_code == 200
+    body = res_direct.json()
+    statuses = [q["verification"]["status"] for q in body["questions"]]
+    assert statuses == ["basic_checked", "needs_review"]
+    assert body["questions"][0].get("answerNeedsReview") is None
+    assert body["questions"][1].get("answerNeedsReview") is True
+    assert body["verificationSummary"] == {"verified": 0, "autoFixed": 0, "needsReview": 1, "basicChecked": 1}
+
+    # 2. Authoritative full-hit early return still applies baseline verification
+    res_auth = client.post("/api/study/questions", json={
+        "session_id": "session-base", "question_count": 2, "source_mode": "prefer_authoritative", "verify": False,
+    })
+    assert res_auth.status_code == 200
+    auth_body = res_auth.json()
+    by_type = {q["type"]: q for q in auth_body["questions"]}
+    assert by_type["choice"]["verification"]["status"] == "basic_checked"
+    assert by_type["short"]["verification"]["status"] == "needs_review"
+    assert by_type["short"].get("answerNeedsReview") is True

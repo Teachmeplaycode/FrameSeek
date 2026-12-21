@@ -132,6 +132,40 @@ describe('ResultReview', () => {
     expect(wrapper.text()).not.toContain('标准过程')
     expect(wrapper.text()).not.toContain('正确结果')
   })
+
+  it('distinguishes unanswered, pending grading, unverified answer notice, and reveals knowledge links only with answers', async () => {
+    const unanswered = makeChoiceResult()
+    unanswered.userAnswer = ''
+    const wrapper = mount(ResultReview, {
+      props: {
+        result: unanswered,
+        index: 0,
+        showAnswer: false,
+        knowledgeTags: [{ id: 'k1', title: '瀑布模型局限' }],
+      },
+    })
+    expect(wrapper.get('header strong').text()).toBe('未答')
+    expect(wrapper.text()).toContain('不计入错题本')
+    expect(wrapper.find('.result-review__knowledge').exists()).toBe(false)
+
+    await wrapper.setProps({ showAnswer: true })
+    expect(wrapper.get('.result-review__knowledge').text()).toContain('瀑布模型局限')
+
+    const unverified = makeChoiceResult()
+    unverified.question.verification = { status: 'needs_review', blindMatch: false }
+    const unverifiedWrapper = mount(ResultReview, {
+      props: { result: unverified, index: 1, showAnswer: true },
+    })
+    expect(unverifiedWrapper.get('.trust-badge--needs_review').text()).toContain('答案待核对')
+    expect(unverifiedWrapper.text()).toContain('仅供参考 · 不计入错题本')
+
+    const pending = makeChoiceResult()
+    pending.status = 'review'
+    const pendingWrapper = mount(ResultReview, {
+      props: { result: pending, index: 2, showAnswer: true },
+    })
+    expect(pendingWrapper.get('header strong').text()).toBe('待评分')
+  })
 })
 
 function makeChoiceResult(): GradedQuestion {

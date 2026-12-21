@@ -104,7 +104,8 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
                     {[
                       result.verificationSummary.verified > 0 ? `已验证 ${result.verificationSummary.verified}` : '',
                       result.verificationSummary.autoFixed > 0 ? `已自动修正 ${result.verificationSummary.autoFixed}` : '',
-                      result.verificationSummary.needsReview > 0 ? `待复核 ${result.verificationSummary.needsReview}` : '',
+                      result.verificationSummary.needsReview > 0 ? `待确认 ${result.verificationSummary.needsReview}` : '',
+                      result.verificationSummary.basicChecked > 0 ? `基础检查 ${result.verificationSummary.basicChecked}` : '',
                     ].filter(Boolean).join(' · ')}
                   </small>
                 ) : null}

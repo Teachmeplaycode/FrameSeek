@@ -15,8 +15,8 @@ const allTypeOptions = questionTypePickerOptions(PRACTICE_QUESTION_TYPES)
 
 const reviewModeOptions: { label: string; description: string; value: ReviewMode }[] = [
   { label: '全题随机', description: '从当前启用题目中随机抽取', value: 'random' },
-  { label: '错题优先', description: '先抽最近答错或待复核的题', value: 'mistakes_first' },
-  { label: '只练错题', description: '只抽最近一次未完全正确的题', value: 'mistakes_only' },
+  { label: '错题优先', description: '先抽历史待巩固或最近答错的题', value: 'mistakes_first' },
+  { label: '只练错题', description: '只抽历史待巩固或最近答错的题', value: 'mistakes_only' },
 ]
 
 const groupBySource = computed(() => {
@@ -38,7 +38,8 @@ const activeModeDescription = computed(() => reviewModeOptions.find((mode) => mo
 const typeCounts = computed(() => {
   const counts = new Map<string, number>()
   const config = { ...store.quizConfig, types: [...PRACTICE_QUESTION_TYPES], sourceSections: undefined }
-  for (const question of filterQuestionPool(store.enabledQuestions, config, store.reviewStats)) {
+  const openMistakes = new Set(store.mistakes.filter((entry) => !entry.resolved).map((entry) => entry.questionId))
+  for (const question of filterQuestionPool(store.enabledQuestions, config, store.reviewStats, openMistakes)) {
     if (isUnfilteredVisual(question)) continue
     const key = groupBySource.value ? practiceSectionLabel(question) : question.type
     counts.set(key, (counts.get(key) ?? 0) + 1)
@@ -124,7 +125,7 @@ function updateTypes(types: string[]) {
           <LiquidPill :watch="store.quizConfig.reviewMode" />
           <button v-for="mode in reviewModeOptions" :key="mode.value" type="button" role="radio" :aria-checked="store.quizConfig.reviewMode === mode.value" :class="{ active: store.quizConfig.reviewMode === mode.value }" @click="updateReviewMode(mode.value)">{{ mode.label }}</button>
         </div>
-        <p class="muted small">{{ activeModeDescription }}。目前有 {{ store.reviewQueueCount }} 道题需要复盘。</p>
+        <p class="muted small">{{ activeModeDescription }}。目前有 {{ store.reviewQueueCount }} 道题待巩固。</p>
       </div>
 
       <div v-if="onlyVisualQuestions" class="setup-block">

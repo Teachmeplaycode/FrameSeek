@@ -1873,14 +1873,14 @@ test('verification badges, warnings, and one-click regenerate close the loop fro
   await study.getByLabel('练习要求').fill('出 3 道中值定理练习题')
   await study.getByRole('button', { name: '发送' }).click()
   await expect(study.getByText('已生成 3 道题')).toBeVisible()
-  await expect(study.getByText('已验证 1 · 已自动修正 1 · 待复核 1')).toBeVisible()
+  await expect(study.getByText('已验证 1 · 已自动修正 1 · 待确认 1')).toBeVisible()
   expect(requests[0].verify).toBe(true)
 
   // Open check page and verify badges + warning callout
   await study.getByRole('button', { name: '打开题库' }).last().click()
   await expect(embed.locator('.verification-badge--verified')).toHaveText('已验证')
   await expect(embed.locator('.verification-badge--auto_fixed')).toHaveText('已自动修正')
-  await expect(embed.locator('.verification-badge--needs_review')).toHaveText('待复核')
+  await expect(embed.locator('.verification-badge--needs_review')).toHaveText('待确认')
   await expect(embed.locator('.verification-callout')).toContainText('连续/可导')
 
   // Click one-click regenerate -> exits check page, auto-submits single-question fix request with bank context

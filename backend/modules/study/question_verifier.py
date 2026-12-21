@@ -1011,15 +1011,20 @@ def apply_verification(question: dict[str, Any], record: VerificationRecord, *, 
         question.pop("answerNeedsReview", None)
         question["warnings"] = list(dict.fromkeys([*record.soft_warnings, *existing_warnings]))
     else:
-        record.status = "verified"
-        if record.soft_warnings:
-            question["confidence"] = 0.84
-        elif record.math_ok or record.code_ok:
-            question["confidence"] = 1.0
-        elif record.blind_solved:
-            question["confidence"] = 0.96
+        deep_verified = record.blind_solved or bool(record.math_ok) or bool(record.code_ok) or bool(record.grounding_ok)
+        if deep_verified:
+            record.status = "verified"
+            if record.soft_warnings:
+                question["confidence"] = 0.84
+            elif record.math_ok or record.code_ok:
+                question["confidence"] = 1.0
+            elif record.blind_solved:
+                question["confidence"] = 0.96
+            else:
+                question["confidence"] = 0.92
         else:
-            question["confidence"] = 0.92
+            record.status = "basic_checked"
+            question["confidence"] = 0.85 if not record.soft_warnings else 0.78
         question.pop("answerNeedsReview", None)
         question["warnings"] = list(dict.fromkeys([*record.soft_warnings, *existing_warnings]))
 
@@ -1031,6 +1036,7 @@ def summarize_verifications(questions: list[dict[str, Any]]) -> dict[str, int]:
     verified = 0
     auto_fixed = 0
     needs_review = 0
+    basic_checked = 0
     for q in questions:
         status = (q.get("verification") or {}).get("status")
         if status == "verified":
@@ -1039,7 +1045,37 @@ def summarize_verifications(questions: list[dict[str, Any]]) -> dict[str, int]:
             auto_fixed += 1
         elif status == "needs_review":
             needs_review += 1
-    return {"verified": verified, "autoFixed": auto_fixed, "needsReview": needs_review}
+        elif status == "basic_checked":
+            basic_checked += 1
+    summary = {"verified": verified, "autoFixed": auto_fixed, "needsReview": needs_review}
+    if basic_checked:
+        summary["basicChecked"] = basic_checked
+    return summary
+
+
+def apply_basic_verification(questions: list[dict[str, Any]]) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Run deterministic baseline admission checks (heuristics + SymPy math) with zero LLM latency.
+
+    Never labels heuristic-only questions as ``verified``; clean questions without deep proof are
+    honestly marked ``basic_checked``, while defective questions are marked ``needs_review``.
+    """
+    for q in questions:
+        existing_status = (q.get("verification") or {}).get("status")
+        if existing_status in {"verified", "auto_fixed", "needs_review"}:
+            continue
+        record = VerificationRecord()
+        h_hard, h_soft = analyze_question_heuristics(q)
+        record.hard_issues.extend(h_hard)
+        record.soft_warnings.extend(h_soft)
+        m_checked, m_ok, m_issues = verify_math_question(q)
+        record.math_checked = m_checked
+        record.math_ok = m_ok
+        if m_issues:
+            record.hard_issues.extend(m_issues)
+        record.hard_issues = list(dict.fromkeys(record.hard_issues))
+        record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
+        apply_verification(q, record)
+    return questions, summarize_verifications(questions)
 
 
 async def verify_questions_batch(

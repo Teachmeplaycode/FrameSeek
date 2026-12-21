@@ -2,7 +2,8 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
 import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
-import { isManualAssessment, summarizeScore } from '../grading/grader'
+import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
+import { isAnswerUnverified } from '../questions/verificationState'
 import { applyResults, mistakeId } from '../mistakes/mistakeBook'
 import { questionFigureIds } from '../questions/questionFigureFields'
 import { restoreQuestionType } from '../questions/questionTypes'
@@ -471,6 +472,7 @@ export async function recordReviewStats(
   const store = tx.objectStore('reviewStats')
 
   for (const result of results) {
+    if (isUnansweredResult(result) || isAnswerUnverified(result.question)) continue
     const id = createReviewStatId(studySetId, result.question.id)
     const previous = await store.get(id)
     const isCorrect = result.status === 'correct'

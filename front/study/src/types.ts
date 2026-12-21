@@ -94,7 +94,7 @@ export type QuestionReference = { title: string; url: string }
 
 export type QuestionOriginKind = 'authoritative' | 'source_variant' | 'ai_generated'
 
-export type QuestionVerificationStatus = 'verified' | 'auto_fixed' | 'needs_review'
+export type QuestionVerificationStatus = 'verified' | 'auto_fixed' | 'basic_checked' | 'needs_review'
 
 export type QuestionVerification = {
   status: QuestionVerificationStatus
@@ -118,6 +118,7 @@ export type VerificationSummary = {
   verified: number
   autoFixed: number
   needsReview: number
+  basicChecked?: number
 }
 
 export type AnswerLayout = {
@@ -316,7 +317,7 @@ export type JudgeEnvironment = {
 
 export type GradeStatus = 'correct' | 'partial' | 'review' | 'wrong'
 
-export type ResultFilter = 'all' | 'wrong' | 'review' | 'correct'
+export type ResultFilter = 'all' | 'wrong' | 'unanswered' | 'review' | 'correct'
 
 export type ReviewMode = 'random' | 'mistakes_first' | 'mistakes_only'
 

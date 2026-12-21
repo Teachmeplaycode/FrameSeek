@@ -6,7 +6,7 @@ import RoundSummary from '../components/RoundSummary.vue'
 import LiquidPill from '../components/LiquidPill.vue'
 import { useReviewStore } from '../stores/review'
 import type { ResultFilter } from '../types'
-import { isScoreIncluded } from '../services/grading/grader'
+import { isRoundMistake, isScoreIncluded, isUnansweredResult } from '../services/grading/grader'
 import { needsLanguageReview } from '../services/judge/languageReview'
 import { explanationComplete } from '../services/questions/choiceReasons'
 import { applyQuestionExplanation } from '../services/questions/questionExplanation'
@@ -18,7 +18,8 @@ const wrongJumpIndex = ref(0)
 const filterOptions: { label: string; value: ResultFilter }[] = [
   { label: '全部', value: 'all' },
   { label: '错题', value: 'wrong' },
-  { label: '待复核', value: 'review' },
+  { label: '未答', value: 'unanswered' },
+  { label: '待评分', value: 'review' },
   { label: '正确', value: 'correct' },
 ]
 
@@ -32,25 +33,42 @@ const displayedResults = computed(() => {
   })
 })
 
-const wrongCount = computed(() => store.results.filter((result) => result.status !== 'correct').length)
+const roundWrongResults = computed(() => store.results.filter((result) => (result.status === 'wrong' || result.status === 'partial') && !isUnansweredResult(result)))
+const correctionIds = computed(() => {
+  const enabled = new Set(store.enabledQuestions.map((question) => question.id))
+  return store.results.filter((result) => isRoundMistake(result) && enabled.has(result.question.id)).map((result) => result.question.id)
+})
+const wrongCount = computed(() => roundWrongResults.value.length)
 const autoGradedCount = computed(() => store.results.filter(isScoreIncluded).length)
 const reviewFailed = computed(() => store.results.some((result) => needsLanguageReview(result) && result.detail.startsWith('AI 判题未完成')))
 const statusParts = computed(() => {
-  const count = (status: string) => store.results.filter((result) => result.status === status).length
+  const correct = store.results.filter((result) => result.status === 'correct').length
+  const partial = store.results.filter((result) => result.status === 'partial' && !isUnansweredResult(result)).length
+  const wrong = store.results.filter((result) => result.status === 'wrong' && !isUnansweredResult(result)).length
+  const unanswered = store.results.filter((result) => isUnansweredResult(result)).length
+  const review = store.results.filter((result) => result.status === 'review' && !isUnansweredResult(result)).length
   return [
-    { key: 'correct', label: '答对', count: count('correct') },
-    { key: 'partial', label: '部分对', count: count('partial') },
-    { key: 'wrong', label: '答错', count: count('wrong') },
-    { key: 'review', label: '待复核', count: count('review') },
+    { key: 'correct', label: '答对', count: correct },
+    { key: 'partial', label: '部分对', count: partial },
+    { key: 'wrong', label: '答错', count: wrong },
+    { key: 'unanswered', label: '未答', count: unanswered },
+    { key: 'review', label: '待评分', count: review },
   ].filter((part) => part.count)
 })
 
 function retryMistakes() {
-  store.setReviewMode('mistakes_only')
-  store.startQuiz()
+  if (!correctionIds.value.length) return
+  store.practiceMistakes(correctionIds.value)
 }
 
 const hintedCount = computed(() => store.results.filter((result) => result.hintsUsed).length)
+const knowledgeById = computed(() => new Map(store.knowledgePoints.map((point) => [point.id, point.title])))
+
+function knowledgeTagsFor(ids?: string[]) {
+  return (ids ?? [])
+    .map((id) => ({ id, title: knowledgeById.value.get(id) ?? '' }))
+    .filter((item) => Boolean(item.title))
+}
 
 watch(
   () => [store.resultFilter, store.results.length],
@@ -102,7 +120,7 @@ async function jumpToWrong() {
           <div v-for="part in statusParts" :key="part.key"><dt><i :class="`status-${part.key}`" />{{ part.label }}</dt><dd>{{ part.count }}</dd></div>
         </dl>
         <footer class="result-hero__actions">
-          <button v-if="wrongCount" class="btn-dark" type="button" @click="retryMistakes"><RotateCcw :size="16" /> 只练错的 {{ wrongCount }} 题</button>
+          <button v-if="correctionIds.length" class="btn-dark" type="button" @click="retryMistakes"><RotateCcw :size="16" /> 本轮订正 {{ correctionIds.length }} 题</button>
           <button class="btn-outline" type="button" @click="store.restartRandom"><Shuffle :size="16" /> 再来一轮</button>
           <button class="btn-ghost" type="button" @click="store.goTo(2)">调整设置</button>
         </footer>
@@ -138,8 +156,10 @@ async function jumpToWrong() {
         :ai-review-busy="Boolean(store.checkingQuestions[result.question.id])"
         :asset-url="result.question.visual ? store.assetUrls[result.question.visual.assetId] : undefined"
         :figure-urls="store.assetUrls"
+        :knowledge-tags="knowledgeTagsFor(result.question.knowledgeIds)"
         @self-assess="store.selfAssessResult"
         @request-ai-review="store.requestReviewForResult"
+        @open-knowledge="store.openStation('graph', $event)"
       />
       <p v-if="!store.filteredResults.length" class="empty-panel muted">这个筛选下没有题目。</p>
     </div>

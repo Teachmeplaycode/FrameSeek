@@ -1,11 +1,29 @@
 import { describe, expect, it } from 'vitest'
-import type { GradedQuestion, GradeStatus, KnowledgePoint } from '../../types'
+import type { GradedQuestion, GradeStatus, KnowledgePoint, ParsedQuestion } from '../../types'
 import { applyResults } from './mistakeBook'
 import { ratingsFromRound } from '../knowledge/roundMemory'
+import { filteredResults } from '../../stores/reviewGetters'
+import { filterQuestionPool } from '../quiz/session'
+import type { ReviewState } from '../../stores/reviewState'
 
-function result(id: string, status: GradeStatus, score: number, knowledgeIds: string[] = [], hintsUsed?: number): GradedQuestion {
-  return { question: { id, type: 'choice', stem: id, options: [], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true, sourceType: 'choice', knowledgeIds },
-    userAnswer: 'B', expectedAnswer: 'A', score, status, detail: '', hintsUsed }
+function result(
+  id: string,
+  status: GradeStatus,
+  score: number,
+  knowledgeIds: string[] = [],
+  hintsUsed?: number,
+  overrides: Partial<GradedQuestion> = {},
+): GradedQuestion {
+  return {
+    question: { id, type: 'choice', stem: id, options: [], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true, sourceType: 'choice', knowledgeIds },
+    userAnswer: 'B',
+    expectedAnswer: 'A',
+    score,
+    status,
+    detail: '',
+    hintsUsed,
+    ...overrides,
+  }
 }
 
 describe('mistake book', () => {
@@ -26,6 +44,44 @@ describe('mistake book', () => {
     const relapse = applyResults(third.changed, [result('q1', 'partial', 0.5)], 's', 4)
     expect(relapse.added).toBe(1)
     expect(relapse.changed[0]).toMatchObject({ resolved: false, wrongCount: 2, correctStreak: 0, firstWrongAt: 1 })
+  })
+
+  it('never adds unanswered or unverified-answer questions to mistakes or wrong knowledge ratings', () => {
+    const unanswered = result('q_empty', 'wrong', 0, ['k1'], undefined, { userAnswer: '' })
+    const unverified = result('q_unver', 'wrong', 0, ['k2'], undefined, {
+      question: {
+        id: 'q_unver', type: 'choice', stem: '待核对题', options: [], answer: 'A', raw: '', confidence: 0.55,
+        warnings: ['答案存在分歧'], enabled: true, sourceType: 'choice', knowledgeIds: ['k2'],
+        verification: { status: 'needs_review', blindMatch: false },
+      },
+    })
+    const realWrong = result('q_real', 'wrong', 0, ['k3'])
+
+    const folded = applyResults([], [unanswered, unverified, realWrong], 's', 10)
+    expect(folded.added).toBe(1)
+    expect(folded.changed.map((entry) => entry.questionId)).toEqual(['q_real'])
+
+    const points = ['k1', 'k2', 'k3'].map((id) => ({ id } as KnowledgePoint))
+    expect(ratingsFromRound([unanswered, unverified, realWrong], points)).toEqual({ k3: 'again' })
+
+    const pending = result('q_pend', 'review', 0, [], undefined, { userAnswer: '我的简答' })
+    const state = { results: [unanswered, pending, realWrong], resultFilter: 'wrong' } as ReviewState
+    expect(filteredResults(state).map((r) => r.question.id)).toEqual(['q_real'])
+    expect(filteredResults({ ...state, resultFilter: 'unanswered' }).map((r) => r.question.id)).toEqual(['q_empty'])
+    expect(filteredResults({ ...state, resultFilter: 'review' }).map((r) => r.question.id)).toEqual(['q_pend'])
+  })
+
+  it('includes partially consolidated open mistakes in mistakes_only session pool', () => {
+    const qs: ParsedQuestion[] = [
+      { id: 'q1', type: 'choice', stem: '1', options: [{ label: 'A', text: 'a' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true },
+      { id: 'q2', type: 'choice', stem: '2', options: [{ label: 'A', text: 'a' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true },
+    ]
+    const stats = [
+      { id: 's::q1', studySetId: 's', questionId: 'q1', attempts: 2, correctCount: 1, reviewCount: 0, wrongCount: 1, correctStreak: 1, lastStatus: 'correct' as const, lastScore: 1, lastAttemptAt: 2, updatedAt: 2 },
+      { id: 's::q2', studySetId: 's', questionId: 'q2', attempts: 1, correctCount: 0, reviewCount: 1, wrongCount: 0, correctStreak: 0, lastStatus: 'review' as const, lastScore: 0, lastAttemptAt: 1, updatedAt: 1 },
+    ]
+    const pool = filterQuestionPool(qs, { count: 10, types: ['choice'], enableCloze: false, clozeRatio: 0.3, reviewMode: 'mistakes_only' }, stats, new Set(['q1']))
+    expect(pool.map((q) => q.id)).toEqual(['q1'])
   })
 })
 

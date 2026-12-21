@@ -1965,3 +1965,37 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
   background: rgba(113, 113, 122, 0.12);
   color: #52525b;
 }
+
+.trust-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  padding: 2px 9px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 600;
+  line-height: 1.4;
+}
+
+.trust-badge--verified {
+  background: rgba(113, 113, 122, 0.1);
+  color: #52525b;
+}
+
+.trust-badge--needs_review {
+  background: rgba(217, 119, 6, 0.14);
+  color: #b45309;
+}
+
+.trust-reference-note {
+  font-size: 0.78rem;
+  color: #b45309;
+  font-weight: 500;
+}
+
+.result-review__knowledge {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 8px;
+}

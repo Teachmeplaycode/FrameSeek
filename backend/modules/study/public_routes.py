@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
+from . import question_verifier
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
@@ -173,8 +174,11 @@ def create_app(service):
 
         def parse(raw):
             if document:
-                return document_questions(raw, sources.refs, data.table_sections)
+                result = document_questions(raw, sources.refs, data.table_sections)
+                question_verifier.apply_basic_verification(result.get("questions") or [])
+                return result
             questions, knowledge, assets = parse_answer(raw, sources.refs, 10, set())
+            question_verifier.apply_basic_verification(questions)
             return {"questions": questions, "knowledge": knowledge, "figureAssets": assets}
 
         return await service.complete(prompt, 6144, parse)
@@ -204,6 +208,7 @@ def create_app(service):
                 if not row["answer"]:
                     raise HTTPException(422, "生成的练习缺少答案，请更换材料或重试")
                 row["answerSource"] = "ai"
+            question_verifier.apply_basic_verification(batch["questions"])
         return batch
 
     @app.post("/api/ai/answers/suggest")
