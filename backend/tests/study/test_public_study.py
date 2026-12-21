@@ -137,6 +137,26 @@ def test_tutor_hides_unrevealed_answers_and_respects_question_quota(api, monkeyp
     assert len(model.calls) == 1
 
 
+def test_workbench_uses_scoped_public_model_and_question_quota(api, monkeypatch):
+    client, model = api
+    monkeypatch.setenv("PLAN_LIMITS", '{"free":{"questions":2}}')
+    data = {"prompt": "构造二叉搜索树"}
+    assert client.post(BASE + "/workbench", headers=_scope(client), json=data).status_code == 401
+    _register(client)
+    assert client.post("/api/study/workbench", json=data).status_code == 403
+    assert client.post(BASE + "/workbench", headers={"X-Study-Scope": "expired"}, json=data).status_code == 409
+    assert not model.calls
+    model.reply = {"title": "二叉树", "task": "插入", "layout": "top",
+                   "blocks": [{"kind": "tree", "label": "插入", "values": [8, 3]}]}
+    sheet = client.post(BASE + "/workbench", json=data)
+    assert sheet.status_code == 200 and sheet.json() == model.reply
+    model.reply = SCORE
+    review = client.post(BASE + "/workbench", json={"sheet": sheet.json(), "answer": "8 的左子节点为 3"})
+    assert review.status_code == 200 and review.json()["model"] == "AI 静态评阅"
+    assert client.post(BASE + "/workbench", json=data).status_code == 429
+    assert len(model.calls) == 2
+
+
 def test_static_review_does_not_start_a_code_runner(api, monkeypatch):
     from modules.study.recall import code_judge, code_review
 

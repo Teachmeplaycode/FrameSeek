@@ -123,7 +123,7 @@ export function repairQuestionStructure<T extends ParsedQuestion>(question: T): 
       updated = { ...updated, options: fixedOptions }
     }
   }
-  if (updated.type !== 'code') {
+  if (updated.type !== 'code' && !updated.workbench) {
     const richStem = normalizeRichQuestionText(updated.stem)
     const richAnswer = normalizeRichQuestionText(updated.answer)
     const richExplanation = updated.explanation ? normalizeRichQuestionText(updated.explanation) : updated.explanation

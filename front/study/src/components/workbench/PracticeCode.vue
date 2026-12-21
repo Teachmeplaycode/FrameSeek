@@ -1,0 +1,74 @@
+<script setup lang="ts">
+import { EditorState, Compartment, type Extension } from '@codemirror/state'
+import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
+import { bracketMatching, defaultHighlightStyle, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
+import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
+import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+
+const props = defineProps<{ name: string; locked: boolean; value: string }>()
+const emit = defineEmits<{ change: [text: string] }>()
+const host = ref<HTMLElement>()
+const tooLong = ref(false)
+const mode = new Compartment()
+const syntax = new Compartment()
+const readOnly = () => [EditorState.readOnly.of(props.locked), EditorView.editable.of(!props.locked)]
+let view: EditorView | undefined
+
+async function language(): Promise<Extension> {
+  switch (props.name.toLowerCase().split('.').pop()) {
+    case 'xml': return (await import('@codemirror/lang-xml')).xml()
+    case 'java': return (await import('@codemirror/lang-java')).java()
+    case 'sql': return (await import('@codemirror/lang-sql')).sql()
+    case 'py': return (await import('@codemirror/lang-python')).python()
+    case 'cpp': case 'c': return (await import('@codemirror/lang-cpp')).cpp()
+    default: return []
+  }
+}
+
+onMounted(() => {
+  view = new EditorView({ parent: host.value, state: EditorState.create({
+    doc: props.value,
+    extensions: [
+      lineNumbers(), history(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
+      indentUnit.of('  '), EditorState.tabSize.of(4), mode.of(readOnly()), syntax.of([]),
+      syntaxHighlighting(defaultHighlightStyle),
+      keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
+      EditorState.transactionFilter.of(tr => {
+        if (!tr.docChanged) return tr
+        tooLong.value = tr.newDoc.length > 24_000
+        return tooLong.value ? [] : tr
+      }),
+      EditorView.contentAttributes.of({ 'aria-label': props.name, spellcheck: 'false', autocapitalize: 'off' }),
+      EditorView.updateListener.of(update => {
+        if (update.docChanged && update.state.doc.toString() !== props.value) emit('change', update.state.doc.toString())
+      }),
+    ],
+  }) })
+  void language().then(ext => view?.dispatch({ effects: syntax.reconfigure(ext) })).catch(() => { /* keep plain editing */ })
+})
+
+watch(() => props.locked, () => view?.dispatch({ effects: mode.reconfigure(readOnly()) }))
+watch(() => props.value, value => {
+  if (view && view.state.doc.toString() !== value) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
+})
+onBeforeUnmount(() => { view?.destroy(); view = undefined })
+</script>
+
+<template>
+  <div ref="host" class="practice-code" @keydown.stop />
+  <p v-if="tooLong" class="error-line" role="alert">这次输入超过单文件 24,000 字符上限，已保留修改前的内容。</p>
+</template>
+
+<style scoped>
+.practice-code { background: #fcfdff; color: #202538; font-size: 13px; text-align: left; }
+.practice-code :deep(.cm-editor) { height: clamp(300px, 44vh, 510px); }
+.practice-code :deep(.cm-editor.cm-focused) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.practice-code :deep(.cm-scroller) { font-family: var(--mono); line-height: 1.7; overscroll-behavior: contain; }
+.practice-code :deep(.cm-gutters) { color: #858c99; border-right: 1px solid #eaedf1; background: #f5f7fa; min-width: 38px; }
+.practice-code :deep(.cm-line) { padding-inline: 12px; }
+.practice-code :deep(.cm-content) { padding-block: 12px; }
+.practice-code :deep(.cm-activeLine) { background: #ebeff983; }
+:root[data-frameseek-theme='dark'] .practice-code { filter: invert(.89) hue-rotate(180deg); }
+@media(max-width:650px) { .practice-code :deep(.cm-editor) { height: 310px; } }
+</style>

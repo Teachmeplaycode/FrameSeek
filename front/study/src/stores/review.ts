@@ -229,7 +229,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     openStation(station: Station, focusId: string | null = null) {
-      if (!this.currentSet && station !== 'library' && station !== 'import') return
+      if (!this.currentSet && station !== 'library' && station !== 'import' && station !== 'workbench') return
       this.station = station
       this.focusKnowledgeId = focusId
       window.scrollTo?.(0, 0)
@@ -1303,8 +1303,9 @@ export const useReviewStore = defineStore('review', {
       this.persistQuizDraft()
     },
 
-    setAnswer(questionId: string, value: string | string[]) {
+    setAnswer(questionId: string, value: string | string[], workspace?: Partial<AnswerWorkspace>) {
       if (this.submitting) return
+      if (workspace) this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...workspace }
       this.answers[questionId] = value
       delete this.instantChecks[questionId]
       const sig = answerSignature(value)
@@ -1408,7 +1409,7 @@ export const useReviewStore = defineStore('review', {
       if (this.submitting || this.uiPrefs.gradingMode !== 'submit') return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
-      if (!question || question.type === 'code') return
+      if (!question || question.type === 'code' || question.workbench) return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
@@ -1617,7 +1618,7 @@ export const useReviewStore = defineStore('review', {
         for (const grade of results) {
           const { question, userAnswer } = grade
           if (question.type !== 'code' || (!publicStudyMode() && question.programming?.tests.length) || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
-          if (publicStudyMode() && (!publicStudySignedIn() || !useAi) && !grade.codeReview) {
+          if ((!useAi || (publicStudyMode() && !publicStudySignedIn())) && !grade.codeReview) {
             grade.detail = '请对照参考代码自评'
             continue
           }
@@ -1677,7 +1678,7 @@ export const useReviewStore = defineStore('review', {
 
     async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false, useAi = true) {
       const candidates = results.filter(item => needsLanguageReview(item) && (!publicStudyMode() || item.question.type !== 'code'))
-      if (publicStudyMode() && (!publicStudySignedIn() || !useAi)) {
+      if (!useAi || (publicStudyMode() && !publicStudySignedIn())) {
         for (const item of candidates) item.detail = '请对照参考答案自评'
         return
       }
@@ -1733,11 +1734,13 @@ export const useReviewStore = defineStore('review', {
       this.showStandardAnswers = true
       this.unlockTo(4)
       this.error = ''
-      if ((publicStudyMode() && !retry) || !results.some(needsLanguageReview)) return
+      // Restoring a saved round must not silently send a file that the learner chose to self-assess.
+      const eligible = retry ? results : results.filter(result => !result.question.workbench)
+      if ((publicStudyMode() && !retry) || !eligible.some(needsLanguageReview)) return
       this.submitting = true
       const isCurrent = () => this.attemptId === attempt.id && this.currentSet?.id === attempt.studySetId
       try {
-        await this.reviewLanguageAnswers(results, isCurrent, true)
+        await this.reviewLanguageAnswers(eligible, isCurrent, true)
         if (!isCurrent()) return
         if (results.some((result, i) => {
           const prior = attempt.results[i]

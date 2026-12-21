@@ -1,5 +1,6 @@
 <script setup lang="ts">
 import { hasShortDrawing } from '../services/quiz/answerLayout'
+import { materialText, validWorkbench } from '../services/workbench/spec'
 import { computed, ref } from 'vue'
 import { AlertTriangle, CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, ShieldCheck, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
@@ -66,6 +67,10 @@ const unanswered = computed(() => isUnansweredResult(props.result))
 const unverifiedAnswer = computed(() => isAnswerUnverified(props.result.question))
 const trustBadge = computed(() => trustBadgeMeta(props.result.question))
 const type = computed(() => props.result.question.type)
+const practiceMaterials = computed(() => {
+  const sheet = props.result.question.workbench
+  return validWorkbench(sheet) ? materialText(sheet) : ''
+})
 const sourceOriginLabel = computed(() => {
   const q = props.result.question
   if (q.sourceTag) return q.sourceTag
@@ -99,6 +104,7 @@ const referenceLabel = computed(() => {
 })
 const alternateLabel = computed(() => type.value === 'translation' ? 'AI 建议译文' : type.value === 'writing' ? 'AI 建议范文' : 'AI 建议答案')
 const selfAssessmentText = computed(() => {
+  if (props.result.question.workbench) return '对照题目材料核对作答并标记掌握情况。AI 静态评阅不会运行代码。'
   if (visualOnly.value) return '可以对照题图和作答，标记实际掌握情况。'
   if (type.value === 'translation') return expectedAnswer.value
     ? '对照参考译文，核对原意、措辞和语法后标记掌握情况。'
@@ -171,7 +177,7 @@ function isExpectedOption(label: string): boolean {
 </script>
 
 <template>
-  <article class="result-review" :class="[props.result.status, { 'result-review--unanswered': unanswered }]">
+  <article class="result-review" :class="[props.result.status, { 'result-review--unanswered': unanswered, 'result-review--practice': practiceMaterials }]">
     <header>
       <span class="mono">{{ String(props.index + 1).padStart(2, '0') }}</span>
       <strong>{{ statusLabel(props.result.status) }}</strong>
@@ -202,10 +208,14 @@ function isExpectedOption(label: string): boolean {
     <ReadingPassage v-if="type === 'reading' && props.result.question.passage?.trim()" :passage="props.result.question.passage" />
     <div class="question-stem-block">
       <h3 :class="{ 'reading-stem': type === 'reading' }">
-        <template v-if="type === 'code'">{{ props.result.question.stem }}</template>
+        <template v-if="type === 'code' || props.result.question.workbench">{{ props.result.question.stem }}</template>
         <MathText v-else :text="props.result.question.stem" :infer="Boolean(mathType)" />
       </h3>
       <QuestionFigures :asset-ids="result.question.figureAssetIds" :asset-urls="figureUrls" />
+      <details v-if="practiceMaterials">
+        <summary>查看原题材料与模板</summary>
+        <pre class="code-answer">{{ practiceMaterials }}</pre>
+      </details>
     </div>
 
     <QuestionVisualImage
@@ -252,13 +262,13 @@ function isExpectedOption(label: string): boolean {
       <section>
         <span><PencilLine :size="14" /> 你的答案</span>
         <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
-        <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <pre v-else-if="props.result.question.type === 'code' || props.result.question.workbench" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>
         <span><Eye :size="14" /> {{ referenceLabel }}</span>
-        <template v-if="props.showAnswer && props.result.question.type === 'code' && !visualOnly && codeParts.length">
+        <template v-if="props.showAnswer && (props.result.question.type === 'code' || props.result.question.workbench) && !visualOnly && codeParts.length">
           <template v-for="(part, partIndex) in codeParts" :key="partIndex"><pre v-if="part.code" class="code-answer">{{ part.text }}</pre><p v-else>{{ part.text }}</p></template>
         </template>
         <p v-else-if="props.showAnswer"><MathText :text="expectedAnswer || '未确定参考答案，请自行复核'" :infer="Boolean(mathType)" :math-only="type === 'calculation'" /></p>
@@ -353,6 +363,7 @@ function isExpectedOption(label: string): boolean {
 </template>
 
 <style scoped>
+.result-review--practice .code-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
 .reading-stem {
   white-space: pre-wrap;
   overflow-wrap: anywhere;

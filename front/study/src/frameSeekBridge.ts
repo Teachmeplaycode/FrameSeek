@@ -42,7 +42,7 @@ export type HostSection = 'practice' | 'knowledge' | 'mistakes'
 function sectionFromStore(store: ReviewStore): HostSection | null {
   if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
   if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
-  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import' || store.station === 'workbench') return 'practice'
   return null
 }
 type PracticeSnapshot = {
@@ -681,6 +681,14 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
   }, { deep: true })
 
+  watch(() => store.station, (next, previous) => {
+    if (embedded || (next !== 'workbench' && previous !== 'workbench')) return
+    const url = new URL(location.href)
+    if (next === 'workbench') url.searchParams.set('practice', '1')
+    else url.searchParams.delete('practice')
+    history.replaceState(history.state, '', url)
+  })
+
   watch(() => [store.station, store.slideIndex] as const, () => {
     if (!embedded || !ready || syncingFromHost) return
     const nextSection = sectionFromStore(store)
@@ -709,6 +717,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   onMounted(async () => {
     try {
       await store.init()
+      if (!embedded && new URLSearchParams(location.search).get('practice') === '1') store.openStation('workbench')
     } catch (error) {
       store.error = error instanceof Error ? error.message : '无法读取本机题库'
     }

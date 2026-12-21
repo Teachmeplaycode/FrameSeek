@@ -64,7 +64,17 @@ describe('AppHeader embedded section split', () => {
     setActivePinia(createPinia())
   })
 
-  it('splits the 9 study features cleanly across the 3 host sections when embedded', () => {
+  it('allows opening practical exercises even before importing a bank', async () => {
+    const store = useReviewStore()
+    const header = mount(AppHeader, { props: { embedded: true, hostSection: 'practice' } })
+    const buttons = header.findAll('.app-tabs button')
+    expect(buttons.map(b => b.text())).toEqual(['题库', '实操题'])
+    await buttons[1].trigger('click')
+    expect(store.station).toBe('workbench')
+    expect(buttons[1].attributes('aria-current')).toBe('page')
+  })
+
+  it('splits study features across the 3 host sections when embedded', () => {
     const store = seedSet()
 
     store.openStation('graph')
@@ -78,14 +88,14 @@ describe('AppHeader embedded section split', () => {
     store.station = null
     store.slideIndex = 1
     const practice = mount(AppHeader, { props: { embedded: true, hostSection: 'practice' } })
-    expect(practice.findAll('.app-tabs button').map((b) => b.text())).toEqual(['题库', '核对题目', '做题', '复盘'])
+    expect(practice.findAll('.app-tabs button').map((b) => b.text())).toEqual(['题库', '核对题目', '做题', '实操题', '复盘'])
   })
 
   it('keeps the full standalone navigation bar when not embedded', () => {
     seedSet()
     const standalone = mount(AppHeader, { props: { embedded: false } })
     expect(standalone.findAll('.app-tabs button').map((b) => b.text().replace(/\d+$/, ''))).toEqual([
-      '题库', '图谱', '图文教程', '背诵', '核对题目', '练习', '复盘', '错题本',
+      '题库', '图谱', '图文教程', '背诵', '核对题目', '练习', '实操题', '复盘', '错题本',
     ])
   })
 })

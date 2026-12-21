@@ -43,7 +43,7 @@ function edit(index: number) {
           <p class="muted small">{{ promptExcerpt(question.stem) }}</p>
           <MathAnswerView v-if="isMathQuestionType(question.type) || isVisualOnlyQuestion(question) || hasShortDrawing(question, store.answers[question.id])"
             :type="isMathQuestionType(question.type) ? question.type : undefined" :value="store.answers[question.id]" />
-          <pre v-else-if="question.type === 'code'">{{ store.answers[question.id] || '未作答' }}</pre>
+          <pre v-else-if="question.type === 'code' || question.workbench">{{ store.answers[question.id] || '未作答' }}</pre>
           <p v-else-if="Array.isArray(store.answers[question.id])">{{ (store.answers[question.id] as string[]).map((item) => item || '未填写').join(' ｜ ') || '未作答' }}</p>
           <MathText v-else :text="String(store.answers[question.id] || '未作答')" :infer="false" />
           <p v-if="answerTooLong(question, store.answers[question.id])" class="error-line">

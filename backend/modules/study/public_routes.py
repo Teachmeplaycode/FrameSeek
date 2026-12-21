@@ -12,7 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
-from . import question_verifier
+from . import question_verifier, workbench
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
@@ -274,6 +274,10 @@ def create_app(service):
         except grading.IncompleteMaterial:
             raise HTTPException(422, "题目或作答信息不足，请补充原文或清晰图片后重试") from None
         return {**result, "model": "帧寻 AI"}
+
+    @app.post("/api/workbench")
+    async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
+        return await service.complete(workbench.messages(data), 4200, lambda raw: workbench.parse_workbench(raw, data))
 
     @app.post("/api/judge/review")
     async def static_review(data: code_review.ReviewInput):

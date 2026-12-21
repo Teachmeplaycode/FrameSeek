@@ -18,7 +18,7 @@ type Tab = { id: string; label: string; enabled: boolean; active: boolean; badge
 const effectiveSection = computed<HostSection>(() => {
   if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
   if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
-  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import' || store.station === 'workbench') return 'practice'
   return props.hostSection ?? 'practice'
 })
 
@@ -31,6 +31,10 @@ const tabs = computed<Tab[]>(() => {
     enabled: true,
     active: store.station === 'library' || Boolean(props.embedded && flow && store.slideIndex === 0),
     go: () => store.openLibrary(),
+  }
+  const workbench: Tab = {
+    id: 'workbench', label: '实操题', enabled: true, active: store.station === 'workbench',
+    go: () => store.openStation('workbench'),
   }
   const graph: Tab = {
     id: 'graph',
@@ -92,14 +96,14 @@ const tabs = computed<Tab[]>(() => {
   }
 
   if (props.embedded) {
-    if (!set) return [library]
+    if (!set) return [library, workbench]
     if (effectiveSection.value === 'knowledge') return [graph, tutorial, library]
     if (effectiveSection.value === 'mistakes') return [mistakes, recite, memory]
-    return [library, bank, practice, result]
+    return [library, bank, practice, workbench, result]
   }
 
-  if (!set) return [library]
-  return [library, graph, tutorial, recite, bank, practice, result, mistakes]
+  if (!set) return [library, workbench]
+  return [library, graph, tutorial, recite, bank, practice, workbench, result, mistakes]
 })
 
 const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${tabs.value.length}`)
@@ -135,7 +139,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <nav class="app-tabs" aria-label="工作区">
-      <LiquidPill :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
+      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
       <button
         v-for="tab in tabs"
         :key="tab.id"

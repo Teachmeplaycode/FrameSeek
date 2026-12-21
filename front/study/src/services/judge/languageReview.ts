@@ -94,6 +94,10 @@ export async function requestLanguageReview(
   if (exceedsReviewLimit(answer)) {
     throw new Error(`作答超过 ${REVIEW_LIMIT} 字符送评上限，未截断或发送答案`)
   }
+  if (type === 'short' && question.workbench) {
+    const { reviewWorkbench } = await import('../workbench/api')
+    return reviewWorkbench({ ...question.workbench, task: question.stem }, answer)
+  }
   const fixedScore = ruleBasedScore(result) ?? savedScore
   const codeEvidence = result.codeResult?.total
     ? `代码运行结果：${result.codeResult.verdict}，通过 ${result.codeResult.passed}/${result.codeResult.total} 个用例。` : ''
