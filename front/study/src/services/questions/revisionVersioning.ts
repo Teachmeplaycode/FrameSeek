@@ -64,12 +64,12 @@ function freshQuestionId(candidate: string | undefined, used: Set<string>): stri
 }
 
 function resolveOpSource(op: QuestionRevisionOp, previousQuestions: ParsedQuestion[], byUniqueId: Map<string, ParsedQuestion | null>): ParsedQuestion | undefined {
-  if (typeof op.sourceIndex === 'number' && Number.isInteger(op.sourceIndex) && op.sourceIndex >= 1 && op.sourceIndex <= previousQuestions.length) {
-    return previousQuestions[op.sourceIndex - 1]
-  }
   if (typeof op.sourceId === 'string' && op.sourceId) {
     const matched = byUniqueId.get(op.sourceId)
-    if (matched) return matched
+    return matched ?? undefined
+  }
+  if (typeof op.sourceIndex === 'number' && Number.isInteger(op.sourceIndex) && op.sourceIndex >= 1 && op.sourceIndex <= previousQuestions.length) {
+    return previousQuestions[op.sourceIndex - 1]
   }
   return undefined
 }
@@ -80,6 +80,7 @@ export type InPlaceRevisionOptions = {
   importWarnings?: string[]
   unassignedFigureAssetIds?: string[]
   revisionSummary?: string
+  jobId?: string
   now?: number
 }
 
@@ -249,11 +250,16 @@ export function applyInPlaceRevision(
   }
   const revisionHistory = [...(previous.revisionHistory ?? []), snapshot].slice(-MAX_REVISION_HISTORY)
 
+  const appliedRevisionJobs = opts.jobId
+    ? [...new Set([...(previous.appliedRevisionJobs ?? []), opts.jobId])].slice(-20)
+    : previous.appliedRevisionJobs
+
   return {
     ...cloneValue(previous),
     title: opts.title?.trim() || previous.title,
     bankVersion: prevVersion + 1,
     ...(opts.revisionSummary ? { lastRevisionSummary: opts.revisionSummary } : {}),
+    ...(appliedRevisionJobs?.length ? { appliedRevisionJobs } : {}),
     revisionHistory,
     questions: nextQuestions,
     ...(archivedQuestions.length ? { archivedQuestions } : { archivedQuestions: undefined }),
@@ -307,7 +313,7 @@ export function rollbackStudySetSnapshot(current: StudySet, targetVersion: numbe
     revisionHistory,
     questions: restoredQuestions,
     ...(archivedQuestions.length ? { archivedQuestions } : { archivedQuestions: undefined }),
-    knowledge: entry.knowledge?.length ? cloneValue(entry.knowledge) : current.knowledge,
+    knowledge: entry.knowledge?.length ? cloneValue(entry.knowledge) : undefined,
     updatedAt: now,
   }
 }

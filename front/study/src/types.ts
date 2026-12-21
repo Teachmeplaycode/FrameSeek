@@ -233,6 +233,7 @@ export type StudySet = {
   /** Business version incremented on each in-place revision or rollback (default 1). */
   bankVersion?: number
   lastRevisionSummary?: string
+  appliedRevisionJobs?: string[]
   revisionHistory?: StudySetRevisionEntry[]
   /** Soft-deleted questions from prior revisions, excluded from active practice. */
   archivedQuestions?: ParsedQuestion[]

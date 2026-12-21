@@ -553,6 +553,10 @@ export const useReviewStore = defineStore('review', {
         const previous = (await getStoredStudySet(previousSetId))
           ?? this.recentSets.find((set) => set.id === previousSetId)
         if (previous) {
+          if (jobId && previous.appliedRevisionJobs?.includes(jobId)) {
+            this.recentSets = [previous, ...this.recentSets.filter((set) => set.id !== previous.id)]
+            return previous
+          }
           const existingAssets = await listStudyAssets(previous.id)
           const existingAssetIds = new Set(existingAssets.map((asset) => asset.id))
           const newFigureMap = new Map<string, string>()
@@ -592,6 +596,7 @@ export const useReviewStore = defineStore('review', {
             importWarnings: imported.importWarnings,
             unassignedFigureAssetIds: unassignedFigures.length ? unassignedFigures : previous.unassignedFigureAssetIds,
             revisionSummary: imported.revisionSummary,
+            jobId,
             now,
           })
           if (newAssets.length) await saveStudyAssets(newAssets)

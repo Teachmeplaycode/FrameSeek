@@ -147,14 +147,22 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
   delete clone.aiOrganization
   delete clone.docxFigureRecovery
   delete clone.ocr
+  delete clone.appliedRevisionJobs
   // Only strip the originating library's bindings, leaving authored text intact.
-  for (const question of clone.questions ?? []) {
-    delete question.noteSource
-    delete question.sourceVideoId
-    if (forAccount) {
-      question.raw = question.stem
-      delete question.explanationTask
+  const sanitizeBindings = (list: ParsedQuestion[] | undefined, compactAccount: boolean) => {
+    for (const question of list ?? []) {
+      delete question.noteSource
+      delete question.sourceVideoId
+      if (compactAccount) {
+        question.raw = question.stem
+        delete question.explanationTask
+      }
     }
+  }
+  sanitizeBindings(clone.questions, forAccount)
+  sanitizeBindings(clone.archivedQuestions, false)
+  for (const entry of clone.revisionHistory ?? []) {
+    sanitizeBindings(entry.questions, false)
   }
 
   const bank = clone as StudyBankArchive['studySet']

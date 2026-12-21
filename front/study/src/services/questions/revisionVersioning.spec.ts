@@ -142,4 +142,33 @@ describe('revisionVersioning (S1-1)', () => {
     expect(rolledBack.questions[0].answer).toBe('A')
     expect(rolledBack.revisionHistory?.map((h) => h.version)).toEqual([1, 2, 3, 4, 5, 6])
   })
+
+  it('resolves revision sources by stable sourceId before positional index and clears knowledge on rollback when snapshot had none', () => {
+    const qA = makeQuestion({ id: 'qA', stem: '题目 A', answer: 'A' })
+    const qB = makeQuestion({ id: 'qB', stem: '题目 B', answer: 'B' })
+    // User reordered to [qB, qA] before revision completed with stale positions [keep:1(qA), keep:2(qB)]
+    const reordered = makeBank([qB, qA])
+    const updated = applyInPlaceRevision(
+      reordered,
+      [
+        makeQuestion({ id: 'tmp1', stem: '题目 A', answer: 'A' }),
+        makeQuestion({ id: 'tmp2', stem: '题目 B', answer: 'B' }),
+      ],
+      [
+        { op: 'keep', sourceIndex: 1, sourceId: 'qA', targetIndex: 1 },
+        { op: 'keep', sourceIndex: 2, sourceId: 'qB', targetIndex: 2 },
+      ],
+      {
+        knowledge: [{ id: 'k1', title: '新知识点', chapter: '第一章', summary: '摘要', keyPoints: [], terms: [], importance: 2, prerequisites: [], related: [] }],
+        jobId: 'job_123',
+        now: 3000,
+      },
+    )
+    expect(updated.questions.map((q) => q.id)).toEqual(['qA', 'qB'])
+    expect(updated.appliedRevisionJobs).toEqual(['job_123'])
+    expect(updated.knowledge).toHaveLength(1)
+
+    const rolled = rollbackStudySetSnapshot(updated, 1, 4000)
+    expect(rolled.knowledge).toBeUndefined()
+  })
 })

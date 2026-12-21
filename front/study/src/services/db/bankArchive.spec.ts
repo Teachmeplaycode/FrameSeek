@@ -265,7 +265,7 @@ describe('study bank JSON archive export & import', () => {
         { id: 'q_new', type: 'short' as const, stem: '新题', options: [], answer: '新答案', derivedFrom: 'q_old', contentVersion: 1, raw: '新题', confidence: 1, warnings: [], enabled: true },
       ],
       archivedQuestions: [
-        { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', archived: true, enabled: false, figureAssetIds: ['fig_old'], raw: '旧题', confidence: 1, warnings: [] },
+        { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', archived: true, enabled: false, figureAssetIds: ['fig_old'], sourceVideoId: 'private-video-1', noteSource: { rootId: 'private-root', documentId: 'doc-1', revision: 'r1', ranges: [[0, 4]] as [number, number][] }, raw: '旧题', confidence: 1, warnings: [] },
       ],
       revisionHistory: [
         {
@@ -273,7 +273,7 @@ describe('study bank JSON archive export & import', () => {
           updatedAt: 100,
           title: '版本化题库 v1',
           questions: [
-            { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', figureAssetIds: ['fig_old'], raw: '旧题', confidence: 1, warnings: [], enabled: true },
+            { id: 'q_old', type: 'short' as const, stem: '旧题', options: [], answer: '旧答案', figureAssetIds: ['fig_old'], sourceVideoId: 'private-video-1', noteSource: { rootId: 'private-root', documentId: 'doc-1', revision: 'r1', ranges: [[0, 4]] as [number, number][] }, raw: '旧题', confidence: 1, warnings: [], enabled: true },
           ],
         },
       ],
@@ -283,6 +283,8 @@ describe('study bank JSON archive export & import', () => {
     const json = await serializeStudyBankArchive(versionedSet, [
       { id: 'fig_old', studySetId: 'set_v2', mimeType: 'image/png', width: 80, height: 60, blob: pngBlob, createdAt: 100 },
     ])
+    expect(json).not.toContain('private-root')
+    expect(json).not.toContain('private-video-1')
     const { studySet, assets } = parseStudyBankArchive(json, 'v2.frameseek.json')
     expect(studySet.bankVersion).toBe(2)
     expect(studySet.lastRevisionSummary).toBe('已修订第 1 题')
