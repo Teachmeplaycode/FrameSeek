@@ -8,7 +8,7 @@ import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuest
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
-import { hasQuestionAnswer } from '../../stores/reviewHelpers'
+import { hasAnyQuestionAnswer } from '../../stores/reviewHelpers'
 import { isAnswerUnverified } from '../questions/verificationState'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
@@ -137,7 +137,7 @@ export function isManualAssessment(result: GradedQuestion): boolean {
 }
 
 export function isUnansweredResult(result: GradedQuestion): boolean {
-  return !isManualAssessment(result) && !hasQuestionAnswer(result.question, result.userAnswer)
+  return !isManualAssessment(result) && !hasAnyQuestionAnswer(result.question, result.userAnswer)
 }
 
 export function isRoundMistake(result: GradedQuestion): boolean {

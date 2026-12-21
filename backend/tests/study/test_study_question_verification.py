@@ -624,3 +624,19 @@ def test_cross_entry_baseline_verification_marks_basic_checked_and_catches_defec
     assert by_type["choice"]["verification"]["status"] == "basic_checked"
     assert by_type["short"]["verification"]["status"] == "needs_review"
     assert by_type["short"].get("answerNeedsReview") is True
+
+    # 3. Pre-existing answerNeedsReview flag on recalled source questions is preserved
+    recalled_flagged = {
+        "id": "q_flagged",
+        "type": "choice",
+        "stem": "以下哪项属于网络层协议？",
+        "options": [{"label": "A", "text": "IP"}, {"label": "B", "text": "HTTP"}],
+        "answer": "",
+        "answerNeedsReview": True,
+        "warnings": ["选项答案无法匹配，请人工核对"],
+        "confidence": 0.5,
+    }
+    checked_rows, checked_summary = qv.apply_basic_verification([recalled_flagged])
+    assert checked_rows[0]["verification"]["status"] == "needs_review"
+    assert checked_rows[0]["answerNeedsReview"] is True
+    assert checked_summary == {"verified": 0, "autoFixed": 0, "needsReview": 1}

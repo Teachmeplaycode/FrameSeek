@@ -85,7 +85,7 @@ function createStatsMap(reviewStats: QuestionReviewStat[]): Map<string, Question
 function needsReview(stat: QuestionReviewStat | undefined, questionId?: string, openMistakeIds?: ReadonlySet<string>): boolean {
   if (openMistakeIds !== undefined) {
     if (questionId && openMistakeIds.has(questionId)) return true
-    return Boolean(stat && (stat.lastStatus === 'wrong' || stat.lastStatus === 'partial'))
+    return Boolean(stat && (stat.deferred || stat.lastStatus === 'wrong' || stat.lastStatus === 'partial'))
   }
   return Boolean(stat && stat.lastStatus !== 'correct')
 }

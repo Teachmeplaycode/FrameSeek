@@ -362,6 +362,7 @@ export type QuestionReviewStat = {
   correctStreak: number
   lastStatus: GradeStatus
   lastScore: number
+  deferred?: boolean
   lastAttemptAt: number
   updatedAt: number
 }

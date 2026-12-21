@@ -1072,6 +1072,12 @@ def apply_basic_verification(questions: list[dict[str, Any]]) -> tuple[list[dict
         record.math_ok = m_ok
         if m_issues:
             record.hard_issues.extend(m_issues)
+        if q.get("answerNeedsReview") or q.get("optionNeedsReview"):
+            existing_warnings = [w for w in (q.get("warnings") or []) if isinstance(w, str) and w.strip()]
+            if existing_warnings:
+                record.hard_issues.extend(existing_warnings)
+            elif not record.hard_issues:
+                record.hard_issues.append("原题答案或选项存在缺损，请人工核对")
         record.hard_issues = list(dict.fromkeys(record.hard_issues))
         record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
         apply_verification(q, record)

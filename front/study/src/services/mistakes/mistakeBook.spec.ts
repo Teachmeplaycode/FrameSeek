@@ -71,17 +71,43 @@ describe('mistake book', () => {
     expect(filteredResults({ ...state, resultFilter: 'review' }).map((r) => r.question.id)).toEqual(['q_pend'])
   })
 
-  it('includes partially consolidated open mistakes in mistakes_only session pool', () => {
+  it('includes partially consolidated open mistakes and explicitly deferred items in mistakes_only session pool', () => {
     const qs: ParsedQuestion[] = [
       { id: 'q1', type: 'choice', stem: '1', options: [{ label: 'A', text: 'a' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true },
       { id: 'q2', type: 'choice', stem: '2', options: [{ label: 'A', text: 'a' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true },
+      { id: 'q3', type: 'short', stem: '3', options: [], answer: '答案', raw: '', confidence: 1, warnings: [], enabled: true },
     ]
     const stats = [
       { id: 's::q1', studySetId: 's', questionId: 'q1', attempts: 2, correctCount: 1, reviewCount: 0, wrongCount: 1, correctStreak: 1, lastStatus: 'correct' as const, lastScore: 1, lastAttemptAt: 2, updatedAt: 2 },
       { id: 's::q2', studySetId: 's', questionId: 'q2', attempts: 1, correctCount: 0, reviewCount: 1, wrongCount: 0, correctStreak: 0, lastStatus: 'review' as const, lastScore: 0, lastAttemptAt: 1, updatedAt: 1 },
+      { id: 's::q3', studySetId: 's', questionId: 'q3', attempts: 1, correctCount: 0, reviewCount: 1, wrongCount: 0, correctStreak: 0, lastStatus: 'review' as const, lastScore: 0, deferred: true, lastAttemptAt: 1, updatedAt: 1 },
     ]
-    const pool = filterQuestionPool(qs, { count: 10, types: ['choice'], enableCloze: false, clozeRatio: 0.3, reviewMode: 'mistakes_only' }, stats, new Set(['q1']))
-    expect(pool.map((q) => q.id)).toEqual(['q1'])
+    const pool = filterQuestionPool(qs, { count: 10, types: ['choice', 'short'], enableCloze: false, clozeRatio: 0.3, reviewMode: 'mistakes_only' }, stats, new Set(['q1']))
+    expect(pool.map((q) => q.id)).toEqual(['q1', 'q3'])
+  })
+
+  it('treats partially filled multi-blank answers as attempted mistakes rather than unanswered', () => {
+    const partialBlank = result('q_mb', 'partial', 0.5, ['k1'], undefined, {
+      question: {
+        id: 'q_mb', type: 'blank', sourceType: 'blank', stem: 'A ______ B ______', options: [],
+        answer: 'red；blue', blankAnswers: [['red'], ['blue']], raw: '', confidence: 1, warnings: [], enabled: true, knowledgeIds: ['k1'],
+      },
+      userAnswer: ['red', ''],
+      expectedAnswer: 'red；blue',
+    })
+    const emptyBlank = result('q_eb', 'wrong', 0, ['k2'], undefined, {
+      question: {
+        id: 'q_eb', type: 'blank', sourceType: 'blank', stem: 'A ______ B ______', options: [],
+        answer: 'red；blue', blankAnswers: [['red'], ['blue']], raw: '', confidence: 1, warnings: [], enabled: true, knowledgeIds: ['k2'],
+      },
+      userAnswer: ['', ''],
+      expectedAnswer: 'red；blue',
+    })
+    const folded = applyResults([], [partialBlank, emptyBlank], 's', 20)
+    expect(folded.changed.map((entry) => entry.questionId)).toEqual(['q_mb'])
+    const state = { results: [partialBlank, emptyBlank], resultFilter: 'wrong' } as ReviewState
+    expect(filteredResults(state).map((r) => r.question.id)).toEqual(['q_mb'])
+    expect(filteredResults({ ...state, resultFilter: 'unanswered' }).map((r) => r.question.id)).toEqual(['q_eb'])
   })
 })
 
