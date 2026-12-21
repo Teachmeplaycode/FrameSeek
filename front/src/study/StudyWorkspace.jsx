@@ -918,8 +918,25 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     })
   }
   const openBank = (setId) => openPracticeView('open-set', { setId }, '正在打开题库')
+  const practiceBank = (setId) => openPracticeView('open-set', { setId, action: 'practice' }, '正在开始练习')
   const openImport = () => openPracticeView('open-import', {}, '正在打开导入')
   const openLibrary = () => openPracticeView('open-library', {}, '正在打开题库')
+  const prefsSummary = useMemo(() => {
+    const typeNames = {
+      single_choice: '单选', multiple_choice: '多选', choice: '选择', true_false: '判断', blank: '填空',
+      short: '简答', code: '编程', calculation: '计算', proof: '证明', drawing: '作图',
+      reading: '阅读', passage_cloze: '完形', vocabulary: '词汇', translation: '翻译', writing: '写作',
+    }
+    const typesLabel = questionTypes.length
+      ? (questionTypes.length <= 2
+        ? questionTypes.map((t) => typeNames[t] || t).join('·')
+        : `${typeNames[questionTypes[0]] || questionTypes[0]}等${questionTypes.length}类`)
+      : '不限题型'
+    const sourceTag = sourceMode === 'prefer_authoritative'
+      ? (allowVariants ? '真题变式' : '权威题源')
+      : ''
+    return [typesLabel, `${count} 题`, sourceTag].filter(Boolean).join(' · ')
+  }, [questionTypes, count, sourceMode, allowVariants])
   const backToPractice = () => {
     setPracticeFrameOpen(false)
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
@@ -1112,7 +1129,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               ) : null}
               {turns.map((turn, index) => (
                 <StudyConversationTurn key={turn.id} turn={turn} busy={busy}
-                  progress={index === turns.length - 1 ? progress : ''} onOpenBank={openBank} />
+                  progress={index === turns.length - 1 ? progress : ''} onOpenBank={openBank} onPracticeBank={practiceBank} />
               ))}
               {error && error !== turns.at(-1)?.error ? <p className="study-chat__error" role="alert">{error}</p> : null}
               {unsaved && !busy ? <button type="button" className="btn btn--ghost"
@@ -1173,8 +1190,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 </>
               ) : (
                 <>
-                  <button type="button" className="study-chat__tool" aria-label="出题设置" title="出题设置" aria-haspopup="dialog" disabled={busy} onClick={openSettings}>
-                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{count} 题</span>
+                  <button type="button" className="study-chat__tool" aria-label="出题设置" title={`出题设置（${prefsSummary}）`} aria-haspopup="dialog" disabled={busy} onClick={openSettings}>
+                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{prefsSummary}</span>
                   </button>
                   <button type="button" className="study-chat__tool" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
                     onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} />联网</button>

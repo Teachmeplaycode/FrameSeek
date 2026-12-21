@@ -5,13 +5,19 @@ import type { ParsedQuestion, QuestionType, ReadingWritingQuestionType } from '.
 import { countBlankSlots, hasCompleteChoiceOptions, isReadingWritingQuestionType, normalizeBlankStem, splitBlankAnswerGroups, splitGluedChoiceOptions } from '../questions/questionTypes'
 
 export const annotatedAnswerMarker = /^\s*(?:参考答案|正确答案|标准答案|答案|回答|答|解|(?:reference\s+)?answer|solution)\s*[:：;；，]\s*(.*)$/i
-const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|单选|多选|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
+const sectionMarker = /^\s*(?:#{1,6}\s*)?(?:[一二三四五六七八九十]+[、.．）)]\s*)?(单项选择|多项选择|单选|多选|选择|填空|判断|是非|简答|问答|编程|计算|论述|应用|分析|设计|综合应用|综合|案例分析|案例|名词解释|辨析|改错|操作|实验)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
 export const annotatedChapterHeading = /^\s*(?:#{1,6}\s*)?(?:第[一二三四五六七八九十百\d]+章(?:\s|[、：:]|$)|chapter\s+\d+\b)/i
 const numberedMarker = /^\s*(?:#{1,6}\s*)?(\d+)\s*(?:[.．:：](?!\d)|[、)）])\s*(.+)$/
 const typeMap: Record<string, QuestionType> = {
   单项选择: 'choice', 多项选择: 'choice', 单选: 'choice', 多选: 'choice', 选择: 'choice', 填空: 'blank', 判断: 'true_false', 是非: 'true_false',
   简答: 'short', 问答: 'short', 编程: 'code', 计算: 'calculation', 论述: 'short', 应用: 'short',
+  分析: 'short', 设计: 'short', 综合: 'short', 综合应用: 'short', 案例分析: 'short', 案例: 'short',
+  名词解释: 'short', 辨析: 'short', 改错: 'short', 操作: 'short', 实验: 'short',
 }
+const CUSTOM_OPEN_SECTIONS = new Set(['应用题', '分析题', '设计题', '综合题', '综合应用题', '案例分析题', '案例题', '名词解释题', '辨析题', '改错题', '操作题', '实验题'])
+const BOOLEAN_ANSWER_PREFIX = /^(?:[√×对错]|正确|错误|true\b|false\b)/i
+const MULTI_PART_PROMPT = /(?:^|\n)\s*(?:[（(]\s*[1-9]\s*[）)]|[①②③④⑤])/
+const OPEN_ENDED_PROMPT_CUE = /(?:分析|设计|简述|试述|论述|说明|绘制|画出|推导|构造|编写|比较.*异同)/
 const specializedSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:高数|高等数学|数学)\s*)?(计算|运算|作图|绘图|画图|证明)题\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/
 const specializedAnalysisMarker = /^\s*(?:参考解析|解析|解题思路|评分标准|评分要点|评分细则|explanation)\s*[:：]\s*(.*)$/i
 const languageSectionMarker = /^\s*(?:#{1,6}\s*)?(?:(?:[一二三四五六七八九十]+|\d+)[、.．)]\s*)?(?:(?:Part|Section)\s+[A-Z\d]+[.：:\s]+)?(?:英语\s*|English\s+)?(词汇拼写|词汇题?|阅读理解题?|阅读题|完形填空题?|英汉互译|翻译题?|写作题?|作文|Vocabulary|Reading(?:\s+Comprehension)?|Cloze(?:\s+Test)?|Translation|Writing)\s*(?:[（(][^\n）)]*[）)])?\s*[:：]?\s*$/i
@@ -236,7 +242,7 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   const markerIndex = block.lines.findIndex((line) => annotatedAnswerMarker.test(line))
   const implicitAnswerIndex = markerIndex < 0 ? implicitNumericAnswerIndex(block) : -1
   const inferredType = implicitAnswerIndex >= 0 ? 'calculation' : specializedPromptType(block.lines[0] ?? '')
-  const typeHint = block.sourceSection === '应用题' ? inferredType ?? 'short' : block.hint
+  const typeHint = block.sourceSection && CUSTOM_OPEN_SECTIONS.has(block.sourceSection) ? inferredType ?? 'short' : block.hint
   const specialized = isSpecializedType(typeHint ?? inferredType)
   const analysisIndex = block.lines.findIndex((line, i) =>
     (specialized || (markerIndex >= 0 && i > markerIndex)) && specializedAnalysisMarker.test(line))
@@ -254,7 +260,23 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
   const rawAnswer = implicitAnswerIndex >= 0
     ? block.lines.slice(implicitAnswerIndex).filter((line) => line.trim()).map((line) => line.trim()).join('\n')
     : markerIndex < 0 ? '' : [block.lines[markerIndex].match(annotatedAnswerMarker)?.[1] ?? '', ...answerTail].join('\n').trim()
-  const type = typeHint ?? (detectedOptions.length >= 2 ? 'choice' : /^[√×]/.test(rawAnswer) ? 'true_false' : /_{2,}/.test(first) ? 'blank' : inferredType ?? 'short')
+  let type: QuestionType = typeHint ?? (detectedOptions.length >= 2 ? 'choice' : /^[√×]/.test(rawAnswer) ? 'true_false' : /_{2,}/.test(first) ? 'blank' : inferredType ?? 'short')
+  let suggestedType: QuestionType | undefined
+  const adjudicationWarnings: string[] = []
+  let adjudicatedReview = false
+  if (type === 'true_false') {
+    const trimmedAnswer = rawAnswer.trim()
+    const promptBody = [first, ...before].join('\n')
+    const hasBooleanKey = BOOLEAN_ANSWER_PREFIX.test(trimmedAnswer)
+    if (trimmedAnswer && !hasBooleanKey && (trimmedAnswer.length > 16 || /\n/.test(trimmedAnswer) || MULTI_PART_PROMPT.test(promptBody))) {
+      type = inferredType ?? 'short'
+      adjudicatedReview = true
+      adjudicationWarnings.push('原分节为判断题，但答案非对/错格式，已按简答题保留，请核对题型')
+    } else if (!trimmedAnswer && (MULTI_PART_PROMPT.test(promptBody) || OPEN_ENDED_PROMPT_CUE.test(first))) {
+      suggestedType = inferredType ?? 'short'
+      adjudicationWarnings.push('题干疑似需要文字或分步作答，请确认是否为判断题')
+    }
+  }
   const options = ['choice', 'reading', 'passage_cloze'].includes(type) ? detectedOptions : []
   const choice = type === 'choice' || ((type === 'reading' || type === 'passage_cloze') && options.length >= 2)
   let answer = rawAnswer
@@ -304,12 +326,12 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
         : [aliases ? [aliases[1].trim(), aliases[2].trim(), answer] : [answer]]
     : choice ? undefined : parseLanguageKeys(type, stem, answer)
   return {
-    id: `q_${Date.now().toString(36)}_${index}`, type, stem, options, answer, explanation, blankAnswers,
-    sourceLabel: `${block.sourceSection === '应用题' ? block.sourceSection : labels[type]} ${block.number}`,
+    id: `q_${Date.now().toString(36)}_${index}`, type, ...(suggestedType ? { suggestedType } : {}), stem, options, answer, explanation, blankAnswers,
+    sourceLabel: `${block.sourceSection && CUSTOM_OPEN_SECTIONS.has(block.sourceSection) ? block.sourceSection : labels[type]} ${block.number}`,
     ...(block.sourceSection ? { sourceSection: block.sourceSection } : {}),
-    answerSource: answer ? 'source' : 'missing', raw: block.lines.join('\n'), confidence: answer ? 0.95 : 0.5,
-    ...(choice && markerIndex >= 0 && !answer.trim() && hasCompleteChoiceOptions(options) ? { answerNeedsReview: true } : {}),
-    warnings: answer ? [] : ['未识别到标准答案'], enabled: true,
+    answerSource: answer ? 'source' : 'missing', raw: block.lines.join('\n'), confidence: answer ? (adjudicatedReview ? 0.65 : 0.95) : 0.5,
+    ...((adjudicatedReview || (choice && markerIndex >= 0 && !answer.trim() && hasCompleteChoiceOptions(options))) ? { answerNeedsReview: true } : {}),
+    warnings: [...adjudicationWarnings, ...(answer ? [] : ['未识别到标准答案'])], enabled: true,
   }
 }
 

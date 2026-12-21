@@ -70,10 +70,11 @@ function resultLabel(turn) {
   return '正在检查和修复题库'
 }
 
-export default function StudyConversationTurn({ turn, busy, progress, onOpenBank }) {
+export default function StudyConversationTurn({ turn, busy, progress, onOpenBank, onPracticeBank }) {
   const { result, documentId, documentStatus, error, stopped, summary, steps = [], observations = [] } = turn
   const bankId = documentId || result?.id
   const documentPending = documentId && documentStatus !== 'complete'
+  const canStartDirectly = Boolean(onPracticeBank && bankId && !documentPending && (result?.count > 0 || turn.documentCount > 0))
   return (
     <article className="study-chat__turn">
       <div className="study-chat__user">
@@ -94,9 +95,16 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
                 <strong>{resultLabel(turn)}</strong>
                 <div className="study-chat__bank">
                   {result ? <span className="study-chat__bank-title"><IconBook size={17} /><span>{result.title}</span></span> : null}
-                  <button className="study-chat__open" type="button" disabled={busy} onClick={() => onOpenBank(bankId)}>
-                    {documentPending ? '查看处理进度' : '打开题库'}<IconArrowRight size={15} />
-                  </button>
+                  <div className="study-chat__bank-actions">
+                    {canStartDirectly ? (
+                      <button className="study-chat__open study-chat__open--primary" type="button" disabled={busy} onClick={() => onPracticeBank(bankId)}>
+                        直接开练<IconArrowRight size={15} />
+                      </button>
+                    ) : null}
+                    <button className="study-chat__open" type="button" disabled={busy} onClick={() => onOpenBank(bankId)}>
+                      {documentPending ? '查看处理进度' : '打开题库'}<IconArrowRight size={15} />
+                    </button>
+                  </div>
                 </div>
                 {result?.picturedCount > 0 ? <small>{result.picturedCount} 道含题图</small> : null}
                 {result?.verificationSummary ? (

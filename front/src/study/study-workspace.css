@@ -745,3 +745,17 @@ html[data-desktop] .study-chat__header {
   gap: var(--sp-10);
   flex-wrap: wrap;
 }
+.study-chat__bank-actions {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-wrap: wrap;
+}
+.study-chat__open--primary {
+  background: var(--text-primary);
+  color: var(--bg-canvas);
+  border-color: var(--text-primary);
+}
+.study-chat__open--primary:hover:not(:disabled) {
+  opacity: 0.9;
+}
