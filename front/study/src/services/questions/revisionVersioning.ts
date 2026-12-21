@@ -9,11 +9,10 @@ function cloneValue<T>(value: T): T {
 }
 
 function normalizePromptText(text: string): string {
-  // Normalize case, width, and prose punctuation/whitespace while preserving all
-  // mathematical, logical, comparison, grouping, and programming operators.
+  // Normalize width and prose punctuation/whitespace while preserving case,
+  // mathematical, logical, comparison, grouping, and programming symbols.
   return String(text || '')
     .normalize('NFKC')
-    .toLowerCase()
     .replace(/[，。、；：！？“”‘’《》]/g, ' ')
     .replace(/(^|\s)[,.?;:]+|[,.?;:]+(?=\s|$)/g, ' ')
     .replace(/\s+/g, ' ')

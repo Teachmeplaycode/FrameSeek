@@ -58,6 +58,9 @@ describe('revisionVersioning (S1-1)', () => {
     const ungroupedQ = makeQuestion({ type: 'calculation', stem: 'Calculate 2 + 3 * 4', options: [], answer: '14' })
     expect(isLightQuestionRevision(addQ, subQ)).toBe(false)
     expect(isLightQuestionRevision(groupedQ, ungroupedQ)).toBe(false)
+    const caseLower = makeQuestion({ type: 'code', stem: 'Return "abc" for input x', options: [], answer: 'abc' })
+    const caseUpper = makeQuestion({ type: 'code', stem: 'Return "ABC" for input x', options: [], answer: 'ABC' })
+    expect(isLightQuestionRevision(caseLower, caseUpper)).toBe(false)
   })
 
   it('applies keep, light revise, semantic revise, new, and archives removed questions in place', () => {
