@@ -124,6 +124,8 @@ jobs:
         run: .venv/bin/python -c "import faster_whisper, rapidocr_onnxruntime, cv2, fitz, PIL"
       - name: Run tests
         run: .venv/bin/python -m pytest -q -ra
+      - name: Study bank_eval regression baseline
+        run: .venv/bin/python -m modules.study.bank_eval --self-check
 
   frontend:
     name: Frontend (unit + build)

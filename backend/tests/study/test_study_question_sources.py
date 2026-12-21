@@ -610,3 +610,106 @@ def test_inline_examples_and_function_contracts(stem, valid):
     from modules.study.code_statement import complete_code_statement
 
     assert complete_code_statement(stem) is valid
+
+
+def test_idempotent_anki_and_pack_imports_cross_pack_dedup_index_only_guard_and_variant_lineage(tmp_path):
+    pool = qs.LocalPoolProvider(tmp_path / "pool")
+
+    # 1. Re-importing the exact same Anki .apkg is idempotent (same pack ID, 1 file on disk)
+    apkg = _make_apkg_bytes([
+        ("什么是死锁？\x1f多个进程互相等待对方释放资源导致永久阻塞。", "操作系统 死锁"),
+        ("什么是死锁？\x1f重复卡片应去重。", "操作系统"),
+    ])
+    pack1 = qs.parse_apkg_bytes(apkg, deck_name="OS牌组")
+    pack2 = qs.parse_apkg_bytes(apkg, deck_name="OS牌组")
+    assert pack1.id == pack2.id and pack1.id.startswith("anki_")
+    first_saved = pool.save_pack(pack1)
+    second_saved = pool.save_pack(pack2)
+    assert first_saved["id"] == second_saved["id"]
+    assert first_saved["idempotent"] is False
+    assert second_saved["idempotent"] is True
+    assert len(pool.list_packs()) == 1
+
+    # 2. A second pack with the same question + an indexOnly entry reports cross-pack overlap,
+    #    dedups on recall, and strictly blocks indexOnly from practice or variants.
+    other = pool.save_pack(qs.QuestionSourcePackInput(
+        name="个人题库",
+        sourceTag="个人真题 · OS",
+        sourceKind="personal_pool",
+        license="CC-BY-4.0",
+        questions=[
+            qs.SourceQuestionInput(
+                type="short",
+                stem="什么是死锁？",
+                answer="多个进程互相等待对方释放资源导致永久阻塞。",
+                tags=["操作系统", "死锁"],
+            ),
+            qs.SourceQuestionInput(
+                type="short",
+                stem="某外部索引条目：请查看原站死锁真题",
+                answer="略",
+                tags=["操作系统", "死锁"],
+                referenceUrl="https://example.org/os-deadlock",
+                indexOnly=True,
+            ),
+        ],
+    ))
+    assert other["crossPackDuplicates"] == 1
+
+    refs: list[dict] = []
+    recalled, notes = asyncio.run(qs.recall_authoritative_questions(
+        "操作系统死锁", tags=["死锁"], allowed_types={"short"}, limit=5, pool=pool, public_providers=[], references_out=refs,
+    ))
+    # Deduplicated across packs -> only 1 playable question; indexOnly routed to references only!
+    assert len(recalled) == 1
+    assert recalled[0].playable is True
+    assert any(r["url"] == "https://example.org/os-deadlock" for r in refs)
+    assert any("已跳过" in note for note in notes)
+
+    # 3. Unified lineage on native authoritative question and on derived variant
+    native = qs.source_question_to_native(recalled[0])
+    assert native["originKind"] == "authoritative"
+    assert native["sourceQuestionId"].startswith("src_")
+    assert native["sourcePackId"] == recalled[0].pack_id
+    assert native["sourceKind"] in ("anki_pack", "personal_pool")
+    assert native["sourceLicense"] == recalled[0].license
+
+    variant_q = {"id": "q_var_1", "type": "short", "stem": "举例说明死锁的四个必要条件。"}
+    router._tag_variant_questions([variant_q], [recalled[0]], {"q_var_1": "S1"})
+    assert variant_q["originKind"] == "source_variant"
+    assert variant_q["derivedFrom"] == recalled[0].question_id
+    assert variant_q["sourcePackId"] == recalled[0].pack_id
+    assert variant_q["sourceKind"] == recalled[0].source_kind
+    assert variant_q["sourceLicense"] == recalled[0].license
+
+    # Index-only seed can never be converted to native or tagged as variant parent
+    index_only_item = qs.SourceQuestion(
+        pack_id="idx", source_tag="索引源", source_kind="open_dataset", license="MIT",
+        type="short", stem="索引条目", answer="答案", index_only=True,
+    )
+    assert not index_only_item.playable
+    with pytest.raises(ValueError, match="题面不完整"):
+        qs.source_question_to_native(index_only_item)
+
+    # 4. Python indentation inside code blocks produces distinct fingerprints, and
+    #    within-pack dedup prefers a playable copy over an earlier indexOnly entry.
+    fp_inside = qs.question_fingerprint("short", "```python\nfor i in range(3):\n    print(i)\n```")
+    fp_outside = qs.question_fingerprint("short", "```python\nfor i in range(3):\n    pass\nprint(i)\n```")
+    fp_indent_a = qs.question_fingerprint("short", "```python\nfor i in range(2):\n    x = i\n    print(x)\n```")
+    fp_indent_b = qs.question_fingerprint("short", "```python\nfor i in range(2):\n    x = i\nprint(x)\n```")
+    assert fp_inside != fp_outside and fp_indent_a != fp_indent_b
+
+    dedup_pool = qs.LocalPoolProvider(tmp_path / "dedup_prefer_playable")
+    saved_pref = dedup_pool.save_pack(qs.QuestionSourcePackInput(
+        id="pref_playable",
+        name="优先保留可作答副本",
+        sourceTag="真题 · 去重",
+        license="MIT",
+        questions=[
+            qs.SourceQuestionInput(type="short", stem="解释虚拟内存", answer="", indexOnly=True, tags=["OS"]),
+            qs.SourceQuestionInput(type="short", stem="解释虚拟内存", answer="通过页表将逻辑地址映射到物理内存。", indexOnly=False, tags=["OS"]),
+        ],
+    ))
+    assert saved_pref["questionCount"] == 1
+    found = asyncio.run(dedup_pool.search("虚拟内存", tags=["OS"], allowed_types={"short"}, limit=3))
+    assert len(found) == 1 and found[0].playable is True and "页表" in found[0].answer

@@ -34,7 +34,8 @@ export const MAX_BANK_ARCHIVE_BYTES = 50 * 1024 * 1024
 const VALID_TYPES = new Set<string>(QUESTION_TYPES)
 const VALID_ORIGINS = new Set<string>(['questions', 'material', 'knowledge'])
 const VALID_WEB_VERDICTS = new Set<string>(['consistent', 'partial', 'conflict', 'unknown'])
-const VALID_ORIGIN_KINDS = new Set<string>(['authoritative', 'source_variant', 'ai_generated'])
+const VALID_ORIGIN_KINDS = new Set<string>(['authoritative', 'source_variant', 'ai_generated', 'user_original'])
+const VALID_SOURCE_KINDS = new Set<string>(['personal_pool', 'anki_pack', 'open_dataset', 'public_api'])
 const VALID_ANSWER_SOURCES = new Set<string>(['source', 'ai', 'missing'])
 const VALID_OCR_STATES = new Set<string>(['confirmed', 'needs_review', 'ignored'])
 const VALID_OCR_ENGINES = new Set<string>(['pdf_text', 'pdf_text_low_quality', 'rapidocr', 'vision', 'paddle', 'browser_onnx', 'manual', 'pending', 'failed'])
@@ -434,6 +435,11 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       ...(typeof rec.originKind === 'string' && VALID_ORIGIN_KINDS.has(rec.originKind)
         ? { originKind: rec.originKind as QuestionOriginKind }
         : {}),
+      ...(typeof rec.sourceKind === 'string' && VALID_SOURCE_KINDS.has(rec.sourceKind)
+        ? { sourceKind: rec.sourceKind as ParsedQuestion['sourceKind'] }
+        : {}),
+      ...(typeof rec.sourcePackId === 'string' && rec.sourcePackId.trim() ? { sourcePackId: rec.sourcePackId.trim().slice(0, 80) } : {}),
+      ...(typeof rec.sourceQuestionId === 'string' && rec.sourceQuestionId.trim() ? { sourceQuestionId: rec.sourceQuestionId.trim().slice(0, 80) } : {}),
       ...(typeof rec.sourceTag === 'string' ? { sourceTag: rec.sourceTag } : {}),
       ...(typeof rec.sourceLicense === 'string' ? { sourceLicense: rec.sourceLicense } : {}),
       ...(typeof rec.sourceSection === 'string' ? { sourceSection: rec.sourceSection } : {}),

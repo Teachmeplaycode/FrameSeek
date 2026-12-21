@@ -741,7 +741,7 @@ def _tag_variant_questions(
     seeds: list[question_sources.SourceQuestion],
     seed_refs: dict[str, str] | None = None,
 ) -> None:
-    supplied = seeds[:6]
+    supplied = [seed for seed in seeds[:6] if seed.playable]
     if not supplied:
         return
     seeds_by_id = {f"S{idx + 1}": seed for idx, seed in enumerate(supplied)}
@@ -755,6 +755,9 @@ def _tag_variant_questions(
         q["originKind"] = "source_variant"
         if matched_seed is not None:
             q["sourceTag"] = f"真题变式 · {matched_seed.source_tag}"
+            q["sourceKind"] = matched_seed.source_kind
+            q["sourcePackId"] = matched_seed.pack_id
+            q["derivedFrom"] = matched_seed.question_id
             q["sourceLicense"] = matched_seed.license
             if matched_seed.reference_url and "reference" not in q and safe_url(matched_seed.reference_url):
                 q["reference"] = {"title": matched_seed.reference_title or matched_seed.source_tag, "url": matched_seed.reference_url}
@@ -763,6 +766,7 @@ def _tag_variant_questions(
 
 
 def _seed_material_summary(seeds: list[question_sources.SourceQuestion]) -> list[dict]:
+    supplied = [seed for seed in seeds[:6] if seed.playable]
     return [
         {
             "seedId": f"S{idx + 1}",
@@ -774,7 +778,7 @@ def _seed_material_summary(seeds: list[question_sources.SourceQuestion]) -> list
             "answer": seed.answer[:400],
             "tags": seed.tags[:6],
         }
-        for idx, seed in enumerate(seeds[:6])
+        for idx, seed in enumerate(supplied)
     ]
 
 
