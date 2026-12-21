@@ -2257,7 +2257,9 @@ export const useReviewStore = defineStore('review', {
       const persisted = (await getStoredStudySet(updated.id)) ?? (updated.bankSync ? { ...updated, bankSync: { ...updated.bankSync, pending: true } } : updated)
       this.recentSets = [persisted, ...this.recentSets.filter((s) => s.id !== persisted.id)]
       if (this.currentSet?.id === persisted.id && !(this.quizQuestions.length && !this.results.length)) {
-        this.currentSet.questions = persisted.questions
+        if (!this.currentSet.questions.some((q) => q.id === variant.id)) {
+          this.currentSet.questions = [...this.currentSet.questions, variant]
+        }
         this.currentSet.bankVersion = persisted.bankVersion
         this.currentSet.revisionHistory = persisted.revisionHistory
         this.currentSet.updatedAt = persisted.updatedAt
