@@ -129,6 +129,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [quizExpanded, setQuizExpanded] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
+  const [backgroundReady, setBackgroundReady] = useState(null)
   const [pendingPracticeRequest, setPendingPracticeRequest] = useState(null)
   const frameHost = useRef(null)
   const submitLatest = useRef(null)
@@ -251,7 +252,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         const payload = await response.json()
         // A chat quiz is produced for the one job in its verified artifact URL.
         payload.questions = bindVideoSources(payload.questions, artifact[1], artifact[1])
-        await callFrame('import-quiz', { persistId, payload }, signal)
+        const saved = await callFrame('import-quiz', { persistId, payload, background: true }, signal)
+        await callFrame('open-set', { setId: saved.setId }, signal)
       }
       signal.throwIfAborted()
       latest.current.onOpenPractice()
@@ -667,7 +669,33 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   const storeQuiz = async (quiz, turnId, imported, source, signal, revision = {}) => {
     setProgress('正在保存到题库')
-    const saved = await callFrame('import-quiz', { payload: quiz, persistId: turnId, source, previousSetId: revision.previousSetId }, signal)
+    const saveOnce = () => callFrame(
+      'import-quiz',
+      {
+        payload: quiz,
+        persistId: turnId,
+        source,
+        previousSetId: revision.previousSetId,
+        background: Boolean(latest.current?.frameVisible),
+      },
+      signal,
+    )
+    let saved
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      try {
+        saved = await saveOnce()
+        break
+      } catch (cause) {
+        if (attempt === 2 || signal.aborted || !String(cause?.message || '').includes('请等待当前学习任务结束')) {
+          throw cause
+        }
+        await new Promise((resolve, reject) => {
+          const onAbort = () => { clearTimeout(timer); reject(signal.reason) }
+          const timer = setTimeout(() => { signal.removeEventListener('abort', onAbort); resolve() }, 1500)
+          signal.addEventListener('abort', onAbort, { once: true })
+        })
+      }
+    }
     const result = {
       id: saved.setId,
       title: quiz.title,
@@ -682,6 +710,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       ? { ...turn, result, summary: quiz.revisionSummary, error: null, stopped: false }
       : turn))
     setUnsaved(null)
+    if (saved.backgroundSaved && latest.current?.frameVisible) {
+      setBackgroundReady({ id: saved.setId, title: quiz.title, count: quiz.questions.length })
+    }
     if (revision.context) setContext({ ...revision.context, bankId: !imported ? saved.setId : null })
   }
 
@@ -738,6 +769,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       }, signal, 180_000)
       const result = { id: saved.setId, title: saved.title, count: saved.count, imported: !generate, warnings: saved.warnings }
       setTurns(items => items.map(turn => turn.id === id ? { ...turn, result, summary: saved.repairNote, syncNote: saved.syncNote } : turn))
+      if (latest.current?.frameVisible) {
+        setBackgroundReady({ id: saved.setId, title: saved.title, count: saved.count })
+      }
       noteAttachment.current = null
       setFile(null)
       setDraft('')
@@ -778,8 +812,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     }
     void execute(async (signal) => {
       setTurns((items) => [...items, { id: turnId, message: message || (file ? '整理这份资料' : `出 ${questionCount} 道题`), label }])
-      const onStep = ({ id, tool, status, text, detail }) => {
+      const onStep = ({ id, tool, status, text, detail, progress: batchProgress }) => {
         if (!id || !text) return
+        if (batchProgress?.total) {
+          setProgress(`已初检 ${batchProgress.checked}/${batchProgress.total} 题${batchProgress.checked >= batchProgress.total ? '，正在收尾…' : '，继续出题中…'}`)
+        } else if (tool === 'verify_questions' && status === 'running') {
+          setProgress(text)
+        }
         setTurns((items) => items.map((turn) => {
           if (turn.id !== turnId) return turn
           const steps = turn.steps || []
@@ -811,8 +850,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         if (kind === 'bank') {
           const documentId = `set_video_${turnId}`
           setTurns((items) => items.map((turn) => turn.id === turnId ? { ...turn, documentId, documentStatus: 'queued' } : turn))
+          let savedBank
           try {
-            await callFrame('intake-bank', { file, persistId: turnId }, signal, 120_000)
+            savedBank = await callFrame('intake-bank', { file, persistId: turnId, background: Boolean(latest.current?.frameVisible) }, signal, 120_000)
           } catch (cause) {
             setTurns((items) => items.map((turn) => turn.id === turnId ? { ...turn, documentId: null } : turn))
             throw cause
@@ -821,7 +861,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setFile(null)
           setDraft('')
           setSourceIds([])
-          setPracticeFrameOpen(true)
+          if (savedBank?.backgroundSaved && latest.current?.frameVisible) {
+            setBackgroundReady({ id: savedBank.setId, title: savedBank.title || read.material.title, count: savedBank.count ?? 0 })
+          } else {
+            setPracticeFrameOpen(true)
+          }
           return
         }
       }
@@ -913,8 +957,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const openPracticeView = (type, data, status) => {
     void execute(async (signal) => {
       setProgress(status)
-      await callFrame(type, data, signal)
+      const reply = await callFrame(type, data, signal)
+      if (reply?.cancelled) return
+      suppressNextNavigateRef.current = 'practice'
       setPracticeFrameOpen(true)
+      if (view !== 'practice') onNavigateStudy?.('practice')
     })
   }
   const openBank = (setId) => openPracticeView('open-set', { setId }, '正在打开题库')
@@ -952,6 +999,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     setContext(EMPTY_CONTEXT)
     setError('')
     setUnsaved(null)
+    setBackgroundReady(null)
     setPracticeFrameOpen(false)
     input.current?.focus({ preventScroll: true })
   }
@@ -974,6 +1022,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       pendingQuizOpenRef.current = false
       setPracticeFrameOpen(false)
       if (view !== 'practice') onNavigateStudy?.('practice')
+      requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
       return
     }
     pendingQuizOpenRef.current = false
@@ -1020,7 +1069,30 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               </button>
             ) : null}
             {showFrame && !settingsOpen && !focusOpen ? (
-              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} disabled={busy} />
+              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} />
+            ) : null}
+            {showFrame && !settingsOpen && !focusOpen && busy ? (
+              <button type="button" className="study-bg-pill" onClick={() => handleModeSwitch('practice')} title="后台出题进行中，点击返回对话查看进度">
+                <span className="study-bg-pill__dot" aria-hidden="true" />
+                <span>{progress || '后台出题中…'}</span>
+              </button>
+            ) : showFrame && !settingsOpen && !focusOpen && backgroundReady ? (
+              <div className="study-bg-toast" role="status" aria-live="polite">
+                <span>新题库「{backgroundReady.title}」已生成（{backgroundReady.count} 题）</span>
+                <button type="button" className="btn btn--ghost" onClick={() => {
+                  const id = backgroundReady.id
+                  setBackgroundReady(null)
+                  practiceBank(id)
+                }}>直接开练</button>
+                <button type="button" className="btn btn--ghost" onClick={() => {
+                  const id = backgroundReady.id
+                  setBackgroundReady(null)
+                  openBank(id)
+                }}>查看</button>
+                <button type="button" className="study-bg-toast__close" aria-label="关闭提醒" onClick={() => setBackgroundReady(null)}>
+                  <IconClose size={14} />
+                </button>
+              </div>
             ) : null}
             {showFrame && syncNewBanks === null && notice}
           </div>
@@ -1063,7 +1135,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           <header className="study-chat__header">
             <div className="study-chat__heading">
               <h1><Glyph name="burst" /> {LABELS.practice}</h1>
-              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} disabled={busy} />
+              <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} />
             </div>
             <div className="study-chat__actions">
               {publicDemo ? (

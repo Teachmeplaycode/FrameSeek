@@ -693,3 +693,39 @@ def test_choice_explanation_does_not_assign_another_distractor_to_an_integer_opt
     comparison = correct.replace("39 比实际人数", "39 比实际人数 35 ").replace("40 是报名人数，未扣除缺席。", "40 比实际到场 35 多了 5 人。")
     model.reply = {"explanation": comparison}
     assert client.post(path, json=row).json() == {"explanation": comparison}
+
+
+def test_public_study_reserves_second_slot_for_grading_during_generation(api, monkeypatch):
+    import app
+
+    client, model = api
+    _register(client)
+    public_study = app.public_study
+    assert public_study is not None
+    real_owner = app.visitors.owner
+    captured = {}
+
+    def spy_owner():
+        value = real_owner()
+        captured["owner"] = value
+        return value
+
+    monkeypatch.setattr(app.visitors, "owner", spy_owner)
+    model.reply = {"questions": [{"type": "short", "stem": "测试？", "options": [], "answer": "答"}], "hasMore": False}
+    assert client.post(BASE + "/ai/organize", json={"text": "素材", "mode": "material"}).status_code == 200
+    owner = captured["owner"]
+
+    # Hold 1 heavy slot in flight -> a 2nd heavy organize is rejected with 429, while grading succeeds
+    public_study.requests[owner] = 1
+    public_study.heavy_requests[owner] = 1
+    try:
+        blocked = client.post(BASE + "/ai/organize", json={"text": "第二份素材", "mode": "material"})
+        assert blocked.status_code == 429
+        assert "仍可继续作答和判题" in blocked.json()["detail"]
+
+        model.reply = SCORE
+        graded = client.post(BASE + "/language/review", json=REVIEW)
+        assert graded.status_code == 200
+    finally:
+        public_study.requests.pop(owner, None)
+        public_study.heavy_requests.pop(owner, None)

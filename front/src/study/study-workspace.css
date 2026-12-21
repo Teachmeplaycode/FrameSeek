@@ -759,3 +759,54 @@ html[data-desktop] .study-chat__header {
 .study-chat__open--primary:hover:not(:disabled) {
   opacity: 0.9;
 }
+.study-bg-pill,
+.study-bg-toast {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  max-width: min(440px, 100%);
+  padding: 4px 10px;
+  border-radius: 999px;
+  border: 1px solid var(--border-default);
+  background: var(--bg-surface);
+  color: var(--text-primary);
+  font-size: var(--fs-caption);
+  white-space: nowrap;
+}
+.study-bg-pill {
+  cursor: pointer;
+}
+.study-bg-pill span:last-child,
+.study-bg-toast > span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.study-bg-pill__dot {
+  width: 7px;
+  height: 7px;
+  flex: none;
+  border-radius: 50%;
+  background: var(--text-primary);
+  animation: study-bg-pulse 1.4s ease-in-out infinite;
+}
+.study-bg-toast .btn {
+  min-height: 26px;
+  padding: 2px 8px;
+  font-size: var(--fs-caption);
+}
+.study-bg-toast__close {
+  display: inline-grid;
+  place-items: center;
+  width: 22px;
+  height: 22px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--text-secondary);
+  cursor: pointer;
+}
+@keyframes study-bg-pulse {
+  0%, 100% { opacity: 0.35; }
+  50% { opacity: 1; }
+}

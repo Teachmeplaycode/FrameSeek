@@ -230,8 +230,8 @@ def composition(layout, request):
     return plan
 
 
-def step(key, tool, status, text):
-    return "step", {"id": key, "tool": tool, "status": status, "text": text}
+def step(key, tool, status, text, **extra):
+    return "step", {"id": key, "tool": tool, "status": status, "text": text, **extra}
 
 
 def question_key(row):
@@ -409,12 +409,14 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
             assets.extend(files)
             stems.update(question_key(row) for row in new)
             topics = list(dict.fromkeys(point["title"][:45] for point in links if point.get("title")))[:2]
-            observation = f"{len(new)} 道题已通过题型、答案格式和素材引用校验"
+            checked_total = len(result_rows)
+            target_total = len(plan)
+            observation = f"已初检 {checked_total}/{target_total} 题（本批 {len(new)} 道已通过题型、答案格式和素材引用校验）"
             if topics:
                 observation += "，涉及" + "、".join(f"「{title}」" for title in topics)
-            yield step(check_id, "check_questions", "done", observation)
+            yield step(check_id, "check_questions", "done", observation, progress={"checked": checked_total, "total": target_total})
             if new:
-                yield "observation", {"id": check_id, "text": f"第 {positions[0]} 题已通过校验 · {new[0]['stem'][:180]}"}
+                yield "observation", {"id": check_id, "text": f"已初检 {checked_total}/{target_total} 题 · 第 {positions[0]} 题已通过校验 · {new[0]['stem'][:180]}"}
             break
     changed_positions = [i for i, _ in changed if i in result_rows]
     if verify is not None and changed_positions:

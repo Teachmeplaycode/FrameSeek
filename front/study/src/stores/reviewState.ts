@@ -73,6 +73,7 @@ export type ReviewState = {
   browserOcrMessage: string
   browserOcrDraft: OcrPage | null
   importing: boolean
+  hostNavigating: boolean
   importBatch: ImportBatchItem[]
   importBatchFiles: Record<string, File>
   importBatchSettings: FileBatchSettings | null
@@ -153,6 +154,7 @@ export function createReviewState(): ReviewState {
     browserOcrMessage: '',
     browserOcrDraft: null,
     importing: false,
+    hostNavigating: false,
     importBatch: [],
     importBatchFiles: {},
     importBatchSettings: null,
