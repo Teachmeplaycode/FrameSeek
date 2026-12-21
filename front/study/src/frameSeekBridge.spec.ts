@@ -779,3 +779,46 @@ it('rejects unauthenticated or invalid backup previews without touching storage'
   expect(await result('invalid')).toMatchObject({ ok: false })
   expect(saved).not.toHaveBeenCalled()
 })
+
+it('persists background import-quiz results without interrupting an active quiz', async () => {
+  const { send, result, store } = await setupBridge()
+  const activeSet = {
+    id: 'set_active',
+    title: '正在做的题库',
+    sourceFile: 'active.txt',
+    questions: [{ id: 'q_active', type: 'choice' as const, stem: '原题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  store.currentSet = activeSet
+  store.quizQuestions = [{ ...activeSet.questions[0], sourceType: 'choice' }]
+  store.answers = { q_active: 'A' }
+  store.slideIndex = 3
+
+  const persisted = {
+    id: 'set_video_11111111-1111-4111-8111-111111111111',
+    title: '后台新题库',
+    sourceFile: 'bg.txt',
+    questions: [{ id: 'q_bg', type: 'choice' as const, stem: '新题', options: [{ label: 'A', text: '新' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 2,
+    updatedAt: 2,
+  }
+  const persistSpy = vi.spyOn(store, 'persistImportedFile').mockResolvedValue(persisted)
+  const loadSpy = vi.spyOn(store, 'loadStudySet').mockResolvedValue(undefined)
+  vi.spyOn(store, 'loadSetSummaries').mockResolvedValue(undefined)
+
+  send({
+    type: 'import-quiz',
+    requestId: 'bg-import',
+    persistId: '11111111-1111-4111-8111-111111111111',
+    background: true,
+    payload: { title: '后台新题库', sourceFile: 'bg.txt', questions: persisted.questions },
+  })
+  const reply = await result('bg-import')
+  expect(reply).toMatchObject({ ok: true, setId: persisted.id, backgroundSaved: true })
+  expect(persistSpy).toHaveBeenCalledTimes(1)
+  expect(loadSpy).not.toHaveBeenCalled()
+  expect(store.currentSet?.id).toBe('set_active')
+  expect(store.slideIndex).toBe(3)
+  expect(store.answers).toEqual({ q_active: 'A' })
+})

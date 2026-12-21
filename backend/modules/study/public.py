@@ -12,6 +12,9 @@ from ..llm import LLMError, Usage, exact
 from ..llm.vision import VisionRouter
 
 
+HEAVY_STUDY_SUFFIXES = ("/ocr/import", "/ai/organize", "/ai/organize-notes", "/ai/organize-document", "/ai/knowledge")
+
+
 class PublicStudy:
     def __init__(self, members, secret, client, vision):
         self.members = members
@@ -19,6 +22,7 @@ class PublicStudy:
         self.client = client
         self.vision = vision
         self.requests = Counter()
+        self.heavy_requests = Counter()
         self.app = self.documents = None
 
     @property
@@ -50,9 +54,14 @@ class PublicStudy:
         if not hmac.compare_digest(request.headers.get("X-Study-Scope", "").encode(), self.scope().encode()):
             raise HTTPException(409, "学习账号已切换，请刷新页面后重试")
         owner = visitors.owner()
+        is_heavy = request.url.path.endswith(HEAVY_STUDY_SUFFIXES)
+        if is_heavy and self.heavy_requests[owner] >= 1:
+            raise HTTPException(429, "已有出题或导入任务正在处理，请稍候；当前仍可继续作答和判题")
         if self.active >= 8 or self.requests[owner] >= 2:
             raise HTTPException(429, "处理中的学习请求较多，请稍后重试")
         self.requests[owner] += 1
+        if is_heavy:
+            self.heavy_requests[owner] += 1
         try:
             limit = (9 if upload else 15) << 20
             if not upload and not request.url.path.endswith((
@@ -77,6 +86,10 @@ class PublicStudy:
             self.requests[owner] -= 1
             if not self.requests[owner]:
                 del self.requests[owner]
+            if is_heavy:
+                self.heavy_requests[owner] -= 1
+                if not self.heavy_requests[owner]:
+                    del self.heavy_requests[owner]
 
     def model(self):
         try:

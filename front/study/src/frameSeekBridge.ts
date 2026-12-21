@@ -631,13 +631,18 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const imported = { ...message.payload, text: message.payload.text || '',
           questions: previous ? restoreNoteSources(questions, previous.questions) : questions }
         const set = await store.persistImportedFile(imported, `video_${persistId}`, source, message.previousSetId)
-        await store.loadStudySet(set)
-        savedPractice = null
-        inExternalView = false
-        store.goTo(1)
+        const activeQuiz = Boolean(store.quizQuestions.length && !store.results.length)
+        const backgroundSaved = Boolean(message.background) || activeQuiz
+          || store.station === 'mistakes' || store.station === 'graph' || store.station === 'recite' || store.station === 'memory'
+        if (!backgroundSaved) {
+          await store.loadStudySet(set)
+          savedPractice = null
+          inExternalView = false
+          store.goTo(1)
+        }
         void store.loadSetSummaries()
         const picturedCount = set.questions.filter(q => q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text')).length
-        send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount })
+        send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount, backgroundSaved })
       } catch (error) {
         send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })
       }
