@@ -16,9 +16,10 @@ import math
 import re
 import shutil
 import subprocess
+import time
 from contextlib import aclosing
 from dataclasses import dataclass, field
-from typing import Any, Awaitable, Callable
+from typing import Any, Awaitable, Callable, Literal
 
 from modules.llm import LLMError, Usage
 
@@ -41,6 +42,9 @@ except Exception:  # pragma: no cover
 
 
 MAX_VERIFY_CONCURRENCY = 4
+VerifyMode = Literal["basic", "tiered", "full"]
+HIGH_RISK_QUESTION_TYPES = frozenset({"calculation", "code", "proof", "drawing"})
+DEFAULT_TIERED_LOW_RISK_SAMPLE_RATIO = 0.25
 
 BLIND_SOLVE_SYSTEM = """你是独立的题目盲解与质量核查专家。你只能看到题干、选项、阅读材料和题图（看不到原答案、解析和原视频文本）。
 请严格完成三项检查，只返回 JSON 对象，不要输出多余文字：
@@ -894,6 +898,198 @@ async def check_grounding(
 # Layer 5: Per-Question Evaluation, Grading & Single-Round Repair Orchestrator
 # ---------------------------------------------------------------------------
 
+def is_high_risk_question(
+    question: dict[str, Any],
+    *,
+    deterministic_issues: list[str] | None = None,
+    soft_warnings: list[str] | None = None,
+) -> bool:
+    """Classify questions that require deep blind-solve / grounding before release."""
+    if deterministic_issues or soft_warnings:
+        return True
+    kind = str(question.get("type") or "")
+    if kind in HIGH_RISK_QUESTION_TYPES:
+        return True
+    if bool(question.get("figureAssetIds")):
+        return True
+    if question.get("originKind") == "source_variant":
+        return True
+    if question.get("answerNeedsReview") or question.get("optionNeedsReview"):
+        return True
+    if (question.get("verification") or {}).get("status") == "needs_review":
+        return True
+    if kind in {"blank", "cloze", "passage_cloze", "vocabulary"}:
+        blank_groups = question.get("blankAnswers")
+        if (isinstance(blank_groups, list) and len(blank_groups) >= 2) or str(question.get("stem") or "").count("______") >= 2:
+            return True
+    if kind in {"choice", "reading"} and len(_normalize_choice_answer(str(question.get("answer") or ""))) >= 2:
+        return True
+    return False
+
+
+def _evenly_spaced_sample(indices: list[int], count: int) -> list[int]:
+    if count <= 0 or not indices:
+        return []
+    if count >= len(indices):
+        return list(indices)
+    if count == 1:
+        return [indices[len(indices) // 2]]
+    step = (len(indices) - 1) / (count - 1)
+    picked: list[int] = []
+    seen: set[int] = set()
+    for k in range(count):
+        idx = indices[round(k * step)]
+        if idx not in seen:
+            seen.add(idx)
+            picked.append(idx)
+    return picked
+
+
+def select_tiered_llm_targets(
+    questions: list[dict[str, Any]],
+    deterministic_records: list[VerificationRecord],
+    *,
+    verify_mode: VerifyMode = "tiered",
+    max_llm_questions: int | None = None,
+    low_risk_sample_ratio: float = DEFAULT_TIERED_LOW_RISK_SAMPLE_RATIO,
+) -> tuple[list[int], set[int], set[int]]:
+    """Return (ordered_selected_indices, high_risk_indices, budget_skipped_high_risk_indices).
+
+    High-risk questions are always prioritized ahead of sampled low-risk questions.
+    """
+    high_risk: list[int] = []
+    low_risk: list[int] = []
+    for i, (q, rec) in enumerate(zip(questions, deterministic_records)):
+        if is_high_risk_question(q, deterministic_issues=rec.hard_issues, soft_warnings=rec.soft_warnings):
+            high_risk.append(i)
+        else:
+            low_risk.append(i)
+    high_risk_set = set(high_risk)
+
+    if verify_mode == "basic":
+        return [], high_risk_set, set()
+
+    if verify_mode == "full" or len(questions) <= 2:
+        ordered = [*high_risk, *low_risk]
+    else:
+        sample_count = max(1, math.ceil(len(low_risk) * max(0.0, low_risk_sample_ratio))) if low_risk and low_risk_sample_ratio > 0 else 0
+        sampled_low = _evenly_spaced_sample(low_risk, sample_count)
+        ordered = [*high_risk, *sampled_low]
+
+    if max_llm_questions is not None:
+        cap = max(0, max_llm_questions)
+        selected = ordered[:cap]
+    else:
+        selected = ordered
+
+    selected_set = set(selected)
+    skipped_high = {i for i in high_risk if i not in selected_set}
+    return selected, high_risk_set, skipped_high
+
+
+async def _run_deterministic_layers(
+    question: dict[str, Any],
+    *,
+    code_runner: Callable[[str, str, str], dict[str, Any]] | None = None,
+) -> VerificationRecord:
+    record = VerificationRecord()
+    h_hard, h_soft = analyze_question_heuristics(question)
+    record.hard_issues.extend(h_hard)
+    record.soft_warnings.extend(h_soft)
+
+    m_checked, m_ok, m_issues = await asyncio.to_thread(verify_math_question, question)
+    record.math_checked = m_checked
+    record.math_ok = m_ok
+    if m_issues:
+        record.hard_issues.extend(m_issues)
+
+    c_checked, c_ok, c_issues = await asyncio.to_thread(verify_code_question, question, code_runner)
+    record.code_checked = c_checked
+    record.code_ok = c_ok
+    if c_issues:
+        record.hard_issues.extend(c_issues)
+
+    record.hard_issues = list(dict.fromkeys(record.hard_issues))
+    record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
+    return record
+
+
+async def _run_llm_layers(
+    client: Any,
+    question: dict[str, Any],
+    record: VerificationRecord,
+    *,
+    evidence: Evidence | None = None,
+    figure_assets_by_id: dict[str, dict[str, Any]] | None = None,
+    enable_grounding: bool = True,
+) -> int:
+    """Run blind re-solve + optional source grounding on an existing record; return LLM call count."""
+    assets_map = figure_assets_by_id or {}
+    tasks: list[Awaitable[dict[str, Any] | None]] = [
+        blind_solve_question(client, question, assets_map)
+    ]
+    if enable_grounding and evidence is not None:
+        tasks.append(check_grounding(client, question, evidence, assets_map))
+    results = await asyncio.gather(*tasks)
+    blind = results[0]
+    grounding = results[1] if len(results) > 1 else None
+
+    if isinstance(blind, dict):
+        record.blind_solved = True
+        solved = str(blind.get("solvedAnswer") or "").strip()
+        record.blind_answer = solved
+        self_sufficient = blind.get("selfSufficient")
+        if self_sufficient is False:
+            record.self_sufficient = False
+            missing = [str(item).strip() for item in (blind.get("missingConditions") or []) if str(item).strip()]
+            detail = "；".join(missing[:3]) if missing else "题干条件不足或存在歧义"
+            record.hard_issues.append(f"题目条件不自足：{detail}")
+
+        if question.get("type") in {"choice", "reading"} and blind.get("ambiguousOptions") is True:
+            issue = str(blind.get("distractorIssue") or "").strip() or "存在多个正确选项或干扰项不严谨"
+            record.hard_issues.append(f"选择题干扰项异常：{issue}")
+
+        if solved:
+            matched = answers_agree(question, solved)
+            record.blind_match = matched
+            if not matched:
+                summary = str(blind.get("reasoningSummary") or "").strip()
+                reason = f"独立盲解答案为「{solved}」，与原答案「{question.get('answer', '')}」不一致"
+                if summary:
+                    reason += f"（{summary[:100]}）"
+                record.hard_issues.append(reason)
+    else:
+        record.verification_incomplete = True
+
+    if isinstance(grounding, dict):
+        record.grounding_checked = True
+        grounded = grounding.get("grounded") is not False
+        fig_ok = grounding.get("figureRelevant") is not False
+        mismatch = str(grounding.get("symbolOrNumberMismatch") or "").strip()
+        g_issues = [str(item).strip() for item in (grounding.get("issues") or []) if str(item).strip()]
+        record.grounding_ok = grounded and fig_ok and not mismatch and not g_issues
+        if not record.grounding_ok:
+            added_grounding_issue = False
+            if mismatch:
+                record.hard_issues.append(f"与原素材公式/数值不一致：{mismatch}")
+                added_grounding_issue = True
+            if not fig_ok:
+                record.hard_issues.append("所配题图与题目内容或解题依据不匹配")
+                added_grounding_issue = True
+            for item in g_issues[:2]:
+                if item not in mismatch:
+                    record.hard_issues.append(f"素材溯源核对异常：{item}")
+                    added_grounding_issue = True
+            if not added_grounding_issue:
+                record.hard_issues.append("素材溯源核对未通过，题目结论或条件与原素材不一致")
+    elif enable_grounding and evidence is not None:
+        record.verification_incomplete = True
+
+    record.hard_issues = list(dict.fromkeys(record.hard_issues))
+    record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
+    return len(tasks)
+
+
 async def verify_single_question(
     client: Any | None,
     question: dict[str, Any],
@@ -905,92 +1101,16 @@ async def verify_single_question(
     code_runner: Callable[[str, str, str], dict[str, Any]] | None = None,
 ) -> VerificationRecord:
     """Run all applicable verification layers on a single question."""
-    record = VerificationRecord()
-    assets_map = figure_assets_by_id or {}
-
-    # Layer 1: Deterministic heuristics
-    h_hard, h_soft = analyze_question_heuristics(question)
-    record.hard_issues.extend(h_hard)
-    record.soft_warnings.extend(h_soft)
-
-    # Layer 2A: SymPy math verification
-    m_checked, m_ok, m_issues = await asyncio.to_thread(verify_math_question, question)
-    record.math_checked = m_checked
-    record.math_ok = m_ok
-    if m_issues:
-        record.hard_issues.extend(m_issues)
-
-    # Layer 2B: Code sandbox verification
-    c_checked, c_ok, c_issues = await asyncio.to_thread(verify_code_question, question, code_runner)
-    record.code_checked = c_checked
-    record.code_ok = c_ok
-    if c_issues:
-        record.hard_issues.extend(c_issues)
-
-    # Layer 3 & 4: Independent blind re-solve + source grounding check (concurrent)
+    record = await _run_deterministic_layers(question, code_runner=code_runner)
     if enable_llm and client is not None:
-        tasks: list[Awaitable[dict[str, Any] | None]] = [
-            blind_solve_question(client, question, assets_map)
-        ]
-        if enable_grounding and evidence is not None:
-            tasks.append(check_grounding(client, question, evidence, assets_map))
-        results = await asyncio.gather(*tasks)
-        blind = results[0]
-        grounding = results[1] if len(results) > 1 else None
-
-        if isinstance(blind, dict):
-            record.blind_solved = True
-            solved = str(blind.get("solvedAnswer") or "").strip()
-            record.blind_answer = solved
-            self_sufficient = blind.get("selfSufficient")
-            if self_sufficient is False:
-                record.self_sufficient = False
-                missing = [str(item).strip() for item in (blind.get("missingConditions") or []) if str(item).strip()]
-                detail = "；".join(missing[:3]) if missing else "题干条件不足或存在歧义"
-                record.hard_issues.append(f"题目条件不自足：{detail}")
-
-            if question.get("type") in {"choice", "reading"} and blind.get("ambiguousOptions") is True:
-                issue = str(blind.get("distractorIssue") or "").strip() or "存在多个正确选项或干扰项不严谨"
-                record.hard_issues.append(f"选择题干扰项异常：{issue}")
-
-            if solved:
-                matched = answers_agree(question, solved)
-                record.blind_match = matched
-                if not matched:
-                    summary = str(blind.get("reasoningSummary") or "").strip()
-                    reason = f"独立盲解答案为「{solved}」，与原答案「{question.get('answer', '')}」不一致"
-                    if summary:
-                        reason += f"（{summary[:100]}）"
-                    record.hard_issues.append(reason)
-        else:
-            record.verification_incomplete = True
-
-        if isinstance(grounding, dict):
-            record.grounding_checked = True
-            grounded = grounding.get("grounded") is not False
-            fig_ok = grounding.get("figureRelevant") is not False
-            mismatch = str(grounding.get("symbolOrNumberMismatch") or "").strip()
-            g_issues = [str(item).strip() for item in (grounding.get("issues") or []) if str(item).strip()]
-            record.grounding_ok = grounded and fig_ok and not mismatch and not g_issues
-            if not record.grounding_ok:
-                added_grounding_issue = False
-                if mismatch:
-                    record.hard_issues.append(f"与原素材公式/数值不一致：{mismatch}")
-                    added_grounding_issue = True
-                if not fig_ok:
-                    record.hard_issues.append("所配题图与题目内容或解题依据不匹配")
-                    added_grounding_issue = True
-                for item in g_issues[:2]:
-                    if item not in mismatch:
-                        record.hard_issues.append(f"素材溯源核对异常：{item}")
-                        added_grounding_issue = True
-                if not added_grounding_issue:
-                    record.hard_issues.append("素材溯源核对未通过，题目结论或条件与原素材不一致")
-        elif enable_grounding and evidence is not None:
-            record.verification_incomplete = True
-
-    record.hard_issues = list(dict.fromkeys(record.hard_issues))
-    record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
+        await _run_llm_layers(
+            client,
+            question,
+            record,
+            evidence=evidence,
+            figure_assets_by_id=figure_assets_by_id,
+            enable_grounding=enable_grounding,
+        )
     return record
 
 
@@ -1106,38 +1226,126 @@ async def verify_questions_batch(
     figure_assets: list[dict[str, Any]] | None = None,
     enable_llm: bool = True,
     enable_grounding: bool = True,
+    verify_mode: VerifyMode = "full",
+    max_llm_calls: int | None = None,
+    max_llm_questions: int | None = None,
+    time_budget_seconds: float | None = None,
+    low_risk_sample_ratio: float = DEFAULT_TIERED_LOW_RISK_SAMPLE_RATIO,
     repair_fn: Callable[[list[tuple[int, dict[str, Any], list[str]]]], Awaitable[dict[int, tuple[dict[str, Any], str]]]] | None = None,
     code_runner: Callable[[str, str, str], dict[str, Any]] | None = None,
 ) -> tuple[list[dict[str, Any]], dict[str, int]]:
-    """Verify a batch of questions concurrently, optionally running 1 repair round for failed items."""
+    """Verify a batch of questions with tiered risk routing, budget guards, and 1 bounded repair round."""
     if not questions:
         return questions, summarize_verifications(questions)
 
+    started = time.monotonic()
     refs_map = refs or {}
-    ev_ids = evidence_ids or [""] * len(questions)
+    ev_ids = list(evidence_ids) if evidence_ids is not None else [""] * len(questions)
     assets_by_id = {asset["id"]: asset for asset in (figure_assets or []) if isinstance(asset, dict) and asset.get("id")}
     sem = asyncio.Semaphore(MAX_VERIFY_CONCURRENCY)
 
-    async def _run_one(q: dict[str, Any], ev_ref: str) -> VerificationRecord:
+    # Layer 1 & 2: Always run zero-LLM deterministic checks under the batch concurrency limit.
+    async def _run_det_one(q: dict[str, Any]) -> VerificationRecord:
         async with sem:
-            return await verify_single_question(
-                client,
-                q,
-                evidence=refs_map.get(ev_ref) if ev_ref else None,
-                figure_assets_by_id=assets_by_id,
-                enable_llm=enable_llm,
-                enable_grounding=enable_grounding,
-                code_runner=code_runner,
-            )
+            return await _run_deterministic_layers(q, code_runner=code_runner)
 
-    records = await asyncio.gather(*(_run_one(q, ev_ids[i] if i < len(ev_ids) else "") for i, q in enumerate(questions)))
+    records: list[VerificationRecord] = list(
+        await asyncio.gather(*(_run_det_one(q) for q in questions))
+    )
+
+    effective_mode: VerifyMode = "basic" if (not enable_llm or client is None) else verify_mode
+    ordered_targets, high_risk_set, skipped_high = select_tiered_llm_targets(
+        questions,
+        records,
+        verify_mode=effective_mode,
+        max_llm_questions=max_llm_questions,
+        low_risk_sample_ratio=low_risk_sample_ratio,
+    )
+
+    budget_note = "整卷复核预算或时限已达上限，本题未完成独立盲解，请人工核对"
+    for idx in skipped_high:
+        records[idx].verification_incomplete = True
+        records[idx].soft_warnings.append(budget_note)
+
+    llm_calls_used = 0
+
+    def _remaining_time() -> float | None:
+        if time_budget_seconds is None:
+            return None
+        return time_budget_seconds - (time.monotonic() - started)
+
+    def _within_time_budget() -> bool:
+        remaining = _remaining_time()
+        return remaining is None or remaining > 0.0
+
+    def _calls_for(idx: int) -> int:
+        ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
+        has_ev = bool(enable_grounding and ev_ref and refs_map.get(ev_ref) is not None)
+        return 2 if has_ev else 1
+
+    async def _await_llm_with_deadline(idx: int, rec: VerificationRecord) -> None:
+        ev_ref = ev_ids[idx] if idx < len(ev_ids) else ""
+        coro = _run_llm_layers(
+            client,
+            questions[idx],
+            rec,
+            evidence=refs_map.get(ev_ref) if ev_ref else None,
+            figure_assets_by_id=assets_by_id,
+            enable_grounding=enable_grounding,
+        )
+        remaining = _remaining_time()
+        if remaining is None:
+            await coro
+            return
+        if remaining <= 0.0:
+            coro.close()
+            rec.verification_incomplete = True
+            rec.soft_warnings.append(budget_note)
+            return
+        try:
+            await asyncio.wait_for(coro, timeout=remaining)
+        except TimeoutError:
+            rec.verification_incomplete = True
+            rec.soft_warnings.append(budget_note)
+
+    # Layer 3 & 4: Priority-ordered LLM blind-solve + grounding within per-bank budget.
+    if ordered_targets and client is not None and enable_llm:
+        for wave_start in range(0, len(ordered_targets), MAX_VERIFY_CONCURRENCY):
+            wave = ordered_targets[wave_start:wave_start + MAX_VERIFY_CONCURRENCY]
+            runnable: list[int] = []
+            for idx in wave:
+                needed = _calls_for(idx)
+                budget_ok = max_llm_calls is None or (llm_calls_used + needed) <= max_llm_calls
+                if _within_time_budget() and budget_ok:
+                    llm_calls_used += needed
+                    runnable.append(idx)
+                elif idx in high_risk_set:
+                    records[idx].verification_incomplete = True
+                    records[idx].soft_warnings.append(budget_note)
+            if not runnable:
+                for remaining_idx in ordered_targets[wave_start + MAX_VERIFY_CONCURRENCY:]:
+                    if remaining_idx in high_risk_set:
+                        records[remaining_idx].verification_incomplete = True
+                        records[remaining_idx].soft_warnings.append(budget_note)
+                break
+
+            async def _run_llm_one(idx: int) -> None:
+                async with sem:
+                    await _await_llm_with_deadline(idx, records[idx])
+
+            await asyncio.gather(*(_run_llm_one(idx) for idx in runnable))
+
     failed_items = [(i, questions[i], list(records[i].hard_issues)) for i in range(len(questions)) if records[i].hard_issues]
 
     repaired_indices: set[int] = set()
     initial_issues_map: dict[int, list[str]] = {}
-    if failed_items and repair_fn is not None:
+    if failed_items and repair_fn is not None and _within_time_budget():
         try:
-            replacements = await repair_fn(failed_items)
+            remaining = _remaining_time()
+            if remaining is not None:
+                replacements = await asyncio.wait_for(repair_fn(failed_items), timeout=max(0.01, remaining))
+            else:
+                replacements = await repair_fn(failed_items)
         except Exception:
             replacements = {}
         if replacements:
@@ -1147,6 +1355,7 @@ async def verify_questions_batch(
                 if isinstance(asset, dict) and asset.get("id")
             })
             recheck_indices = [idx for idx in replacements if 0 <= idx < len(questions)]
+            recheck_llm_allowed: set[int] = set()
             for idx in recheck_indices:
                 new_q, new_ev_ref = replacements[idx]
                 initial_issues_map[idx] = list(records[idx].hard_issues)
@@ -1154,9 +1363,25 @@ async def verify_questions_batch(
                 if idx < len(ev_ids):
                     ev_ids[idx] = new_ev_ref
                 repaired_indices.add(idx)
-            rechecked = await asyncio.gather(
-                *(_run_one(questions[idx], ev_ids[idx] if idx < len(ev_ids) else "") for idx in recheck_indices)
-            )
+                if enable_llm and client is not None and effective_mode != "basic":
+                    needed = _calls_for(idx)
+                    budget_ok = max_llm_calls is None or (llm_calls_used + needed) <= max_llm_calls
+                    if _within_time_budget() and budget_ok:
+                        llm_calls_used += needed
+                        recheck_llm_allowed.add(idx)
+
+            async def _recheck_one(idx: int) -> VerificationRecord:
+                async with sem:
+                    rec = await _run_deterministic_layers(questions[idx], code_runner=code_runner)
+                    if enable_llm and client is not None and effective_mode != "basic":
+                        if idx in recheck_llm_allowed:
+                            await _await_llm_with_deadline(idx, rec)
+                        else:
+                            rec.verification_incomplete = True
+                            rec.soft_warnings.append(budget_note)
+                    return rec
+
+            rechecked = await asyncio.gather(*(_recheck_one(idx) for idx in recheck_indices))
             for idx, rec in zip(recheck_indices, rechecked):
                 records[idx] = rec
 

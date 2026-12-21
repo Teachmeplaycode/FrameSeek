@@ -3,6 +3,7 @@ from __future__ import annotations
 
 import asyncio
 import json
+import math
 import re
 from dataclasses import dataclass, field
 from collections.abc import Callable
@@ -75,6 +76,7 @@ class QuestionRequest(BaseModel):
     material: StudyMaterial | None = None
     previous_questions: list[Annotated[str, StringConstraints(max_length=600)]] = Field(default_factory=list, max_length=30)
     verify: bool = Field(default=False, strict=True)
+    verify_mode: Literal["basic", "tiered", "full"] | None = None
     source_mode: Literal["material_only", "prefer_authoritative"] = "material_only"
     allow_variants: bool = Field(default=False, strict=True)
 
@@ -510,11 +512,164 @@ async def collect_sources(request, jobs, histories, include_images):
     return Sources(title, {f"E{index}": source for index, source in enumerate(sources, 1)}, warnings)
 
 
+_EVIDENCE_REF_RE = re.compile(r"\bE(\d{1,3})\b")
+_LOCAL_REVISION_EVIDENCE_BUDGET = 6000
+
+
+def _tokenize_for_overlap(text: str) -> set[str]:
+    cleaned = re.sub(r"[^\w\u4e00-\u9fff]+", " ", str(text or "")).casefold()
+    tokens: set[str] = set()
+    for word in cleaned.split():
+        if len(word) >= 2:
+            tokens.add(word)
+        if re.search(r"[\u4e00-\u9fff]", word) and len(word) >= 2:
+            for i in range(len(word) - 1):
+                tokens.add(word[i:i + 2])
+    return tokens
+
+
+def _scoped_sources_for_adjustment(sources: Sources, adjustment: dict | None, *, max_chars: int = _LOCAL_REVISION_EVIDENCE_BUDGET) -> Sources:
+    """Narrow evidence attached to localized single/few-question revisions and repairs.
+
+    Preserves original ``E*`` reference numbers so ``parse_answer`` validates citations cleanly,
+    while eliminating irrelevant chapters and unrelated video frames from the revision prompt.
+    """
+    if not adjustment or len(sources.refs) <= 4 or len(sources.text) <= max_chars:
+        return sources
+    slots = adjustment.get("题位")
+    if not isinstance(slots, list) or not slots or len(slots) > 3:
+        return sources
+    if not all(isinstance(slot, dict) and slot.get("待修订原题") for slot in slots):
+        return sources
+
+    ordered_refs = list(sources.refs.keys())
+    ref_index = {ref: idx for idx, ref in enumerate(ordered_refs)}
+    explicit_anchor_refs: list[str] = []
+    anchor_refs: list[str] = []
+
+    def _add_ref(ref: str, *, explicit: bool = False) -> None:
+        if ref in sources.refs:
+            if explicit and ref not in explicit_anchor_refs:
+                explicit_anchor_refs.append(ref)
+            if ref not in anchor_refs:
+                anchor_refs.append(ref)
+
+    # 1. Explicit evidence links supplied on slots or mentioned in instructions/issues.
+    for slot in slots:
+        for ref in slot.get("关联证据") or ():
+            if isinstance(ref, str):
+                _add_ref(ref.strip(), explicit=True)
+        for issue in slot.get("校验发现问题（必须逐条修正）") or ():
+            for match in _EVIDENCE_REF_RE.findall(str(issue)):
+                _add_ref(f"E{match}", explicit=True)
+    for match in _EVIDENCE_REF_RE.findall(str(adjustment.get("本轮要求") or "")):
+        _add_ref(f"E{match}", explicit=True)
+
+    # 2. Resolve each target question's own evidence first (independently of generic focus wording),
+    # then append an optional focus-shift anchor for user-directed topic changes.
+    needs_figure_evidence = False
+    for slot in slots:
+        orig = slot.get("待修订原题")
+        if isinstance(orig, dict):
+            if orig.get("figureAssetIds") or REQUIRES_STUDY_FIGURE.search(str(orig.get("stem") or "")):
+                needs_figure_evidence = True
+        explicit_refs = [r.strip() for r in (slot.get("关联证据") or ()) if isinstance(r, str) and r.strip() in sources.refs]
+        if explicit_refs:
+            continue
+        if not isinstance(orig, dict):
+            continue
+        q_tokens = _tokenize_for_overlap(" ".join([
+            str(orig.get("stem") or ""),
+            str(orig.get("answer") or ""),
+            str(orig.get("explanation") or ""),
+            str(orig.get("passage") or ""),
+        ]))
+        if not q_tokens:
+            continue
+        scored: list[tuple[int, int, str]] = []
+        for idx, ref in enumerate(ordered_refs):
+            ev = sources.refs[ref]
+            ev_tokens = _tokenize_for_overlap(f"{ev.label} {ev.text}")
+            overlap = len(q_tokens & ev_tokens)
+            scored.append((overlap, -idx, ref))
+        scored.sort(reverse=True)
+        for overlap, _, ref in scored[:2]:
+            if overlap > 0:
+                _add_ref(ref)
+
+    focus_tokens = _tokenize_for_overlap(str(adjustment.get("本轮要求") or ""))
+    if focus_tokens and not any(slot.get("校验发现问题（必须逐条修正）") for slot in slots):
+        focus_scored: list[tuple[int, int, str]] = []
+        for idx, ref in enumerate(ordered_refs):
+            ev = sources.refs[ref]
+            overlap = len(focus_tokens & _tokenize_for_overlap(f"{ev.label} {ev.text}"))
+            focus_scored.append((overlap, -idx, ref))
+        focus_scored.sort(reverse=True)
+        if focus_scored and focus_scored[0][0] > 0:
+            _add_ref(focus_scored[0][2])
+
+    if not anchor_refs:
+        # Cannot reliably scope without any match: fall back to full sources to preserve accuracy.
+        return sources
+
+    # Retain required figure evidence belonging to the same note section or video as any anchor.
+    if needs_figure_evidence:
+        anchor_sections = {sources.refs[ref].material_section for ref in anchor_refs if sources.refs[ref].material_section is not None}
+        anchor_videos = {sources.refs[ref].video_id for ref in anchor_refs if sources.refs[ref].video_id}
+        for ref in ordered_refs:
+            ev = sources.refs[ref]
+            if not ev.shown_image:
+                continue
+            if (ev.material_section is not None and ev.material_section in anchor_sections) or (ev.video_id and ev.video_id in anchor_videos):
+                _add_ref(ref, explicit=True)
+
+    # 3. Include every explicit anchor unconditionally first, then remaining anchors and neighbors within budget.
+    selected_indices: list[int] = []
+    seen_indices: set[int] = set()
+    used_chars = 0
+
+    def _try_include(idx: int, *, required: bool = False) -> bool:
+        nonlocal used_chars
+        if idx < 0 or idx >= len(ordered_refs) or idx in seen_indices:
+            return False
+        ref = ordered_refs[idx]
+        ev = sources.refs[ref]
+        cost = len(ref) + len(ev.label) + len(ev.text) + 4
+        if not required and selected_indices and used_chars + cost > max_chars:
+            return False
+        seen_indices.add(idx)
+        selected_indices.append(idx)
+        used_chars += cost
+        return True
+
+    for ref in explicit_anchor_refs:
+        _try_include(ref_index[ref], required=True)
+    for ref in anchor_refs:
+        _try_include(ref_index[ref])
+    for ref in anchor_refs:
+        pos = ref_index[ref]
+        _try_include(pos - 1)
+        _try_include(pos + 1)
+
+    selected_indices.sort()
+    scoped_refs = {ordered_refs[idx]: sources.refs[ordered_refs[idx]] for idx in selected_indices}
+    if len(scoped_refs) >= len(sources.refs):
+        return sources
+    return Sources(
+        title=sources.title,
+        refs=scoped_refs,
+        warnings=list(sources.warnings),
+        source_references=list(sources.source_references),
+        variant_seeds=list(sources.variant_seeds),
+    )
+
+
 def question_prompt(request, sources, wanted, adjustment=None):
+    prompt_sources = _scoped_sources_for_adjustment(sources, adjustment)
     payload = {"希望题数": wanted, "本轮出题要求": request.instruction,
-               "上轮题干（修订时参考）": request.previous_questions, "可用证据": sources.text}
-    if sources.variant_seeds:
-        payload["权威母题"] = _seed_material_summary(sources.variant_seeds)
+               "上轮题干（修订时参考）": request.previous_questions, "可用证据": prompt_sources.text}
+    if prompt_sources.variant_seeds:
+        payload["权威母题"] = _seed_material_summary(prompt_sources.variant_seeds)
         payload["变式要求"] = "参考完整母题改编，不可照抄。改编题必须填写对应 seedId（如 S1），独立原创题不填。"
     if request.web:
         payload["出题主题"] = request.topic
@@ -526,7 +681,7 @@ def question_prompt(request, sources, wanted, adjustment=None):
         payload.pop("上轮题干（修订时参考）", None)
         payload["本轮工作单"] = adjustment
     pictures, visual_refs = [], {}
-    for ref, source in sources.refs.items():
+    for ref, source in prompt_sources.refs.items():
         if source.shown_image:
             visual_refs[ref] = source.label
             pictures.extend([
@@ -718,11 +873,26 @@ async def generate_question_events(
             _tag_variant_questions(qs, variant_seeds, seed_refs)
         return qs, pts, new_assets
 
+    def _effective_verify_mode(req) -> question_verifier.VerifyMode:
+        if req.verify_mode is not None:
+            return req.verify_mode
+        return "tiered" if req.verify else "basic"
+
     async def verify_batch(sources, target_questions, assets, repair_failed):
         ev_ids = [evidence_refs.get(q["id"], "") for q in target_questions]
+        mode = _effective_verify_mode(request)
+        max_calls = (
+            max(8, min(36, len(target_questions) * 2))
+            if mode == "full"
+            else max(6, min(24, math.ceil(len(target_questions) * 1.4)))
+        )
 
         async def wrapped_repair(failed_items):
-            repaired_map = await repair_failed(failed_items)
+            enriched = [
+                (idx, q, issues, [r for r in (evidence_refs.get(q["id"], ""),) if r])
+                for idx, q, issues in failed_items
+            ]
+            repaired_map = await repair_failed(enriched)
             return {idx: (new_q, evidence_refs.get(new_q["id"], "")) for idx, new_q in repaired_map.items()}
 
         return await question_verifier.verify_questions_batch(
@@ -731,6 +901,9 @@ async def generate_question_events(
             refs=sources.refs,
             evidence_ids=ev_ids,
             figure_assets=assets,
+            verify_mode=mode,
+            max_llm_calls=max_calls,
+            time_budget_seconds=45.0,
             repair_fn=wrapped_repair,
         )
 
@@ -742,10 +915,11 @@ async def generate_question_events(
             return bank_result(sources, combined, all_points, assets, request.question_count)
         return bank_result(sources, questions, points, assets, request.question_count)
 
+    should_verify = _effective_verify_mode(request) != "basic"
     try:
         async with aclosing(question_agent.run(
             ai_request, client, read_sources, draft_questions, check, finish,
-            verify=verify_batch if request.verify else None,
+            verify=verify_batch if should_verify else None,
         )) as run:
             async for event, data in run:
                 if recalled_native and event == "step" and data.get("id") == "sources":
@@ -878,6 +1052,9 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
         text = request.material.text.strip()
         if not text:
             raise HTTPException(422, "文档中没有可检查的文字")
+        if len(text) > 36_000:
+            ev_parts = request.material.evidence(request.material.title.strip() or "学习资料")
+            text = "\n\n".join(part.text for part in ev_parts)[:36_000]
         # The reader preserves the start, middle and end for the routing decision.
         system = ("判断所给学习文档应如何处理，只输出 bank 或 material。"
                   "bank 表示已有可独立作答的试题、试卷或习题集，即使原文缺少答案、编号混乱或有带图题。"
@@ -963,7 +1140,8 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                 )
                 if variant_seeds:
                     _tag_variant_questions(questions, variant_seeds, seed_refs)
-                if request.verify and questions:
+                effective_mode = request.verify_mode or ("tiered" if request.verify else "basic")
+                if effective_mode != "basic" and questions:
                     stems = {question_agent.question_key(row) for row in questions} | recalled_stems
 
                     async def repair_one_round(failed_items):
@@ -976,6 +1154,7 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                                     "slot": idx + 1,
                                     "待修订原题": question_agent.short_question(q),
                                     "校验发现问题（必须逐条修正）": issues,
+                                    **({"关联证据": [ev_ref]} if (ev_ref := evidence_refs.get(q["id"], "")) else {}),
                                 }
                                 for idx, q, issues in failed_items
                             ],
@@ -997,15 +1176,23 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
                             for (idx, _, _), new_q in zip(failed_items, repaired_qs)
                         }
 
+                    max_calls = (
+                        max(8, min(36, len(questions) * 2))
+                        if effective_mode == "full"
+                        else max(6, min(24, math.ceil(len(questions) * 1.4)))
+                    )
                     questions, _ = await question_verifier.verify_questions_batch(
                         client,
                         questions,
                         refs=sources.refs,
                         evidence_ids=[evidence_refs.get(q["id"], "") for q in questions],
                         figure_assets=assets,
+                        verify_mode=effective_mode,
+                        max_llm_calls=max_calls,
+                        time_budget_seconds=45.0,
                         repair_fn=repair_one_round,
                     )
-                if not request.verify and questions:
+                if effective_mode == "basic" and questions:
                     question_verifier.apply_basic_verification(questions)
                 if recalled_native:
                     question_verifier.apply_basic_verification(recalled_native)
