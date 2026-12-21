@@ -1434,10 +1434,17 @@ describe('review store learning loop', () => {
     const persistSpy = vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
     store.currentSet = set
     store.quizQuestions = [{ ...set.questions[0], sourceType: 'choice' }]
+    store.prefetchedReviews = {
+      q_1: {
+        signature: 'old',
+        review: { score: 20, summary: '旧答案评价', referenceAnswer: 'A', issues: [], model: 'm' },
+      },
+    }
     store.results = []
 
     await store.correctQuestionAnswer('q_1', 'B')
     expect(store.quizQuestions[0].answer).toBe('B')
+    expect(store.prefetchedReviews.q_1).toBeUndefined()
     expect(persistSpy).toHaveBeenCalledTimes(1)
 
     // Subjective score floor protection during subsequent AI regrade

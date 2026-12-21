@@ -2113,19 +2113,35 @@ export const useReviewStore = defineStore('review', {
         this.currentSet.updatedAt = studySet.updatedAt
         if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
       }
+      delete this.prefetchedReviews[questionId]
       const updatedInQuiz = this.quizQuestions.some((q) => q.id === questionId)
+      const needsClozeRebuild = this.quizQuestions.some(
+        (q) => q.id === questionId && q.type === 'cloze' && Boolean(q.cloze) && q.answer.trim() !== updatedQuestion.answer.trim(),
+      )
+      const rebuiltCloze = needsClozeRebuild
+        ? (await import('../services/quiz/cloze')).generateCloze(updatedQuestion.answer, this.quizConfig.clozeRatio)
+        : undefined
       this.quizQuestions = this.quizQuestions.map((q) => (q.id === questionId
         ? {
           ...q,
           answer: updatedQuestion.answer,
           explanation: updatedQuestion.explanation,
+          explanationSource: updatedQuestion.explanationSource,
+          explanationEdited: updatedQuestion.explanationEdited,
           blankAnswers: updatedQuestion.blankAnswers,
           contentVersion: updatedQuestion.contentVersion,
           manualOverride: updatedQuestion.manualOverride,
           answerNeedsReview: undefined,
           verification: updatedQuestion.verification,
+          ...(rebuiltCloze ? { cloze: rebuiltCloze } : {}),
         }
         : q))
+      if (rebuiltCloze) {
+        const currentAns = this.answers[questionId]
+        if (!Array.isArray(currentAns) || currentAns.length !== rebuiltCloze.blanks.length) {
+          this.answers = { ...this.answers, [questionId]: Array(rebuiltCloze.blanks.length).fill('') }
+        }
+      }
       if (this.instantChecks[questionId]) {
         const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
         const { result: regraded } = regradeWithScoreProtection(this.instantChecks[questionId], updatedQuestion)
@@ -2221,6 +2237,7 @@ export const useReviewStore = defineStore('review', {
         this.currentSet.revisionHistory = persisted.revisionHistory
         this.currentSet.updatedAt = persisted.updatedAt
         if (persisted.bankSync) this.currentSet.bankSync = persisted.bankSync
+        if (newAssets.length) await this.loadAssetUrls(persisted.id)
       }
       void this.loadSetSummaries()
       return { studySet: persisted, variant }

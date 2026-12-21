@@ -207,8 +207,16 @@ export async function applyManualAnswerCorrection(
     }
     if (newExplanation !== undefined) {
       const cleaned = newExplanation.trim()
-      if (cleaned) target.explanation = cleaned
-      else delete target.explanation
+      if (cleaned) {
+        target.explanation = cleaned
+        target.explanationEdited = true
+      } else {
+        delete target.explanation
+        delete target.explanationEdited
+      }
+      delete target.explanationSource
+      delete target.explanationTask
+      delete target.originalExplanation
     }
     target.contentVersion = nextContentVersion
     target.manualOverride = {
@@ -347,6 +355,32 @@ export async function applyManualAnswerCorrection(
             answerCorrected: true,
           }
         await mistakesStore.put(cloneForDb(marker))
+      }
+
+      if (target.derivedFrom && latestAction === 'recompute') {
+        const parentId = target.derivedFrom
+        const parentMistakeId = mistakeId(studySetId, parentId)
+        const existingParentMistake = await mistakesStore.get(parentMistakeId)
+        const rebuiltParent = replayMistake(allAttempts, latestAffectedAttempt, parentId)
+        if (rebuiltParent) {
+          await mistakesStore.put(cloneForDb({
+            ...rebuiltParent,
+            reason: existingParentMistake?.reason ?? rebuiltParent.reason,
+            note: existingParentMistake?.note ?? rebuiltParent.note,
+          }))
+        } else if (existingParentMistake) {
+          if (existingParentMistake.reason || existingParentMistake.note.trim()) {
+            await mistakesStore.put(cloneForDb({
+              ...existingParentMistake,
+              wrongCount: 0,
+              resolved: true,
+              resolvedAt: now,
+              answerCorrected: false,
+            }))
+          } else {
+            await mistakesStore.delete(parentMistakeId)
+          }
+        }
       }
     }
 

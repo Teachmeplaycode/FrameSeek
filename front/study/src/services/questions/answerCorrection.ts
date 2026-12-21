@@ -44,6 +44,10 @@ export function regradeWithScoreProtection(
 ): RegradeOutcome {
   const previousAnswer = existing.expectedAnswer || existing.question.answer || ''
   const correctedAnswer = updatedQuestion.answer
+  const staleGeneratedCloze = existing.question.type === 'cloze'
+    && Boolean(existing.question.cloze)
+    && previousAnswer.trim() !== correctedAnswer.trim()
+
   const nextQuestion: QuizQuestion = {
     ...existing.question,
     answer: updatedQuestion.answer,
@@ -53,6 +57,7 @@ export function regradeWithScoreProtection(
     manualOverride: updatedQuestion.manualOverride,
     answerNeedsReview: undefined,
     verification: updatedQuestion.verification ?? existing.question.verification,
+    ...(staleGeneratedCloze ? { cloze: undefined } : {}),
   }
 
   if (isUnansweredResult(existing)) {
@@ -74,7 +79,7 @@ export function regradeWithScoreProtection(
     correctedAt: now,
   }
 
-  if (isObjectiveCorrectionQuestion(nextQuestion)) {
+  if (!staleGeneratedCloze && isObjectiveCorrectionQuestion(nextQuestion)) {
     const fresh = gradeQuestion(nextQuestion, existing.userAnswer)
     const hints = existing.hintsUsed ?? 0
     const adjustedScore = hints ? fresh.score * hintPenalty(hints) : fresh.score

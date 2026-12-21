@@ -238,4 +238,42 @@ describe('answerCorrection (S1-2)', () => {
     expect(openRes.result.status).toBe('review')
     expect(openRes.result.score).toBe(0.6)
   })
+
+  it('invalidates stale generated cloze keys instead of grading against the old cloze blanks', () => {
+    const baseShort: ParsedQuestion = {
+      id: 'q_cloze_gen',
+      type: 'short',
+      stem: '简述 TCP 握手',
+      options: [],
+      answer: '三次握手建立可靠连接',
+      raw: '简述 TCP 握手',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const existingCloze: GradedQuestion = {
+      question: {
+        ...baseShort,
+        type: 'cloze',
+        sourceType: 'short',
+        cloze: {
+          text: '___建立可靠连接',
+          blanks: [{ id: 'b1', answer: '三次握手' }],
+        },
+      },
+      userAnswer: ['四次挥手'],
+      expectedAnswer: '三次握手',
+      score: 0,
+      status: 'wrong',
+      detail: '回答错误',
+    }
+    const { result } = regradeWithScoreProtection(
+      existingCloze,
+      { ...baseShort, answer: '通过 SYN 和 ACK 完成连接建立', contentVersion: 2 },
+      7300,
+    )
+    expect(result.question.cloze).toBeUndefined()
+    expect(result.expectedAnswer).toBe('通过 SYN 和 ACK 完成连接建立')
+    expect(result.status).toBe('review')
+  })
 })
