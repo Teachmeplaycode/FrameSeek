@@ -2,13 +2,29 @@ import type { ParsedQuestion } from '../../types'
 import { annotatedAnswerMarker } from '../parser/annotatedQuestions'
 import { inspectBlankAnswer, normalizeBlankStem, splitBlankAnswerGroups } from '../questions/blankAnswers'
 import { orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
-import { sameFigures } from './sourceIntegrity'
+import { sameFigures, stemKey } from './sourceIntegrity'
 
 const same = (a: unknown, b: unknown) => JSON.stringify(a) === JSON.stringify(b)
 const placeholder = (q: ParsedQuestion) => q.type === 'short' && q.figureAssetIds?.length &&
   /^(?:第\s*\d+\s*题（题目见原图）|题目见原图)$/.test(q.stem)
 const sameContext = (a: ParsedQuestion, b: ParsedQuestion) =>
   a.type === b.type && a.sourceSection === b.sourceSection && a.passage === b.passage
+const RECOVERED_OPEN_SECTIONS = new Set([
+  '分析题', '设计题', '综合题', '综合应用题', '案例分析题', '案例题', '名词解释题', '辨析题', '改错题', '操作题', '实验题',
+])
+const TYPE_LABELS: Record<string, string> = {
+  short: '简答题', calculation: '计算题', drawing: '作图题', proof: '证明题',
+}
+
+function isLegacyMisclassifiedOpenSection(q: ParsedQuestion, original: ParsedQuestion) {
+  return q.type === 'true_false'
+    && (!q.sourceSection || q.sourceSection === '判断题' || q.sourceSection === '是非题')
+    && Boolean(original.sourceSection && RECOVERED_OPEN_SECTIONS.has(original.sourceSection))
+    && original.type !== 'true_false'
+    && !q.options.length && !original.options.length
+    && q.passage === original.passage
+    && stemKey(q) === stemKey(original)
+}
 
 /** Preserve the literal prompt and first key line, including circled numbers and spacing. */
 export function blankAnchor(q: ParsedQuestion) {
@@ -19,6 +35,7 @@ export function blankAnchor(q: ParsedQuestion) {
 }
 
 export function legacyMatch(q: ParsedQuestion, original: ParsedQuestion, byId: Map<string, string>) {
+  if (isLegacyMisclassifiedOpenSection(q, original)) return true
   if (!sameContext(q, original)) return false
   if (placeholder(q) && placeholder(original)) {
     return q.raw === original.raw && same(q.figureAssetIds, original.figureAssetIds?.map(id => byId.get(id)))
@@ -77,6 +94,22 @@ function repairBlank(q: ParsedQuestion, original: ParsedQuestion) {
 }
 
 export function legacySourceChange(q: ParsedQuestion, original: ParsedQuestion) {
+  if (isLegacyMisclassifiedOpenSection(q, original) && sameFigures(q, original) && !q.visual && !q.verification?.manuallyConfirmed) {
+    const targetLabel = TYPE_LABELS[original.type] ?? original.type
+    const restoredAnswer = q.answer.trim() && !/^[√×对错]$/.test(q.answer.trim()) ? q.answer : (original.answer || q.answer)
+    return {
+      next: {
+        ...q,
+        type: original.type,
+        sourceSection: original.sourceSection,
+        sourceLabel: original.sourceLabel ?? q.sourceLabel,
+        answer: restoredAnswer,
+        answerSource: restoredAnswer ? (q.answerSource === 'ai' ? 'ai' : original.answerSource ?? q.answerSource) : q.answerSource,
+        suggestedType: undefined,
+      },
+      detail: `恢复原文分节「${original.sourceSection}」，题型由判断题修正为${targetLabel}`,
+    }
+  }
   if (!sameContext(q, original) || !sameFigures(q, original) || !same(q.options, original.options) ||
     q.verification || q.optionNeedsReview || q.visual || q.suggestedAnswer || q.suggestedOptions ||
     q.suggestedType || q.answerRepairNote || q.answerSource === 'ai') return

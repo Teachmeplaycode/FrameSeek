@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import BackupBank from '../components/BackupBank.vue'
+import BatchConflictCard from '../components/BatchConflictCard.vue'
 import KnowledgeAction from '../components/KnowledgeAction.vue'
 import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
@@ -158,16 +159,28 @@ const pendingReview = computed(() => questions.value.filter((question) =>
 const verificationStats = computed(() => {
   let verified = 0
   let autoFixed = 0
+  let basicChecked = 0
   let needsReview = 0
   for (const q of questions.value) {
     if (q.ignored) continue
     if (pendingMathIds.value.has(q.id) || isCodeReferenceOnly(q)) needsReview += 1
     else if (q.verification?.status === 'verified') verified += 1
     else if (q.verification?.status === 'auto_fixed') autoFixed += 1
+    else if (q.verification?.status === 'basic_checked') basicChecked += 1
     else if (q.verification?.status === 'needs_review') needsReview += 1
   }
-  return { total: verified + autoFixed + needsReview, verified, autoFixed, needsReview }
+  return { total: verified + autoFixed + basicChecked + needsReview, verified, autoFixed, basicChecked, needsReview }
 })
+const secondaryBannerCount = computed(() => Number(Boolean(progress.value?.total))
+  + Number(Boolean(ocrProgressText.value))
+  + Number(Boolean(typeReviewText.value))
+  + Number(Boolean(store.importing && store.aiJob))
+  + Number(Boolean(store.browserOcrMessage))
+  + Number(Boolean(pendingMath.value.length))
+  + Number(Boolean(formulaReport.value))
+  + Number(Boolean(aiActionNote.value)))
+const showBannerDetails = ref(false)
+const hasPrimaryTriageBanner = computed(() => needsReviewCount.value > 0 && previewFilter.value !== 'needs_review')
 const typeReviewText = computed(() => {
   const review = store.currentSet?.typeReview
   if (!review) return ''
@@ -445,7 +458,30 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       </div>
     </header>
 
-    <div v-if="progress?.total || store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || pendingMath.length || formulaReport || aiActionNote" class="banners">
+    <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+    <div v-if="hasPrimaryTriageBanner || store.currentSet?.aiOrganization || secondaryBannerCount > 0" class="banners">
+      <ImportOrganizationStatus
+        v-if="store.currentSet?.aiOrganization"
+        :organization="store.currentSet.aiOrganization" :inspected-document="store.currentSet.inspectedDocument"
+        @retry="store.currentSet && store.retryAiOrganization(store.currentSet.id)"
+      />
+      <div v-if="hasPrimaryTriageBanner" class="banner banner--triage" role="status">
+        <span>
+          <strong>{{ needsReviewCount }} 题待确认</strong>
+          <template v-if="store.enabledQuestions.length"> · 其余 {{ store.enabledQuestions.length }} 题已可直接练习</template>
+        </span>
+        <div class="banner__actions">
+          <button v-if="progress?.blocked.length" type="button" class="btn-outline btn-sm"
+            :aria-pressed="previewFilter === 'blocked'" @click="toggleBlocked">
+            {{ previewFilter === 'blocked' ? '返回全部题目' : '查看 ' + progress.blocked.length + ' 道待核对题' }}
+          </button>
+          <button v-else type="button" class="btn-outline btn-sm" @click="previewFilter = 'needs_review'">集中确认 {{ needsReviewCount }} 题 →</button>
+          <button v-if="secondaryBannerCount > 0" type="button" class="btn-ghost btn-sm" :aria-expanded="showBannerDetails" @click="showBannerDetails = !showBannerDetails">
+            {{ showBannerDetails ? '收起处理详情' : `处理详情（${secondaryBannerCount}）` }}
+          </button>
+        </div>
+      </div>
+      <template v-if="!hasPrimaryTriageBanner || showBannerDetails">
       <div v-if="pendingMath.length" class="banner banner--error" role="status">
         <button type="button" class="btn-ghost" @click="showPendingMath">
           第 {{ questionIndex(pendingMath[0]) + 1 }} 题{{ pendingMath.length > 1 ? '等 ' + pendingMath.length + ' 题' : '' }}有 Word 公式待核对
@@ -469,11 +505,6 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         </div>
       </div>
       <p v-if="aiActionNote" class="banner" role="status"><Sparkles :size="15" /> {{ aiActionNote }}</p>
-      <ImportOrganizationStatus
-        v-if="store.currentSet?.aiOrganization"
-        :organization="store.currentSet.aiOrganization" :inspected-document="store.currentSet.inspectedDocument"
-        @retry="store.currentSet && store.retryAiOrganization(store.currentSet.id)"
-      />
       <div v-if="progress?.total && store.currentSet" class="banner" role="status">
         <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
@@ -501,8 +532,10 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         {{ store.browserOcrMessage }}
         <button v-if="store.browserOcrDraft" type="button" class="btn-ghost" @click="store.adoptBrowserOcrDraft">采用浏览器结果</button>
       </p>
-      <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+      </template>
     </div>
+
+    <BatchConflictCard :questions="questions" @inspect="showSourceQuestion" />
 
     <BankSourceRecheck v-if="store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />

@@ -589,6 +589,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
           } else if (action === 'retry') {
             hostSection.value = 'practice'
             store.practiceMistakes([questionId])
+          } else if (action === 'practice') {
+            hostSection.value = 'practice'
+            if (store.enabledQuestions.length) store.openPractice()
+            else store.goTo(1)
           } else {
             hostSection.value = 'practice'
             store.focusPreviewQuestionId = questionId ?? null

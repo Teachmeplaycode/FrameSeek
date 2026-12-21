@@ -54,3 +54,14 @@ def test_option_diagnostics_keep_line_numbers_and_respect_code_examples(tmp_path
         original = f"选择题\n1. 选出结果。\nA．甲 B．乙 {labels}\n参考答案\n1.D"
         check = SourceInspection(original)
         assert ("link_answer_table" in check.tools) is expected
+
+
+def test_source_inspection_recognizes_analysis_and_design_sections():
+    text = (
+        "一、判断题\n1. 进程拥有独立地址空间。\n答：√\n"
+        "二、分析题\n1. 分析死锁四个必要条件。\n答：互斥、占有且等待、不可抢占、循环等待。\n"
+        "三、设计题\n1. 设计读者写者同步方案。\n答：使用信号量互斥。\n"
+        "四、名词解释题\n1. 虚拟内存。\n答：逻辑地址与物理地址分离。\n"
+    )
+    check = SourceInspection(text)
+    assert check.sections == ["一、判断题", "二、分析题", "三、设计题", "四、名词解释题"]

@@ -71,7 +71,14 @@ function applySourceFields(candidate: ParsedQuestion, source: ParsedQuestion) {
   } else {
     question = { ...candidate, sourceSection: source.sourceSection ?? candidate.sourceSection }
     if (source.sourceSection && candidate.type !== source.type && !candidate.options.length && !source.options.length) {
-      question.type = source.type
+      const candidateAnswer = candidate.answer.trim()
+      const booleanKey = /^(?:[√×对错]|正确|错误|true|false)$/i.test(candidateAnswer)
+      if (source.type === 'true_false' && candidateAnswer && !booleanKey) {
+        question.suggestedType = question.type
+        question.warnings = [...new Set([...question.warnings, '原文分节与题目答案格式冲突，已保留非判断题型，请核对'])]
+      } else {
+        question.type = source.type
+      }
     }
   }
   // If the source has an image, both roles are authoritative, including an empty side.

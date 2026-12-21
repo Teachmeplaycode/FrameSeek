@@ -1999,3 +1999,18 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
   gap: 6px;
   margin-top: 8px;
 }
+
+.banner--triage {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.banner__actions {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px;
+}
