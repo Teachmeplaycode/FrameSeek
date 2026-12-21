@@ -145,7 +145,25 @@ function requestRegenerate(question: ParsedQuestion, autoSubmit = false) {
 }
 
 const inspecting = computed(() => store.currentSet?.inspectedDocument && store.currentSet.aiOrganization?.status !== 'complete')
-const questions = computed(() => store.currentSet?.questions ?? [])
+const viewingRevision = computed(() => store.viewingRevisionVersion != null
+  ? (store.currentSet?.revisionHistory?.find((entry) => entry.version === store.viewingRevisionVersion) ?? null)
+  : null)
+const latestPreviousRevision = computed(() => {
+  const history = store.currentSet?.revisionHistory
+  return history?.length ? history[history.length - 1] : null
+})
+const questions = computed(() => viewingRevision.value ? viewingRevision.value.questions : (store.currentSet?.questions ?? []))
+
+async function rollbackToVersion(version: number) {
+  store.error = ''
+  aiActionNote.value = ''
+  try {
+    const restored = await store.rollbackStudySetVersion(version)
+    aiActionNote.value = `已回退至 v${version}，生成新版本 v${restored.bankVersion ?? 1}。`
+  } catch (cause) {
+    store.error = cause instanceof Error ? cause.message : '回退版本失败'
+  }
+}
 const missingPassageIds = computed(() => new Set(
   questions.value.filter((question) => needsReadingPassage(question, store.currentSet?.origin)).map((question) => question.id),
 ))
@@ -415,6 +433,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <h1>题库</h1>
           <p class="muted">
             {{ store.currentSet?.sourceFile }} · {{ questions.length }} 题 · 启用 {{ store.enabledQuestions.length }}
+            <template v-if="(store.currentSet?.bankVersion ?? 1) > 1"> · v{{ viewingRevision ? viewingRevision.version : store.currentSet?.bankVersion }}</template>
             <span v-if="store.currentSet && store.bankSyncNotes[store.currentSet.id]" role="status"> · {{ store.bankSyncNotes[store.currentSet.id] }}</span>
             <template v-if="verificationStats.total">
               · 已验证 {{ verificationStats.verified }}
@@ -446,6 +465,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, true); showSettings = false">忽略第 {{ selectedPageNumber }} 页</button>
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, false); showSettings = false">恢复第 {{ selectedPageNumber }} 页</button>
             </template>
+            <button v-if="latestPreviousRevision && !viewingRevision" type="button" @click="rollbackToVersion(latestPreviousRevision.version); showSettings = false">回退至 v{{ latestPreviousRevision.version }}</button>
             <div class="menu-field">
               <span>缺答案的题改成</span>
               <StudyFilter compact label="缺答案的题改成" placeholder="选择题型" model-value="" :options="missingTypeOptions"
@@ -459,6 +479,16 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
     </header>
 
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+    <div v-if="viewingRevision" class="banner banner--triage" role="status">
+      <span>
+        <strong>正在查看历史版本 v{{ viewingRevision.version }}</strong>
+        · 当前最新为 v{{ store.currentSet?.bankVersion ?? 1 }}
+      </span>
+      <div class="banner__actions">
+        <button type="button" class="btn-outline btn-sm" @click="rollbackToVersion(viewingRevision.version)">恢复为最新版本</button>
+        <button type="button" class="btn-ghost btn-sm" @click="store.viewingRevisionVersion = null">返回最新版 v{{ store.currentSet?.bankVersion ?? 1 }}</button>
+      </div>
+    </div>
     <div v-if="hasPrimaryTriageBanner || store.currentSet?.aiOrganization || secondaryBannerCount > 0" class="banners">
       <ImportOrganizationStatus
         v-if="store.currentSet?.aiOrganization"

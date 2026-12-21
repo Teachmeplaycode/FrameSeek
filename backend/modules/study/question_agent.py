@@ -477,6 +477,16 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
     questions = [result_rows[i] for i in sorted(result_rows)]
     result = finish(sources, questions, points, assets)
     if previous:
+        source_indices = {id(row): idx for idx, row in enumerate(previous.questions, 1)}
+        result["revisionOps"] = [
+            {
+                "op": op,
+                "sourceIndex": source_indices.get(id(src)) if src is not None else None,
+                "sourceId": src.get("id") if isinstance(src, dict) and isinstance(src.get("id"), str) else None,
+                "targetIndex": target_idx,
+            }
+            for target_idx, (op, src) in enumerate(plan, 1)
+        ]
         changed_positions = [str(i) for i, (op, _) in enumerate(plan, 1) if op == "revise"]
         added = sum(op == "new" for op, _ in plan)
         kept = sum(op == "keep" for op, _ in plan)

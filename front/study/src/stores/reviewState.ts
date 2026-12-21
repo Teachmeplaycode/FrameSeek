@@ -100,6 +100,7 @@ export type ReviewState = {
   focusKnowledgeId: string | null
   focusMistakeQuestionId: string | null
   focusPreviewQuestionId: string | null
+  viewingRevisionVersion: number | null
   hintUsage: Record<string, number>
   assist: AssistSettings
   assistStatus: AssistStatus | null
@@ -178,6 +179,7 @@ export function createReviewState(): ReviewState {
     focusKnowledgeId: null,
     focusMistakeQuestionId: null,
     focusPreviewQuestionId: null,
+    viewingRevisionVersion: null,
     hintUsage: {},
     assist: readAssistSettings(),
     assistStatus: null,

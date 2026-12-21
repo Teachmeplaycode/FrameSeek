@@ -545,17 +545,70 @@ export const useReviewStore = defineStore('review', {
     },
 
     async persistImportedFile(imported: ImportedText, jobId?: string, source?: { file?: File; organize: boolean; aiReviewDisabled?: boolean }, previousSetId?: string): Promise<StudySet> {
+      const now = Date.now()
+      const knowledge = imported.knowledge?.length ? imported.knowledge : undefined
+      const figureAssets = imported.figureAssets ?? []
+
+      if (previousSetId) {
+        const previous = (await getStoredStudySet(previousSetId))
+          ?? this.recentSets.find((set) => set.id === previousSetId)
+        if (previous) {
+          const existingAssets = await listStudyAssets(previous.id)
+          const existingAssetIds = new Set(existingAssets.map((asset) => asset.id))
+          const newFigureMap = new Map<string, string>()
+          const incomingAssets = [...(imported.ocr?.assets ?? []), ...figureAssets]
+          const remappedIncoming = incomingAssets.map((asset) => {
+            const targetId = existingAssetIds.has(asset.id) ? createId('figure') : asset.id
+            newFigureMap.set(asset.id, targetId)
+            return targetId === asset.id ? asset : { ...asset, id: targetId }
+          })
+          const newAssets = importedAssetsToStudyAssets(remappedIncoming, previous.id, now)
+          const knownFigures = new Set([...existingAssetIds, ...newFigureMap.values()])
+          const missingCarry = (imported.questions ?? [])
+            .flatMap(questionFigureIds)
+            .filter((ref) => !newFigureMap.has(ref) && !existingAssetIds.has(ref))
+          if (missingCarry.length) {
+            throw new Error('上一版题图缺失，请重新打开原题库检查。')
+          }
+          const { buildQuestionsFromImport } = await import('../services/importers/importedQuestions')
+          const { applyInPlaceRevision } = await import('../services/questions/revisionVersioning')
+          const normalizedIncoming = buildQuestionsFromImport(
+            imported,
+            (ref) => newFigureMap.get(ref) ?? (existingAssetIds.has(ref) ? ref : undefined),
+          )
+          if (!normalizedIncoming.length && !knowledge) {
+            throw new Error('没有识别到题目，请检查文件内容或使用 AI 整理')
+          }
+          if (source && !source.aiReviewDisabled) {
+            for (const question of normalizedIncoming) validateIntakeQuestion(question)
+          }
+          const assignedFigures = new Set(normalizedIncoming.flatMap(questionFigureIds))
+          const unassignedFigures = [...knownFigures].filter((fid) =>
+            fid !== previous.sourceAssetId && !assignedFigures.has(fid) && newFigureMap.has(fid),
+          )
+          const updated = applyInPlaceRevision(previous, normalizedIncoming, imported.revisionOps, {
+            title: imported.title,
+            knowledge: knowledge ?? previous.knowledge,
+            importWarnings: imported.importWarnings,
+            unassignedFigureAssetIds: unassignedFigures.length ? unassignedFigures : previous.unassignedFigureAssetIds,
+            revisionSummary: imported.revisionSummary,
+            now,
+          })
+          if (newAssets.length) await saveStudyAssets(newAssets)
+          await saveStudySet(updated, previous)
+          this.recentSets = [updated, ...this.recentSets.filter((set) => set.id !== updated.id)]
+          return updated
+        }
+      }
+
       const id = jobId ? `set_${jobId}` : createId('set')
       const existing = this.recentSets.find((set) => set.id === id)
       if (existing) return existing
-      const knowledge = imported.knowledge?.length ? imported.knowledge : undefined
-      const now = Date.now()
       const sourceAssetId = source?.file ? `${id}_source` : undefined
       const isDocx = /\.docx$/i.test(imported.sourceFile)
-      const figureAssets = imported.figureAssets ?? []
       const figureIds = new Set(figureAssets.map(({ id }) => id))
       const assets = importedAssetsToStudyAssets([...(imported.ocr?.assets ?? []), ...figureAssets], id, now)
-      // Each bank owns its image records so deleting an older revision cannot break the new one.
+      // Fallback cross-bank figure copy when previousSetId was not found in local storage.
       const copies = new Map<string, string>()
       if (previousSetId) {
         const carry = new Set((imported.questions ?? []).flatMap(questionFigureIds).filter((ref) => !figureIds.has(ref)))
@@ -582,6 +635,7 @@ export const useReviewStore = defineStore('review', {
       const unassignedFigures = [...figureIds].filter((id) => !assignedFigures.has(id))
       const studySet: StudySet = {
         id,
+        bankVersion: 1,
         ...(source?.file && accountBanksEnabled() && this.syncNewBanks && {
           bankSync: { revision: '', pending: true, ...(source.aiReviewDisabled === false && { preparing: true }) },
         }),
@@ -628,10 +682,24 @@ export const useReviewStore = defineStore('review', {
       return studySet
     },
 
+    async rollbackStudySetVersion(targetVersion: number): Promise<StudySet> {
+      if (!this.currentSet) throw new Error('当前没有打开题库。')
+      const current = (await getStoredStudySet(this.currentSet.id)) ?? this.currentSet
+      const { rollbackStudySetSnapshot } = await import('../services/questions/revisionVersioning')
+      const restored = rollbackStudySetSnapshot(current, targetVersion)
+      await saveStudySet(restored, current)
+      this.recentSets = [restored, ...this.recentSets.filter((set) => set.id !== restored.id)]
+      this.viewingRevisionVersion = null
+      await this.loadStudySet(restored, 'refresh-bank')
+      void this.loadSetSummaries()
+      return restored
+    },
+
     async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' | 'refresh-bank' = 'open') {
       this.stopOcrPolling()
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
+      this.viewingRevisionVersion = null
       if (mode === 'open') void clearQuizDraft()
       this.quizQuestions = []
       this.results = []

@@ -103,12 +103,19 @@ function dataUrlToBlob(dataUrl: string, expectedMime: string): Blob {
 
 function collectReferencedAssetIds(set: StudySet, includeUnassigned: boolean): Set<string> {
   const ids = new Set<string>()
-  for (const q of set.questions || []) {
-    for (const fid of q.figureAssetIds || []) if (fid) ids.add(fid)
-    for (const eid of q.explanationFigureAssetIds || []) if (eid) ids.add(eid)
-    if (q.visual?.assetId) ids.add(q.visual.assetId)
+  const scan = (list: ParsedQuestion[] | undefined) => {
+    for (const q of list || []) {
+      for (const fid of q.figureAssetIds || []) if (fid) ids.add(fid)
+      for (const eid of q.explanationFigureAssetIds || []) if (eid) ids.add(eid)
+      if (q.visual?.assetId) ids.add(q.visual.assetId)
+    }
   }
-  if (includeUnassigned) for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
+  scan(set.questions)
+  if (includeUnassigned) {
+    scan(set.archivedQuestions)
+    for (const entry of set.revisionHistory || []) scan(entry.questions)
+    for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
+  }
   if (set.sourceAssetId) ids.delete(set.sourceAssetId)
   return ids
 }
@@ -158,6 +165,7 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
     // Only the fields needed to reopen this bank belong in the account copy.
     studySet: forAccount ? {
       title: bank.title, sourceFile: bank.sourceFile, origin: bank.origin, questions: bank.questions,
+      ...(typeof bank.bankVersion === 'number' && bank.bankVersion > 1 ? { bankVersion: bank.bankVersion } : {}),
       knowledge: bank.knowledge, createdAt: bank.createdAt, updatedAt: bank.updatedAt,
       practiceCount: set.questions.filter(q => isPracticeQuestion(restoreQuestionType(q), set.origin)).length,
     } : bank,
@@ -425,6 +433,11 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       confidence: typeof rec.confidence === 'number' && Number.isFinite(rec.confidence) ? rec.confidence : 1,
       warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w): w is string => typeof w === 'string') : [],
       ...(verification ? { verification } : {}),
+      ...(typeof rec.contentVersion === 'number' && Number.isInteger(rec.contentVersion) && rec.contentVersion >= 1
+        ? { contentVersion: rec.contentVersion }
+        : {}),
+      ...(typeof rec.derivedFrom === 'string' && rec.derivedFrom.trim() ? { derivedFrom: rec.derivedFrom.trim() } : {}),
+      ...(typeof rec.archived === 'boolean' ? { archived: rec.archived } : {}),
       enabled: typeof rec.enabled === 'boolean' ? rec.enabled : true,
       ...(typeof rec.ignored === 'boolean' ? { ignored: rec.ignored } : {}),
       ...(typeof rec.ocrReviewState === 'string' && VALID_OCR_STATES.has(rec.ocrReviewState)
@@ -515,8 +528,12 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
   const origin = typeof rawSet.origin === 'string' && VALID_ORIGINS.has(rawSet.origin) ? (rawSet.origin as ImportMode) : undefined
   const unassignedFigureAssetIds = remapIds(rawSet.unassignedFigureAssetIds, assetIdMap)
 
+  const bankVersion = typeof rawSet.bankVersion === 'number' && Number.isInteger(rawSet.bankVersion) && rawSet.bankVersion >= 1
+    ? rawSet.bankVersion
+    : undefined
   const studySet: StudySet = {
     id: newSetId,
+    ...(bankVersion && bankVersion > 1 ? { bankVersion } : {}),
     title,
     sourceFile,
     questions,

@@ -605,7 +605,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
             }
             if (disposed || getStudyScope() !== scope) return
           }
-          if (store.currentSet?.id !== set.id) await store.loadStudySet(set, 'preserve-draft')
+          if (store.currentSet?.id !== set.id || (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
+            await store.loadStudySet(set, 'preserve-draft')
+          }
           if (disposed || getStudyScope() !== scope) return
           if (action === 'retry' && !store.enabledQuestions.some(row => row.id === questionId)) {
             throw new Error('原题暂不可练习，请先核对题目与答案。')
@@ -615,20 +617,30 @@ export function useFrameSeekBridge(store: ReviewStore) {
           }
           savedPractice = null
           inExternalView = false
+          const requestedVersion = typeof message.bankVersion === 'number' && Number.isInteger(message.bankVersion)
+            ? message.bankVersion
+            : null
           if (action === 'mistake') {
+            store.viewingRevisionVersion = null
             hostSection.value = 'mistakes'
             store.focusMistakeQuestionId = questionId ?? null
             store.openStation('mistakes')
           } else if (action === 'retry') {
+            store.viewingRevisionVersion = null
             hostSection.value = 'practice'
             store.practiceMistakes([questionId])
           } else if (action === 'practice') {
+            store.viewingRevisionVersion = null
             hostSection.value = 'practice'
             if (store.enabledQuestions.length) store.openPractice()
             else store.goTo(1)
           } else {
             hostSection.value = 'practice'
             store.focusPreviewQuestionId = questionId ?? null
+            const hasHistory = requestedVersion !== null
+              && requestedVersion !== (set.bankVersion ?? 1)
+              && Boolean(set.revisionHistory?.some((entry) => entry.version === requestedVersion))
+            store.viewingRevisionVersion = hasHistory ? requestedVersion : null
             store.goTo(1)
           }
           send({ type: 'open-result', requestId, ok: true })
@@ -681,7 +693,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         }
         void store.loadSetSummaries()
         const picturedCount = set.questions.filter(q => q.figureAssetIds?.length || (q.visual && !q.visual.hidePreview && q.visual.source !== 'synthetic_text')).length
-        send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount, backgroundSaved })
+        send({ type: 'import-result', requestId, ok: true, setId: set.id, picturedCount, backgroundSaved, bankVersion: set.bankVersion ?? 1 })
       } catch (error) {
         send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存出题结果' })
       }
