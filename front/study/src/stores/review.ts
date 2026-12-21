@@ -408,7 +408,7 @@ export const useReviewStore = defineStore('review', {
         }
         if (singleResult) {
           const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
-          const onExternalStation = this.station === 'mistakes' || this.station === 'graph' || this.station === 'recite' || this.station === 'memory' || this.station === 'library'
+          const onExternalStation = this.station !== null && this.station !== 'import'
           const inPracticeSlide = this.station === null && this.slideIndex >= 2
           if (!activeQuiz && !onExternalStation && !inPracticeSlide) {
             this.quizConfig.reviewMode = 'random'

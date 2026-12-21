@@ -1,7 +1,8 @@
 import { recallApiUrl } from './recallApi'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from './studyIdentity'
 
-const RETRYABLE_GRADING_PATHS = ['/language/review']
+const RETRYABLE_GRADING_PATHS = ['/language/review', '/code/review']
+let publicGradingQueue: Promise<unknown> = Promise.resolve()
 
 function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
   return new Promise((resolve, reject) => {
@@ -18,6 +19,12 @@ function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {
   })
 }
 
+function enqueuePublicGrading<T>(task: () => Promise<T>): Promise<T> {
+  const next = publicGradingQueue.then(task, task)
+  publicGradingQueue = next.then(() => undefined, () => undefined)
+  return next
+}
+
 /** Pin the request to the account that owns this page, including when another tab signs out. */
 export async function studyFetch(path: string, init?: RequestInit): Promise<Response> {
   if (!publicStudyMode()) return fetch(recallApiUrl(path), init)
@@ -25,16 +32,22 @@ export async function studyFetch(path: string, init?: RequestInit): Promise<Resp
     return Response.json({ detail: '请先登录帧寻，再使用 AI 服务。' }, { status: 401 })
   }
   const run = async () => {
+    init?.signal?.throwIfAborted()
     const headers = new Headers(init?.headers)
     for (const [name, value] of Object.entries(studyRequestHeaders())) headers.set(name, value)
     const response = await fetch(recallApiUrl(path), { ...init, headers, credentials: 'same-origin', cache: 'no-store' })
     studyRequestHeaders() // An invalidated session must never apply a late result.
     return response
   }
-  const response = await run()
-  if (response.status === 429 && RETRYABLE_GRADING_PATHS.some((suffix) => path.endsWith(suffix)) && !init?.signal?.aborted) {
-    await sleep(1200, init?.signal)
-    return run()
-  }
-  return response
+  const isGrading = RETRYABLE_GRADING_PATHS.some((suffix) => path.endsWith(suffix))
+  if (!isGrading) return run()
+  return enqueuePublicGrading(async () => {
+    let response = await run()
+    for (const delay of [1200, 2400]) {
+      if (response.status !== 429 || init?.signal?.aborted) break
+      await sleep(delay, init?.signal)
+      response = await run()
+    }
+    return response
+  })
 }
