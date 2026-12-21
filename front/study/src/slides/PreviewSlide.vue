@@ -80,6 +80,20 @@ function guardLatest<T extends unknown[]>(fn: (...args: T) => void) {
   }
 }
 
+const guardedUpdateQuestion = guardLatest((...args: Parameters<typeof store.updateQuestion>) => store.updateQuestion(...args))
+const guardedConfirmOcr = guardLatest((...args: Parameters<typeof store.confirmOcrQuestion>) => store.confirmOcrQuestion(...args))
+const guardedConfirmAnswer = guardLatest((...args: Parameters<typeof store.confirmQuestionAnswer>) => store.confirmQuestionAnswer(...args))
+const guardedUpdateOption = guardLatest((...args: Parameters<typeof store.updateOption>) => store.updateOption(...args))
+const guardedAddOption = guardLatest((...args: Parameters<typeof store.addOption>) => store.addOption(...args))
+const guardedRemoveOption = guardLatest((...args: Parameters<typeof store.removeOption>) => store.removeOption(...args))
+const guardedSplitQuestion = guardLatest((...args: Parameters<typeof store.splitQuestion>) => store.splitQuestion(...args))
+const guardedMergeWithNext = guardLatest((...args: Parameters<typeof store.mergeWithNext>) => store.mergeWithNext(...args))
+const guardedSetQuestionIgnored = guardLatest((...args: Parameters<typeof store.setQuestionIgnored>) => store.setQuestionIgnored(...args))
+const guardedUpdateVisual = guardLatest((...args: Parameters<typeof store.updateQuestionVisual>) => store.updateQuestionVisual(...args))
+const guardedSetPageIgnored = guardLatest((...args: Parameters<typeof store.setPageIgnored>) => store.setPageIgnored(...args))
+const guardedRescanPage = guardLatest((...args: Parameters<typeof store.requestBrowserRescan>) => store.requestBrowserRescan(...args))
+const guardedAddManualBox = guardLatest((pageNumber: number, box: OcrBox) => addManualBox(pageNumber, box))
+
 async function savePreview(practice: boolean) {
   if (viewingRevision.value) {
     aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再保存或练习。'
@@ -649,11 +663,11 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :show-ignored="previewFilter === 'ignored'"
           @select="selectQuestion"
           @page="selectPage"
-          @update-box="guardLatest(store.updateQuestionVisual)"
-          @ignore-question="guardLatest(store.setQuestionIgnored)"
-          @ignore-page="guardLatest(store.setPageIgnored)"
-          @rescan-page="guardLatest(store.requestBrowserRescan)"
-          @add-box="guardLatest(addManualBox)"
+          @update-box="guardedUpdateVisual"
+          @ignore-question="guardedSetQuestionIgnored"
+          @ignore-page="guardedSetPageIgnored"
+          @rescan-page="guardedRescanPage"
+          @add-box="guardedAddManualBox"
         />
       </aside>
 
@@ -682,16 +696,16 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :can-merge-next="!viewingRevision && questionIndex(question) < questions.length - 1"
             :ai-explaining="aiExplainingId === question.id"
             :hide-regenerate="publicStudyMode() || Boolean(viewingRevision)"
-            @patch="guardLatest(store.updateQuestion)"
+            @patch="guardedUpdateQuestion"
             :ocr-block="question.ocrReviewState === 'needs_review' ? store.ocrConfirmationBlock(question) : ''"
-            @confirm-ocr="guardLatest(store.confirmOcrQuestion)"
-            @confirm-answer="guardLatest(store.confirmQuestionAnswer)"
-            @option="guardLatest(store.updateOption)"
-            @add-option="guardLatest(store.addOption)"
-            @remove-option="guardLatest(store.removeOption)"
-            @split="guardLatest(store.splitQuestion)"
-            @merge-next="guardLatest(store.mergeWithNext)"
-            @ignore="guardLatest(store.setQuestionIgnored)"
+            @confirm-ocr="guardedConfirmOcr"
+            @confirm-answer="guardedConfirmAnswer"
+            @option="guardedUpdateOption"
+            @add-option="guardedAddOption"
+            @remove-option="guardedRemoveOption"
+            @split="guardedSplitQuestion"
+            @merge-next="guardedMergeWithNext"
+            @ignore="guardedSetQuestionIgnored"
             @ai-explain="!viewingRevision && generateExplanation(question)"
             @ai-regenerate="(autoSubmit) => !viewingRevision && requestRegenerate(question, Boolean(autoSubmit))"
           />
