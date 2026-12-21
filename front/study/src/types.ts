@@ -256,6 +256,8 @@ export type StudySet = {
   /** Soft-deleted questions from prior revisions, excluded from active practice. */
   archivedQuestions?: ParsedQuestion[]
   title: string
+  /** Optional subject/folder group tag for filtering in "我的题库" (max 40 chars). */
+  group?: string
   sourceFile: string
   sourceAssetId?: string
   docxFigureRecovery?: { addedQuestionIds: string[] }

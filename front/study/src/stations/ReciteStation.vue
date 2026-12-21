@@ -426,6 +426,12 @@ onBeforeUnmount(() => {
       <i class="recite-progress-rail__mastered" :style="{ width: `${progressMasteredPct}%` }" />
     </div>
 
+    <div v-if="store.dailyTaskQueue?.bankIds.length" class="banner" role="status">
+      今日任务进行中：还有 {{ store.dailyTaskQueue.bankIds.length }} 个题库待{{ store.dailyTaskQueue.mode === 'recite' ? '背诵复习' : '巩固错题' }}。
+      <button class="btn-dark btn-sm" type="button" :disabled="store.submitting" @click="store.advanceDailyTask()">继续下一库</button>
+      <button class="btn-ghost btn-sm" type="button" @click="store.clearDailyTask()">结束任务</button>
+    </div>
+
     <!-- Completed State -->
     <div v-if="done" class="recite-sheet recite-sheet--done">
       <div class="recite-done__head">

@@ -175,6 +175,7 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
     // Only the fields needed to reopen this bank belong in the account copy.
     studySet: forAccount ? {
       title: bank.title, sourceFile: bank.sourceFile, origin: bank.origin, questions: bank.questions,
+      ...(typeof bank.group === 'string' && bank.group.trim() ? { group: bank.group.trim().slice(0, 40) } : {}),
       ...(typeof bank.bankVersion === 'number' && bank.bankVersion > 1 ? { bankVersion: bank.bankVersion } : {}),
       knowledge: bank.knowledge, createdAt: bank.createdAt, updatedAt: bank.updatedAt,
       practiceCount: set.questions.filter(q => isPracticeQuestion(restoreQuestionType(q), set.origin)).length,
@@ -585,6 +586,9 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
   const lastRevisionSummary = typeof rawSet.lastRevisionSummary === 'string' && rawSet.lastRevisionSummary.trim()
     ? rawSet.lastRevisionSummary.trim().slice(0, 300)
     : undefined
+  const group = typeof rawSet.group === 'string' && rawSet.group.trim()
+    ? rawSet.group.trim().slice(0, 40)
+    : undefined
   const studySet: StudySet = {
     id: newSetId,
     ...(bankVersion && bankVersion > 1 ? { bankVersion } : {}),
@@ -592,6 +596,7 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
     ...(revisionHistory.length ? { revisionHistory } : {}),
     ...(archivedQuestions.length ? { archivedQuestions } : {}),
     title,
+    ...(group ? { group } : {}),
     sourceFile,
     questions,
     ...(knowledge ? { knowledge } : {}),

@@ -169,8 +169,14 @@ def test_accepts_valid_bank_version_in_account_bank_upload(site):
     sign_in(a)
     payload = archive("版本化题库")
     payload["studySet"]["bankVersion"] = 2
+    payload["studySet"]["group"] = "高等数学"
     saved = check(a.put(BANK, json=payload, headers=NEW))
     assert saved["title"] == "版本化题库"
+    assert saved["group"] == "高等数学"
+
+    bad_group = archive("分组超长题库")
+    bad_group["studySet"]["group"] = "数" * 41
+    check(a.put(ROOT + "/set_bad_group", json=bad_group, headers=NEW), 422)
 
 
 def test_one_concurrent_writer_wins_and_quota_counts_replacements_once(site, monkeypatch, tmp_path):
