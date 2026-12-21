@@ -1,7 +1,7 @@
 import { recallApiUrl } from './recallApi'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from './studyIdentity'
 
-const RETRYABLE_GRADING_PATHS = ['/language/review', '/code/review']
+const RETRYABLE_GRADING_PATHS = ['/language/review', '/judge/review']
 let publicGradingQueue: Promise<unknown> = Promise.resolve()
 
 function sleep(ms: number, signal?: AbortSignal | null): Promise<void> {

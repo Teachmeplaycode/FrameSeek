@@ -410,7 +410,7 @@ export const useReviewStore = defineStore('review', {
           const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
           const onExternalStation = this.station !== null && this.station !== 'import'
           const inPracticeSlide = this.station === null && this.slideIndex >= 2
-          if (!activeQuiz && !onExternalStation && !inPracticeSlide) {
+          if (!this.hostNavigating && !activeQuiz && !onExternalStation && !inPracticeSlide) {
             this.quizConfig.reviewMode = 'random'
             await this.loadStudySet(singleResult)
           }

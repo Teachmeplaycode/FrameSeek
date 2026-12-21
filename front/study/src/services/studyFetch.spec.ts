@@ -30,7 +30,7 @@ describe('studyFetch public grading serialization', () => {
     })
 
     const req1 = studyFetch('/language/review', { method: 'POST', body: 'first' })
-    const req2 = studyFetch('/language/review', { method: 'POST', body: 'second' })
+    const req2 = studyFetch('/judge/review', { method: 'POST', body: 'second' })
 
     await vi.waitFor(() => expect(order).toEqual(['start:first']))
     expect(maxInFlight).toBe(1)

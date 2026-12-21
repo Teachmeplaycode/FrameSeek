@@ -259,6 +259,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
   const embedded = window.parent !== window
   const initialScope = getStudyScope()
   let publicRequest = ''
+  let cancelledPublicRequest = ''
   let preview: Awaited<ReturnType<typeof previewBackup>> | null = null
   const chatRepairs = new Map<string, string>()
   let ready = false
@@ -347,7 +348,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
       return
     }
     if (scope && message.type === 'cancel-public-import') {
-      if (publicRequest && publicRequest === message.requestId) store.cancelFileImports()
+      if (publicRequest && publicRequest === message.requestId) {
+        cancelledPublicRequest = publicRequest
+        store.cancelFileImports()
+      }
       return
     }
     if (message.type === 'host-settings-updated') {
@@ -395,15 +399,18 @@ export function useFrameSeekBridge(store: ReviewStore) {
           const useAi = generating || (publicStudySignedIn() && store.aiImportEnabled && message.useAi === true)
           const instruction = generating && typeof message.instruction === 'string' ? message.instruction.trim().slice(0, 500) : ''
           if ((message.noteSource !== undefined || message.noteSelection !== undefined) && !generating) throw new Error('笔记仅可用于资料出题。')
+          publicRequest = requestId
+          cancelledPublicRequest = ''
           let noteSource: ParsedQuestion['noteSource'] | undefined
           let noteSelection: import('./services/importers/noteExercise').NoteSelection | undefined
           if (message.noteSource !== undefined || message.noteSelection !== undefined) {
             const { hostedNoteSource, hostedSelection } = await import('./services/importers/noteExercise')
+            if (disposed || getStudyScope() !== scope) return
+            if (cancelledPublicRequest === requestId) throw new Error('已取消导入。')
             noteSource = message.noteSource === undefined ? undefined : hostedNoteSource(message.noteSource, scope, file)
             noteSelection = message.noteSelection === undefined ? undefined : hostedSelection(message.noteSelection, scope, file)
           }
           if (noteSource && noteSelection) throw new Error('笔记来源重复，请重新选择。')
-          publicRequest = requestId
           await store.importFiles([file], {
             mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }), ...(noteSelection && { noteSelection }),
           })
@@ -414,7 +421,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           if (item?.status !== 'complete' || !set) {
             throw new Error(item?.error || store.error || (item?.status === 'cancelled' ? '已取消导入。' : '导入失败，请重试。'))
           }
-          const backgroundSaved = store.currentSet?.id !== set.id
+          const backgroundSaved = store.currentSet?.id !== set.id || syncingFromHost || inExternalView
           if (!backgroundSaved) {
             savedPractice = null
             inExternalView = false
@@ -428,7 +435,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
         } catch (error) {
           send({ type: 'public-import-result', requestId, ok: false, error: error instanceof Error ? error.message : '导入失败，请重试。' })
         } finally {
-          if (publicRequest === requestId) publicRequest = ''
+          if (publicRequest === requestId) {
+            publicRequest = ''
+            cancelledPublicRequest = ''
+          }
         }
       })()
       return
@@ -436,6 +446,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
     queue = queue.then(async () => {
       if (disposed || getStudyScope() !== scope) return
       syncingFromHost = true
+      store.hostNavigating = true
       try {
         if (message.type === 'navigate' && STUDY_VIEWS.includes(message.view)) {
           hostSection.value = message.view === 'knowledge'
@@ -678,6 +689,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         const currentSection = sectionFromStore(store)
         if (currentSection) hostSection.value = currentSection
         syncingFromHost = false
+        store.hostNavigating = false
       }
     }).catch((error) => { store.error = error instanceof Error ? error.message : '无法打开学习工作区' })
   }
