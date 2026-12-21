@@ -2,7 +2,7 @@ import { defineStore } from 'pinia'
 import { reactive, ref, watch } from 'vue'
 import { checkAccount, downloadBank, listAccountBanks, publishBank, removeAccountBank, updateLink,
   type BankEntry } from '../services/db/accountBanks'
-import { getStoredStudySet, listStudySets } from '../services/db/indexedDb'
+import { getStoredStudySet, listKnowledgeStats, listMistakes, listReviewStats, listStudySets } from '../services/db/indexedDb'
 import { getStudyScope } from '../services/studyIdentity'
 import type { StudySet } from '../types'
 import { useReviewStore } from './review'
@@ -25,6 +25,56 @@ export const useAccountBanks = defineStore('account-banks', () => {
   const busy = reactive<Record<string, string>>({})
   let generation = 0
   let uploading = false
+
+  async function applySyncedBanksToStore(updatedBankIds: string[], studySetUpdatedIds: string[]) {
+    if (signal.aborted || !updatedBankIds.length) return
+    const currentId = review.currentSet?.id
+    if (studySetUpdatedIds.length) {
+      review.recentSets = await listStudySets()
+      if (signal.aborted) return
+    }
+    if (currentId && updatedBankIds.includes(currentId)) {
+      const [stats, mistakes, knowledgeStats, storedSet] = await Promise.all([
+        listReviewStats(currentId),
+        listMistakes(currentId),
+        listKnowledgeStats(currentId),
+        studySetUpdatedIds.includes(currentId) ? getStoredStudySet(currentId) : Promise.resolve(undefined),
+      ])
+      if (signal.aborted || review.currentSet?.id !== currentId) return
+      review.reviewStats = stats
+      review.mistakes = mistakes
+      review.knowledgeStats = knowledgeStats
+      if (storedSet) {
+        const storedById = new Map(storedSet.questions.map((q) => [q.id, q]))
+        review.currentSet.questions = review.currentSet.questions.map((q) => {
+          const updated = storedById.get(q.id)
+          if (!updated) return q
+          const curVer = q.contentVersion ?? 1
+          const nextVer = updated.contentVersion ?? 1
+          const curAt = q.manualOverride?.confirmedAt ?? 0
+          const nextAt = updated.manualOverride?.confirmedAt ?? 0
+          return nextVer > curVer || (nextVer === curVer && nextAt > curAt) ? updated : q
+        })
+      }
+    }
+    void review.loadSetSummaries()
+  }
+
+  async function syncEvents(backfillBankId?: string) {
+    if (signal.aborted) return
+    try {
+      const mod = await import('../services/db/learningEvents')
+      mod.setLearningEventSyncListener((updated, setUpdated) => {
+        void applySyncedBanksToStore(updated, setUpdated)
+      })
+      await mod.syncAccountLearningEvents(signal, {
+        linkedBankIds: items.value.map((entry) => entry.id),
+        backfillBankId,
+      })
+    } catch {
+      // Offline or transient failures leave unsynced events in IndexedDB for the next sync.
+    }
+  }
 
   function blocked(set: StudySet) {
     return review.importing || review.answerBackfillBankId === set.id ||
@@ -52,6 +102,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       items.value = entries
       loaded.value = true
       message.value = ''
+      void syncEvents()
     } catch (error) {
       if (!signal.aborted) message.value = reason(error)
     } finally {
@@ -94,6 +145,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       items.value = [item, ...items.value.filter(row => row.id !== id)]
       acknowledge(saved)
       review.bankSyncNotes[id] = '已同步，手机登录同一账号即可在「我的题库」练习。'
+      void syncEvents()
     } catch (error) {
       if (signal.aborted) return
       errors[id] = reason(error)
@@ -124,6 +176,7 @@ export const useAccountBanks = defineStore('account-banks', () => {
       review.recentSets = await listStudySets()
       if (review.currentSet?.id === id) await review.loadStudySet(saved, 'refresh-bank')
       review.bankSyncNotes[id] = '已同步到本机'
+      await syncEvents(local ? undefined : id)
       void review.loadSetSummaries()
       return saved
     } catch (error) {
@@ -195,7 +248,13 @@ export const useAccountBanks = defineStore('account-banks', () => {
       for (const set of review.recentSets) if (set.bankSync?.pending) delete errors[set.id]
       void refresh()
     }, { signal })
-    return () => { controller.abort(); stop(); unsubscribe(); clearTimeout(timer) }
+    return () => {
+      controller.abort()
+      stop()
+      unsubscribe()
+      clearTimeout(timer)
+      void import('../services/db/learningEvents').then((mod) => mod.setLearningEventSyncListener(null)).catch(() => {})
+    }
   }
 
   return { items, loaded, loading, busy, message, errors, blocked, refresh, upload, pull, remove, start }

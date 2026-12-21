@@ -681,3 +681,57 @@ export type RoundSummary = {
   mistakesAdded: number
   mistakesResolved: number
 }
+
+export type LearningEventKind = 'attempt' | 'self_assess' | 'correction' | 'mistake_meta' | 'recall_rating'
+
+export type AttemptEventPayload = {
+  status: GradeStatus
+  score: number
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+  deferred?: boolean
+}
+
+export type SelfAssessEventPayload = {
+  status: GradeStatus
+  score: number
+  derivedFrom?: string
+  originKind?: QuestionOriginKind
+}
+
+export type CorrectionEventPayload = {
+  answer: string
+  explanation?: string
+}
+
+export type MistakeMetaEventPayload = {
+  reason?: MistakeReason | null
+  note?: string
+  resolved?: boolean
+}
+
+export type RecallRatingEventPayload = {
+  knowledgeId: string
+  rating: RecallRating
+}
+
+export type LearningEventPayload =
+  | AttemptEventPayload
+  | SelfAssessEventPayload
+  | CorrectionEventPayload
+  | MistakeMetaEventPayload
+  | RecallRatingEventPayload
+
+export type LearningEvent = {
+  eventId: string
+  studySetId: string
+  questionId: string
+  contentVersion: number
+  kind: LearningEventKind
+  at: number
+  payload: LearningEventPayload
+  /** 0 = pending local upload, 1 = acknowledged/downloaded from account server. */
+  synced?: 0 | 1
+  /** Server-assigned monotonic sequence number once synced. */
+  seq?: number
+}

@@ -52,7 +52,8 @@ import {
   saveSnapshot,
   updateBankSupplement,
 } from '../services/db/indexedDb'
-import { applyLanguageReview, canSelfAssessResult, gradeQuestion, gradeQuiz, isManualAssessment, isScoreIncluded, summarizeScore, usesRuleBasedScore } from '../services/grading/grader'
+import { applyLanguageReview, canSelfAssessResult, gradeQuestion, gradeQuiz, isManualAssessment, isScoreIncluded, isUnansweredResult, summarizeScore, usesRuleBasedScore } from '../services/grading/grader'
+import { isAnswerUnverified } from '../services/questions/verificationState'
 import { canonicalChoiceKey, validateIntakeQuestion } from '../services/importers/intakeQuestion'
 import { PRACTICE_QUESTION_TYPES } from '../types'
 import { defaultCodeLanguage, runCode } from '../services/judge/codeJudge'
@@ -1760,6 +1761,27 @@ export const useReviewStore = defineStore('review', {
 
         await saveAttempt(attempt)
         await recordReviewStats(studySetId, results, createdAt)
+        const attemptEvents = results
+          .filter((item) => !isUnansweredResult(item) && !isAnswerUnverified(item.question))
+          .map((item) => ({
+            studySetId,
+            questionId: item.question.id,
+            contentVersion: item.question.contentVersion ?? 1,
+            kind: 'attempt' as const,
+            at: createdAt,
+            payload: {
+              status: item.status,
+              score: item.score,
+              ...(item.question.originKind === 'source_variant' && item.question.derivedFrom
+                ? { derivedFrom: item.question.derivedFrom, originKind: 'source_variant' as const }
+                : {}),
+            },
+          }))
+        if (attemptEvents.length) {
+          void import('../services/db/learningEvents')
+            .then((mod) => mod.recordLocalLearningEvents(attemptEvents))
+            .catch(() => {})
+        }
         const stats = await listReviewStats(studySetId)
         if (this.quizQuestions !== questions) return
         this.attemptId = attempt.id
@@ -1850,6 +1872,30 @@ export const useReviewStore = defineStore('review', {
           return result.languageReview && (!prior.languageReview || restoreLegacyWriting(prior.question, sourceFile) !== prior.question)
         })) {
           await reviseAttemptLanguageReviews({ ...attempt, results })
+          const gradedEvents = results
+            .filter((result, i) => {
+              const prior = attempt.results[i]
+              return result.languageReview && (!prior.languageReview || restoreLegacyWriting(prior.question, sourceFile) !== prior.question)
+            })
+            .map((item) => ({
+              studySetId: attempt.studySetId,
+              questionId: item.question.id,
+              contentVersion: item.question.contentVersion ?? 1,
+              kind: 'self_assess' as const,
+              at: Date.now(),
+              payload: {
+                status: item.status,
+                score: item.score,
+                ...(item.question.originKind === 'source_variant' && item.question.derivedFrom
+                  ? { derivedFrom: item.question.derivedFrom, originKind: 'source_variant' as const }
+                  : {}),
+              },
+            }))
+          if (gradedEvents.length) {
+            void import('../services/db/learningEvents')
+              .then((mod) => mod.recordLocalLearningEvents(gradedEvents))
+              .catch(() => {})
+          }
           const [attempts, stats, mistakes] = await Promise.all([
             listAttempts(attempt.studySetId), listReviewStats(attempt.studySetId), listMistakes(attempt.studySetId),
           ])
@@ -1872,8 +1918,8 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async persistQuizDraft() {
-      if (!this.currentSet || !this.quizQuestions.length || this.slideIndex !== 3) return
+    async persistQuizDraft(force = false) {
+      if (!this.currentSet || !this.quizQuestions.length || (!force && this.slideIndex !== 3)) return
       const questions = this.quizQuestions
       const saved = await writeQuizDraft({
         studySetId: this.currentSet.id, questions: this.quizQuestions, answers: this.answers,
@@ -1899,8 +1945,25 @@ export const useReviewStore = defineStore('review', {
       try {
         await reviseAttemptAssessment(this.attemptId, questionId, status)
         if (this.currentSet) {
-          this.reviewStats = await listReviewStats(this.currentSet.id)
-          const { changed } = applyResults(this.mistakes, [result], this.currentSet.id)
+          const studySetId = this.currentSet.id
+          void import('../services/db/learningEvents')
+            .then((mod) => mod.recordLocalLearningEvents([{
+              studySetId,
+              questionId,
+              contentVersion: result.question.contentVersion ?? 1,
+              kind: 'self_assess',
+              at: Date.now(),
+              payload: {
+                status,
+                score: result.score,
+                ...(result.question.originKind === 'source_variant' && result.question.derivedFrom
+                  ? { derivedFrom: result.question.derivedFrom, originKind: 'source_variant' as const }
+                  : {}),
+              },
+            }]))
+            .catch(() => {})
+          this.reviewStats = await listReviewStats(studySetId)
+          const { changed } = applyResults(this.mistakes, [result], studySetId)
           await saveMistakes(changed)
           const changedIds = new Set(changed.map((entry) => entry.id))
           this.mistakes = [...this.mistakes.filter((entry) => !changedIds.has(entry.id)), ...changed]
@@ -2040,11 +2103,22 @@ export const useReviewStore = defineStore('review', {
 
     async applyRecall(knowledgeId: string, rating: RecallRating, at = Date.now()) {
       if (!this.currentSet) return
-      const id = createKnowledgeStatId(this.currentSet.id, knowledgeId)
+      const studySetId = this.currentSet.id
+      const id = createKnowledgeStatId(studySetId, knowledgeId)
       const previous = this.knowledgeStats.find((stat) => stat.id === id)
-      const next = scheduleRecall(previous, rating, { id, studySetId: this.currentSet.id, knowledgeId }, at)
+      const next = scheduleRecall(previous, rating, { id, studySetId, knowledgeId }, at)
       this.knowledgeStats = [...this.knowledgeStats.filter((stat) => stat.id !== id), next]
       await saveKnowledgeStat(next)
+      void import('../services/db/learningEvents')
+        .then((mod) => mod.recordLocalLearningEvents([{
+          studySetId,
+          questionId: knowledgeId,
+          contentVersion: 1,
+          kind: 'recall_rating',
+          at,
+          payload: { knowledgeId, rating },
+        }]))
+        .catch(() => {})
     },
 
     /** Record graph-wide mastery for the trend line; consecutive recitation ratings share one point. */
@@ -2084,15 +2158,34 @@ export const useReviewStore = defineStore('review', {
 
     async updateMistake(questionId: string, patch: Partial<Pick<MistakeEntry, 'reason' | 'note' | 'resolved'>>) {
       if (!this.currentSet) return
+      const studySetId = this.currentSet.id
       const entry = this.mistakes.find((item) => item.questionId === questionId)
       if (!entry) return
+      const now = Date.now()
       const next = { ...entry, ...patch }
       if (patch.resolved !== undefined) {
-        next.resolvedAt = patch.resolved ? Date.now() : undefined
+        next.resolvedAt = patch.resolved ? now : undefined
         next.correctStreak = 0
       }
       this.mistakes = this.mistakes.map((item) => (item.id === entry.id ? next : item))
       await saveMistakes([next])
+      const payload: { reason?: MistakeEntry['reason'] | null; note?: string; resolved?: boolean } = {}
+      if ('reason' in patch) payload.reason = patch.reason ?? null
+      if ('note' in patch && typeof patch.note === 'string') payload.note = patch.note
+      if ('resolved' in patch && typeof patch.resolved === 'boolean') payload.resolved = patch.resolved
+      if (Object.keys(payload).length) {
+        const qVer = this.currentSet.questions.find((q) => q.id === questionId)?.contentVersion ?? 1
+        void import('../services/db/learningEvents')
+          .then((mod) => mod.recordLocalLearningEvents([{
+            studySetId,
+            questionId,
+            contentVersion: qVer,
+            kind: 'mistake_meta',
+            at: now,
+            payload,
+          }]))
+          .catch(() => {})
+      }
     },
 
     async removeMistake(questionId: string) {
@@ -2114,6 +2207,19 @@ export const useReviewStore = defineStore('review', {
         newExplanation,
         targetAttemptId,
       )
+      void import('../services/db/learningEvents')
+        .then((mod) => mod.recordLocalLearningEvents([{
+          studySetId: setId,
+          questionId,
+          contentVersion: updatedQuestion.contentVersion ?? 1,
+          kind: 'correction',
+          at: updatedQuestion.manualOverride?.confirmedAt ?? Date.now(),
+          payload: {
+            answer: updatedQuestion.answer,
+            ...(newExplanation !== undefined ? { explanation: updatedQuestion.explanation ?? '' } : {}),
+          },
+        }]))
+        .catch(() => {})
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       void this.loadSetSummaries()
       if (this.currentSet?.id !== setId) return updatedQuestion
@@ -2162,7 +2268,7 @@ export const useReviewStore = defineStore('review', {
       }
       const viewingSubmittedResults = this.results.length > 0
       if (updatedInQuiz && !viewingSubmittedResults) {
-        await this.persistQuizDraft()
+        await this.persistQuizDraft(true)
       }
       if (this.currentSet?.id !== setId) return updatedQuestion
       if (updatedAttempt) {

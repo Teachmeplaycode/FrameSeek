@@ -21,6 +21,7 @@ from modules.routes.object_routes import add_object_routes
 from .base import MAX_BYTES, Item, StorageError, valid_id
 from .config import resolve_catalog_store, resolve_storage
 from .banks import add_bank_routes
+from .learning_events import add_learning_event_routes
 from .formats import validate_export
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
@@ -146,6 +147,7 @@ def create_router(root: Callable[[], Path], get_members: Callable[[], members.Me
                   study_scope: Callable[[], str], *, get_job=None, own_job=None, searches=None) -> APIRouter:
     router = APIRouter()
     add_bank_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
+    add_learning_event_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
     slots = asyncio.Semaphore(3)
     writing: set[str] = set()
     if get_job and own_job:
