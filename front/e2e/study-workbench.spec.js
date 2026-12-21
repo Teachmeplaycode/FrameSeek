@@ -123,6 +123,15 @@ test('previously inserted calculations load on demand without execution or answe
   await writing.locator('.cm-content').press('ControlOrMeta+z')
   await expect(writing.locator('.cm-content')).toContainText('values.reduce')
   await expect(button(writing, '插入结果')).toBeDisabled()
+  await page.setViewportSize({ width: 390, height: 844 })
+  const toolbar = writing.locator('.calc header')
+  await toolbar.scrollIntoViewIfNeeded()
+  await expect(button(toolbar, '补全')).toBeInViewport()
+  await expect(button(toolbar, '收起代码计算')).toBeInViewport()
+  await expect.poll(() => toolbar.evaluate(el => {
+    const positions = Array.from(el.querySelectorAll('button, select'), control => control.offsetTop)
+    return Math.max(...positions) - Math.min(...positions)
+  })).toBeLessThan(5)
 })
 
 test('recitation can generate by knowledge point, preserve drafts on mode change and track self-ratings', async ({ page }) => {

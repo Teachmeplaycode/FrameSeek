@@ -96,8 +96,8 @@ async function run() {
           第 {{ item.number }} 段 · {{ languages[item.lang].label }} · {{ item.code.trim().split('\n')[0]?.slice(0, 32) }}
         </option>
       </select>
-      <button type="button" :disabled="disabled" title="代码补全（Alt + /）" @click="editor?.suggest()">
-        <ListFilter :size="14" />补全
+      <button type="button" class="suggest" :disabled="disabled" aria-label="补全" title="代码补全（Alt + /）" @click="editor?.suggest()">
+        <ListFilter :size="14" /><span>补全</span>
       </button>
       <span class="spacer" />
       <button v-if="running" type="button" @click="cancel"><Square :size="13" />停止</button>
@@ -152,5 +152,13 @@ kbd { font: 11px var(--mono); opacity: .8; color: inherit; background: none; bor
   kbd { display: none; }
   button, select { padding: 4px 5px; }
   header, footer { gap: 3px; }
+}
+@container calc (max-width: 360px) {
+  header:has(.reuse) .suggest span { display: none; }
+  header { padding-inline: 5px; }
+  header select { max-width: 8em; }
+}
+@container calc (max-width: 299px) {
+  select.reuse { order: 1; width: 100%; max-width: none; }
 }
 </style>
