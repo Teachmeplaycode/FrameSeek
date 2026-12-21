@@ -221,29 +221,45 @@ def video_evidence(job: FrameJob, *, budget: int, picture_limit: int, picture_by
         if slot.status == "ok" and math.isfinite(slot.time) and job.frame_path(slot.index).is_file()
     ]
 
-    # Reserve chapter outline budget first so long videos never starve chapter coverage.
+    # Reserve chapter outline budget first so long videos never starve chapter coverage,
+    # then reuse any unspent transcript budget for remaining chapters.
     chapters = load_chapters(job.root)
     chapter_rows = chapters.get("chapters") if isinstance(chapters, dict) else None
-    chapter_evidence: list[Evidence] = []
+    chapter_candidates: list[tuple[float, str]] = []
     chapter_starts: list[float] = []
-    chapter_budget = min(2400, budget // 5) if budget > 0 else 0
-    chapter_used = 0
     for chapter in chapter_rows or []:
         if not isinstance(chapter, dict):
             continue
         start = chapter.get("start")
         if isinstance(start, (float, int)) and math.isfinite(start):
             chapter_starts.append(float(start))
+            summary = str(chapter.get("summary") or "").strip()
+            if summary and summary.rstrip("。.") not in EMPTY_CHAPTER_SUMMARIES:
+                chapter_candidates.append((float(start), summary))
+
+    chapter_evidence: list[Evidence] = []
+    chapter_budget = min(2400, budget // 5) if budget > 0 else 0
+    chapter_used = 0
+    consumed_chapters = 0
+    for start, summary in chapter_candidates:
         if chapter_used >= chapter_budget:
-            continue
-        summary = str(chapter.get("summary") or "").strip()
-        if summary and summary.rstrip("。.") not in EMPTY_CHAPTER_SUMMARIES and isinstance(start, (float, int)):
-            summary = summary[:min(300, chapter_budget - chapter_used)]
-            chapter_used += len(summary)
-            chapter_evidence.append(Evidence(f"{title} · {clock(start)} 章节", summary, url, job.id))
+            break
+        trimmed = summary[:min(300, chapter_budget - chapter_used)]
+        chapter_used += len(trimmed)
+        consumed_chapters += 1
+        chapter_evidence.append(Evidence(f"{title} · {clock(start)} 章节", trimmed, url, job.id))
 
     text_budget = max(0, budget - chapter_used)
     chosen_rows = _select_balanced_video_rows(rows, text_budget, chapter_starts=chapter_starts)
+    text_used = sum(len(line) for _, _, _, line in chosen_rows)
+    extra_chapter_budget = max(0, budget - text_used - chapter_used)
+    for start, summary in chapter_candidates[consumed_chapters:]:
+        if extra_chapter_budget <= 0:
+            break
+        trimmed = summary[:min(300, extra_chapter_budget)]
+        extra_chapter_budget -= len(trimmed)
+        chapter_evidence.append(Evidence(f"{title} · {clock(start)} 章节", trimmed, url, job.id))
+
     text = [
         Evidence(f"{title} · {clock(start)} {label}", line, url, job.id, nearby_frame(available, start, end))
         for start, end, label, line in chosen_rows

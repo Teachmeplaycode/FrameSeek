@@ -544,30 +544,38 @@ def _scoped_sources_for_adjustment(sources: Sources, adjustment: dict | None, *,
 
     ordered_refs = list(sources.refs.keys())
     ref_index = {ref: idx for idx, ref in enumerate(ordered_refs)}
+    explicit_anchor_refs: list[str] = []
     anchor_refs: list[str] = []
 
-    def _add_ref(ref: str) -> None:
-        if ref in sources.refs and ref not in anchor_refs:
-            anchor_refs.append(ref)
+    def _add_ref(ref: str, *, explicit: bool = False) -> None:
+        if ref in sources.refs:
+            if explicit and ref not in explicit_anchor_refs:
+                explicit_anchor_refs.append(ref)
+            if ref not in anchor_refs:
+                anchor_refs.append(ref)
 
     # 1. Explicit evidence links supplied on slots or mentioned in instructions/issues.
     for slot in slots:
         for ref in slot.get("关联证据") or ():
             if isinstance(ref, str):
-                _add_ref(ref.strip())
+                _add_ref(ref.strip(), explicit=True)
         for issue in slot.get("校验发现问题（必须逐条修正）") or ():
             for match in _EVIDENCE_REF_RE.findall(str(issue)):
-                _add_ref(f"E{match}")
+                _add_ref(f"E{match}", explicit=True)
     for match in _EVIDENCE_REF_RE.findall(str(adjustment.get("本轮要求") or "")):
-        _add_ref(f"E{match}")
+        _add_ref(f"E{match}", explicit=True)
 
     # 2. Resolve each target question's own evidence first (independently of generic focus wording),
     # then append an optional focus-shift anchor for user-directed topic changes.
+    needs_figure_evidence = False
     for slot in slots:
+        orig = slot.get("待修订原题")
+        if isinstance(orig, dict):
+            if orig.get("figureAssetIds") or REQUIRES_STUDY_FIGURE.search(str(orig.get("stem") or "")):
+                needs_figure_evidence = True
         explicit_refs = [r.strip() for r in (slot.get("关联证据") or ()) if isinstance(r, str) and r.strip() in sources.refs]
         if explicit_refs:
             continue
-        orig = slot.get("待修订原题")
         if not isinstance(orig, dict):
             continue
         q_tokens = _tokenize_for_overlap(" ".join([
@@ -604,25 +612,38 @@ def _scoped_sources_for_adjustment(sources: Sources, adjustment: dict | None, *,
         # Cannot reliably scope without any match: fall back to full sources to preserve accuracy.
         return sources
 
-    # 3. Expand each anchor with immediate neighbors within budget, preserving E* order.
+    # Retain required figure evidence belonging to the same note section or video as any anchor.
+    if needs_figure_evidence:
+        anchor_sections = {sources.refs[ref].material_section for ref in anchor_refs if sources.refs[ref].material_section is not None}
+        anchor_videos = {sources.refs[ref].video_id for ref in anchor_refs if sources.refs[ref].video_id}
+        for ref in ordered_refs:
+            ev = sources.refs[ref]
+            if not ev.shown_image:
+                continue
+            if (ev.material_section is not None and ev.material_section in anchor_sections) or (ev.video_id and ev.video_id in anchor_videos):
+                _add_ref(ref, explicit=True)
+
+    # 3. Include every explicit anchor unconditionally first, then remaining anchors and neighbors within budget.
     selected_indices: list[int] = []
     seen_indices: set[int] = set()
     used_chars = 0
 
-    def _try_include(idx: int) -> bool:
+    def _try_include(idx: int, *, required: bool = False) -> bool:
         nonlocal used_chars
         if idx < 0 or idx >= len(ordered_refs) or idx in seen_indices:
             return False
         ref = ordered_refs[idx]
         ev = sources.refs[ref]
         cost = len(ref) + len(ev.label) + len(ev.text) + 4
-        if selected_indices and used_chars + cost > max_chars:
+        if not required and selected_indices and used_chars + cost > max_chars:
             return False
         seen_indices.add(idx)
         selected_indices.append(idx)
         used_chars += cost
         return True
 
+    for ref in explicit_anchor_refs:
+        _try_include(ref_index[ref], required=True)
     for ref in anchor_refs:
         _try_include(ref_index[ref])
     for ref in anchor_refs:

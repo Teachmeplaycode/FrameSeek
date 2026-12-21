@@ -918,7 +918,7 @@ def is_high_risk_question(
         return True
     if (question.get("verification") or {}).get("status") == "needs_review":
         return True
-    if kind in {"blank", "cloze", "passage_cloze"}:
+    if kind in {"blank", "cloze", "passage_cloze", "vocabulary"}:
         blank_groups = question.get("blankAnswers")
         if (isinstance(blank_groups, list) and len(blank_groups) >= 2) or str(question.get("stem") or "").count("______") >= 2:
             return True
