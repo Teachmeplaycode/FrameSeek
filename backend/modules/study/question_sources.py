@@ -8,6 +8,7 @@ Compliance & safety guarantees:
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import html
 import io
 import json
@@ -29,7 +30,7 @@ from .evidence import safe_url
 from .question_types import QUESTION_TYPES, RecallQuestionType, matches_allowed_types, normalize_programming
 
 SourceKind = Literal["personal_pool", "anki_pack", "open_dataset", "public_api"]
-OriginKind = Literal["authoritative", "source_variant", "ai_generated"]
+OriginKind = Literal["authoritative", "source_variant", "ai_generated", "user_original"]
 
 MAX_APKG_BYTES = 25 * 1024 * 1024
 MAX_APKG_UNCOMPRESSED_BYTES = 64 * 1024 * 1024
@@ -83,6 +84,7 @@ class SourceQuestionInput(BaseModel):
     tags: list[str] = Field(default_factory=list, max_length=16)
     difficulty: int = Field(default=2, ge=1, le=3)
     referenceUrl: str = Field(default="", max_length=2048)
+    indexOnly: bool = False
 
     @field_validator("referenceUrl")
     @classmethod
@@ -134,10 +136,17 @@ class SourceQuestion:
     reference_title: str = ""
     score: float = 0.0
     index_only: bool = False
+    question_id: str = ""
+
+    def __post_init__(self) -> None:
+        if not self.question_id:
+            self.question_id = question_fingerprint(self.type, self.stem, self.passage, self.options)
 
     @property
     def playable(self) -> bool:
-        if self.index_only:
+        if self.index_only or not (self.stem or "").strip():
+            return False
+        if self.type == "choice" and len(self.options) < 2:
             return False
         if self.type == "code":
             return complete_code_statement(code_stem(self.stem, self.passage), self.programming)
@@ -188,6 +197,51 @@ def _tokenize(text: str) -> set[str]:
 
 def _normalize_stem_key(stem: str) -> str:
     return re.sub(r"\s+", "", stem or "").casefold()
+
+
+def question_fingerprint(
+    q_type: str,
+    stem: str,
+    passage: str = "",
+    options: list[Any] | None = None,
+) -> str:
+    """Stable cross-bank content fingerprint used for idempotent imports, dedup, and variant lineage."""
+    norm_stem = re.sub(r"\s+", " ", (stem or "").strip())
+    norm_passage = re.sub(r"\s+", " ", (passage or "").strip())
+    norm_opts: list[str] = []
+    for opt in options or []:
+        if isinstance(opt, dict):
+            text = re.sub(r"\s+", " ", str(opt.get("text") or "").strip())
+        else:
+            text = re.sub(r"\s+", " ", str(getattr(opt, "text", "") or "").strip())
+        if text:
+            norm_opts.append(text)
+    basis = json.dumps(
+        {"t": str(q_type or "short"), "s": norm_stem, "p": norm_passage, "o": norm_opts},
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    return "src_" + hashlib.sha256(basis).hexdigest()[:16]
+
+
+def pack_fingerprint(pack: QuestionSourcePackInput) -> str:
+    """Deterministic pack ID for idempotent re-imports when callers omit an explicit pack ID."""
+    fps = sorted({
+        question_fingerprint(q.type, q.stem, q.passage, q.options)
+        for q in pack.questions
+    })
+    basis = json.dumps(
+        {
+            "k": pack.sourceKind,
+            "n": pack.name.strip(),
+            "l": pack.license.strip(),
+            "q": fps,
+        },
+        ensure_ascii=False,
+        separators=(",", ":"),
+    ).encode("utf-8")
+    prefix = "anki_" if pack.sourceKind == "anki_pack" else "pack_"
+    return prefix + hashlib.sha256(basis).hexdigest()[:16]
 
 
 def _clean_html(raw: str) -> str:
@@ -343,7 +397,9 @@ def parse_apkg_bytes(
         raise ValueError("该 Anki 牌包中没有可导入的问答或完形卡片")
 
     clean_name = deck_name.strip()[:80] or "Anki 牌组"
+    content_hash = hashlib.sha256(data).hexdigest()[:16]
     return QuestionSourcePackInput(
+        id=f"anki_{content_hash}",
         name=clean_name,
         sourceTag=f"Anki 牌组 · {clean_name}"[:80],
         sourceKind="anki_pack",
@@ -398,8 +454,44 @@ class LocalPoolProvider:
 
     def save_pack(self, pack: QuestionSourcePackInput) -> dict[str, Any]:
         self.pool_dir.mkdir(parents=True, exist_ok=True)
-        pack_id = pack.id or f"pack_{uuid4().hex[:12]}"
+        pack_id = pack.id or pack_fingerprint(pack)
         path = self._pack_path(pack_id)
+
+        # Deduplicate questions within the incoming pack and stamp stable sourceQuestionId/fingerprint.
+        deduped_questions: list[dict[str, Any]] = []
+        seen_fps: set[str] = set()
+        for q in pack.questions:
+            fp = question_fingerprint(q.type, q.stem, q.passage, q.options)
+            if fp in seen_fps:
+                continue
+            seen_fps.add(fp)
+            dumped = q.model_dump()
+            dumped["sourceQuestionId"] = fp
+            deduped_questions.append(dumped)
+
+        # Check cross-pack overlap (purely informational; existing packs stay untouched).
+        existing_other_fps: set[str] = set()
+        for other_path in sorted(self.pool_dir.glob("*.json")):
+            if other_path.resolve() == path:
+                continue
+            try:
+                raw_other = json.loads(other_path.read_text(encoding="utf-8"))
+            except (OSError, ValueError):
+                continue
+            if not isinstance(raw_other, dict):
+                continue
+            for item in (raw_other.get("questions") or [])[:MAX_PACK_QUESTIONS]:
+                if not isinstance(item, dict):
+                    continue
+                fp = str(item.get("sourceQuestionId") or "") or question_fingerprint(
+                    str(item.get("type") or "short"),
+                    str(item.get("stem") or ""),
+                    str(item.get("passage") or ""),
+                    item.get("options") if isinstance(item.get("options"), list) else [],
+                )
+                existing_other_fps.add(fp)
+        cross_pack_duplicates = len(seen_fps & existing_other_fps)
+
         payload = {
             "id": pack_id,
             "name": pack.name,
@@ -408,9 +500,17 @@ class LocalPoolProvider:
             "license": pack.license,
             "attribution": pack.attribution,
             "enabled": pack.enabled,
-            "questions": [q.model_dump() for q in pack.questions],
+            "questions": deduped_questions,
         }
-        path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+        serialized = json.dumps(payload, ensure_ascii=False, indent=2)
+        already_identical = False
+        if path.exists():
+            try:
+                already_identical = path.read_text(encoding="utf-8") == serialized
+            except OSError:
+                already_identical = False
+        if not already_identical:
+            path.write_text(serialized, encoding="utf-8")
         return {
             "id": pack_id,
             "name": pack.name,
@@ -419,7 +519,10 @@ class LocalPoolProvider:
             "license": pack.license,
             "attribution": pack.attribution,
             "enabled": pack.enabled,
-            "questionCount": len(pack.questions),
+            "questionCount": len(deduped_questions),
+            "deduplicatedInPack": len(pack.questions) - len(deduped_questions),
+            "crossPackDuplicates": cross_pack_duplicates,
+            "idempotent": already_identical,
         }
 
     def delete_pack(self, pack_id: str) -> bool:
@@ -473,6 +576,8 @@ class LocalPoolProvider:
                     difficulty=int(item.get("difficulty") or 2),
                     reference_url=str(item.get("referenceUrl") or ""),
                     reference_title=source_tag,
+                    index_only=bool(item.get("indexOnly", False)),
+                    question_id=str(item.get("sourceQuestionId") or ""),
                 ))
         return loaded
 
@@ -515,9 +620,20 @@ class LocalPoolProvider:
                 q.score = score
                 scored.append(q)
 
-        # An unusable high-scoring listing must never crowd out a complete local task.
+        # An unusable high-scoring listing must never crowd out a complete local task,
+        # and cross-pack duplicates must not consume result slots before distinct questions.
         scored.sort(key=lambda item: (not item.playable, -item.score, item.difficulty))
-        return scored[:limit]
+        deduped: list[SourceQuestion] = []
+        seen_fps: set[str] = set()
+        for item in scored:
+            fp = item.question_id or question_fingerprint(item.type, item.stem, item.passage, item.options)
+            if fp in seen_fps:
+                continue
+            seen_fps.add(fp)
+            deduped.append(item)
+            if len(deduped) >= limit:
+                break
+        return deduped
 
 
 class CodeforcesProvider:
@@ -676,6 +792,9 @@ def source_question_to_native(
         "answerSource": "source" if has_answer else "missing",
         "originKind": "authoritative",
         "sourceTag": item.source_tag,
+        "sourceKind": item.source_kind,
+        "sourcePackId": item.pack_id,
+        "sourceQuestionId": item.question_id,
         "sourceLicense": item.license,
         "sourceLabel": item.source_tag,
         "knowledgeIds": list(knowledge_ids or []),
@@ -713,6 +832,7 @@ async def recall_authoritative_questions(
     notes: list[str] = []
     recalled: list[SourceQuestion] = []
     seen_stems: set[str] = set()
+    seen_fps: set[str] = set()
 
     seen_urls: set[str] = set()
     providers = public_providers if public_providers is not None else [CodeforcesProvider()]
@@ -732,9 +852,11 @@ async def recall_authoritative_questions(
                         references_out.append(ref)
                 continue
             key = _normalize_stem_key(code_stem(item.stem, item.passage))
-            if key in seen_stems:
+            fp = item.question_id or question_fingerprint(item.type, item.stem, item.passage, item.options)
+            if key in seen_stems or fp in seen_fps:
                 continue
             seen_stems.add(key)
+            seen_fps.add(fp)
             recalled.append(item)
             added += 1
             if len(recalled) == limit:
