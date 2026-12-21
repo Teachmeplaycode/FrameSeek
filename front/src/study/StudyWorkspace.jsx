@@ -850,8 +850,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         if (kind === 'bank') {
           const documentId = `set_video_${turnId}`
           setTurns((items) => items.map((turn) => turn.id === turnId ? { ...turn, documentId, documentStatus: 'queued' } : turn))
+          let savedBank
           try {
-            await callFrame('intake-bank', { file, persistId: turnId }, signal, 120_000)
+            savedBank = await callFrame('intake-bank', { file, persistId: turnId, background: Boolean(latest.current?.frameVisible) }, signal, 120_000)
           } catch (cause) {
             setTurns((items) => items.map((turn) => turn.id === turnId ? { ...turn, documentId: null } : turn))
             throw cause
@@ -860,7 +861,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setFile(null)
           setDraft('')
           setSourceIds([])
-          setPracticeFrameOpen(true)
+          if (savedBank?.backgroundSaved && latest.current?.frameVisible) {
+            setBackgroundReady({ id: savedBank.setId, title: savedBank.title || read.material.title, count: savedBank.count ?? 0 })
+          } else {
+            setPracticeFrameOpen(true)
+          }
           return
         }
       }
@@ -952,8 +957,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const openPracticeView = (type, data, status) => {
     void execute(async (signal) => {
       setProgress(status)
-      await callFrame(type, data, signal)
+      const reply = await callFrame(type, data, signal)
+      if (reply?.cancelled) return
+      suppressNextNavigateRef.current = 'practice'
       setPracticeFrameOpen(true)
+      if (view !== 'practice') onNavigateStudy?.('practice')
     })
   }
   const openBank = (setId) => openPracticeView('open-set', { setId }, '正在打开题库')

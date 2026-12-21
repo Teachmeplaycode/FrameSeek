@@ -630,10 +630,15 @@ export function useFrameSeekBridge(store: ReviewStore) {
         try {
           if (!(message.file instanceof File) || !UUID.test(message.persistId)) throw new Error('未收到题库源文件')
           const set = await store.intakeQuestionBank(message.file, controller.signal, `video_${message.persistId}`)
-          await store.loadStudySet(set)
-          savedPractice = null
-          inExternalView = false
-          send({ type: 'import-result', requestId, ok: true, setId: set.id, title: set.title })
+          const activeQuiz = Boolean(store.quizQuestions.length && !store.results.length)
+          const backgroundSaved = Boolean(message.background) || activeQuiz
+          if (!backgroundSaved) {
+            await store.loadStudySet(set)
+            savedPractice = null
+            inExternalView = false
+          }
+          void store.loadSetSummaries()
+          send({ type: 'import-result', requestId, ok: true, setId: set.id, title: set.title, count: set.questions.length, backgroundSaved })
         } catch (error) {
           send({ type: 'import-result', requestId, ok: false, error: error instanceof Error ? error.message : '无法保存题库源文件' })
         }

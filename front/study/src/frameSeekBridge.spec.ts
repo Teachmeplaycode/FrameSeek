@@ -897,3 +897,44 @@ it('preserves explicit foreground import-quiz opening when user is on mistakes w
   expect(reply).toMatchObject({ ok: true, setId: persisted.id, backgroundSaved: false })
   expect(loadSpy).toHaveBeenCalledWith(persisted)
 })
+
+it('preserves live practice when desktop intake-bank completes in the background', async () => {
+  const { send, result, store } = await setupBridge()
+  const activeSet = {
+    id: 'set_live',
+    title: '正在做的练习',
+    sourceFile: 'live.txt',
+    questions: [{ id: 'q_live', type: 'choice' as const, stem: '正在答题', options: [{ label: 'A', text: '甲' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 1,
+    updatedAt: 1,
+  }
+  store.currentSet = activeSet
+  store.quizQuestions = [{ ...activeSet.questions[0], sourceType: 'choice' }]
+  store.answers = { q_live: 'A' }
+  store.slideIndex = 3
+
+  const intaken = {
+    id: 'set_video_33333333-3333-4333-8333-333333333333',
+    title: '文档题库',
+    sourceFile: 'bank.docx',
+    questions: [{ id: 'q_doc', type: 'choice' as const, stem: '文档题', options: [{ label: 'A', text: '乙' }], answer: 'A', raw: '', confidence: 1, warnings: [], enabled: true }],
+    createdAt: 2,
+    updatedAt: 2,
+  }
+  vi.spyOn(store, 'intakeQuestionBank').mockResolvedValue(intaken)
+  const loadSpy = vi.spyOn(store, 'loadStudySet').mockResolvedValue(undefined)
+  vi.spyOn(store, 'loadSetSummaries').mockResolvedValue(undefined)
+
+  send({
+    type: 'intake-bank',
+    requestId: 'bg-intake',
+    persistId: '33333333-3333-4333-8333-333333333333',
+    background: true,
+    file: new File(['doc'], 'bank.docx'),
+  })
+  const reply = await result('bg-intake')
+  expect(reply).toMatchObject({ ok: true, setId: intaken.id, count: 1, backgroundSaved: true })
+  expect(loadSpy).not.toHaveBeenCalled()
+  expect(store.currentSet?.id).toBe('set_live')
+  expect(store.answers).toEqual({ q_live: 'A' })
+})
