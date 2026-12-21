@@ -130,6 +130,7 @@ export function sanitizeEventForQueue(
       ...(p.derivedFrom ? { derivedFrom: p.derivedFrom } : {}),
       ...(p.originKind ? { originKind: p.originKind } : {}),
       ...(p.deferred ? { deferred: true } : {}),
+      ...(typeof p.hintsUsed === 'number' && p.hintsUsed > 0 ? { hintsUsed: Math.min(20, Math.floor(p.hintsUsed)) } : {}),
     }
     if (utf8Bytes(JSON.stringify(cleaned)) > MAX_PAYLOAD_BYTES && cleaned.userAnswer !== undefined) {
       if (typeof cleaned.userAnswer === 'string') cleaned.userAnswer = clampUtf8Bytes(cleaned.userAnswer, 1000)
@@ -287,6 +288,8 @@ type AttemptNode = {
   derivedFrom?: string
   originKind?: QuestionOriginKind
   deferred?: boolean
+  hintsUsed?: number
+  isLegacy?: boolean
   scoreProtected?: boolean
 }
 
@@ -303,6 +306,7 @@ function buildSyntheticGraded(question: ParsedQuestion, node: AttemptNode): Grad
     score: node.score,
     status: node.status,
     detail: '',
+    ...(node.hintsUsed ? { hintsUsed: node.hintsUsed } : {}),
   }
 }
 
@@ -392,6 +396,8 @@ export function reduceLearningEvents(
       derivedFrom: parentId,
       originKind: parentId ? 'source_variant' : legacy.originKind,
       deferred: legacy.deferred,
+      hintsUsed: legacy.hintsUsed,
+      isLegacy: true,
     }
     attemptNodes.push(node)
     attemptByKey.set(attemptKey, node)
@@ -442,6 +448,7 @@ export function reduceLearningEvents(
           derivedFrom: parentId,
           originKind: parentId ? 'source_variant' : p.originKind,
           deferred: p.deferred,
+          hintsUsed: p.hintsUsed,
         }
         attemptNodes.push(node)
         attemptByKey.set(attemptKey, node)
@@ -666,8 +673,11 @@ export function reduceLearningEvents(
     }
   }
 
-  // Only replay attemptNodes for touched questions so untouched legacy attempts stay untouched.
-  const activeAttemptNodes = attemptNodes.filter((node) => touchedQuestions.has(node.questionId))
+  // Replay attemptNodes for touched questions AND legacy variants whose parent question is touched.
+  const activeAttemptNodes = attemptNodes.filter(
+    (node) => touchedQuestions.has(node.questionId)
+      || (node.originKind === 'source_variant' && Boolean(node.derivedFrom) && touchedQuestions.has(node.derivedFrom!)),
+  )
 
   // Build sorted timeline of resolved attempts + mistake_meta + score-protected correction markers.
   const timeline: TimelineAction[] = [
@@ -690,6 +700,10 @@ export function reduceLearningEvents(
   for (const action of timeline) {
     if (action.kind === 'attempt') {
       const node = action.node
+      if (node.originKind === 'source_variant' && node.derivedFrom && node.derivedFrom !== node.questionId && touchedQuestions.has(node.derivedFrom)) {
+        applyVariantToParentMistake(mistakesByQ, node.derivedFrom, node.status, node.at)
+      }
+      if (!touchedQuestions.has(node.questionId)) continue
       const prev = statsByQ.get(node.questionId)
       const isCorrect = node.status === 'correct'
       const isReview = node.status === 'partial' || node.status === 'review'
@@ -712,9 +726,6 @@ export function reduceLearningEvents(
         updatedAt: Math.max(prev?.updatedAt ?? 0, node.updatedAt),
       })
 
-      if (node.originKind === 'source_variant' && node.derivedFrom && node.derivedFrom !== node.questionId) {
-        applyVariantToParentMistake(mistakesByQ, node.derivedFrom, node.status, node.at)
-      }
       applyOutcomeToMistake(
         mistakesByQ,
         removedMistakeIds,
@@ -726,9 +737,9 @@ export function reduceLearningEvents(
         node.userAnswer,
         currentMistakesByQ.get(node.questionId)?.lastAnswer,
       )
-      // Re-attach pre-event legacy note/reason/manual-resolution once when legacy attempts create the mistake card.
+      // Re-attach pre-event legacy note/reason/manual-resolution independently of regraded contentVersion.
       const legacyMeta = legacyMistakeMetaByQ.get(node.questionId)
-      if (legacyMeta && node.contentVersion === 0) {
+      if (legacyMeta && node.isLegacy) {
         const created = mistakesByQ.get(node.questionId)
         if (created) {
           if (legacyMeta.reason && !created.reason) created.reason = legacyMeta.reason
@@ -797,6 +808,41 @@ export function reduceLearningEvents(
     }
   }
 
+  // Preserve pre-event annotated mistakes (note/reason) as resolved even when a correction upgrades
+  // all wrong attempts to correct, unless explicitly removed via a mistake_meta removal event.
+  for (const [qId, legacyMeta] of legacyMistakeMetaByQ) {
+    const mId = mistakeId(studySetId, qId)
+    if (removedMistakeIds.has(mId)) continue
+    if (!legacyMeta.reason && !legacyMeta.note.trim()) continue
+    const existingEntry = mistakesByQ.get(qId)
+    if (existingEntry) {
+      if (legacyMeta.reason && !existingEntry.reason) existingEntry.reason = legacyMeta.reason
+      if (legacyMeta.note && !existingEntry.note) existingEntry.note = legacyMeta.note
+    } else {
+      const baseMistake = baselineMistakesByQ.get(qId)
+      const stat = statsByQ.get(qId)
+      mistakesByQ.set(qId, {
+        ...(baseMistake ? clone(baseMistake) : {
+          id: mId,
+          studySetId,
+          questionId: qId,
+          firstWrongAt: stat?.lastAttemptAt ?? 0,
+          lastWrongAt: stat?.lastAttemptAt ?? 0,
+          lastAnswer: '',
+        }),
+        wrongCount: 0,
+        lastStatus: stat?.lastStatus ?? 'correct',
+        lastScore: stat?.lastScore ?? 1,
+        reason: legacyMeta.reason,
+        note: legacyMeta.note,
+        correctStreak: 0,
+        resolved: true,
+        resolvedAt: stat?.updatedAt ?? legacyMeta.resolvedAt ?? baseMistake?.lastWrongAt ?? 0,
+        answerCorrected: false,
+      })
+    }
+  }
+
   // If a question was touched by correction/attempt and has NO active mistake entry (e.g. a correction
   // turned its only wrong attempt into correct, and no note/reason exists), remove any stale mistake row!
   for (const qId of touchedQuestions) {
@@ -835,6 +881,7 @@ function extractLegacyAttempts(
           ? { derivedFrom: res.question.derivedFrom, originKind: 'source_variant' as const }
           : {}),
         ...(res.status === 'review' && res.detail === '保留为待复习' ? { deferred: true } : {}),
+        ...(res.hintsUsed ? { hintsUsed: res.hintsUsed } : {}),
       })
     }
   }

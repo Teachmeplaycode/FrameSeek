@@ -56,7 +56,7 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
         raise StorageError(422, "学习事件内容格式无效。")
     cleaned: dict[str, Any] = {}
     if kind == "attempt":
-        allowed = {"attemptId", "status", "score", "userAnswer", "derivedFrom", "originKind", "deferred"}
+        allowed = {"attemptId", "status", "score", "userAnswer", "derivedFrom", "originKind", "deferred", "hintsUsed"}
         if not set(payload) <= allowed:
             raise StorageError(422, "作答事件包含不支持的字段。")
         status = payload.get("status")
@@ -89,6 +89,12 @@ def _validate_payload(kind: str, payload: Any) -> dict[str, Any]:
                 raise StorageError(422, "待复习标记无效。")
             if payload["deferred"]:
                 cleaned["deferred"] = True
+        if "hintsUsed" in payload and payload["hintsUsed"] is not None:
+            hints = payload["hintsUsed"]
+            if type(hints) is not int or not (0 <= hints <= 20):
+                raise StorageError(422, "提示次数无效。")
+            if hints > 0:
+                cleaned["hintsUsed"] = hints
     elif kind == "self_assess":
         allowed = {"attemptId", "status", "score", "derivedFrom", "originKind"}
         if not set(payload) <= allowed:

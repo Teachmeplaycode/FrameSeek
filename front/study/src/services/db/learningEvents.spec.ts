@@ -546,4 +546,87 @@ describe('reduceLearningEvents (S2-1 cross-device incremental sync)', () => {
       variantAttempts: 1,
     })
   })
+
+  it('preserves legacy annotations after correction, replays legacy variants for touched parents, and keeps hintsUsed on regrade', () => {
+    const legacyMistake: MistakeEntry = {
+      id: `${SET_ID}::q_ann`,
+      studySetId: SET_ID,
+      questionId: 'q_ann',
+      wrongCount: 1,
+      firstWrongAt: 400,
+      lastWrongAt: 400,
+      lastAnswer: 'B',
+      lastStatus: 'wrong',
+      lastScore: 0,
+      reason: 'concept',
+      note: '保留这条错题笔记',
+      correctStreak: 0,
+      resolved: false,
+    }
+    const qAnn: ParsedQuestion = {
+      id: 'q_ann',
+      type: 'choice',
+      stem: '1 + 1 = ?',
+      options: [{ label: 'A', text: '1' }, { label: 'B', text: '2' }],
+      answer: 'A',
+      raw: '',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+
+    // 1. Legacy annotated mistake corrected to right retains resolved annotated card & respects hintsUsed (0.85)
+    const afterCorr = reduceLearningEvents(SET_ID, [
+      ev({
+        eventId: 'ev_corr_ann',
+        questionId: 'q_ann',
+        contentVersion: 2,
+        kind: 'correction',
+        at: 2_000,
+        payload: { answer: 'B', answerChanged: true },
+      }),
+    ], {
+      baseline: {
+        reviewStats: [],
+        mistakes: [legacyMistake],
+        knowledgeStats: [],
+        legacyAttempts: [{ attemptId: 'att_hint', questionId: 'q_ann', at: 400, status: 'wrong', score: 0, userAnswer: 'B', hintsUsed: 1 }],
+      },
+      questions: [qAnn],
+    })
+    expect(afterCorr.reviewStats.find((s) => s.questionId === 'q_ann')?.lastScore).toBeCloseTo(0.85, 4)
+    expect(afterCorr.mistakes.find((m) => m.questionId === 'q_ann')).toMatchObject({
+      reason: 'concept',
+      note: '保留这条错题笔记',
+      wrongCount: 0,
+      resolved: true,
+    })
+
+    // 2. Legacy variant pass contributes to touched parent mistake mastery even without new events on the variant
+    const afterParentCorrect = reduceLearningEvents(SET_ID, [
+      ev({
+        eventId: 'ev_parent_ok',
+        questionId: 'q_p',
+        kind: 'attempt',
+        at: 2_000,
+        payload: { attemptId: 'att_p2', status: 'correct', score: 1, userAnswer: 'A' },
+      }),
+    ], {
+      baseline: {
+        reviewStats: [],
+        mistakes: [],
+        knowledgeStats: [],
+        legacyAttempts: [
+          { attemptId: 'att_p1', questionId: 'q_p', at: 500, status: 'wrong', score: 0, userAnswer: 'B' },
+          { attemptId: 'att_v1', questionId: 'q_v', at: 900, status: 'correct', score: 1, userAnswer: 'A', derivedFrom: 'q_p', originKind: 'source_variant' },
+        ],
+      },
+    })
+    expect(afterParentCorrect.mistakes.find((m) => m.questionId === 'q_p')).toMatchObject({
+      correctStreak: 2,
+      resolved: true,
+      variantAttempts: 1,
+      variantPassed: 1,
+    })
+  })
 })
