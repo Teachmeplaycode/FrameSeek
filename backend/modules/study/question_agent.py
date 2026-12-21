@@ -376,9 +376,11 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
     while batches:
         batch = batches.pop(0)
         positions = [i for i, _ in batch]
-        adjustment = {"本轮要求": focus, "对话历史": context["对话历史"],
+        is_localized_revision = len(batch) <= 2 and all(row is not None for _, row in batch)
+        history_slice = context["对话历史"][-4:] if is_localized_revision else context["对话历史"]
+        adjustment = {"本轮要求": focus, "对话历史": history_slice,
                       "题位": [{"slot": i, **({"待修订原题": short_question(row)} if row else {})} for i, row in batch]}
-        if not (len(batch) == 1 and batch[0][1] is not None):
+        if not is_localized_revision:
             adjustment["已完成题干（避免重复）"] = [r["stem"][:240] for r in result_rows.values()]
         for attempt in range(2):
             key = f"draft-{positions[0]}-{len(batch)}-{attempt}"
@@ -427,29 +429,34 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
         async def repair_failed(failed_items):
             if not failed_items:
                 return {}
-            repair_positions = [changed_positions[idx] for idx, _, _ in failed_items]
+            normalized_failed = [
+                (item[0], item[1], item[2], item[3] if len(item) > 3 else [])
+                for item in failed_items
+            ]
+            repair_positions = [changed_positions[idx] for idx, _, _, _ in normalized_failed]
             repair_adjustment = {
                 "本轮要求": focus or request.instruction,
-                "对话历史": context["对话历史"],
+                "对话历史": context["对话历史"][-2:],
                 "题位": [
                     {
                         "slot": changed_positions[idx],
                         "待修订原题": short_question(q),
                         "校验发现问题（必须逐条修正）": issues,
+                        **({"关联证据": refs_list} if refs_list else {}),
                     }
-                    for idx, q, issues in failed_items
+                    for idx, q, issues, refs_list in normalized_failed
                 ],
                 "修复说明": "以下题目未通过独立盲解、公式验算或素材溯源核查。请补全缺失前提条件、纠正错误答案/选项或替换为严谨无歧义的新题，原样按 slot 返回。",
             }
-            raw_repair = await draft(client, request, sources, len(failed_items), repair_adjustment)
+            raw_repair = await draft(client, request, sources, len(normalized_failed), repair_adjustment)
             repaired_qs, repaired_links, repaired_files = await asyncio.to_thread(
-                check, raw_repair, sources.refs, len(failed_items), set(request.question_types),
-                repair_positions, stems - {question_key(q) for _, q, _ in failed_items},
+                check, raw_repair, sources.refs, len(normalized_failed), set(request.question_types),
+                repair_positions, stems - {question_key(q) for _, q, _, _ in normalized_failed},
             )
             merge_knowledge(points, repaired_links, repaired_qs, overwrite=True)
             assets.extend(repaired_files)
             stems.update(question_key(row) for row in repaired_qs)
-            return {idx: new_q for (idx, _, _), new_q in zip(failed_items, repaired_qs)}
+            return {idx: new_q for (idx, _, _, _), new_q in zip(normalized_failed, repaired_qs)}
 
         verified_questions, summary = await verify(sources, target_questions, assets, repair_failed)
         for pos, verified_q in zip(changed_positions, verified_questions):

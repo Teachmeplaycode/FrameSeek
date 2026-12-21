@@ -114,6 +114,97 @@ def safe_url(value: str) -> str:
     return ""
 
 
+def _select_balanced_video_rows(
+    rows: list[tuple[float, float, str, str]],
+    budget: int,
+    chapter_starts: list[float] | None = None,
+) -> list[tuple[float, float, str, str]]:
+    """Select video transcript/screentext rows across the full timeline without front-bias.
+
+    When total length fits inside ``budget``, every row is returned unchanged. When truncation is
+    needed, rows are partitioned by chapter boundaries (if available) or equal time windows so late
+    sections of long videos receive proportional representation.
+    """
+    if budget <= 0 or not rows:
+        return []
+    if sum(min(650, len(line)) for _, _, _, line in rows) <= budget:
+        out: list[tuple[float, float, str, str]] = []
+        size = 0
+        for start, end, label, line in rows:
+            if size >= budget:
+                break
+            trimmed = line[:min(650, budget - size)]
+            size += len(trimmed)
+            out.append((start, end, label, trimmed))
+        return out
+
+    starts = sorted({float(s) for s in (chapter_starts or []) if math.isfinite(s)})
+    buckets: list[list[int]] = []
+    if len(starts) >= 2:
+        buckets = [[] for _ in starts]
+        for idx, (seg_start, _, _, _) in enumerate(rows):
+            pos = 0
+            for c_idx, c_start in enumerate(starts):
+                if seg_start >= c_start:
+                    pos = c_idx
+                else:
+                    break
+            buckets[pos].append(idx)
+    else:
+        min_t = rows[0][0]
+        max_t = max(row[1] for row in rows)
+        num_buckets = min(8, max(4, len(rows) // 4))
+        buckets = [[] for _ in range(num_buckets)]
+        span = max_t - min_t
+        if span > 1e-6:
+            for idx, (seg_start, _, _, _) in enumerate(rows):
+                slot = min(num_buckets - 1, max(0, int(((seg_start - min_t) / span) * num_buckets)))
+                buckets[slot].append(idx)
+        else:
+            for idx in range(len(rows)):
+                slot = min(num_buckets - 1, (idx * num_buckets) // len(rows))
+                buckets[slot].append(idx)
+
+    non_empty = [b for b in buckets if b]
+    if not non_empty:
+        return []
+
+    selected: dict[int, tuple[float, float, str, str]] = {}
+    used_total = 0
+    cursors = [0] * len(non_empty)
+
+    # First pass: guarantee every active timeline window a fair share of the text budget.
+    # Subsequent passes redistribute unused budget from short windows across remaining windows.
+    while used_total < budget:
+        active = [b_idx for b_idx, bucket in enumerate(non_empty) if cursors[b_idx] < len(bucket)]
+        if not active:
+            break
+        remaining = budget - used_total
+        per_bucket = max(1, remaining // len(active))
+        progressed = False
+        for b_idx in active:
+            if used_total >= budget:
+                break
+            bucket = non_empty[b_idx]
+            bucket_used = 0
+            while cursors[b_idx] < len(bucket) and bucket_used < per_bucket and used_total < budget:
+                row_idx = bucket[cursors[b_idx]]
+                cursors[b_idx] += 1
+                start, end, label, line = rows[row_idx]
+                allow = min(650, budget - used_total, max(1, per_bucket - bucket_used))
+                trimmed = line[:allow]
+                if not trimmed:
+                    continue
+                selected[row_idx] = (start, end, label, trimmed)
+                bucket_used += len(trimmed)
+                used_total += len(trimmed)
+                progressed = True
+        if not progressed:
+            break
+
+    return [selected[idx] for idx in sorted(selected)]
+
+
 def video_evidence(job: FrameJob, *, budget: int, picture_limit: int, picture_bytes: int) -> list[Evidence]:
     title = (job.video.title or "视频")[:100]
     url = safe_url(job.video.canonical_url)
@@ -128,28 +219,35 @@ def video_evidence(job: FrameJob, *, budget: int, picture_limit: int, picture_by
         for slot in job.in_time_order()
         if slot.status == "ok" and math.isfinite(slot.time) and job.frame_path(slot.index).is_file()
     ]
-    text = []
-    size = 0
-    for start, end, label, line in rows:
-        if size >= budget:
-            break
-        line = line[:min(650, budget - size)]
-        size += len(line)
-        text.append(Evidence(f"{title} · {clock(start)} {label}", line, url, job.id, nearby_frame(available, start, end)))
 
+    # Reserve chapter outline budget first so long videos never starve chapter coverage.
     chapters = load_chapters(job.root)
     chapter_rows = chapters.get("chapters") if isinstance(chapters, dict) else None
+    chapter_evidence: list[Evidence] = []
+    chapter_starts: list[float] = []
+    chapter_budget = min(2400, budget // 5) if budget > 0 else 0
+    chapter_used = 0
     for chapter in chapter_rows or []:
         if not isinstance(chapter, dict):
             continue
-        if size >= budget:
-            break
-        summary = str(chapter.get("summary") or "").strip()
         start = chapter.get("start")
+        if isinstance(start, (float, int)) and math.isfinite(start):
+            chapter_starts.append(float(start))
+        if chapter_used >= chapter_budget:
+            continue
+        summary = str(chapter.get("summary") or "").strip()
         if summary and summary.rstrip("。.") not in EMPTY_CHAPTER_SUMMARIES and isinstance(start, (float, int)):
-            summary = summary[:min(300, budget - size)]
-            size += len(summary)
-            text.append(Evidence(f"{title} · {clock(start)} 章节", summary, url, job.id))
+            summary = summary[:min(300, chapter_budget - chapter_used)]
+            chapter_used += len(summary)
+            chapter_evidence.append(Evidence(f"{title} · {clock(start)} 章节", summary, url, job.id))
+
+    text_budget = max(0, budget - chapter_used)
+    chosen_rows = _select_balanced_video_rows(rows, text_budget, chapter_starts=chapter_starts)
+    text = [
+        Evidence(f"{title} · {clock(start)} {label}", line, url, job.id, nearby_frame(available, start, end))
+        for start, end, label, line in chosen_rows
+    ]
+    text.extend(chapter_evidence)
 
     if picture_limit:
         slots, _ = pick_frames(job, None, picture_limit)
@@ -210,9 +308,31 @@ def conversation_evidence(
 
 def material_evidence(title: str, text: str, section_lengths: list[int] | None = None) -> list[Evidence]:
     # Explicit boundaries refer to the exact request text, including whitespace.
-    # Ordinary uploads keep their original trimming and global chunk numbering.
+    # Ordinary uploads cover the full document when longer than MAX_MATERIAL_TEXT
+    # instead of dropping the trailing chapters.
     if section_lengths is None:
-        text = text.strip()[:MAX_MATERIAL_TEXT]
+        stripped = text.strip()
+        if len(stripped) > MAX_MATERIAL_TEXT:
+            chunk_size = 3000
+            window_count = max(2, MAX_MATERIAL_TEXT // chunk_size)
+            max_start = len(stripped) - chunk_size
+            rows: list[Evidence] = []
+            prev_end = 0
+            for idx in range(window_count):
+                raw_start = round((idx * max_start) / (window_count - 1))
+                start = raw_start
+                if 0 < raw_start < max_start:
+                    nl = stripped.rfind("\n", max(prev_end, raw_start - 180), raw_start + 1)
+                    if nl >= prev_end:
+                        start = nl + 1
+                start = max(prev_end, start)
+                end = min(len(stripped), start + chunk_size)
+                snippet = stripped[start:end].strip()
+                if snippet:
+                    rows.append(Evidence(f"{title} · 第 {len(rows) + 1} 段", snippet))
+                    prev_end = end
+            return rows
+        text = stripped
     rows = []
     offset = 0
     for section, length in enumerate(section_lengths or [len(text)]):
