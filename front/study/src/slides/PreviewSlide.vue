@@ -70,7 +70,21 @@ async function showPendingMath() {
   selectQuestion(first, true)
 }
 
+function guardLatest<T extends unknown[]>(fn: (...args: T) => void) {
+  return (...args: T) => {
+    if (viewingRevision.value) {
+      aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再编辑。'
+      return
+    }
+    fn(...args)
+  }
+}
+
 async function savePreview(practice: boolean) {
+  if (viewingRevision.value) {
+    aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再保存或练习。'
+    return
+  }
   store.error = ''
   try {
     if (practice) await store.finishPreview()
@@ -456,7 +470,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <Download :size="16" /> 导出题库
         </button>
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :disabled="store.importing || store.submitting || (!questions.length && !store.hasKnowledge)" @error="aiActionNote = $event" />
-        <div class="menu-wrap">
+        <div v-if="!viewingRevision" class="menu-wrap">
           <button type="button" class="btn-outline" :aria-expanded="showSettings" @click="showSettings = !showSettings"><SlidersHorizontal :size="16" /> 批量</button>
           <div v-if="showSettings" class="menu card">
             <button type="button" @click="store.setAllQuestionsEnabled(true); showSettings = false">全部启用</button>
@@ -473,8 +487,8 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             </div>
           </div>
         </div>
-        <button type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
-        <button type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
+        <button v-if="!viewingRevision" type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
+        <button v-if="!viewingRevision" type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
       </div>
     </header>
 
@@ -565,9 +579,9 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
       </template>
     </div>
 
-    <BatchConflictCard :questions="questions" @inspect="showSourceQuestion" />
+    <BatchConflictCard v-if="!viewingRevision" :questions="questions" @inspect="showSourceQuestion" />
 
-    <BankSourceRecheck v-if="store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
+    <BankSourceRecheck v-if="!viewingRevision && store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">
@@ -635,11 +649,11 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :show-ignored="previewFilter === 'ignored'"
           @select="selectQuestion"
           @page="selectPage"
-          @update-box="store.updateQuestionVisual"
-          @ignore-question="store.setQuestionIgnored"
-          @ignore-page="store.setPageIgnored"
-          @rescan-page="store.requestBrowserRescan"
-          @add-box="addManualBox"
+          @update-box="guardLatest(store.updateQuestionVisual)"
+          @ignore-question="guardLatest(store.setQuestionIgnored)"
+          @ignore-page="guardLatest(store.setPageIgnored)"
+          @rescan-page="guardLatest(store.requestBrowserRescan)"
+          @add-box="guardLatest(addManualBox)"
         />
       </aside>
 
@@ -650,13 +664,13 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :key="question.id"
           class="question-editor-row"
           :class="{ dragging: draggedQuestionId === question.id }"
-          draggable="true"
+          :draggable="!viewingRevision"
           @click="selectQuestion(question)"
           @focusin="selectQuestion(question)"
-          @dragstart="onDragStart(question.id, $event)"
+          @dragstart="!viewingRevision && onDragStart(question.id, $event)"
           @dragend="draggedQuestionId = ''"
           @dragover.prevent
-          @drop="onDrop(question.id)"
+          @drop="!viewingRevision && onDrop(question.id)"
         >
           <QuestionEditor
             :question="question"
@@ -665,21 +679,21 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :asset-url="question.visual ? store.assetUrls[question.visual.assetId] : undefined"
             :figure-urls="store.assetUrls"
             :passage-missing="missingPassageIds.has(question.id)"
-            :can-merge-next="questionIndex(question) < questions.length - 1"
+            :can-merge-next="!viewingRevision && questionIndex(question) < questions.length - 1"
             :ai-explaining="aiExplainingId === question.id"
-            :hide-regenerate="publicStudyMode()"
-            @patch="store.updateQuestion"
+            :hide-regenerate="publicStudyMode() || Boolean(viewingRevision)"
+            @patch="guardLatest(store.updateQuestion)"
             :ocr-block="question.ocrReviewState === 'needs_review' ? store.ocrConfirmationBlock(question) : ''"
-            @confirm-ocr="store.confirmOcrQuestion"
-            @confirm-answer="store.confirmQuestionAnswer"
-            @option="store.updateOption"
-            @add-option="store.addOption"
-            @remove-option="store.removeOption"
-            @split="store.splitQuestion"
-            @merge-next="store.mergeWithNext"
-            @ignore="store.setQuestionIgnored"
-            @ai-explain="generateExplanation(question)"
-            @ai-regenerate="(autoSubmit) => requestRegenerate(question, Boolean(autoSubmit))"
+            @confirm-ocr="guardLatest(store.confirmOcrQuestion)"
+            @confirm-answer="guardLatest(store.confirmQuestionAnswer)"
+            @option="guardLatest(store.updateOption)"
+            @add-option="guardLatest(store.addOption)"
+            @remove-option="guardLatest(store.removeOption)"
+            @split="guardLatest(store.splitQuestion)"
+            @merge-next="guardLatest(store.mergeWithNext)"
+            @ignore="guardLatest(store.setQuestionIgnored)"
+            @ai-explain="!viewingRevision && generateExplanation(question)"
+            @ai-regenerate="(autoSubmit) => !viewingRevision && requestRegenerate(question, Boolean(autoSubmit))"
           />
         </div>
 

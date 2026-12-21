@@ -591,7 +591,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
           if (action === 'retry' && !questionId) throw new Error('请先选择要再练的题目。')
           // loadStudySet('preserve-draft') still resets the in-memory quiz.
           // A search or the mistake station may also have parked it in savedPractice.
-          const replacing = action === 'retry' || store.currentSet?.id !== set.id
+          const versionChanged = store.currentSet?.id === set.id
+            && (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)
+          const replacing = action === 'retry' || store.currentSet?.id !== set.id || versionChanged
           const losesLive = replacing && store.quizQuestions.length && !store.results.length
           const losesParked = savedPractice?.quizQuestions.length && !savedPractice.results.length &&
             (replacing || savedPractice.setId !== store.currentSet?.id)

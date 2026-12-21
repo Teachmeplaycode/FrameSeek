@@ -18,6 +18,7 @@ import {
   type QuestionVisual,
   type StudyAsset,
   type StudySet,
+  type StudySetRevisionEntry,
   type WebCheck,
   type WebSource,
 } from '../../types'
@@ -531,9 +532,38 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
   const bankVersion = typeof rawSet.bankVersion === 'number' && Number.isInteger(rawSet.bankVersion) && rawSet.bankVersion >= 1
     ? rawSet.bankVersion
     : undefined
+  const archivedQuestions = Array.isArray(rawSet.archivedQuestions)
+    ? sanitizeQuestions(rawSet.archivedQuestions, assetIdMap).map((q) => ({ ...q, archived: true, enabled: false }))
+    : []
+  const revisionHistory: StudySetRevisionEntry[] = []
+  if (Array.isArray(rawSet.revisionHistory)) {
+    for (const item of rawSet.revisionHistory.slice(-10)) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      const version = typeof rec.version === 'number' && Number.isInteger(rec.version) && rec.version >= 1 ? rec.version : 0
+      if (!version) continue
+      const snapQuestions = sanitizeQuestions(rec.questions, assetIdMap)
+      if (!snapQuestions.length) continue
+      const snapKnowledge = sanitizeKnowledge(rec.knowledge)
+      revisionHistory.push({
+        version,
+        updatedAt: typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : now,
+        title: typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim().slice(0, 120) : title,
+        ...(typeof rec.summary === 'string' && rec.summary.trim() ? { summary: rec.summary.trim().slice(0, 300) } : {}),
+        questions: snapQuestions,
+        ...(snapKnowledge ? { knowledge: snapKnowledge } : {}),
+      })
+    }
+  }
+  const lastRevisionSummary = typeof rawSet.lastRevisionSummary === 'string' && rawSet.lastRevisionSummary.trim()
+    ? rawSet.lastRevisionSummary.trim().slice(0, 300)
+    : undefined
   const studySet: StudySet = {
     id: newSetId,
     ...(bankVersion && bankVersion > 1 ? { bankVersion } : {}),
+    ...(lastRevisionSummary ? { lastRevisionSummary } : {}),
+    ...(revisionHistory.length ? { revisionHistory } : {}),
+    ...(archivedQuestions.length ? { archivedQuestions } : {}),
     title,
     sourceFile,
     questions,

@@ -50,6 +50,14 @@ describe('revisionVersioning (S1-1)', () => {
     expect(isLightQuestionRevision(original, stemChanged)).toBe(false)
     expect(isLightQuestionRevision(original, optionChanged)).toBe(false)
     expect(isLightQuestionRevision(original, typeChanged)).toBe(false)
+
+    // Operator / grouping changes in math or code are semantic rewrites, never light edits
+    const addQ = makeQuestion({ type: 'calculation', stem: 'Calculate 2 + 3', options: [], answer: '5' })
+    const subQ = makeQuestion({ type: 'calculation', stem: 'Calculate 2 - 3', options: [], answer: '-1' })
+    const groupedQ = makeQuestion({ type: 'calculation', stem: 'Calculate (2 + 3) * 4', options: [], answer: '20' })
+    const ungroupedQ = makeQuestion({ type: 'calculation', stem: 'Calculate 2 + 3 * 4', options: [], answer: '14' })
+    expect(isLightQuestionRevision(addQ, subQ)).toBe(false)
+    expect(isLightQuestionRevision(groupedQ, ungroupedQ)).toBe(false)
   })
 
   it('applies keep, light revise, semantic revise, new, and archives removed questions in place', () => {

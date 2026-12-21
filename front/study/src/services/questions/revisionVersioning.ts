@@ -9,10 +9,15 @@ function cloneValue<T>(value: T): T {
 }
 
 function normalizePromptText(text: string): string {
+  // Normalize case, width, and prose punctuation/whitespace while preserving all
+  // mathematical, logical, comparison, grouping, and programming operators.
   return String(text || '')
     .normalize('NFKC')
     .toLowerCase()
-    .replace(/[\s\p{P}\p{S}]+/gu, '')
+    .replace(/[，。、；：！？“”‘’《》]/g, ' ')
+    .replace(/(^|\s)[,.?;:]+|[,.?;:]+(?=\s|$)/g, ' ')
+    .replace(/\s+/g, ' ')
+    .trim()
 }
 
 function normalizeOptions(options: QuestionOption[] | undefined): string[] {
