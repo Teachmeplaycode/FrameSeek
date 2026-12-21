@@ -333,7 +333,8 @@ def test_public_workbench_image_uses_vision_grader_and_large_photo_body_limit(ap
     text = StudyModel()
     router = VisionRouter(text, model)
     monkeypatch.setattr(app, "get_task_llm", lambda task: router)
-    model.reply = SCORE
+    model.reply = {"parts": [{"block": 1, "expected": "5", "observed": "5", "maxScore": 100,
+                              "score": 100, "verdict": "correct", "reason": "计算正确"}], "referenceAnswer": "2+3=5"}
     image = io.BytesIO()
     Image.new("RGB", (380, 300), color="white").save(image, "PNG", compress_level=0)
     url = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()

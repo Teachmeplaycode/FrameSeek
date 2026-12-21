@@ -295,6 +295,7 @@ dialog::backdrop { background: rgb(0 0 0 / 36%); }
 .confirm span { width: 100%; margin-bottom: 10px; }
 .answer-preview { overflow-wrap: anywhere; padding: 16px 19px; border-radius: 12px; background: var(--panel-solid); border: 1px solid var(--line); line-height: 1.7; font-size: 14px; }
 .answer-preview summary { cursor: pointer; color: var(--blue); }
+.answer-preview p { white-space: pre-line; }
 .answer-preview pre { white-space: pre-wrap; font: 13px/1.7 var(--mono); max-height: 350px; overflow: auto; }
 .review-note { text-align: right; color: var(--faint); font-size: 12px; margin: -4px 0 0; }
 @media(max-width:940px) {

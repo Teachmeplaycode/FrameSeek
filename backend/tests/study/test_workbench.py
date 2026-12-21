@@ -5,7 +5,7 @@ import json
 from types import SimpleNamespace
 
 import pytest
-from fastapi import FastAPI
+from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 from pydantic import ValidationError
 from PIL import Image
@@ -22,6 +22,9 @@ SHEET = {"title": "按班级查询", "task": "完成查询", "layout": "side", "
 REVIEW = {"score": 80, "summary": "考虑空集合", "referenceAnswer": "return List.of()", "issues": []}
 WRITTEN = {"kind": "text", "label": "题一", "placeholder": "过程"}
 MIXED = {**SHEET, "blocks": [WRITTEN, TABLE, {**WRITTEN, "label": "题二"}]}
+FIRST = {"block": 1, "expected": "2", "observed": "2.0", "verdict": "correct", "maxScore": 50, "score": 50, "reason": "正确"}
+SECOND = {"block": 3, "expected": "1", "observed": "3", "verdict": "incorrect", "maxScore": 50, "score": 0, "reason": "末项求和有误"}
+VISUAL = {"referenceAnswer": "参考过程", "parts": [SECOND, FIRST]}
 
 
 def photo(color):
@@ -139,10 +142,45 @@ def test_review_routes_multiple_photos_in_block_order_with_no_text_fallback(api)
         {"type": "text", "text": "学生作答图 · 第 3 个区块【题二】"},
         {"type": "image_url", "image_url": {"url": b}},
     ]
-    assert wb.parse_workbench(json.dumps(REVIEW), request)["model"] == "AI 视觉评阅"
+    assert "[1, 3]" in wb.messages(request)[0]["content"]
+    review = wb.parse_workbench(json.dumps(VISUAL), request)
+    assert review["model"] == "AI 视觉评阅"
+    assert review["score"] == 50
+    assert review["summary"].index("题一") < review["summary"].index("题二")
+    assert "3" in review["summary"].splitlines()[1]
+    assert review["issues"] == [{"original": "", "reason": "【题二】末项求和有误", "suggestion": ""}]
     response = client.post("/api/study/workbench", json=data)
     assert response.status_code == 422 and "视觉模型" in response.json()["detail"]
     assert not model.calls
+
+
+@pytest.mark.parametrize("invalid", [
+    REVIEW, {**VISUAL, "score": 100}, {"parts": [], "referenceAnswer": "略"},
+    {**VISUAL, "parts": [FIRST, FIRST]}, {**VISUAL, "parts": [FIRST, {**SECOND, "block": 2}]},
+    {**VISUAL, "parts": [FIRST, {**SECOND, "maxScore": 40}]},
+    {**VISUAL, "parts": [FIRST, {**SECOND, "score": 20}]},
+    {**VISUAL, "parts": [FIRST, {**SECOND, "verdict": "partial", "score": 51}]},
+    {**VISUAL, "parts": [FIRST, {**SECOND, "verdict": "correct", "score": 50}]},
+    {**VISUAL, "parts": [FIRST, {**SECOND, "verdict": "correct", "observed": "未作答", "score": 50}]},
+])
+def test_no_score_for_omitted_duplicate_or_contradictory_marks(invalid):
+    request = wb.ReviewRequest(sheet=MIXED, images=[{"block": 2, "image": photo("green")}])
+    with pytest.raises(HTTPException) as exc:
+        wb.parse_workbench(json.dumps(invalid), request)
+    assert exc.value.status_code == 502
+    assert "未计分" in exc.value.detail
+
+
+def test_all_writable_blocks_and_only_those_are_scored_with_photos():
+    block_list = [TABLE, {**TABLE, "rows": [["1", None]]}, {**FILES, "files": [{**SOURCE, "editable": False}]},
+                  FILES, {**FILES, "kind": "terminal", "files": [{**SOURCE, "editable": False}]}, TREE, WRITTEN]
+    assert wb.answer_numbers(wb.Workbench.model_validate({**SHEET, "blocks": block_list})) == [2, 4, 5, 6, 7]
+    request = wb.ReviewRequest(sheet=MIXED, images=[{"block": 2, "image": photo("green")}])
+    mixed = {**VISUAL, "parts": [FIRST, {**SECOND, "score": 24, "verdict": "partial"}]}
+    assert wb.parse_workbench(json.dumps(mixed), request)["score"] == 74
+    with pytest.raises(HTTPException) as exc:
+        wb.parse_workbench('{"cannotGrade":true}', request)
+    assert exc.value.status_code == 422
 
 
 def test_rejects_invalid_photos_duplicates_and_non_writing_destinations(api):
@@ -167,7 +205,7 @@ def test_recall_standalone_picks_vision_grader_only_for_photos(monkeypatch):
         assert "直接依据原图" in system
         assert content[-1]["image_url"]["url"] == image
         assert content[-2]["text"].endswith("【题二】")
-        return parse(json.dumps(REVIEW))
+        return parse(json.dumps(VISUAL))
 
     image = photo("green")
     monkeypatch.setattr(language_review, "language_reviewer_settings", settings)
@@ -176,4 +214,5 @@ def test_recall_standalone_picks_vision_grader_only_for_photos(monkeypatch):
         "sheet": MIXED, "answer": "补充文字", "images": [{"block": 2, "image": image}],
     })
     assert response.status_code == 200
-    assert response.json() == {**REVIEW, "model": "AI 视觉评阅"}
+    assert response.json()["model"] == "AI 视觉评阅"
+    assert response.json()["score"] == 50

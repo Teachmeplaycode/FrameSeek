@@ -251,7 +251,7 @@ def writing_review_policy(data: LanguageReviewInput) -> tuple[Optional[WritingLa
 
 async def review_workbench_images(data):
     """Standalone Recall uses the user's visual grader, not its text generator."""
-    from ..workbench import messages, parse_workbench
+    from ..workbench import VisualReview, messages, parse_workbench
     settings, model = await language_reviewer_settings("short", True)
     local = settings["generator"] == "ollama"
     system, user = messages(data)
@@ -261,7 +261,8 @@ async def review_workbench_images(data):
                 await check_local_vision_model(client, settings["ollamaUrl"], model)
             return await ai_import.chat_json(
                 client, settings, system["content"], user["content"], "结合各题文字和图片作答，按要求返回 JSON。",
-                lambda raw: parse_workbench(raw, data), local_review_schema=LOCAL_REVIEW_SCHEMA if local else None,
+                lambda raw: parse_workbench(raw, data), local_review_schema=VisualReview.model_json_schema() if local else None,
+                output_limit=4200,
             )
     except (httpx.HTTPError, ai_import.ModelOutputError, ValueError, TypeError, AttributeError):
         raise HTTPException(502, "未能完成图片评阅，请检查视觉判题模型后重试") from None

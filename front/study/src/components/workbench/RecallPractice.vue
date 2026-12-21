@@ -133,4 +133,5 @@ async function request(mode: 'compose' | 'review') {
 .feedback { border-radius: 10px; padding: 14px 16px; background: var(--soft); overflow-wrap: anywhere; line-height: 1.7; font-size: 14px; }
 .feedback pre { white-space: pre-wrap; font: 13px/1.7 var(--mono); }
 .feedback summary { cursor: pointer; color: var(--blue); }
+.feedback p { white-space: pre-line; }
 </style>

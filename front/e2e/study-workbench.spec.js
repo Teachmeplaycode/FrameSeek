@@ -68,6 +68,40 @@ test('one photo per written sub-question survives reload and reaches the correct
   await expect(page.getByText('图中步骤清晰')).toHaveCount(0)
 })
 
+test('timeouts and inconsistent visual marks preserve every photo for a deliberate retry', async ({ page }) => {
+  const calls = []
+  await page.route('**/api/study/workbench', route => {
+    const data = route.request().postDataJSON()
+    if (!data.sheet) return route.fulfill({ json: { ...sheet, blocks: [sheet.blocks[3], { ...sheet.blocks[3], label: '结果' }] } })
+    calls.push(data)
+    if (calls.length === 1) return route.fulfill({ status: 504, json: { detail: '图片评阅超时，本次未计分。' } })
+    if (calls.length === 2) return route.fulfill({ status: 502, json: { detail: '分数矛盾，本次未计分。' } })
+    return route.fulfill({ json: { score: 50, summary: '已逐项核对', issues: [], referenceAnswer: '检查第二题', model: 'AI 视觉评阅' } })
+  })
+  await page.goto(url)
+  await page.getByLabel('想练什么？').fill('下面是两道计算题')
+  await button(page, '生成答题区').click()
+  const uploads = page.locator('.writing input[type=file]')
+  await expect(uploads).toHaveCount(2)
+  await uploads.first().setInputFiles('e2e/fixtures/frame.jpg')
+  await expect(uploads.last()).toBeEnabled()
+  await uploads.last().setInputFiles('e2e/fixtures/frame.jpg')
+  await expect(page.locator('.writing .photo img')).toHaveCount(2)
+  await expect(page.getByText('已在本机保存')).toBeVisible()
+  for (const status of ['评阅超时', '分数矛盾']) {
+    await button(page, 'AI 视觉评阅').click()
+    await expect(page.getByRole('alert')).toContainText(status)
+    await expect(page.getByRole('alert')).toContainText('已保留原题和作答')
+    await expect(page.getByText(/参考分/)).toHaveCount(0)
+    await page.reload()
+    await expect(page.locator('.writing .photo img')).toHaveCount(2)
+  }
+  expect(calls).toHaveLength(2)
+  await button(page, 'AI 视觉评阅').click()
+  await expect(page.getByText(/参考分 50/)).toBeVisible()
+  expect(calls).toEqual([calls[0], calls[0], calls[0]])
+})
+
 test('the browser calculator only inserts requested output and isolates table cells from written answers', async ({ page }) => {
   await page.goto(url)
   await button(page, '进程调度').click()
