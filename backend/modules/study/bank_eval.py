@@ -240,6 +240,7 @@ def evaluate_generation_runs(
     latencies_ms: list[float] = []
     total_questions = 0
     index_only_leaks = 0
+    unverified_answers = 0
     total_llm_calls = 0
     total_tokens = 0
     total_usd = 0.0
@@ -283,6 +284,8 @@ def evaluate_generation_runs(
 
             if "answerOk" in q:
                 bump("answerAccuracy", bool(q["answerOk"]))
+            elif "expectedAnswer" in q:
+                bump("answerAccuracy", str(q.get("answer") or "").strip() == str(q.get("expectedAnswer") or "").strip())
             else:
                 ver = q.get("verification") if isinstance(q.get("verification"), dict) else {}
                 ver_status = ver.get("status")
@@ -291,7 +294,9 @@ def evaluate_generation_runs(
                 elif ver_status == "needs_review":
                     bump("answerAccuracy", False)
                 else:
-                    bump("answerAccuracy", bool(str(q.get("answer") or "").strip() or q.get("blankAnswers")))
+                    # basic_checked or missing verification does not verify answer correctness;
+                    # track as unverified rather than counting non-empty answers as correct.
+                    unverified_answers += 1
 
             bump("evidenceCoverage", _has_evidence_grounding(q))
             bump("lineageCompleteness", _has_complete_lineage(q))
@@ -334,6 +339,7 @@ def evaluate_generation_runs(
         "runs": len(runs),
         "questionCount": total_questions,
         "indexOnlyLeaks": index_only_leaks,
+        "unverifiedAnswers": unverified_answers,
         "metrics": metrics,
         "latencyMs": latency_summary,
         "cost": cost_summary,

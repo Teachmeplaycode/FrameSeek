@@ -219,6 +219,27 @@ def test_generation_regression_report_tracks_lineage_evidence_latency_cost_and_i
     assert leaked["indexOnlyLeaks"] == 1
     assert any(f["metric"] == "indexOnlyLeaks" for f in leaked["thresholdFailures"])
 
+    # basic_checked / unverified answers must NOT be counted as verified answerAccuracy=1.0
+    unverified_report = bank_eval.evaluate_generation_runs(
+        [{
+            "latencyMs": 120.0,
+            "llmCalls": 1,
+            "questions": [{
+                "type": "short",
+                "answer": "5",
+                "enabled": True,
+                "originKind": "ai_generated",
+                "sourceTag": "AI 生成",
+                "evidenceId": "E1",
+                "verification": {"status": "basic_checked"},
+            }],
+        }],
+        thresholds={"answerAccuracy": 0.9},
+    )
+    assert unverified_report["unverifiedAnswers"] == 1
+    assert unverified_report["metrics"]["answerAccuracy"]["rate"] is None
+    assert unverified_report["passed"] is False
+
     # CLI --self-check writes structured JSON report cleanly
     out = tmp_path / "baseline_report.json"
     assert bank_eval.main(["--self-check", "--output", str(out)]) == 0

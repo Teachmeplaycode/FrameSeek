@@ -92,7 +92,7 @@ export type QuestionVisual = {
 
 export type QuestionReference = { title: string; url: string }
 
-export type QuestionOriginKind = 'authoritative' | 'source_variant' | 'ai_generated'
+export type QuestionOriginKind = 'authoritative' | 'source_variant' | 'ai_generated' | 'user_original'
 
 export type QuestionVerificationStatus = 'verified' | 'auto_fixed' | 'basic_checked' | 'needs_review'
 
@@ -185,6 +185,9 @@ export type ParsedQuestion = {
   answerRepairNote?: string
   sourceLabel?: string
   originKind?: QuestionOriginKind
+  sourceKind?: 'personal_pool' | 'anki_pack' | 'open_dataset' | 'public_api'
+  sourcePackId?: string
+  sourceQuestionId?: string
   sourceTag?: string
   sourceLicense?: string
   sourceSection?: string

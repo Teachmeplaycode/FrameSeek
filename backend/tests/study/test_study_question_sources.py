@@ -690,3 +690,26 @@ def test_idempotent_anki_and_pack_imports_cross_pack_dedup_index_only_guard_and_
     assert not index_only_item.playable
     with pytest.raises(ValueError, match="题面不完整"):
         qs.source_question_to_native(index_only_item)
+
+    # 4. Python indentation inside code blocks produces distinct fingerprints, and
+    #    within-pack dedup prefers a playable copy over an earlier indexOnly entry.
+    fp_inside = qs.question_fingerprint("short", "```python\nfor i in range(3):\n    print(i)\n```")
+    fp_outside = qs.question_fingerprint("short", "```python\nfor i in range(3):\n    pass\nprint(i)\n```")
+    fp_indent_a = qs.question_fingerprint("short", "```python\nfor i in range(2):\n    x = i\n    print(x)\n```")
+    fp_indent_b = qs.question_fingerprint("short", "```python\nfor i in range(2):\n    x = i\nprint(x)\n```")
+    assert fp_inside != fp_outside and fp_indent_a != fp_indent_b
+
+    dedup_pool = qs.LocalPoolProvider(tmp_path / "dedup_prefer_playable")
+    saved_pref = dedup_pool.save_pack(qs.QuestionSourcePackInput(
+        id="pref_playable",
+        name="优先保留可作答副本",
+        sourceTag="真题 · 去重",
+        license="MIT",
+        questions=[
+            qs.SourceQuestionInput(type="short", stem="解释虚拟内存", answer="", indexOnly=True, tags=["OS"]),
+            qs.SourceQuestionInput(type="short", stem="解释虚拟内存", answer="通过页表将逻辑地址映射到物理内存。", indexOnly=False, tags=["OS"]),
+        ],
+    ))
+    assert saved_pref["questionCount"] == 1
+    found = asyncio.run(dedup_pool.search("虚拟内存", tags=["OS"], allowed_types={"short"}, limit=3))
+    assert len(found) == 1 and found[0].playable is True and "页表" in found[0].answer

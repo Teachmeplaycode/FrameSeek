@@ -199,6 +199,18 @@ def _normalize_stem_key(stem: str) -> str:
     return re.sub(r"\s+", "", stem or "").casefold()
 
 
+def _normalize_fingerprint_text(text: str, *, preserve_indentation: bool) -> str:
+    cleaned = (text or "").replace("\r\n", "\n").replace("\r", "\n")
+    if preserve_indentation or "```" in cleaned:
+        lines = [line.rstrip() for line in cleaned.split("\n")]
+        while lines and not lines[0]:
+            lines.pop(0)
+        while lines and not lines[-1]:
+            lines.pop()
+        return "\n".join(lines)
+    return re.sub(r"\s+", " ", cleaned.strip())
+
+
 def question_fingerprint(
     q_type: str,
     stem: str,
@@ -206,14 +218,15 @@ def question_fingerprint(
     options: list[Any] | None = None,
 ) -> str:
     """Stable cross-bank content fingerprint used for idempotent imports, dedup, and variant lineage."""
-    norm_stem = re.sub(r"\s+", " ", (stem or "").strip())
-    norm_passage = re.sub(r"\s+", " ", (passage or "").strip())
+    is_code = str(q_type or "") == "code"
+    norm_stem = _normalize_fingerprint_text(stem, preserve_indentation=is_code)
+    norm_passage = _normalize_fingerprint_text(passage, preserve_indentation=is_code)
     norm_opts: list[str] = []
     for opt in options or []:
         if isinstance(opt, dict):
-            text = re.sub(r"\s+", " ", str(opt.get("text") or "").strip())
+            text = _normalize_fingerprint_text(str(opt.get("text") or ""), preserve_indentation=is_code)
         else:
-            text = re.sub(r"\s+", " ", str(getattr(opt, "text", "") or "").strip())
+            text = _normalize_fingerprint_text(str(getattr(opt, "text", "") or ""), preserve_indentation=is_code)
         if text:
             norm_opts.append(text)
     basis = json.dumps(
@@ -457,17 +470,41 @@ class LocalPoolProvider:
         pack_id = pack.id or pack_fingerprint(pack)
         path = self._pack_path(pack_id)
 
-        # Deduplicate questions within the incoming pack and stamp stable sourceQuestionId/fingerprint.
+        # Deduplicate questions within the incoming pack (preferring playable copies over
+        # index-only/incomplete listings) and stamp stable sourceQuestionId/fingerprint.
         deduped_questions: list[dict[str, Any]] = []
-        seen_fps: set[str] = set()
+        idx_by_fp: dict[str, int] = {}
+        playable_by_fp: dict[str, bool] = {}
         for q in pack.questions:
             fp = question_fingerprint(q.type, q.stem, q.passage, q.options)
-            if fp in seen_fps:
-                continue
-            seen_fps.add(fp)
             dumped = q.model_dump()
             dumped["sourceQuestionId"] = fp
+            opts_list = [{"label": o.label.upper(), "text": o.text} for o in q.options]
+            is_playable = SourceQuestion(
+                pack_id=pack_id,
+                source_tag=pack.sourceTag,
+                source_kind=pack.sourceKind,
+                license=pack.license,
+                type=q.type,
+                stem=q.stem,
+                passage=q.passage,
+                answer=q.answer,
+                explanation=q.explanation,
+                options=opts_list,
+                blank_answers=q.blankAnswers,
+                programming=normalize_programming(q.programming) if q.type == "code" else None,
+                index_only=q.indexOnly,
+                question_id=fp,
+            ).playable
+            if fp in idx_by_fp:
+                if is_playable and not playable_by_fp[fp]:
+                    deduped_questions[idx_by_fp[fp]] = dumped
+                    playable_by_fp[fp] = True
+                continue
+            idx_by_fp[fp] = len(deduped_questions)
+            playable_by_fp[fp] = is_playable
             deduped_questions.append(dumped)
+        seen_fps = set(idx_by_fp)
 
         # Check cross-pack overlap (purely informational; existing packs stay untouched).
         existing_other_fps: set[str] = set()
