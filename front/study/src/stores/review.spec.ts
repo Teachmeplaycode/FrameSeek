@@ -1403,6 +1403,7 @@ describe('review store learning loop', () => {
       stem: '变式题：银行家算法破坏了哪个死锁条件？',
       options: [],
       answer: '避免进入不安全状态（破坏循环等待/资源分配风险）',
+      knowledgeIds: ['fresh_unrelated_backend_kp'],
       raw: '变式题',
       confidence: 1,
       warnings: [],

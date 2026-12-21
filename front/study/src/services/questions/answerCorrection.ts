@@ -1,9 +1,19 @@
 import type { AnswerCorrectionRecord, GradedQuestion, ParsedQuestion, QuizQuestion } from '../../types'
-import { gradeQuestion, isUnansweredResult, usesRuleBasedScore } from '../grading/grader'
+import { gradeQuestion, isUnansweredResult } from '../grading/grader'
+import { isVisualOnlyQuestion } from './visualQuestion'
+import { orderedChoice } from './orderedChoice'
 
 export function hasActiveManualOverride(question: ParsedQuestion): boolean {
   if (!question.manualOverride) return false
   return question.manualOverride.contentVersion === (question.contentVersion ?? 1)
+}
+
+export function isObjectiveCorrectionQuestion(question: ParsedQuestion): boolean {
+  if (isVisualOnlyQuestion(question)) return false
+  if (question.type === 'choice' || question.type === 'true_false' || question.type === 'blank' || question.type === 'cloze') {
+    return true
+  }
+  return Boolean(orderedChoice(question))
 }
 
 export type RegradeOutcome = {
@@ -31,8 +41,8 @@ export function regradeWithScoreProtection(
   const nextQuestion: QuizQuestion = {
     ...existing.question,
     answer: updatedQuestion.answer,
-    ...(updatedQuestion.explanation !== undefined ? { explanation: updatedQuestion.explanation } : {}),
-    ...(updatedQuestion.blankAnswers !== undefined ? { blankAnswers: updatedQuestion.blankAnswers } : {}),
+    explanation: updatedQuestion.explanation,
+    blankAnswers: updatedQuestion.blankAnswers,
     contentVersion: updatedQuestion.contentVersion ?? existing.question.contentVersion,
     manualOverride: updatedQuestion.manualOverride,
     answerNeedsReview: undefined,
@@ -58,7 +68,7 @@ export function regradeWithScoreProtection(
     correctedAt: now,
   }
 
-  if (usesRuleBasedScore(existing)) {
+  if (isObjectiveCorrectionQuestion(nextQuestion)) {
     const fresh = gradeQuestion(nextQuestion, existing.userAnswer)
     if (fresh.score < existing.score) {
       // Score-only-goes-up protection: never deduct points from an already-submitted round.

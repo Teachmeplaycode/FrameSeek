@@ -66,8 +66,6 @@ export function applyResults(existing: MistakeEntry[], results: GradedQuestion[]
         byQuestion.set(parentEntry.questionId, nextParent)
         changedById.set(parentEntry.id, nextParent)
       }
-      // Do not also clutter the mistake book with a separate orphan mistake when the variant itself passed.
-      if (result.status === 'correct') continue
     }
 
     const entry = byQuestion.get(questionId)

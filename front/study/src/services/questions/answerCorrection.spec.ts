@@ -114,4 +114,37 @@ describe('answerCorrection (S1-2)', () => {
     expect(hasActiveManualOverride(active)).toBe(true)
     expect(hasActiveManualOverride(stale)).toBe(false)
   })
+
+  it('re-grades a previously wrong fill-in-the-blank question as objective when corrected to match user answer', () => {
+    const blankQ: ParsedQuestion = {
+      id: 'q_blank',
+      type: 'blank',
+      stem: 'HTTP 默认端口是 ______，HTTPS 默认端口是 ______。',
+      options: [],
+      answer: '8080；443',
+      blankAnswers: [['8080'], ['443']],
+      raw: 'HTTP 默认端口是 ______，HTTPS 默认端口是 ______。',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const oldPartial: GradedQuestion = {
+      question: { ...blankQ, sourceType: 'blank' },
+      userAnswer: ['80', '443'],
+      expectedAnswer: '8080；443',
+      score: 0.5,
+      status: 'partial',
+      detail: '部分正确',
+    }
+    const fixedBlank: ParsedQuestion = {
+      ...blankQ,
+      answer: '80；443',
+      blankAnswers: [['80'], ['443']],
+      contentVersion: 2,
+    }
+    const { result, mistakeAction } = regradeWithScoreProtection(oldPartial, fixedBlank, 5000)
+    expect(result.status).toBe('correct')
+    expect(result.score).toBe(1)
+    expect(mistakeAction).toBe('recompute')
+  })
 })

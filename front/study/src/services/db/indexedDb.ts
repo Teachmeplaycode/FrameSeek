@@ -167,7 +167,10 @@ export async function applyManualAnswerCorrection(
 ): Promise<{ studySet: StudySet; updatedQuestion: ParsedQuestion; updatedAttempt?: Attempt }> {
   const trimmedAnswer = newAnswer.trim()
   if (!trimmedAnswer) throw new Error('更正后的参考答案不能为空。')
-  const { regradeWithScoreProtection } = await import('../questions/answerCorrection')
+  const [{ regradeWithScoreProtection }, { resolveBlankAnswers }] = await Promise.all([
+    import('../questions/answerCorrection'),
+    import('../questions/blankAnswers'),
+  ])
   const now = Date.now()
   const db = await getDb()
   const tx = db.transaction(['studySets', 'attempts', 'reviewStats', 'mistakes'], 'readwrite')
@@ -183,6 +186,13 @@ export async function applyManualAnswerCorrection(
 
     const nextContentVersion = (target.contentVersion ?? 1) + 1
     target.answer = trimmedAnswer
+    if (target.type === 'blank') {
+      const rebuiltGroups = resolveBlankAnswers({ ...target, answer: trimmedAnswer, blankAnswers: undefined })
+      if (rebuiltGroups.length) target.blankAnswers = rebuiltGroups
+      else delete target.blankAnswers
+    } else if (target.blankAnswers) {
+      delete target.blankAnswers
+    }
     if (newExplanation !== undefined) {
       const cleaned = newExplanation.trim()
       if (cleaned) target.explanation = cleaned
@@ -211,31 +221,71 @@ export async function applyManualAnswerCorrection(
     let updatedCurrentAttempt: Attempt | undefined
     let latestAction: 'none' | 'recompute' | 'mark_corrected_review' = 'none'
     let latestAffectedAttempt: Attempt | undefined
-    let latestPreviousStatus: GradeStatus | undefined
     let latestResult: GradedQuestion | undefined
 
     for (const attempt of allAttempts) {
       const idx = attempt.results.findIndex((item) => item.question.id === questionId)
       if (idx < 0) continue
       const before = attempt.results[idx]
-      const prevStatus = before.status
       const { result: nextResult, mistakeAction } = regradeWithScoreProtection(before, target, now)
       attempt.results[idx] = nextResult
       attempt.score = Math.max(attempt.score, summarizeScore(attempt.results))
       await attemptsStore.put(cloneForDb(attempt))
       if (currentAttemptId && attempt.id === currentAttemptId) updatedCurrentAttempt = cloneForDb(attempt)
       latestAffectedAttempt = attempt
-      latestPreviousStatus = prevStatus
       latestResult = nextResult
       if (mistakeAction !== 'none') latestAction = mistakeAction
     }
 
-    if (latestAffectedAttempt && latestResult && latestPreviousStatus) {
+    if (latestAffectedAttempt && latestResult) {
       const statId = createReviewStatId(studySetId, questionId)
-      const stat = await statsStore.get(statId)
-      if (stat?.lastAttemptAt === latestAffectedAttempt.createdAt && latestResult.status !== latestPreviousStatus) {
-        updateReviewStat(stat, latestPreviousStatus, latestResult)
-        await statsStore.put(stat)
+      const existingStat = await statsStore.get(statId)
+      let attemptsCount = 0
+      let correctCount = 0
+      let reviewCount = 0
+      let wrongCount = 0
+      let correctStreak = 0
+      let lastStatus: GradeStatus = latestResult.status
+      let lastScore = latestResult.score
+      let lastAttemptAt = latestAffectedAttempt.createdAt
+      let deferred: true | undefined
+      for (const attempt of allAttempts) {
+        const res = attempt.results.find((item) => item.question.id === questionId)
+        if (!res || isUnansweredResult(res) || isAnswerUnverified(res.question)) continue
+        attemptsCount += 1
+        if (res.status === 'correct') {
+          correctCount += 1
+          correctStreak += 1
+        } else if (res.status === 'wrong') {
+          wrongCount += 1
+          correctStreak = 0
+        } else {
+          reviewCount += 1
+          correctStreak = 0
+        }
+        lastStatus = res.status
+        lastScore = res.score
+        lastAttemptAt = attempt.createdAt
+        deferred = res.status === 'review' && res.detail === DEFERRED_BY_USER ? true : undefined
+      }
+      if (attemptsCount > 0) {
+        const rebuiltStat: QuestionReviewStat = {
+          ...(existingStat?.followUp ? { followUp: existingStat.followUp } : {}),
+          id: statId,
+          studySetId,
+          questionId,
+          attempts: attemptsCount,
+          correctCount,
+          reviewCount,
+          wrongCount,
+          correctStreak,
+          lastStatus,
+          lastScore,
+          ...(deferred ? { deferred: true } : {}),
+          lastAttemptAt,
+          updatedAt: now,
+        }
+        await statsStore.put(rebuiltStat)
       }
       const mId = mistakeId(studySetId, questionId)
       const existingMistake = await mistakesStore.get(mId)

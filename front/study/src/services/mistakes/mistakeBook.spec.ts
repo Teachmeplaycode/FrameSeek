@@ -144,6 +144,13 @@ describe('mistake book', () => {
     const reopened = applyResults(afterVariant.changed, [variantFail], 's', 400)
     const parentAfterFail = reopened.changed.find((e) => e.questionId === 'q1')
     expect(parentAfterFail).toMatchObject({ resolved: false, correctStreak: 0, variantAttempts: 2, variantPassed: 1 })
+    const variantMistake = reopened.changed.find((e) => e.questionId === 'q1_var2')
+    expect(variantMistake).toMatchObject({ resolved: false, wrongCount: 1 })
+
+    // Retrying the failed variant twice resolves BOTH its own mistake entry and advances parent
+    const variantRetry1 = applyResults(reopened.changed, [result('q1_var2', 'correct', 1, [], undefined, { question: variantFail.question })], 's', 500)
+    const variantRetry2 = applyResults(variantRetry1.changed, [result('q1_var2', 'correct', 1, [], undefined, { question: variantFail.question })], 's', 600)
+    expect(variantRetry2.changed.find((e) => e.questionId === 'q1_var2')?.resolved).toBe(true)
   })
 })
 

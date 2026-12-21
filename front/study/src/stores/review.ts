@@ -2104,6 +2104,7 @@ export const useReviewStore = defineStore('review', {
           ...q,
           answer: updatedQuestion.answer,
           explanation: updatedQuestion.explanation,
+          blankAnswers: updatedQuestion.blankAnswers,
           contentVersion: updatedQuestion.contentVersion,
           manualOverride: updatedQuestion.manualOverride,
           answerNeedsReview: undefined,
@@ -2115,10 +2116,11 @@ export const useReviewStore = defineStore('review', {
         const { result: regraded } = regradeWithScoreProtection(this.instantChecks[questionId], updatedQuestion)
         this.instantChecks = { ...this.instantChecks, [questionId]: regraded }
       }
+      const viewingSubmittedResults = this.results.length > 0
       if (updatedAttempt) {
         this.latestAttempt = updatedAttempt
-        this.results = updatedAttempt.results
-      } else if (this.results.some((r) => r.question.id === questionId)) {
+        if (viewingSubmittedResults) this.results = updatedAttempt.results
+      } else if (viewingSubmittedResults && this.results.some((r) => r.question.id === questionId)) {
         const { regradeWithScoreProtection } = await import('../services/questions/answerCorrection')
         this.results = this.results.map((r) => (r.question.id === questionId ? regradeWithScoreProtection(r, updatedQuestion).result : r))
       }
@@ -2155,6 +2157,11 @@ export const useReviewStore = defineStore('review', {
       ])
       let variantId = incomingVariant.id && !usedIds.has(incomingVariant.id) ? incomingVariant.id : createId('q')
       while (usedIds.has(variantId)) variantId = createId('q')
+      const validParentKnowledge = new Set((parentSet.knowledge ?? []).map((k) => k.id))
+      const matchedIncomingKnowledge = (incomingVariant.knowledgeIds ?? []).filter((id) => validParentKnowledge.has(id))
+      const mappedKnowledgeIds = matchedIncomingKnowledge.length
+        ? matchedIncomingKnowledge
+        : (parentQuestion.knowledgeIds?.length ? [...parentQuestion.knowledgeIds] : undefined)
       const variant: ParsedQuestion = {
         ...cloneStudySet({ ...parentSet, questions: [incomingVariant] }).questions[0],
         id: variantId,
@@ -2164,7 +2171,7 @@ export const useReviewStore = defineStore('review', {
         contentVersion: 1,
         enabled: true,
         archived: undefined,
-        ...(incomingVariant.knowledgeIds?.length ? {} : parentQuestion.knowledgeIds?.length ? { knowledgeIds: [...parentQuestion.knowledgeIds] } : {}),
+        knowledgeIds: mappedKnowledgeIds,
         ...(incomingVariant.figureAssetIds?.length ? { figureAssetIds: incomingVariant.figureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
         ...(incomingVariant.explanationFigureAssetIds?.length ? { explanationFigureAssetIds: incomingVariant.explanationFigureAssetIds.map((ref) => figureMap.get(ref) ?? ref) } : {}),
       }
