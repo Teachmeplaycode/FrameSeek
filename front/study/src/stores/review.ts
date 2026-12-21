@@ -2125,6 +2125,7 @@ export const useReviewStore = defineStore('review', {
         ? {
           ...q,
           answer: updatedQuestion.answer,
+          answerSource: updatedQuestion.answerSource,
           explanation: updatedQuestion.explanation,
           explanationSource: updatedQuestion.explanationSource,
           explanationEdited: updatedQuestion.explanationEdited,

@@ -275,5 +275,44 @@ describe('answerCorrection (S1-2)', () => {
     expect(result.question.cloze).toBeUndefined()
     expect(result.expectedAnswer).toBe('通过 SYN 和 ACK 完成连接建立')
     expect(result.status).toBe('review')
+
+    // Explanation-only edit keeps the valid generated cloze intact
+    const sameAnswer = regradeWithScoreProtection(
+      existingCloze,
+      { ...baseShort, explanation: '仅补充解析', contentVersion: 2 },
+      7350,
+    )
+    expect(sameAnswer.result.question.cloze?.blanks[0]?.answer).toBe('三次握手')
+    expect(sameAnswer.result.status).toBe('wrong')
+
+    // Propagates confirmed answerSource so previously ai/missing vocabulary keys grade objectively
+    const aiVocab: ParsedQuestion = {
+      id: 'q_vocab_ai',
+      type: 'vocabulary',
+      stem: 'Translate "book"',
+      options: [],
+      answer: '书本',
+      answerSource: 'ai',
+      raw: 'vocab',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const oldAiVocabRes: GradedQuestion = {
+      question: { ...aiVocab, sourceType: 'vocabulary' },
+      userAnswer: 'book',
+      expectedAnswer: '书本',
+      score: 0,
+      status: 'review',
+      detail: '缺少完整的参考答案',
+    }
+    const confirmedVocab = regradeWithScoreProtection(
+      oldAiVocabRes,
+      { ...aiVocab, answer: 'book', answerSource: 'source', contentVersion: 2 },
+      7400,
+    )
+    expect(confirmedVocab.result.question.answerSource).toBe('source')
+    expect(confirmedVocab.result.status).toBe('correct')
+    expect(confirmedVocab.result.score).toBe(1)
   })
 })

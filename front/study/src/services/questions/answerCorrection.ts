@@ -46,11 +46,12 @@ export function regradeWithScoreProtection(
   const correctedAnswer = updatedQuestion.answer
   const staleGeneratedCloze = existing.question.type === 'cloze'
     && Boolean(existing.question.cloze)
-    && previousAnswer.trim() !== correctedAnswer.trim()
+    && (existing.question.answer || '').trim() !== correctedAnswer.trim()
 
   const nextQuestion: QuizQuestion = {
     ...existing.question,
     answer: updatedQuestion.answer,
+    answerSource: updatedQuestion.answerSource,
     explanation: updatedQuestion.explanation,
     blankAnswers: updatedQuestion.blankAnswers,
     contentVersion: updatedQuestion.contentVersion ?? existing.question.contentVersion,

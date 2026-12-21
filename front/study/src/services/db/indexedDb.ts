@@ -135,7 +135,14 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
               await mistakes.put({ ...mistake, wrongCount: 0, lastStatus: pending.status, lastScore: pending.score, resolved: true, resolvedAt: saved.createdAt })
             } else await mistakes.delete(mistake.id)
           } else {
-            const { changed } = applyResults(mistake ? [mistake] : [], [pending], saved.studySetId, saved.createdAt)
+            const parentMistake = pending.question.derivedFrom
+              ? await mistakes.get(mistakeId(saved.studySetId, pending.question.derivedFrom))
+              : undefined
+            const existingMistakes = [
+              ...(mistake ? [mistake] : []),
+              ...(parentMistake && parentMistake.id !== mistake?.id ? [parentMistake] : []),
+            ]
+            const { changed } = applyResults(existingMistakes, [pending], saved.studySetId, saved.createdAt)
             await Promise.all(changed.map((entry) => mistakes.put(cloneForDb(entry))))
           }
         }
@@ -198,8 +205,15 @@ export async function applyManualAnswerCorrection(
 
     const nextContentVersion = (target.contentVersion ?? 1) + 1
     target.answer = trimmedAnswer
-    if (target.type === 'blank') {
-      const rebuiltGroups = resolveBlankAnswers({ ...target, answer: trimmedAnswer, blankAnswers: undefined })
+    const hasStructuredLanguageBlanks = (target.type === 'passage_cloze' && !target.options?.length)
+      || (target.type === 'vocabulary' && Boolean(target.blankAnswers?.length))
+    if (target.type === 'blank' || hasStructuredLanguageBlanks) {
+      const rebuiltGroups = resolveBlankAnswers({
+        ...target,
+        type: 'blank',
+        answer: trimmedAnswer,
+        blankAnswers: undefined,
+      })
       if (rebuiltGroups.length) target.blankAnswers = rebuiltGroups
       else delete target.blankAnswers
     } else if (target.blankAnswers) {
