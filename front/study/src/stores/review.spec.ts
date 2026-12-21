@@ -1,7 +1,7 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
+import { QUESTION_TYPES, type Attempt, type GradedQuestion, type OcrPage, type StudySet } from '../types'
 import { getStoredStudySet, listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
 import * as drafts from '../services/quiz/draft'
 import { questionsFromOcrPages } from '../services/importers/ocrVisuals'
@@ -1417,6 +1417,67 @@ describe('review store learning loop', () => {
     expect(variant.originKind).toBe('source_variant')
     expect(variant.knowledgeIds).toEqual(['kp_deadlock'])
     expect(store.recentSets).toHaveLength(1)
+  })
+
+  it('persists unfinished quiz draft after in-place answer correction and preserves subjective score floor on AI regrade', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const updatedSet: StudySet = {
+      ...set,
+      questions: [{ ...set.questions[0], answer: 'B', contentVersion: 2 }],
+    }
+    const { applyManualAnswerCorrection } = await import('../services/db/indexedDb')
+    vi.mocked(applyManualAnswerCorrection).mockResolvedValueOnce({
+      studySet: updatedSet,
+      updatedQuestion: updatedSet.questions[0],
+    })
+    const persistSpy = vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    store.currentSet = set
+    store.quizQuestions = [{ ...set.questions[0], sourceType: 'choice' }]
+    store.results = []
+
+    await store.correctQuestionAnswer('q_1', 'B')
+    expect(store.quizQuestions[0].answer).toBe('B')
+    expect(persistSpy).toHaveBeenCalledTimes(1)
+
+    // Subjective score floor protection during subsequent AI regrade
+    const subjResult: GradedQuestion = {
+      question: {
+        id: 'q_subj',
+        type: 'short',
+        sourceType: 'short',
+        stem: '简述原因',
+        options: [],
+        answer: '更正后答案',
+        raw: '简述原因',
+        confidence: 1,
+        warnings: [],
+        enabled: true,
+      },
+      userAnswer: '我的回答',
+      expectedAnswer: '更正后答案',
+      score: 0.7,
+      status: 'review',
+      detail: '参考答案已更正，待重新评分',
+      correction: {
+        previousAnswer: '旧答案',
+        correctedAnswer: '更正后答案',
+        previousStatus: 'partial',
+        previousScore: 0.7,
+        correctedAt: 1000,
+      },
+    }
+    vi.mocked(requestLanguageReview).mockResolvedValueOnce({
+      score: 30,
+      summary: '偏离新答案',
+      referenceAnswer: '更正后答案',
+      issues: [],
+      model: 'm',
+    })
+    await store.reviewLanguageAnswers([subjResult], () => true, true, true)
+    expect(subjResult.score).toBe(0.7)
+    expect(subjResult.status).toBe('partial')
+    expect(subjResult.correction?.scoreProtected).toBe(true)
   })
 })
 

@@ -147,4 +147,95 @@ describe('answerCorrection (S1-2)', () => {
     expect(result.score).toBe(1)
     expect(mistakeAction).toBe('recompute')
   })
+
+  it('reapplies existing hint penalties when correcting objective questions', () => {
+    const base = makeChoice({ answer: 'B' })
+    const hintedCorrect: GradedQuestion = {
+      question: { ...base, sourceType: 'choice' },
+      userAnswer: 'B',
+      expectedAnswer: 'B',
+      score: 0.85,
+      hintsUsed: 1,
+      status: 'correct',
+      detail: '回答正确 · 使用 1 次提示',
+    }
+    const { result } = regradeWithScoreProtection(hintedCorrect, { ...base, explanation: '补充解析', contentVersion: 2 }, 6000)
+    expect(result.status).toBe('correct')
+    expect(result.score).toBeCloseTo(0.85, 5)
+    expect(result.hintsUsed).toBe(1)
+  })
+
+  it('recognizes choice reading, passage_cloze, and exact-key vocabulary questions as objective', () => {
+    const readingChoice: ParsedQuestion = {
+      id: 'q_read_choice',
+      type: 'reading',
+      passage: 'A short passage.',
+      stem: 'What is the main idea?',
+      options: [{ label: 'A', text: 'Idea A' }, { label: 'B', text: 'Idea B' }],
+      answer: 'A',
+      raw: 'reading',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const vocabExact: ParsedQuestion = {
+      id: 'q_vocab',
+      type: 'vocabulary',
+      stem: 'Translate "apple"',
+      options: [],
+      answer: '苹果',
+      raw: 'vocab',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+    const openReading: ParsedQuestion = {
+      id: 'q_read_open',
+      type: 'reading',
+      passage: 'A short passage.',
+      stem: 'Summarize the author attitude in your own words.',
+      options: [],
+      answer: 'Optimistic yet cautious.',
+      raw: 'open reading',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    }
+
+    const oldWrongReading: GradedQuestion = {
+      question: { ...readingChoice, sourceType: 'reading' },
+      userAnswer: 'B',
+      expectedAnswer: 'A',
+      score: 0,
+      status: 'wrong',
+      detail: '回答错误',
+    }
+    const readingRes = regradeWithScoreProtection(oldWrongReading, { ...readingChoice, answer: 'B', contentVersion: 2 }, 7000)
+    expect(readingRes.result.status).toBe('correct')
+    expect(readingRes.result.score).toBe(1)
+
+    const oldWrongVocab: GradedQuestion = {
+      question: { ...vocabExact, sourceType: 'vocabulary' },
+      userAnswer: 'apple',
+      expectedAnswer: '苹果',
+      score: 0,
+      status: 'wrong',
+      detail: '回答错误',
+    }
+    const vocabRes = regradeWithScoreProtection(oldWrongVocab, { ...vocabExact, answer: 'apple', contentVersion: 2 }, 7100)
+    expect(vocabRes.result.status).toBe('correct')
+    expect(vocabRes.result.score).toBe(1)
+
+    const oldPartialOpen: GradedQuestion = {
+      question: { ...openReading, sourceType: 'reading' },
+      userAnswer: 'Positive.',
+      expectedAnswer: 'Optimistic yet cautious.',
+      score: 0.6,
+      status: 'partial',
+      detail: 'AI 判题',
+    }
+    const openRes = regradeWithScoreProtection(oldPartialOpen, { ...openReading, answer: 'Positive and hopeful.', contentVersion: 2 }, 7200)
+    expect(openRes.result.status).toBe('review')
+    expect(openRes.result.score).toBe(0.6)
+  })
 })

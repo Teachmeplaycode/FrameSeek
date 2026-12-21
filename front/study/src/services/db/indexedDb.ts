@@ -101,9 +101,17 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
       pending.languageReview = grade.languageReview
       pending.aiFeedbackOnly = grade.aiFeedbackOnly
       pending.expectedAnswer = grade.expectedAnswer
-      pending.score = grade.score
-      pending.status = grade.status
-      pending.detail = grade.detail
+      const scoreFloor = pending.correction?.previousScore
+      if (scoreFloor !== undefined && grade.score + 1e-9 < scoreFloor) {
+        pending.score = scoreFloor
+        pending.status = pending.correction?.previousStatus ?? previousStatus
+        pending.detail = grade.detail.includes('不扣分') ? grade.detail : `${grade.detail}（已保留更正前成绩）`
+        pending.correction = { ...pending.correction!, scoreProtected: true }
+      } else {
+        pending.score = grade.score
+        pending.status = grade.status
+        pending.detail = grade.detail
+      }
       if (grade.hintsUsed !== undefined) pending.hintsUsed = grade.hintsUsed
       changed = true
 
@@ -134,7 +142,8 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
       }
     }
     if (changed) {
-      saved.score = summarizeScore(saved.results)
+      const nextScore = summarizeScore(saved.results)
+      saved.score = saved.results.some((item) => item.correction) ? Math.max(saved.score, nextScore) : nextScore
       await attempts.put(cloneForDb(saved))
     }
     await tx.done
@@ -149,10 +158,13 @@ function replayMistake(history: Attempt[], repaired: Attempt, questionId: string
   let entry: MistakeEntry | undefined
   for (const attempt of history) {
     const source = attempt.id === repaired.id ? repaired : attempt
-    const result = source.results.find((item) => item.question.id === questionId)
-    if (result) {
-      const { changed } = applyResults(entry ? [entry] : [], [result], repaired.studySetId, source.createdAt)
-      entry = changed[0] ?? entry
+    const relevant = source.results.filter(
+      (item) => item.question.id === questionId || item.question.derivedFrom === questionId,
+    )
+    if (relevant.length) {
+      const { changed } = applyResults(entry ? [entry] : [], relevant, repaired.studySetId, source.createdAt)
+      const updatedParent = changed.find((item) => item.questionId === questionId)
+      if (updatedParent) entry = updatedParent
     }
   }
   return entry
@@ -296,9 +308,9 @@ export async function applyManualAnswerCorrection(
             ...rebuilt,
             reason: existingMistake?.reason ?? rebuilt.reason,
             note: existingMistake?.note ?? rebuilt.note,
-            ...(existingMistake?.variantAttempts ? { variantAttempts: existingMistake.variantAttempts } : {}),
-            ...(existingMistake?.variantPassed ? { variantPassed: existingMistake.variantPassed } : {}),
-            ...(existingMistake?.lastVariantAt ? { lastVariantAt: existingMistake.lastVariantAt } : {}),
+            ...(rebuilt.variantAttempts ? {} : existingMistake?.variantAttempts ? { variantAttempts: existingMistake.variantAttempts } : {}),
+            ...(rebuilt.variantPassed ? {} : existingMistake?.variantPassed ? { variantPassed: existingMistake.variantPassed } : {}),
+            ...(rebuilt.lastVariantAt ? {} : existingMistake?.lastVariantAt ? { lastVariantAt: existingMistake.lastVariantAt } : {}),
           }))
         } else if (existingMistake) {
           if (existingMistake.reason || existingMistake.note.trim()) {

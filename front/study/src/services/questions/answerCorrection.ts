@@ -1,6 +1,9 @@
 import type { AnswerCorrectionRecord, GradedQuestion, ParsedQuestion, QuizQuestion } from '../../types'
+import { hintPenalty } from '../assist/answerAssist'
 import { gradeQuestion, isUnansweredResult } from '../grading/grader'
-import { isVisualOnlyQuestion } from './visualQuestion'
+import { isLanguageObjective } from '../grading/language'
+import { isReadingWritingQuestionType } from './questionTypes'
+import { isChoiceQuestion, isVisualOnlyQuestion } from './visualQuestion'
 import { orderedChoice } from './orderedChoice'
 
 export function hasActiveManualOverride(question: ParsedQuestion): boolean {
@@ -12,6 +15,9 @@ export function isObjectiveCorrectionQuestion(question: ParsedQuestion): boolean
   if (isVisualOnlyQuestion(question)) return false
   if (question.type === 'choice' || question.type === 'true_false' || question.type === 'blank' || question.type === 'cloze') {
     return true
+  }
+  if (isReadingWritingQuestionType(question.type)) {
+    return isChoiceQuestion(question) || isLanguageObjective(question)
   }
   return Boolean(orderedChoice(question))
 }
@@ -70,7 +76,9 @@ export function regradeWithScoreProtection(
 
   if (isObjectiveCorrectionQuestion(nextQuestion)) {
     const fresh = gradeQuestion(nextQuestion, existing.userAnswer)
-    if (fresh.score < existing.score) {
+    const hints = existing.hintsUsed ?? 0
+    const adjustedScore = hints ? fresh.score * hintPenalty(hints) : fresh.score
+    if (adjustedScore + 1e-9 < existing.score) {
       // Score-only-goes-up protection: never deduct points from an already-submitted round.
       return {
         result: {
@@ -83,15 +91,17 @@ export function regradeWithScoreProtection(
         mistakeAction: 'mark_corrected_review',
       }
     }
-    const improved = fresh.score > existing.score || (fresh.status === 'correct' && existing.status !== 'correct')
+    const improved = adjustedScore > existing.score + 1e-9 || (fresh.status === 'correct' && existing.status !== 'correct')
+    const baseDetail = improved ? '参考答案已更正，本题已重新判对' : fresh.detail
+    const detail = hints && !baseDetail.includes('提示') ? `${baseDetail} · 使用 ${hints} 次提示` : baseDetail
     return {
       result: {
         ...existing,
         question: nextQuestion,
         expectedAnswer: fresh.expectedAnswer || correctedAnswer,
         status: fresh.status,
-        score: fresh.score,
-        detail: improved ? '参考答案已更正，本题已重新判对' : fresh.detail,
+        score: adjustedScore,
+        detail,
         correction: baseRecord,
       },
       mistakeAction: 'recompute',

@@ -1,4 +1,5 @@
 import type { ImportedText, ImportMode, ParsedQuestion } from '../../types'
+import { isDynamicModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } from '../moduleLoadError'
 import { publicStudySignedIn } from '../studyIdentity'
 import { aiRequest } from './aiImporter'
 import { importStudyFile } from './fileImporter'
@@ -78,6 +79,7 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
     return reconcilePublicBank(imported, questions)
   } catch (error) {
     signal?.throwIfAborted()
+    if (isDynamicModuleLoadError(error)) throw new Error(MODULE_LOAD_ERROR_MESSAGE)
     if (mode === 'material' || (!parseImportedQuestions(imported).length && !imported.ocr?.pages.length)) throw error
     return notice(imported, (error instanceof Error ? error.message : 'AI 整理未完成。') + ' 已按普通方式导入。')
   }

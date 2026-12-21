@@ -1,4 +1,5 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
+import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import type {
@@ -401,7 +402,7 @@ export const useReviewStore = defineStore('review', {
               }
             } else {
               item.status = 'failed'
-              item.error = cause instanceof Error ? cause.message : '导入失败'
+              item.error = formatModuleLoadError(cause, '导入失败')
               if (this.aiJob?.status === 'failed' || this.aiJob?.status === 'cancelled' || (cause instanceof Error && 'status' in cause && cause.status === 404)) {
                 item.jobId = undefined
               }
@@ -419,7 +420,7 @@ export const useReviewStore = defineStore('review', {
         }
         void this.loadSetSummaries()
       } catch (error) {
-        this.error = error instanceof Error ? error.message : '打开导入结果失败'
+        this.error = formatModuleLoadError(error, '打开导入结果失败')
       } finally {
         // Note retries must return to the host to revalidate revisions.
         if (settings.noteSelection || settings.noteSource) {
@@ -452,8 +453,9 @@ export const useReviewStore = defineStore('review', {
           import('../services/importers/importedQuestions'),
         ])
         const imported = await importStudyFile(file, { textOcrEnabled: false }, signal).catch(error => {
-          // DOCX has an independent server reader. A legacy DOC requires the local decoder.
-          if (/\.doc$/i.test(file.name)) throw error
+          // DOCX has an independent server reader. A legacy DOC requires the local decoder,
+          // and stale-deploy chunk errors should surface a reload hint instead of silently degrading.
+          if (isDynamicModuleLoadError(error) || /\.doc$/i.test(file.name)) throw error
           return undefined
         })
         signal?.throwIfAborted()
@@ -1638,6 +1640,12 @@ export const useReviewStore = defineStore('review', {
           target.score *= hintPenalty(target.hintsUsed)
           target.detail += ` · 使用 ${target.hintsUsed} 次提示`
         }
+        if (target.correction && target.score + 1e-9 < target.correction.previousScore) {
+          target.score = target.correction.previousScore
+          target.status = target.correction.previousStatus
+          target.correction = { ...target.correction, scoreProtected: true }
+          target.detail = `${target.detail}（已保留更正前成绩）`
+        }
         this.results = [...this.results]
         if (this.latestAttempt && this.latestAttempt.id === currentAttemptId) {
           const studySetId = this.latestAttempt.studySetId
@@ -1794,6 +1802,12 @@ export const useReviewStore = defineStore('review', {
               if (historical && !keepScore[index] && result.hintsUsed) {
                 result.score *= hintPenalty(result.hintsUsed)
                 result.detail += ` · 使用 ${result.hintsUsed} 次提示`
+              }
+              if (result.correction && result.score + 1e-9 < result.correction.previousScore) {
+                result.score = result.correction.previousScore
+                result.status = result.correction.previousStatus
+                result.correction = { ...result.correction, scoreProtected: true }
+                result.detail = `${result.detail}（已保留更正前成绩）`
               }
             } else {
               const message = review.reason instanceof Error ? review.reason.message : '判题服务暂时不可用'
@@ -2099,6 +2113,7 @@ export const useReviewStore = defineStore('review', {
         this.currentSet.updatedAt = studySet.updatedAt
         if (studySet.bankSync) this.currentSet.bankSync = studySet.bankSync
       }
+      const updatedInQuiz = this.quizQuestions.some((q) => q.id === questionId)
       this.quizQuestions = this.quizQuestions.map((q) => (q.id === questionId
         ? {
           ...q,
@@ -2117,6 +2132,9 @@ export const useReviewStore = defineStore('review', {
         this.instantChecks = { ...this.instantChecks, [questionId]: regraded }
       }
       const viewingSubmittedResults = this.results.length > 0
+      if (updatedInQuiz && !viewingSubmittedResults) {
+        await this.persistQuizDraft()
+      }
       if (updatedAttempt) {
         this.latestAttempt = updatedAttempt
         if (viewingSubmittedResults) this.results = updatedAttempt.results
