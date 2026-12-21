@@ -109,7 +109,9 @@ async function openBank(row: LibraryRow, target: OpenTarget, localOnly = false) 
     const newer = link && !link.pending && row.entry && link.revision !== row.entry.revision
     const set = !localOnly && (!row.set || newer) && row.entry ? await account?.pull(row.entry) : row.set
     if (!set) return
-    if (store.currentSet?.id !== set.id) await store.loadStudySet(set)
+    if (store.currentSet?.id !== set.id || (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
+      await store.loadStudySet(set)
+    }
     if (target === 'practice' && store.enabledQuestions.length) store.openPractice()
     else if (target === 'practice') store.goTo(1)
     else if (target === 'preview') store.goTo(1)

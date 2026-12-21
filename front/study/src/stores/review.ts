@@ -601,8 +601,9 @@ export const useReviewStore = defineStore('review', {
           })
           if (newAssets.length) await saveStudyAssets(newAssets)
           await saveStudySet(updated, previous)
-          this.recentSets = [updated, ...this.recentSets.filter((set) => set.id !== updated.id)]
-          return updated
+          const persisted = (await getStoredStudySet(updated.id)) ?? (updated.bankSync ? { ...updated, bankSync: { ...updated.bankSync, pending: true } } : updated)
+          this.recentSets = [persisted, ...this.recentSets.filter((set) => set.id !== persisted.id)]
+          return persisted
         }
       }
 
@@ -693,11 +694,12 @@ export const useReviewStore = defineStore('review', {
       const { rollbackStudySetSnapshot } = await import('../services/questions/revisionVersioning')
       const restored = rollbackStudySetSnapshot(current, targetVersion)
       await saveStudySet(restored, current)
-      this.recentSets = [restored, ...this.recentSets.filter((set) => set.id !== restored.id)]
+      const persisted = (await getStoredStudySet(restored.id)) ?? (restored.bankSync ? { ...restored, bankSync: { ...restored.bankSync, pending: true } } : restored)
+      this.recentSets = [persisted, ...this.recentSets.filter((set) => set.id !== persisted.id)]
       this.viewingRevisionVersion = null
-      await this.loadStudySet(restored, 'refresh-bank')
+      await this.loadStudySet(persisted, 'refresh-bank')
       void this.loadSetSummaries()
-      return restored
+      return persisted
     },
 
     async loadStudySet(studySet: StudySet, mode: 'open' | 'preserve-draft' | 'restore-draft' | 'refresh-bank' = 'open') {
