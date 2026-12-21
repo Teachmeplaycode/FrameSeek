@@ -144,14 +144,16 @@ export async function reviseAttemptLanguageReviews(attempt: Attempt): Promise<vo
         const parentId = pending.question.derivedFrom
         const parentKey = mistakeId(saved.studySetId, parentId)
         const existingParent = await mistakes.get(parentKey)
-        history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
-        const rebuiltParent = replayMistake(history, saved, parentId)
-        if (rebuiltParent) {
-          await mistakes.put(cloneForDb({
-            ...rebuiltParent,
-            reason: existingParent?.reason ?? rebuiltParent.reason,
-            note: existingParent?.note ?? rebuiltParent.note,
-          }))
+        if ((existingParent?.resolvedAt ?? 0) <= saved.createdAt) {
+          history ??= (await attempts.index('studySetId').getAll(saved.studySetId)).sort((a, b) => a.createdAt - b.createdAt)
+          const rebuiltParent = replayMistake(history, saved, parentId)
+          if (rebuiltParent) {
+            await mistakes.put(cloneForDb({
+              ...rebuiltParent,
+              reason: existingParent?.reason ?? rebuiltParent.reason,
+              note: existingParent?.note ?? rebuiltParent.note,
+            }))
+          }
         }
       }
     }

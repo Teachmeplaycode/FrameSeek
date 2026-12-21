@@ -122,7 +122,7 @@ function question(entry: MistakeEntry) {
 const variantsByParent = computed(() => {
   const map = new Map<string, ParsedQuestion[]>()
   for (const q of store.enabledQuestions) {
-    if (!q.derivedFrom) continue
+    if (!q.derivedFrom || q.originKind !== 'source_variant') continue
     const list = map.get(q.derivedFrom) ?? []
     list.push(q)
     map.set(q.derivedFrom, list)
@@ -147,7 +147,12 @@ function practiceVariant(entry: MistakeEntry) {
       variantOf: { setId: set.id, questionId: item.id },
       questionCount: 1,
       practiceTopic: item.stem.slice(0, 80),
-      sourceMaterialText: [item.stem, ...item.options.map((o) => `${o.label}. ${o.text}`), item.answer ? `参考答案：${item.answer}` : ''].filter(Boolean).join('\n'),
+      sourceMaterialText: [
+        item.passage ? `原文材料：${item.passage}` : '',
+        item.stem,
+        ...item.options.map((o) => `${o.label}. ${o.text}`),
+        item.answer ? `参考答案：${item.answer}` : '',
+      ].filter(Boolean).join('\n'),
       instruction: `请围绕这道错题的核心考点出一道同类型变式练习，更换数值或场景条件，并附逐步解析。`,
     }, window.location.origin)
   }
