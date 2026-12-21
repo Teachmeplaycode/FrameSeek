@@ -679,11 +679,13 @@ export function useFrameSeekBridge(store: ReviewStore) {
             throw new Error('变式题数据不完整。')
           }
           if (store.importing || store.submitting) throw new Error('请等待当前学习任务结束，再挂载变式题。')
+          const persistId = typeof message.persistId === 'string' && UUID.test(message.persistId) ? message.persistId : undefined
           const { studySet, variant } = await store.attachVariantQuestion(
             parentSetId,
             parentQuestionId,
             message.payload.questions[0],
             message.payload.figureAssets,
+            persistId,
           )
           const picturedCount = variant.figureAssetIds?.length ? 1 : 0
           send({

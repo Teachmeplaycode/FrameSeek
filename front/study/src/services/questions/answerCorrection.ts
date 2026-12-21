@@ -81,6 +81,7 @@ export function regradeWithScoreProtection(
   }
 
   if (!staleGeneratedCloze && isObjectiveCorrectionQuestion(nextQuestion)) {
+    const answerChanged = (existing.question.answer || '').trim() !== correctedAnswer.trim()
     const fresh = gradeQuestion(nextQuestion, existing.userAnswer)
     const hints = existing.hintsUsed ?? 0
     const adjustedScore = hints ? fresh.score * hintPenalty(hints) : fresh.score
@@ -91,6 +92,7 @@ export function regradeWithScoreProtection(
           ...existing,
           question: nextQuestion,
           expectedAnswer: fresh.expectedAnswer || correctedAnswer,
+          ...(answerChanged ? { languageReview: undefined, aiFeedbackOnly: undefined } : {}),
           detail: '参考答案已更正（本轮成绩不扣分，已标为建议复查）',
           correction: { ...baseRecord, scoreProtected: true },
         },
@@ -105,6 +107,7 @@ export function regradeWithScoreProtection(
         ...existing,
         question: nextQuestion,
         expectedAnswer: fresh.expectedAnswer || correctedAnswer,
+        ...(answerChanged ? { languageReview: undefined, aiFeedbackOnly: undefined } : {}),
         status: fresh.status,
         score: adjustedScore,
         detail,

@@ -684,6 +684,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         {
           parentSetId: revision.variantOf.setId,
           parentQuestionId: revision.variantOf.questionId,
+          persistId: turnId,
           payload: quiz,
         },
         signal,

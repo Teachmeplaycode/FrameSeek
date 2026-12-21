@@ -2193,12 +2193,29 @@ export const useReviewStore = defineStore('review', {
       parentQuestionId: string,
       incomingVariant: ParsedQuestion,
       figureAssets: ImportedOcrAsset[] = [],
+      jobId?: string,
     ): Promise<{ studySet: StudySet; variant: ParsedQuestion }> {
       const parentSet = (await getStoredStudySet(parentSetId)) ?? this.recentSets.find((s) => s.id === parentSetId)
       if (!parentSet) throw new Error('找不到原题库，无法挂载变式题。')
       const parentQuestion = parentSet.questions.find((q) => q.id === parentQuestionId)
         ?? parentSet.archivedQuestions?.find((q) => q.id === parentQuestionId)
       if (!parentQuestion) throw new Error('找不到原题，无法挂载变式题。')
+
+      const variantJobKey = jobId ? `variant:${jobId}` : undefined
+      const deterministicId = jobId ? `q_var_${jobId.replace(/[^a-zA-Z0-9]/g, '').slice(0, 12)}` : undefined
+      if (variantJobKey && parentSet.appliedRevisionJobs?.includes(variantJobKey)) {
+        const existingVariant = (deterministicId ? parentSet.questions.find((q) => q.id === deterministicId) : undefined)
+          ?? [...parentSet.questions].reverse().find((q) => q.derivedFrom === parentQuestionId)
+        if (existingVariant) {
+          this.recentSets = [parentSet, ...this.recentSets.filter((s) => s.id !== parentSet.id)]
+          if (this.currentSet?.id === parentSet.id && !(this.quizQuestions.length && !this.results.length)) {
+            if (!this.currentSet.questions.some((q) => q.id === existingVariant.id)) {
+              this.currentSet.questions = [...this.currentSet.questions, existingVariant]
+            }
+          }
+          return { studySet: parentSet, variant: existingVariant }
+        }
+      }
 
       const now = Date.now()
       const existingAssets = await listStudyAssets(parentSet.id)
@@ -2214,7 +2231,9 @@ export const useReviewStore = defineStore('review', {
         ...parentSet.questions.map((q) => q.id),
         ...(parentSet.archivedQuestions ?? []).map((q) => q.id),
       ])
-      let variantId = incomingVariant.id && !usedIds.has(incomingVariant.id) ? incomingVariant.id : createId('q')
+      let variantId = deterministicId && !usedIds.has(deterministicId)
+        ? deterministicId
+        : (incomingVariant.id && !usedIds.has(incomingVariant.id) ? incomingVariant.id : createId('q'))
       while (usedIds.has(variantId)) variantId = createId('q')
       const validParentKnowledge = new Set((parentSet.knowledge ?? []).map((k) => k.id))
       const matchedIncomingKnowledge = (incomingVariant.knowledgeIds ?? []).filter((id) => validParentKnowledge.has(id))
@@ -2249,6 +2268,7 @@ export const useReviewStore = defineStore('review', {
         bankVersion: prevVersion + 1,
         lastRevisionSummary: '已为错题新增 1 道变式练习',
         revisionHistory: [...(parentSet.revisionHistory ?? []), snapshot].slice(-10),
+        ...(variantJobKey ? { appliedRevisionJobs: [...(parentSet.appliedRevisionJobs ?? []), variantJobKey].slice(-20) } : {}),
         questions: [...cloneStudySet(parentSet).questions, variant],
         updatedAt: now,
       }
