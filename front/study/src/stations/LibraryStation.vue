@@ -112,6 +112,7 @@ async function openBank(row: LibraryRow, target: OpenTarget, localOnly = false) 
     if (store.currentSet?.id !== set.id || (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
       await store.loadStudySet(set)
     }
+    store.viewingRevisionVersion = null
     if (target === 'practice' && store.enabledQuestions.length) store.openPractice()
     else if (target === 'practice') store.goTo(1)
     else if (target === 'preview') store.goTo(1)

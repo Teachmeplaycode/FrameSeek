@@ -141,7 +141,8 @@ export async function downloadBank(item: BankEntry, local: StudySet | undefined,
     }
     studySet.createdAt = local.createdAt
     for (const key of ['sourceAssetId', 'ocr', 'docxFigureRecovery', 'docxSectionsRecovered', 'docxChoicesRecovered',
-      'aiOrganization', 'inspectedDocument', 'unassignedFigureAssetIds', 'importWarnings', 'typeReview'] as const) {
+      'aiOrganization', 'inspectedDocument', 'unassignedFigureAssetIds', 'importWarnings', 'typeReview',
+      'revisionHistory', 'archivedQuestions', 'lastRevisionSummary', 'appliedRevisionJobs'] as const) {
       if (local[key] !== undefined) Object.assign(studySet, { [key]: local[key] })
     }
   }
