@@ -182,14 +182,69 @@ export const useReviewStore = defineStore('review', {
     },
 
     async loadSetSummaries() {
-      const entries = await Promise.all(this.recentSets.slice(0, 8).map(async (set) => {
-        const [reviewStats, knowledgeStats, mistakes] = await Promise.all([listReviewStats(set.id), listKnowledgeStats(set.id), listMistakes(set.id)])
-        const points = set.knowledge ?? []
-        const metrics = computeGraphMetrics(points, computeMastery(points, set.questions, reviewStats, knowledgeStats), knowledgeStats)
-        return [set.id, { sync: metrics.sync, due: metrics.due, explored: metrics.explored, total: metrics.total, attempted: reviewStats.length,
-          mistakes: mistakes.filter((entry) => !entry.resolved).length }] as const
-      }))
-      this.setSummaries = Object.fromEntries(entries)
+      const sets = [...this.recentSets]
+      const entries: [string, { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number; lastAttemptAt?: number }][] = []
+      for (let i = 0; i < sets.length; i += 10) {
+        const batch = await Promise.all(sets.slice(i, i + 10).map(async (set) => {
+          const [reviewStats, knowledgeStats, mistakes] = await Promise.all([listReviewStats(set.id), listKnowledgeStats(set.id), listMistakes(set.id)])
+          const points = set.knowledge ?? []
+          const enabledIds = new Set(set.questions.filter((q) => isPracticeQuestion(q, set.origin)).map((q) => q.id))
+          const metrics = computeGraphMetrics(points, computeMastery(points, set.questions, reviewStats, knowledgeStats), knowledgeStats)
+          const lastAttemptAt = reviewStats.reduce((max, stat) => Math.max(max, stat.lastAttemptAt || 0), 0) || undefined
+          return [set.id, {
+            sync: metrics.sync, due: metrics.due, explored: metrics.explored, total: metrics.total,
+            attempted: reviewStats.length,
+            mistakes: mistakes.filter((entry) => !entry.resolved && enabledIds.has(entry.questionId)).length,
+            ...(lastAttemptAt ? { lastAttemptAt } : {}),
+          }] as [string, { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number; lastAttemptAt?: number }]
+        }))
+        entries.push(...batch)
+      }
+      const liveIds = new Set(this.recentSets.map((s) => s.id))
+      this.setSummaries = Object.fromEntries(entries.filter(([id]) => liveIds.has(id)))
+    },
+
+    clearDailyTask() {
+      this.dailyTaskQueue = null
+    },
+
+    async startDailyTask(mode: 'mistakes' | 'recite', bankIds: string[]) {
+      const unique = [...new Set(bankIds.filter(Boolean))]
+      if (!unique.length) return
+      this.dailyTaskQueue = { mode, bankIds: unique }
+      await this.advanceDailyTask()
+    },
+
+    async advanceDailyTask() {
+      const queue = this.dailyTaskQueue
+      if (!queue) return
+      while (queue.bankIds.length) {
+        const nextId = queue.bankIds.shift()!
+        const set = this.recentSets.find((item) => item.id === nextId)
+        if (!set) continue
+        if (this.currentSet?.id !== set.id || (this.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
+          await this.loadStudySet(set)
+        }
+        this.viewingRevisionVersion = null
+        if (queue.mode === 'mistakes') {
+          const enabledIds = new Set(this.enabledQuestions.map((q) => q.id))
+          const mistakeIds = this.mistakes.filter((m) => !m.resolved).map((m) => m.questionId).filter((id) => enabledIds.has(id))
+          if (mistakeIds.length) {
+            this.practiceMistakes(mistakeIds)
+            if (!queue.bankIds.length) this.dailyTaskQueue = null
+            return
+          }
+          continue
+        }
+        if (this.hasKnowledge) {
+          if (this.graphMetrics.due === 0 && queue.bankIds.length) continue
+          this.openStation('recite')
+          if (this.graphMetrics.due > 20) queue.bankIds.unshift(nextId)
+          if (!queue.bankIds.length) this.dailyTaskQueue = null
+          return
+        }
+      }
+      this.dailyTaskQueue = null
     },
 
     /** One entry point for practice: resume a running round, otherwise open the setup. */
@@ -799,18 +854,27 @@ export const useReviewStore = defineStore('review', {
       if (publicStudyMode()) await import('../services/knowledge/publicKnowledge').then(m => m.forgetKnowledgeDraft())
       this.recentSets = []
       this.setSummaries = {}
+      this.dailyTaskQueue = null
       this.resetActiveStudySet()
     },
 
-    async renameStudySet(id: string, title: string) {
+    async renameStudySet(id: string, title: string, group?: string) {
       if (this.importing || this.submitting) throw new Error('请等待当前操作结束后再改名')
       const name = title.trim()
       if (!name || name.length > 120) throw new Error('题库名称需为 1 至 120 个字符')
       const set = this.currentSet?.id === id ? this.currentSet : this.recentSets.find((item) => item.id === id)
       if (!set) throw new Error('题库已不存在')
+      const nextGroup = group === undefined ? set.group : (group.trim().slice(0, 40) || undefined)
       const updatedAt = Date.now()
-      await saveStudySet({ ...set, title: name, updatedAt })
-      if (this.currentSet?.id === id) Object.assign(this.currentSet, { title: name, updatedAt })
+      const nextSet: StudySet = { ...set, title: name, updatedAt }
+      if (nextGroup) nextSet.group = nextGroup
+      else delete nextSet.group
+      await saveStudySet(nextSet)
+      if (this.currentSet?.id === id) {
+        Object.assign(this.currentSet, { title: name, updatedAt })
+        if (nextGroup) this.currentSet.group = nextGroup
+        else delete this.currentSet.group
+      }
       this.recentSets = await listStudySets()
     },
 
@@ -829,6 +893,10 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id === id) this.resetActiveStudySet()
       this.recentSets = this.recentSets.filter((set) => set.id !== id)
       delete this.setSummaries[id]
+      if (this.dailyTaskQueue) {
+        this.dailyTaskQueue.bankIds = this.dailyTaskQueue.bankIds.filter((bankId) => bankId !== id)
+        if (!this.dailyTaskQueue.bankIds.length) this.dailyTaskQueue = null
+      }
       this.openLibrary()
     },
 

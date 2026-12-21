@@ -129,6 +129,30 @@ async function focusFirstBlank() {
   }
 }
 
+const hasMoreDueInCurrentBank = computed(() =>
+  Boolean(
+    store.dailyTaskQueue?.mode === 'recite'
+    && store.currentSet
+    && store.dailyTaskQueue.bankIds[0] === store.currentSet.id
+    && store.graphMetrics.due > 0,
+  ),
+)
+const remainingDailyBanks = computed(() =>
+  (store.dailyTaskQueue?.bankIds ?? []).filter((id) => id !== store.currentSet?.id).length,
+)
+
+async function continueDailyRecite() {
+  if (hasMoreDueInCurrentBank.value && store.dailyTaskQueue) {
+    if (store.graphMetrics.due <= 20) {
+      store.dailyTaskQueue.bankIds.shift()
+      if (!store.dailyTaskQueue.bankIds.length) store.clearDailyTask()
+    }
+    buildQueue()
+    return
+  }
+  await store.advanceDailyTask()
+}
+
 function buildQueue() {
   const ordered = store.recitationQueue
   const focus = store.focusKnowledgeId
@@ -424,6 +448,18 @@ onBeforeUnmount(() => {
     <div class="recite-progress-rail" aria-hidden="true">
       <i v-if="mode === 'spiral'" class="recite-progress-rail__learning" :style="{ width: `${progressLearningPct}%` }" />
       <i class="recite-progress-rail__mastered" :style="{ width: `${progressMasteredPct}%` }" />
+    </div>
+
+    <div v-if="hasMoreDueInCurrentBank || remainingDailyBanks" class="banner" role="status">
+      <template v-if="hasMoreDueInCurrentBank">
+        今日任务进行中：本库仍有 {{ store.graphMetrics.due }} 个到期知识点<template v-if="remainingDailyBanks">，以及其余 {{ remainingDailyBanks }} 个题库待复习</template>。
+        <button class="btn-dark btn-sm" type="button" :disabled="store.submitting" @click="continueDailyRecite">继续下一批</button>
+      </template>
+      <template v-else>
+        今日任务进行中：还有 {{ remainingDailyBanks }} 个题库待{{ store.dailyTaskQueue?.mode === 'recite' ? '背诵复习' : '巩固错题' }}。
+        <button class="btn-dark btn-sm" type="button" :disabled="store.submitting" @click="continueDailyRecite">继续下一库</button>
+      </template>
+      <button class="btn-ghost btn-sm" type="button" @click="store.clearDailyTask()">结束任务</button>
     </div>
 
     <!-- Completed State -->

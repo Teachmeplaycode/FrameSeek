@@ -108,12 +108,13 @@ export type ReviewState = {
   aiSettings: AiSettings | null
   settingsTab: SettingsTab
   setSummaries: Record<string, SetSummary>
+  dailyTaskQueue: { mode: 'mistakes' | 'recite'; bankIds: string[] } | null
   mistakes: MistakeEntry[]
   snapshots: MasterySnapshot[]
   roundSummary: RoundSummary | null
 }
 
-export type SetSummary = { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number }
+export type SetSummary = { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number; lastAttemptAt?: number }
 
 export function createReviewState(): ReviewState {
   return {
@@ -187,6 +188,7 @@ export function createReviewState(): ReviewState {
     aiSettings: null,
     settingsTab: 'api',
     setSummaries: {},
+    dailyTaskQueue: null,
     mistakes: [],
     snapshots: [],
     roundSummary: null,

@@ -7,6 +7,7 @@ import { getDb, listStudyAssets } from './indexedDb'
 export type BankEntry = {
   id: string
   title: string
+  group?: string
   sourceFile: string
   questionCount: number
   practiceCount: number
@@ -29,11 +30,13 @@ export function checkAccount(scope: string | undefined) {
 
 function entry(value: BankEntry) {
   if (!value || !bankId.test(value.id) || !digest.test(value.revision) || typeof value.title !== 'string' ||
+      (value.group !== undefined && (typeof value.group !== 'string' || value.group.length > 40)) ||
       typeof value.sourceFile !== 'string' || !Array.isArray(value.types) ||
       ![value.updatedAt, value.size, value.questionCount, value.practiceCount, value.knowledgeCount, value.imageCount]
         .every(n => Number.isSafeInteger(n) && n >= 0) || value.practiceCount > value.questionCount ||
         value.size > MAX_BANK_ARCHIVE_BYTES) throw new Error(invalid)
-  return { ...value, types: value.types.filter(type => QUESTION_TYPES.includes(type)) }
+  const group = typeof value.group === 'string' && value.group.trim() ? value.group.trim() : undefined
+  return { ...value, ...(group ? { group } : {}), types: value.types.filter(type => QUESTION_TYPES.includes(type)) }
 }
 
 async function request(method: string, signal: AbortSignal, id = '', revision = '', body?: string) {

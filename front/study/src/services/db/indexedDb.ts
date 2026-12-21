@@ -547,6 +547,7 @@ export async function saveStudySet(studySet: StudySet, expected?: StudySet): Pro
     // "保存并练习" also saves an unchanged bank. Starting practice must not
     // create a new revision on every device or conflict with a real edit.
     const edited = next.updatedAt !== saved.updatedAt && (next.title !== saved.title ||
+      (next.group ?? '') !== (saved.group ?? '') ||
       JSON.stringify(next.questions) !== JSON.stringify(saved.questions) ||
       JSON.stringify(next.knowledge) !== JSON.stringify(saved.knowledge))
     next.bankSync = { ...saved.bankSync, pending: saved.bankSync.pending || edited }
