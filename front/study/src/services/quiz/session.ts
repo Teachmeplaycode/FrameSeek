@@ -7,8 +7,9 @@ export function buildQuizSession(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
+  openMistakeIds?: ReadonlySet<string>,
 ): QuizQuestion[] {
-  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats), config, reviewStats)
+  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats, openMistakeIds), config, reviewStats, openMistakeIds)
   const picked = pool.slice(0, Math.max(1, Math.min(config.count, pool.length)))
 
   return picked.map((rawQuestion, index) => {
@@ -37,6 +38,7 @@ export function filterQuestionPool(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
+  openMistakeIds?: ReadonlySet<string>,
 ): ParsedQuestion[] {
   const allowedTypes = new Set<QuestionType>(config.types)
   const allowedSections = config.sourceSections && new Set(config.sourceSections)
@@ -50,24 +52,29 @@ export function filterQuestionPool(
   if ((config.reviewMode ?? 'random') !== 'mistakes_only') return pool
 
   const statsByQuestion = createStatsMap(reviewStats)
-  return pool.filter((question) => needsReview(statsByQuestion.get(question.id)))
+  return pool.filter((question) => needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
 }
 
-export function countReviewQueue(questions: ParsedQuestion[], reviewStats: QuestionReviewStat[]): number {
+export function countReviewQueue(
+  questions: ParsedQuestion[],
+  reviewStats: QuestionReviewStat[],
+  openMistakeIds?: ReadonlySet<string>,
+): number {
   const statsByQuestion = createStatsMap(reviewStats)
-  return questions.filter((question) => isPracticeQuestion(question) && needsReview(statsByQuestion.get(question.id))).length
+  return questions.filter((question) => isPracticeQuestion(question) && needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds)).length
 }
 
 function orderQuestionPool(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[],
+  openMistakeIds?: ReadonlySet<string>,
 ): ParsedQuestion[] {
   if ((config.reviewMode ?? 'random') !== 'mistakes_first') return shuffle(questions)
 
   const statsByQuestion = createStatsMap(reviewStats)
-  const reviewPool = questions.filter((question) => needsReview(statsByQuestion.get(question.id)))
-  const regularPool = questions.filter((question) => !needsReview(statsByQuestion.get(question.id)))
+  const reviewPool = questions.filter((question) => needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
+  const regularPool = questions.filter((question) => !needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
   return [...shuffle(reviewPool), ...shuffle(regularPool)]
 }
 
@@ -75,7 +82,11 @@ function createStatsMap(reviewStats: QuestionReviewStat[]): Map<string, Question
   return new Map(reviewStats.map((stat) => [stat.questionId, stat]))
 }
 
-function needsReview(stat: QuestionReviewStat | undefined): boolean {
+function needsReview(stat: QuestionReviewStat | undefined, questionId?: string, openMistakeIds?: ReadonlySet<string>): boolean {
+  if (openMistakeIds !== undefined) {
+    if (questionId && openMistakeIds.has(questionId)) return true
+    return Boolean(stat && (stat.deferred || stat.lastStatus === 'wrong' || stat.lastStatus === 'partial'))
+  }
   return Boolean(stat && stat.lastStatus !== 'correct')
 }
 

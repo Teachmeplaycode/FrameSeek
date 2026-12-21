@@ -8,6 +8,8 @@ import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuest
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
+import { hasAnyQuestionAnswer } from '../../stores/reviewHelpers'
+import { isAnswerUnverified } from '../questions/verificationState'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
 
@@ -132,6 +134,16 @@ const MANUAL_ASSESSMENTS = new Set(['已标记为掌握', '已标记为未掌握
 
 export function isManualAssessment(result: GradedQuestion): boolean {
   return MANUAL_ASSESSMENTS.has(result.detail)
+}
+
+export function isUnansweredResult(result: GradedQuestion): boolean {
+  return !isManualAssessment(result) && !hasAnyQuestionAnswer(result.question, result.userAnswer)
+}
+
+export function isRoundMistake(result: GradedQuestion): boolean {
+  return (result.status === 'wrong' || result.status === 'partial')
+    && !isUnansweredResult(result)
+    && !isAnswerUnverified(result.question)
 }
 
 export function canSelfAssessResult(result: GradedQuestion): boolean {

@@ -1274,7 +1274,8 @@ export const useReviewStore = defineStore('review', {
             sourceSections: undefined,
           }
         : this.quizConfig
-      const quizQuestions = buildQuizSession(questions, config, this.reviewStats)
+      const openMistakes = new Set(this.mistakes.filter((entry) => !entry.resolved).map((entry) => entry.questionId))
+      const quizQuestions = buildQuizSession(questions, config, this.reviewStats, openMistakes)
       if (!quizQuestions.length) return
       this.quizQuestions = quizQuestions
       this.answers = {}

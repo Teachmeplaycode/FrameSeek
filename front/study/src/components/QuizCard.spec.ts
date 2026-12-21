@@ -299,3 +299,56 @@ describe('answer and scratch tabs', () => {
     }
   })
 })
+
+describe('S0-1 trust badges and #342 anti-spoiler knowledge tags', () => {
+  it('hides linked knowledge tags before answer reveal so fill-in-the-blank answers never leak in text or attributes', async () => {
+    const pinia = createPinia()
+    const store = useReviewStore(pinia)
+    store.currentSet = {
+      id: 'set_leak',
+      title: '操作系统',
+      sourceFile: 'os.md',
+      questions: [],
+      knowledge: [
+        { id: 'k1', title: '分时系统', chapter: '第一章', summary: '交互式', keyPoints: [], terms: [], importance: 2, prerequisites: [], related: [] },
+        { id: 'k2', title: '时间片轮转', chapter: '第一章', summary: '调度', keyPoints: [], terms: [], importance: 2, prerequisites: [], related: [] },
+      ],
+      createdAt: 1,
+      updatedAt: 1,
+    }
+    const blankQ: QuizQuestion = {
+      ...openQuestion('reading'),
+      type: 'blank',
+      sourceType: 'blank',
+      stem: '允许多个用户交互使用计算机的 OS 称为 ______，常采用 ______ 策略。',
+      answer: '分时系统；时间片轮转',
+      blankAnswers: [['分时系统'], ['时间片轮转']],
+      knowledgeIds: ['k1', 'k2'],
+    }
+    const wrapper = mount(QuizCard, {
+      props: { question: blankQ, index: 0, total: 1, value: ['', ''] },
+      global: { plugins: [pinia] },
+    })
+    expect(wrapper.html()).not.toContain('分时系统')
+    expect(wrapper.html()).not.toContain('时间片轮转')
+    expect(wrapper.find('.quiz-card__tags').exists()).toBe(false)
+
+    await wrapper.setProps({ revealKnowledge: true })
+    expect(wrapper.get('.quiz-card__tags').text()).toContain('分时系统')
+    expect(wrapper.get('.quiz-card__tags').text()).toContain('时间片轮转')
+    wrapper.unmount()
+  })
+
+  it('renders 3-state exception trust badges: silent for basic_checked, shield for cross-verified, warning for needs_review', async () => {
+    const base = { ...openQuestion('reading'), type: 'choice' as const, sourceType: 'choice' as const, options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }], answer: 'A' }
+    const { wrapper } = mountQuiz({ ...base, verification: { status: 'basic_checked', blindSolved: false } }, '', false)
+    expect(wrapper.find('.trust-badge').exists()).toBe(false)
+
+    await wrapper.setProps({ question: { ...base, verification: { status: 'verified', blindSolved: true, blindMatch: true } } })
+    expect(wrapper.get('.trust-badge--verified').text()).toContain('已交叉验证')
+
+    await wrapper.setProps({ question: { ...base, verification: { status: 'needs_review', blindMatch: false } } })
+    expect(wrapper.get('.trust-badge--needs_review').text()).toContain('答案待核对')
+    wrapper.unmount()
+  })
+})

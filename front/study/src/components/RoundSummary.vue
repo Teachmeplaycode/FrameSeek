@@ -31,6 +31,7 @@ const curve = computed(() => {
   return memoryCurve(store.knowledgeStats.filter((stat) => ids.has(stat.knowledgeId)), store.knowledgePoints)
 })
 const openMistakes = computed(() => store.mistakes.filter((entry) => !entry.resolved).length)
+const progressingMistakes = computed(() => store.mistakes.filter((entry) => !entry.resolved && entry.correctStreak > 0).length)
 
 function pct(value: number | null | undefined) {
   return value === null || value === undefined ? '—' : `${Math.round(value * 100)}%`
@@ -100,7 +101,7 @@ function dueText(dueAt?: number) {
         <template v-if="summary?.mistakesAdded && summary?.mistakesResolved"> · </template>
         <template v-if="summary?.mistakesResolved"><strong>{{ summary.mistakesResolved }}</strong> 道错题已掌握</template>
         <template v-if="!summary?.mistakesAdded && !summary?.mistakesResolved">这一轮没有新错题</template>
-        <span class="muted"> · 错题本共 {{ openMistakes }} 道待巩固</span>
+        <span class="muted"> · 错题本共 {{ openMistakes }} 道历史待巩固<template v-if="progressingMistakes">（其中 {{ progressingMistakes }} 道已订正 1 次）</template></span>
       </span>
       <button type="button" class="btn-ghost" @click="store.openStation('mistakes')">打开错题本 <ArrowRight :size="14" /></button>
     </footer>

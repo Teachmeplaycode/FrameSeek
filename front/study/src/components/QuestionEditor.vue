@@ -63,7 +63,7 @@ const sourceOriginLabel = computed(() => {
 const verificationBadgeLabel = computed(() => {
   if (verificationStatus.value === 'verified') return '已验证'
   if (verificationStatus.value === 'auto_fixed') return '已自动修正'
-  if (verificationStatus.value === 'needs_review') return '待复核'
+  if (verificationStatus.value === 'needs_review') return '待确认'
   return ''
 })
 const verificationTooltip = computed(() => {

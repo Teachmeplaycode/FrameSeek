@@ -2,7 +2,8 @@ import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
 import { followUp, type ReviewEvent } from '../learning/followUp'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
-import { isManualAssessment, summarizeScore } from '../grading/grader'
+import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
+import { isAnswerUnverified } from '../questions/verificationState'
 import { applyResults, mistakeId } from '../mistakes/mistakeBook'
 import { questionFigureIds } from '../questions/questionFigureFields'
 import { restoreQuestionType } from '../questions/questionTypes'
@@ -19,6 +20,7 @@ function updateReviewStat(stat: QuestionReviewStat, previous: GradeStatus, resul
   stat.correctStreak = status === 'correct' ? Math.max(1, stat.correctStreak) : 0
   stat.lastStatus = status
   stat.lastScore = score
+  stat.deferred = status === 'review' && result.detail === DEFERRED_BY_USER ? true : undefined
   stat.updatedAt = Date.now()
 }
 
@@ -28,16 +30,39 @@ export async function reviseAttemptAssessment(attemptId: string, questionId: str
   const attempt = await tx.objectStore('attempts').get(attemptId)
   const result = attempt?.results.find((item) => item.question.id === questionId)
   if (!attempt || !result) return
+  const wasSkipped = isUnansweredResult(result) || isAnswerUnverified(result.question)
   const previousStatus = result.status
   result.status = status
   result.score = status === 'correct' ? 1 : 0
   result.detail = status === 'correct' ? '已自评为掌握' : status === 'wrong' ? '已自评为未掌握' : DEFERRED_BY_USER
   attempt.score = summarizeScore(attempt.results)
   await tx.objectStore('attempts').put(cloneForDb(attempt))
-  const stat = await tx.objectStore('reviewStats').get(createReviewStatId(attempt.studySetId, questionId))
+  const statId = createReviewStatId(attempt.studySetId, questionId)
+  const stat = await tx.objectStore('reviewStats').get(statId)
   if (stat?.lastAttemptAt === attempt.createdAt) {
     updateReviewStat(stat, previousStatus, result)
     await tx.objectStore('reviewStats').put(stat)
+  } else if (wasSkipped && (!stat || stat.lastAttemptAt < attempt.createdAt)) {
+    const isCorrect = status === 'correct'
+    const isReview = status === 'review'
+    const isWrong = status === 'wrong'
+    const next: QuestionReviewStat = {
+      ...(stat?.followUp && { followUp: stat.followUp }),
+      id: statId,
+      studySetId: attempt.studySetId,
+      questionId,
+      attempts: (stat?.attempts ?? 0) + 1,
+      correctCount: (stat?.correctCount ?? 0) + (isCorrect ? 1 : 0),
+      reviewCount: (stat?.reviewCount ?? 0) + (isReview ? 1 : 0),
+      wrongCount: (stat?.wrongCount ?? 0) + (isWrong ? 1 : 0),
+      correctStreak: isCorrect ? (stat?.correctStreak ?? 0) + 1 : 0,
+      lastStatus: status,
+      lastScore: result.score,
+      ...(isReview ? { deferred: true } : {}),
+      lastAttemptAt: attempt.createdAt,
+      updatedAt: Date.now(),
+    }
+    await tx.objectStore('reviewStats').put(next)
   }
   await tx.done
 }
@@ -471,6 +496,7 @@ export async function recordReviewStats(
   const store = tx.objectStore('reviewStats')
 
   for (const result of results) {
+    if (isUnansweredResult(result) || isAnswerUnverified(result.question)) continue
     const id = createReviewStatId(studySetId, result.question.id)
     const previous = await store.get(id)
     const isCorrect = result.status === 'correct'

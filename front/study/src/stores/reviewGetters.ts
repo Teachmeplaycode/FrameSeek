@@ -1,6 +1,6 @@
 import type { GradedQuestion, KnowledgeMastery, KnowledgePoint, ParsedQuestion } from '../types'
 import { computeMastery, graphMetrics as computeGraphMetrics, recitationQueue as computeRecitationQueue, type GraphMetrics } from '../services/knowledge/mastery'
-import { summarizeScore } from '../services/grading/grader'
+import { isUnansweredResult, summarizeScore } from '../services/grading/grader'
 import { isPracticeQuestion } from '../services/questions/questionTypes'
 import { countReviewQueue, filterQuestionPool } from '../services/quiz/session'
 import { hasQuestionAnswer } from './reviewHelpers'
@@ -15,12 +15,16 @@ export function totalAvailable(state: ReviewState): number {
   return enabledQuestions(state).length
 }
 
+export function openMistakeIds(state: ReviewState): Set<string> {
+  return new Set(state.mistakes.filter((entry) => !entry.resolved).map((entry) => entry.questionId))
+}
+
 export function reviewQueueCount(state: ReviewState): number {
-  return countReviewQueue(enabledQuestions(state), state.reviewStats)
+  return countReviewQueue(enabledQuestions(state), state.reviewStats, openMistakeIds(state))
 }
 
 export function availableQuizQuestions(state: ReviewState): ParsedQuestion[] {
-  return filterQuestionPool(enabledQuestions(state), state.quizConfig, state.reviewStats)
+  return filterQuestionPool(enabledQuestions(state), state.quizConfig, state.reviewStats, openMistakeIds(state))
 }
 
 export function answeredCount(state: ReviewState): number {
@@ -33,8 +37,14 @@ export function score(state: ReviewState): number {
 
 export function filteredResults(state: ReviewState): GradedQuestion[] {
   if (state.resultFilter === 'all') return state.results
+  if (state.resultFilter === 'unanswered') {
+    return state.results.filter((result) => isUnansweredResult(result))
+  }
   if (state.resultFilter === 'wrong') {
-    return state.results.filter((result) => result.status !== 'correct')
+    return state.results.filter((result) => (result.status === 'wrong' || result.status === 'partial') && !isUnansweredResult(result))
+  }
+  if (state.resultFilter === 'review') {
+    return state.results.filter((result) => result.status === 'review' && !isUnansweredResult(result))
   }
   return state.results.filter((result) => result.status === state.resultFilter)
 }

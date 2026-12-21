@@ -1,9 +1,10 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { Check, Circle, Columns2, Pin, PinOff, Rows2 } from 'lucide-vue-next'
+import { AlertTriangle, Check, Circle, Columns2, Pin, PinOff, Rows2, ShieldCheck } from 'lucide-vue-next'
 import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
+import { trustBadgeMeta } from '../services/questions/verificationState'
 import { inspectBlankAnswer } from '../services/questions/blankAnswers'
 import { orderedChoice } from '../services/questions/orderedChoice'
 import { normalizeRichQuestionText } from '../services/questions/richTextBlocks'
@@ -32,6 +33,7 @@ const props = defineProps<{
   figureUrls?: Record<string, string>
   locked?: boolean
   shortcutHint?: string
+  revealKnowledge?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -69,6 +71,7 @@ function editGrid(rows: string[][]) {
 
 const assist = ref<InstanceType<typeof AnswerAssist> | null>(null)
 const knowledgeTitles = computed(() => store.knowledgePoints.filter((point) => props.question.knowledgeIds?.includes(point.id)).map((point) => point.title))
+const trustBadge = computed(() => trustBadgeMeta(props.question))
 
 function insertSuggestion(text: string) {
   const draft = selectedText.value
@@ -188,7 +191,17 @@ function blankIndex(part: string): number {
             :class="question.originKind ? `source-origin-pill--${question.originKind}` : ''"
             :title="question.sourceLicense ? `许可协议：${question.sourceLicense}` : sourceOriginLabel"
           >{{ sourceOriginLabel }}</span>
-          <span v-if="knowledgeTitles.length" class="quiz-card__tags">
+          <span
+            v-if="trustBadge"
+            class="trust-badge"
+            :class="`trust-badge--${trustBadge.kind}`"
+            :title="trustBadge.title"
+          >
+            <ShieldCheck v-if="trustBadge.kind === 'verified'" :size="13" aria-hidden="true" />
+            <AlertTriangle v-else :size="13" aria-hidden="true" />
+            {{ trustBadge.label }}
+          </span>
+          <span v-if="revealKnowledge && knowledgeTitles.length" class="quiz-card__tags">
             <span v-for="title in knowledgeTitles" :key="title" class="chip chip--static">{{ title }}</span>
           </span>
           <div v-if="plan.conditions" class="condition-controls" role="group" aria-label="题面布局">

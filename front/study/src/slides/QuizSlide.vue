@@ -26,6 +26,7 @@ import { orderedChoice } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import { publicStudySignedIn } from '../services/studyIdentity'
 import { gradeQuestion, usesRuleBasedScore } from '../services/grading/grader'
+import { isAnswerUnverified } from '../services/questions/verificationState'
 import { canRequestLanguageReview, needsLanguageReview } from '../services/judge/languageReview'
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
@@ -455,6 +456,7 @@ onBeforeUnmount(() => {
             :asset-url="currentQuestion.visual ? store.assetUrls[currentQuestion.visual.assetId] : undefined"
             :figure-urls="store.assetUrls"
             :shortcut-hint="editorShortcutHint"
+            :reveal-knowledge="Boolean(currentInstantResult || answerOpen)"
             @answer="onAnswer"
             @busy="editingAnswerImage = $event"
             @submit="onEditorSubmit"
@@ -488,6 +490,9 @@ onBeforeUnmount(() => {
                 </span>
                 <span v-if="!currentChecking" class="instant-feedback__score">
                   {{ Math.round(currentInstantResult.score * 100) }} 分
+                </span>
+                <span v-if="isAnswerUnverified(currentQuestion)" class="trust-reference-note">
+                  仅供参考 · 答案待核对，不计入错题本
                 </span>
                 <div v-if="canGenerateCurrentExplanation || canRequestInstantAi" class="instant-feedback__actions">
                   <button

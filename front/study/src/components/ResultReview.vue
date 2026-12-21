@@ -1,13 +1,14 @@
 <script setup lang="ts">
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, ref } from 'vue'
-import { CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, ShieldCheck, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { isAnswerUnverified, trustBadgeMeta } from '../services/questions/verificationState'
 import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
-import { canSelfAssessResult, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
+import { canSelfAssessResult, isScoreIncluded, isUnansweredResult, usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
@@ -34,11 +35,13 @@ const props = defineProps<{
   aiReviewBusy?: boolean
   assetUrl?: string
   figureUrls?: Record<string, string>
+  knowledgeTags?: { id: string; title: string }[]
 }>()
 
 const emit = defineEmits<{
   selfAssess: [questionId: string, status: 'correct' | 'review' | 'wrong']
   requestAiReview: [questionId: string]
+  openKnowledge: [knowledgeId: string]
 }>()
 
 const needsBankExplanation = computed(() => ruleBasedScore.value && canGenerateQuestionExplanation(props.result.question))
@@ -59,6 +62,9 @@ const mergedAssetUrls = computed(() => {
 })
 
 const canSelfAssess = computed(() => canSelfAssessResult(props.result))
+const unanswered = computed(() => isUnansweredResult(props.result))
+const unverifiedAnswer = computed(() => isAnswerUnverified(props.result.question))
+const trustBadge = computed(() => trustBadgeMeta(props.result.question))
 const type = computed(() => props.result.question.type)
 const sourceOriginLabel = computed(() => {
   const q = props.result.question
@@ -123,6 +129,7 @@ function answerText(value: string | string[]): string {
 }
 
 function statusLabel(status: GradeStatus): string {
+  if (unanswered.value) return '未答'
   if (status === 'review' && gradePending.value) return '待判题'
   if (canSelfAssess.value && (mathType.value || readingWritingType.value || visualOnly.value || type.value === 'code' || !props.result.question.answer.trim())) {
     const visualLabels = {
@@ -137,7 +144,7 @@ function statusLabel(status: GradeStatus): string {
   const labels = {
     correct: '正确',
     partial: '部分正确',
-    review: '待复核',
+    review: '待评分',
     wrong: '错误',
   }
   return labels[status]
@@ -164,11 +171,12 @@ function isExpectedOption(label: string): boolean {
 </script>
 
 <template>
-  <article class="result-review" :class="props.result.status">
+  <article class="result-review" :class="[props.result.status, { 'result-review--unanswered': unanswered }]">
     <header>
       <span class="mono">{{ String(props.index + 1).padStart(2, '0') }}</span>
       <strong>{{ statusLabel(props.result.status) }}</strong>
       <span v-if="gradePending" role="status">AI 判题中…</span>
+      <span v-else-if="unanswered">{{ isScoreIncluded(props.result) ? '未作答 · 0 分' : '未作答' }}</span>
       <span v-else-if="languageReview">{{ ruleBasedScore ? '规则计分 · AI 点评' : 'AI 评分' }} · {{ Math.round(props.result.score * 100) }} 分</span>
       <span v-else-if="canSelfAssess && !isScoreIncluded(props.result)">自评</span>
       <span v-else>{{ Math.round(props.result.score * 100) }} 分</span>
@@ -178,6 +186,17 @@ function isExpectedOption(label: string): boolean {
         :class="props.result.question.originKind ? `source-origin-pill--${props.result.question.originKind}` : ''"
         :title="props.result.question.sourceLicense ? `许可协议：${props.result.question.sourceLicense}` : sourceOriginLabel"
       >{{ sourceOriginLabel }}</span>
+      <span
+        v-if="trustBadge"
+        class="trust-badge"
+        :class="`trust-badge--${trustBadge.kind}`"
+        :title="trustBadge.title"
+      >
+        <ShieldCheck v-if="trustBadge.kind === 'verified'" :size="13" aria-hidden="true" />
+        <AlertTriangle v-else :size="13" aria-hidden="true" />
+        {{ trustBadge.label }}
+      </span>
+      <span v-if="unverifiedAnswer" class="trust-reference-note">仅供参考 · 不计入错题本</span>
     </header>
 
     <ReadingPassage v-if="type === 'reading' && props.result.question.passage?.trim()" :passage="props.result.question.passage" />
@@ -279,11 +298,21 @@ function isExpectedOption(label: string): boolean {
       </ol>
     </section>
     <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" :question-id="props.result.question.id" />
+    <div v-if="props.showAnswer && props.knowledgeTags?.length" class="result-review__knowledge" aria-label="关联知识点">
+      <button
+        v-for="tag in props.knowledgeTags"
+        :key="tag.id"
+        type="button"
+        class="chip"
+        @click="emit('openKnowledge', tag.id)"
+      >{{ tag.title }}</button>
+    </div>
     <ReviewLearning v-if="learning" :key="JSON.stringify(learning)" :question="result.question" :attempt="learning" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">
-      <span v-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
+      <span v-if="unanswered">未作答（不计入错题本）</span>
+      <span v-else-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
       <span v-else />
       <div class="result-review__foot-actions">
         <button

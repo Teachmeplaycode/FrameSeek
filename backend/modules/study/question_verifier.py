@@ -66,6 +66,9 @@ GROUNDING_SYSTEM = """你是学习题目的素材溯源核查员。请将题目�
 UNRESOLVED_CONTEXT_RE = re.compile(
     r"(?:视频中|课程中|老师刚才|讲师刚才|上一段|上一节|前面讲过|刚才提到|如下表|如上表|见上文|上述表格|上述代码|前述例子)"
 )
+UNRESOLVED_NON_TABLE_CONTEXT_RE = re.compile(
+    r"(?:视频中|课程中|老师刚才|讲师刚才|上一段|上一节|前面讲过|刚才提到|见上文|上述代码|前述例子)"
+)
 FIGURE_DEICTIC_RE = re.compile(
     r"(?:如下图|如图所示|(?:见|观察|根据|结合|参照)(?:下图|上图|题图|所附图|所给截图)|(?:下图|上图|题图)中)"
 )
@@ -176,7 +179,11 @@ def _normalize_plain_text(text: str) -> str:
 # Layer 1: Deterministic distractor & self-sufficiency heuristics
 # ---------------------------------------------------------------------------
 
-def analyze_question_heuristics(question: dict[str, Any]) -> tuple[list[str], list[str]]:
+def analyze_question_heuristics(
+    question: dict[str, Any],
+    *,
+    has_bound_table: bool = False,
+) -> tuple[list[str], list[str]]:
     """Return (hard_issues, soft_warnings) from fast deterministic structural/quality checks."""
     hard: list[str] = []
     soft: list[str] = []
@@ -187,7 +194,8 @@ def analyze_question_heuristics(question: dict[str, Any]) -> tuple[list[str], li
     answer = str(question.get("answer") or "")
     has_figures = bool(question.get("figureAssetIds"))
 
-    if not passage and UNRESOLVED_CONTEXT_RE.search(stem):
+    context_re = UNRESOLVED_NON_TABLE_CONTEXT_RE if has_bound_table else UNRESOLVED_CONTEXT_RE
+    if not passage and context_re.search(stem):
         if not (kind == "code" and ("```" in stem or "def " in stem or "int " in stem)):
             hard.append("题干引用了未提供的上下文（如视频口述或上文材料），题目不自足")
 
@@ -1011,15 +1019,20 @@ def apply_verification(question: dict[str, Any], record: VerificationRecord, *, 
         question.pop("answerNeedsReview", None)
         question["warnings"] = list(dict.fromkeys([*record.soft_warnings, *existing_warnings]))
     else:
-        record.status = "verified"
-        if record.soft_warnings:
-            question["confidence"] = 0.84
-        elif record.math_ok or record.code_ok:
-            question["confidence"] = 1.0
-        elif record.blind_solved:
-            question["confidence"] = 0.96
+        deep_verified = record.blind_solved or bool(record.math_ok) or bool(record.code_ok) or bool(record.grounding_ok)
+        if deep_verified:
+            record.status = "verified"
+            if record.soft_warnings:
+                question["confidence"] = 0.84
+            elif record.math_ok or record.code_ok:
+                question["confidence"] = 1.0
+            elif record.blind_solved:
+                question["confidence"] = 0.96
+            else:
+                question["confidence"] = 0.92
         else:
-            question["confidence"] = 0.92
+            record.status = "basic_checked"
+            question["confidence"] = 0.85 if not record.soft_warnings else 0.78
         question.pop("answerNeedsReview", None)
         question["warnings"] = list(dict.fromkeys([*record.soft_warnings, *existing_warnings]))
 
@@ -1031,6 +1044,7 @@ def summarize_verifications(questions: list[dict[str, Any]]) -> dict[str, int]:
     verified = 0
     auto_fixed = 0
     needs_review = 0
+    basic_checked = 0
     for q in questions:
         status = (q.get("verification") or {}).get("status")
         if status == "verified":
@@ -1039,7 +1053,48 @@ def summarize_verifications(questions: list[dict[str, Any]]) -> dict[str, int]:
             auto_fixed += 1
         elif status == "needs_review":
             needs_review += 1
-    return {"verified": verified, "autoFixed": auto_fixed, "needsReview": needs_review}
+        elif status == "basic_checked":
+            basic_checked += 1
+    summary = {"verified": verified, "autoFixed": auto_fixed, "needsReview": needs_review}
+    if basic_checked:
+        summary["basicChecked"] = basic_checked
+    return summary
+
+
+def apply_basic_verification(
+    questions: list[dict[str, Any]],
+    *,
+    bound_table_sections: set[int] | None = None,
+) -> tuple[list[dict[str, Any]], dict[str, int]]:
+    """Run deterministic baseline admission checks (heuristics + SymPy math) with zero LLM latency.
+
+    Never labels heuristic-only questions as ``verified``; clean questions without deep proof are
+    honestly marked ``basic_checked``, while defective questions are marked ``needs_review``.
+    """
+    for q in questions:
+        existing_status = (q.get("verification") or {}).get("status")
+        if existing_status in {"verified", "auto_fixed", "needs_review"}:
+            continue
+        record = VerificationRecord()
+        has_bound_table = bool(bound_table_sections and q.get("materialSection") in bound_table_sections)
+        h_hard, h_soft = analyze_question_heuristics(q, has_bound_table=has_bound_table)
+        record.hard_issues.extend(h_hard)
+        record.soft_warnings.extend(h_soft)
+        m_checked, m_ok, m_issues = verify_math_question(q)
+        record.math_checked = m_checked
+        record.math_ok = m_ok
+        if m_issues:
+            record.hard_issues.extend(m_issues)
+        if q.get("answerNeedsReview") or q.get("optionNeedsReview"):
+            existing_warnings = [w for w in (q.get("warnings") or []) if isinstance(w, str) and w.strip()]
+            if existing_warnings:
+                record.hard_issues.extend(existing_warnings)
+            elif not record.hard_issues:
+                record.hard_issues.append("原题答案或选项存在缺损，请人工核对")
+        record.hard_issues = list(dict.fromkeys(record.hard_issues))
+        record.soft_warnings = list(dict.fromkeys(record.soft_warnings))
+        apply_verification(q, record)
+    return questions, summarize_verifications(questions)
 
 
 async def verify_questions_batch(
