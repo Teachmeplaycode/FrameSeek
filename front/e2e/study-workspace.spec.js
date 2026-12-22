@@ -407,6 +407,8 @@ test('direct Recall import opens a saved bank for practice and preserves the cha
   expect(requests).toHaveLength(0)
   expect(aiImports).toHaveLength(0)
 
+  await expect(study.getByRole('button', { name: '返回练习对话' })).toBeHidden()
+  await embed.getByRole('button', { name: '展开学习导航' }).click()
   await study.getByRole('button', { name: '返回练习对话' }).click()
   await expect(prompt).toHaveValue('稍后根据视频调整题目')
   await expect(embed.getByText('三加二等于几？', { exact: true })).toBeHidden()
@@ -2587,6 +2589,7 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   await page.emulateMedia({ colorScheme: 'light' })
   await checkBar(390, 844)
   await capture('mobile')
+  await checkBar(375, 812)
   await checkBar(320, 720)
   await capture('narrow')
   await browse.click()

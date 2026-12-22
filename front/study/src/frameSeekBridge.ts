@@ -276,6 +276,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
   }
 
   const quizExpanded = shallowRef(false)
+  const quizCompact = shallowRef(false)
+  watch(quizCompact, compact => send({ type: 'quiz-navigation', compact }))
   const hostSection = shallowRef<HostSection>('practice')
   let syncingFromHost = false
   watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
@@ -835,6 +837,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   return {
     quizExpanded,
+    quizCompact,
     hostSection,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,

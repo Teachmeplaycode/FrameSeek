@@ -19,5 +19,5 @@ function write(text: string, image = '') {
 </template>
 
 <style scoped>
-.writing { padding: 0 17px 12px; min-width: 0; }
+.writing { min-width: 0; }
 </style>

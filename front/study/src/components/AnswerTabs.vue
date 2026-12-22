@@ -70,6 +70,7 @@ function navigate(event: KeyboardEvent) {
         </button>
       </div>
       <span v-if="scratch" class="answer-tabs__notice">不交卷、不评分</span>
+      <slot v-else name="status" />
     </div>
     <div v-show="!scratch" :id="id + '-paper'" role="tabpanel" :aria-labelledby="id + '-answer'">
       <slot />

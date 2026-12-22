@@ -127,6 +127,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [error, setError] = useState('')
   const [review, setReview] = useState(null)
   const [quizExpanded, setQuizExpanded] = useState(false)
+  const [quizCompact, setQuizCompact] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
   const [backgroundReady, setBackgroundReady] = useState(null)
@@ -342,10 +343,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         // The scoped web importer returns only a receipt. Keep raw materials,
         // model configuration and desktop agent commands inside their boundary.
-        if (!['ready', 'quiz-focus', 'section-changed', 'public-import-result', 'open-result'].includes(message.type)) return
+        if (!['ready', 'quiz-focus', 'quiz-navigation', 'section-changed', 'public-import-result', 'open-result'].includes(message.type)) return
       }
       if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
+      if (message.type === 'quiz-navigation') setQuizCompact(message.compact === true)
       if (message.type === 'ready') {
+        setQuizCompact(false)
         setQuizExpanded(false)
         setReady(true)
         frameStartup.current?.()
@@ -1093,6 +1096,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       {mounted ? (
         <dialog ref={frameHost} className="study-workspace__frame" hidden={!active || !showFrame}
           data-quiz-focus={focusOpen || undefined}
+          data-quiz-compact={quizCompact && view === 'practice' && practiceFrameOpen || undefined}
           role={settingsOpen || focusOpen ? 'dialog' : 'presentation'}
           aria-label={settingsOpen ? '学习设置窗口' : focusOpen ? '专注作答' : undefined}
           onCancel={(event) => {

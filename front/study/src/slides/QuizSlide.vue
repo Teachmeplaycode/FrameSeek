@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileSearch, LayoutGrid,
-  Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
+  Maximize2, Menu, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { practiceAnswer, validWork, validWorkbench, type Work } from '../services/workbench/spec'
@@ -85,6 +85,7 @@ const liveCurrentQuestion = computed(() => {
 const showWorkbench = computed(() => currentQuestion.value?.type === 'code' && !isVisualOnlyQuestion(currentQuestion.value))
 const needsStatement = computed(() => Boolean(currentQuestion.value && isCodeReferenceOnly(currentQuestion.value)))
 const expanded = defineModel<boolean>('expanded', { default: false })
+const compact = defineModel<boolean>('compact', { default: false })
 const columnRatio = ref(44)
 const browsing = ref(false)
 const scratchOpen = ref(false)
@@ -100,6 +101,7 @@ let manualFocus = false
 function setFocus(value: boolean) {
   if (mobileQuiz()) manualFocus = true
   expanded.value = value
+  if (!value) compact.value = false
 }
 // The host can also dismiss the focus dialog, e.g. with the system back button.
 watch(expanded, active => {
@@ -372,8 +374,12 @@ function onKey(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => window.addEventListener('keydown', onKey))
+onMounted(() => {
+  compact.value = true
+  window.addEventListener('keydown', onKey)
+})
 onBeforeUnmount(() => {
+  compact.value = false
   expanded.value = false
   window.removeEventListener('keydown', onKey)
   clearTimeout(advanceTimer)
@@ -382,9 +388,14 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="quiz-page" :class="{ 'quiz-page--code': showWorkbench && !needsStatement, 'quiz-page--expanded': expanded }">
+  <section class="quiz-page" :class="{ 'quiz-page--code': showWorkbench && !needsStatement, 'quiz-page--expanded': expanded, 'quiz-page--compact': compact }">
     <div class="quiz-controls">
       <header class="quiz-bar">
+        <button v-if="!expanded" type="button" class="quiz-nav-toggle" :aria-expanded="!compact"
+          :aria-label="compact ? '展开学习导航' : '收起学习导航'" :title="compact ? '展开学习导航' : '收起学习导航'"
+          @click="compact = !compact">
+          <Menu :size="17" aria-hidden="true" /><span>{{ compact ? '学习导航' : '收起导航' }}</span>
+        </button>
         <nav aria-label="题目导航">
           <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
             :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
@@ -457,9 +468,11 @@ onBeforeUnmount(() => {
           v-model:scratch-open="scratchOpen" :question-id="currentQuestion.id"
           :origin="`第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
           @busy="editingAnswerImage = $event" @change="setPractice">
+          <template #status>
+            <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" class="muted small" role="status">已在本机保存</span>
+          </template>
           <div class="practice-grading">
             <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
-            <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" role="status">已在本机保存</span>
             <template v-if="resetting">
               <span>清空本题作答并恢复模板？</span>
               <button type="button" class="btn-ghost btn-sm" @click="resetting = false">取消</button>
@@ -693,11 +706,36 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 .quiz-bar {
-  padding: 8px var(--gutter);
+  padding: 7px clamp(10px, 1.35vw, 24px);
   background: var(--paper);
   border-bottom: 1px solid var(--line);
 }
+.quiz-nav-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 6px;
+  height: var(--quiz-tool-size);
+  min-width: var(--quiz-tool-size);
+  padding: 0 9px;
+  margin-right: 6px;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--muted);
+  background: transparent;
+  border: 0;
+  border-radius: 8px;
+}
+.quiz-nav-toggle:focus-visible { outline-offset: -2px; }
+.quiz-nav-toggle:is(:hover, [aria-expanded=true]) { color: var(--ink); background: var(--blue-wash); }
+@media (max-width: 960px) {
+  .quiz-nav-toggle { padding: 0; margin: 0; }
+  .quiz-nav-toggle span { display: none; }
+}
 .quiz-progress {
+  display: block;
+  margin: 0;
   height: 2px;
   width: 100%;
   background: color-mix(in srgb, var(--line) 70%, transparent);
@@ -764,7 +802,7 @@ onBeforeUnmount(() => {
   .mobile-grading :deep(button) { font-size: 13px; touch-action: manipulation; }
   .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; }
 }
-@media (max-width: 370px) {
+@media (max-width: 420px) {
   .quiz-bar { padding-inline: 4px; }
   .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 0; }
   .browse-btn { padding-inline: 5px; gap: 3px; }
@@ -772,9 +810,14 @@ onBeforeUnmount(() => {
   .submit-btn { padding-inline: 7px; }
   .browse-btn svg:last-child { margin-left: 0; }
 }
-@media (max-width: 340px) and (pointer: coarse) {
-  .browse-btn { padding-inline: 3px; font-size: 12px; }
-  .submit-btn { padding-inline: 5px; }
+@media (max-width: 380px) and (pointer: coarse) {
+  /* The thumb controls below the question still offer both steps. */
+  .quiz-bar button.quiz-bar__step { display: none; }
+}
+@media (max-width: 340px) {
+  .browse-btn { padding-inline: 4px; gap: 2px; }
+  .browse-btn svg:last-child { display: none; }
+  .submit-btn { margin-left: 0; padding-inline: 5px; }
 }
 .quiz-stage {
   grid-area: 2 / 1;
@@ -784,15 +827,20 @@ onBeforeUnmount(() => {
   overflow: auto;
   overscroll-behavior: contain;
 }
-.quiz-page--expanded {
+.quiz-page--compact, .quiz-page--expanded {
   height: 100dvh;
   --gutter: clamp(12px, 1.4vw, 24px);
 }
+.quiz-page .quiz-stage { padding: clamp(10px, 1.5vw, 20px); }
 .quiz-page--expanded .quiz-stage, .quiz-page--code .quiz-stage, .quiz-stage:has(.answer-layout--side) {
   padding: clamp(8px, 1vw, 16px);
 }
 .quiz-stage__main { min-width: 0; height: 100%; container: quiz-stage / inline-size; }
-.quiz-stage__main > .practice-board { width: min(1200px, 100%); margin-inline: auto; padding: 14px 12px 40px; }
+.quiz-stage__main > .practice-board { width: min(1320px, 100%); margin-inline: auto; }
+@media (max-width: 560px) {
+  .quiz-page .quiz-stage:has(.practice-board) { padding: 0; background: var(--panel-solid); }
+  .quiz-stage__main > .practice-board { border: 0; border-radius: 0; }
+}
 .practice-grading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
 .practice-grading > span { margin-right: auto; }
 .practice-board .instant-feedback { overflow-wrap: anywhere; }
@@ -806,8 +854,11 @@ onBeforeUnmount(() => {
   border-radius: var(--radius);
 }
 .quiz-stage__main > .quiz-card {
-  width: min(820px, 100%);
+  width: min(880px, 100%);
   margin-inline: auto;
+  padding: clamp(14px, 1.6vw, 22px);
+  border-radius: 14px;
+  box-shadow: none;
 }
 @container (width > 48rem) {
   .quiz-stage__main > .quiz-card:has(.answer-layout--side) {
@@ -937,12 +988,9 @@ onBeforeUnmount(() => {
   .quiz-page {
     grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
   }
-  .quiz-bar__step {
-    display: none;
-  }
-  .quiz-stage {
+  .quiz-page .quiz-stage {
     margin-bottom: 0;
-    padding-bottom: 20px;
+    padding-bottom: 12px;
   }
   .quiz-mobile-nav {
     grid-column: 1 / -1;

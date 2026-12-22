@@ -831,6 +831,14 @@ onBeforeUnmount(() => {
   }
 }
 
+/* Paired fields already have a heading. Keep code and image actions on the
+   same line as formatting where a pointer-sized toolbar fits. */
+@container ae-toolbar (min-width: 480px) and (max-width: 660px) {
+  .ae-toolbar__tools:first-child:has(.ae-btn--calc) { column-gap: 6px; }
+  .ae-toolbar__tools:first-child:has(.ae-btn--calc) .ae-toolbar__edit { gap: 2px; }
+  .ae-toolbar__tools:first-child:has(.ae-btn--calc) .ae-btn { padding-inline: 4px; }
+  .ae-toolbar__tools:first-child:has(.ae-btn--calc) .ae-toolbar__utilities .ae-btn__label { display: none; }
+}
 @container ae-toolbar (max-width: 460px) {
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__heading { display: none; }
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities { gap: 2px; margin-inline: 0; flex: 1 0 100%; }

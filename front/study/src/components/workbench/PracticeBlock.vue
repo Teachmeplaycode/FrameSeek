@@ -8,7 +8,7 @@ import PracticeTree from './PracticeTree.vue'
 import PracticeWriting from './PracticeWriting.vue'
 const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'))
 
-const props = defineProps<{ block: Block; cells: string[]; locked: boolean }>()
+const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean }>()
 const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean] }>()
 const icons = { files: FileCode2, table: Table2, terminal: Terminal, tree: Network, text: SquarePen, order: ListOrdered, select: CircleDot }
 const reference = computed(() => isReference(props.block))
@@ -45,7 +45,7 @@ function choose(i: number) {
 
 <template>
   <section class="pb" :class="'pb--' + block.kind" :aria-label="block.label">
-    <header>
+    <header v-if="!omitTitle || blanks.length || reference">
       <component :is="icons[block.kind]" :size="17" :stroke-width="1.8" aria-hidden="true" />
       <h3>{{ block.label }}</h3>
       <small v-if="reference">只读</small>
@@ -104,8 +104,11 @@ function choose(i: number) {
 </template>
 
 <style scoped>
-.pb { min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 14px; overflow: hidden; }
-header { display:flex; flex-wrap: wrap; gap: 8px; align-items: center; color: var(--blue); padding: 15px 18px; }
+.pb { min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
+.pb--text { border: 0; border-radius: 0; overflow: visible; }
+header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--blue); min-height: 42px; padding: 5px 12px; }
+.pb--text header { padding-inline: 2px; }
+.pb--terminal > :first-child:not(header) { padding-top: 10px; }
 .table-calc { padding: 4px 8px; }
 .table-calc small, .table-calc p { margin-inline: 10px; }
 input.target { box-shadow: 0 0 0 2px var(--blue); }
@@ -113,10 +116,10 @@ h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-heigh
 small { font-size: 12px; margin-inline-start: auto; color: var(--faint); }
 .grid-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
-th, td { padding: 11px 15px; border-top: 1px solid var(--line); min-width: 3.4em; max-width: 22em; overflow-wrap: anywhere; }
+th, td { padding: 6px 9px; border-top: 1px solid var(--line); min-width: 3.4em; max-width: 22em; overflow-wrap: anywhere; }
 th { background: var(--soft); font-weight: 500; color: var(--muted); word-break: keep-all; }
 td { white-space: pre-wrap; }
-input { width: 100%; min-width: 65px; max-width: 17rem; height: 35px; padding: 5px 9px; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 6px; }
+input { width: 100%; min-width: 60px; max-width: 17rem; min-height: 34px; height: 34px; padding: 4px 7px; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 6px; }
 input:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .choices, .sequence, .choice { display:flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
 .choices { padding: 0 18px 16px; }
@@ -124,5 +127,12 @@ input:focus { outline: 2px solid var(--blue); outline-offset: 0; }
 .choice:hover, .choice[aria-pressed=true] { background: var(--blue-wash); color: var(--blue); border-color: var(--blue-soft); }
 .sequence { width: 100%; padding: 12px; background: var(--soft); border-radius: 9px; }
 .sequence button { margin-left: auto; }
-@media(max-width:650px) { td, th { padding: 9px; } input { min-width: 56px; } }
+@media (pointer: coarse) { input { min-height: 40px; } }
+@media (max-width: 650px) {
+  td, th { min-width: 2.7em; padding: 5px 3px; }
+  input { min-width: 48px; padding-inline: 5px; }
+  header { padding-inline: 8px; }
+  .pb--table header { gap: 4px; }
+  .pb--table button { padding-inline: 6px; }
+}
 </style>
