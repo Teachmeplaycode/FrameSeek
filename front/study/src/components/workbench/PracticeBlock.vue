@@ -116,7 +116,8 @@ h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-heigh
 small { font-size: 12px; margin-inline-start: auto; color: var(--faint); }
 .grid-scroll { overflow-x: auto; }
 table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
-th, td { padding: 6px 9px; border-top: 1px solid var(--line); min-width: 3.4em; max-width: 22em; overflow-wrap: anywhere; }
+/* Leave two full characters after padding, including WebKit's rounding of the table grid. */
+th, td { padding: 6px 9px; border-top: 1px solid var(--line); min-width: 3.6em; max-width: 22em; overflow-wrap: anywhere; }
 th { background: var(--soft); font-weight: 500; color: var(--muted); word-break: keep-all; }
 td { white-space: pre-wrap; }
 input { width: 100%; min-width: 60px; max-width: 17rem; min-height: 34px; height: 34px; padding: 4px 7px; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 6px; }

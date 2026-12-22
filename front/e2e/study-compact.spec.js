@@ -38,6 +38,15 @@ test('one navigation row leaves the table, calculation and grading visible on a 
   await page.setViewportSize({ width: 1280, height: 720 })
   const { frame, table, input } = await openTable(page)
   const bar = frame.locator('.quiz-bar')
+  const lines = await table.getByRole('columnheader').evaluateAll(async headers => {
+    await document.fonts.ready
+    return headers.map(header => {
+      const range = document.createRange()
+      range.selectNodeContents(header)
+      return new Set([...range.getClientRects()].map(rect => Math.round(rect.top))).size
+    })
+  })
+  expect(lines, 'short scheduling headers fit on one line').toEqual([1, 1, 1, 1, 1, 1])
   await expect(bar.getByRole('navigation', { name: '题目导航' })).toBeVisible()
   await expect(button(bar, '交卷')).toBeInViewport()
   await bar.getByRole('radio', { name: '逐题判' }).click()
