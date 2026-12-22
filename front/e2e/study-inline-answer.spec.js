@@ -349,3 +349,36 @@ test('code errors, stop and retry stay in the block, and changing the program in
   expect(sent).toHaveLength(0)
   expect(errors).toEqual([])
 })
+
+test.describe('short answers on narrow touch screens', () => {
+  test.use({ hasTouch: true, viewport: { width: 360, height: 800 } })
+
+  test('the toolbar fits two rows and leaves the inserted result in view', async ({ page }) => {
+    const { answer, errors } = await quizFixture(page)
+    const doc = answer.locator('.ProseMirror')
+    await doc.tap()
+    await page.keyboard.insertText('初始可用量')
+    await button(answer, '插入代码块').tap()
+    const block = doc.locator('.calc')
+    await block.getByLabel('计算语言').selectOption('javascript')
+    await block.locator('.cm-content').tap()
+    await page.keyboard.insertText('10 - (4 + 2 + 2)')
+    await button(block, '运行').tap()
+    await button(block, '插入结果').tap()
+    await page.keyboard.insertText(' 台可用。')
+    const last = doc.locator(':scope > p').last()
+    await expect(last).toHaveText('2 台可用。')
+    await expect(last).toBeInViewport({ ratio: 0.9 })
+    await capture(page, 'inline-touch')
+    for (const width of [360, 320, 390]) {
+      await page.setViewportSize({ width, height: 800 })
+      const toolbar = answer.locator('.ae-toolbar')
+      await expect.poll(() => toolbar.evaluate(node => {
+        const tops = Array.from(node.querySelectorAll('button'), button => Math.round(button.getBoundingClientRect().top))
+        return new Set(tops).size
+      })).toBe(2)
+      expect(await toolbar.evaluate(node => node.scrollWidth - node.clientWidth)).toBeLessThanOrEqual(1)
+    }
+    expect(errors).toEqual([])
+  })
+})

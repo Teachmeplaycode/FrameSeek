@@ -112,8 +112,9 @@ function editCode(block: Block, lang: CalcLanguage, code: string) {
 function leave(block: Block, output?: string) {
   const pos = block.position()
   if (!editor || locked.value || pos === undefined) return
-  editor.dispatch(continueAfterBlock(editor.state, pos, output))
+  // ProseMirror scrolls to a new selection only when it owns DOM focus.
   editor.focus()
+  editor.dispatch(continueAfterBlock(editor.state, pos, output))
 }
 function removeBlock(block: Block) {
   const pos = block.position()
@@ -221,6 +222,9 @@ onMounted(() => {
       }), keymap(baseKeymap)],
     }),
     editable: () => !locked.value,
+    // Keep the insertion point clear of the sticky answer tabs and mobile navigation.
+    scrollThreshold: { top: 48, right: 0, bottom: 14, left: 0 },
+    scrollMargin: { top: 56, right: 5, bottom: 20, left: 5 },
     attributes,
     nodeViews: { calculation: blockView, photo: blockView, ...(props.mathView ? { math: props.mathView } : {}) },
     handleKeyDown(_view, event) {

@@ -2,7 +2,7 @@
 import { EditorState, Compartment, Transaction, type Extension } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
-import { closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
+import { clearSnippet, closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { localCompletions } from '../../services/editor/codeCompletion'
@@ -76,6 +76,11 @@ watch(() => props.value, value => {
 })
 onBeforeUnmount(() => { view?.destroy(); view = undefined })
 defineExpose({
+  finishCompletion() {
+    if (!view) return
+    closeCompletion(view)
+    clearSnippet(view)
+  },
   suggest() {
     if (!view || props.locked) return
     view.focus()

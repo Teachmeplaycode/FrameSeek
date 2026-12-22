@@ -70,6 +70,8 @@ onMounted(() => {
 
 async function run() {
   if (props.disabled || unavailable.value || running.value || !code.value.trim()) return
+  // Once a snippet runs, Esc should go straight back to the answer.
+  editor.value?.finishCompletion()
   const request = new AbortController()
   controller = request
   result.value = undefined
@@ -158,7 +160,7 @@ async function run() {
 .calc--inline :deep(.practice-code .cm-editor.cm-focused) { outline: none; }
 header, footer, button, .output, .output span { display: flex; align-items: center; gap: 5px; }
 header, footer { padding: 5px 8px; flex-wrap: wrap; background: var(--soft); }
-header { border-bottom: 1px solid var(--line); }
+.calc > header { margin: 0; border-bottom: 1px solid var(--line); }
 footer { justify-content: flex-end; border-top: 1px solid var(--line); }
 .spacer { flex: 1; }
 button, select { border: 1px solid transparent; font: 500 12px/1.5 var(--sans); min-height: 30px; padding: 4px 8px; color: var(--ink); background: transparent; border-radius: 6px; }

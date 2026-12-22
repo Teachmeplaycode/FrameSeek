@@ -867,6 +867,26 @@ onBeforeUnmount(() => {
   }
 }
 
+/* Fit the available tools into a single editing row on narrow phones.
+   Keep their full touch height and share the width among visible actions. */
+@container ae-toolbar (max-width: 322px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    flex: 1 0 100%;
+  }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit .ae-btn,
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__group--math :slotted(button) {
+    min-width: 0;
+    padding-inline: 1px;
+  }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities .ae-btn:not(.ae-btn--calc) {
+    min-width: min(34px, 11cqi);
+    padding-inline: 3px;
+  }
+}
+
 @media (max-width: 640px) {
   .ae-toolbar {
     --ae-size: 34px;
