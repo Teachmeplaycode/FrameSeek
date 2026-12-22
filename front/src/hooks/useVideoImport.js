@@ -403,6 +403,29 @@ export default function useVideoImport({
     return nextFrames
   }, [sourceFromJob])
 
+  const uploadInitialAttachments = async (key, jobId, files, task, signal) => {
+    updateActivity(key, (activity) => activity && { ...activity, attachmentsPending: true, retryFiles: null })
+    const results = await Promise.allSettled(files.map((img) => uploadAttachment(jobId, img, { signal })))
+    if (signal.aborted) return []
+    const ready = []
+    let attachmentError = ''
+    for (const result of results) {
+      if (result.status === 'fulfilled' && result.value?.id) {
+        ready.push({ id: result.value.id, url: result.value.url })
+      } else if (result.status === 'rejected' && result.reason?.name !== 'AbortError') {
+        attachmentError ||= result.reason?.message || '截图上传失败'
+      }
+    }
+    updateActivity(key, (activity) => activity && {
+      ...activity,
+      task: task || (ready.length ? STUCK : ''),
+      attachmentsPending: false,
+      initialAttachments: ready,
+      attachmentError,
+    })
+    return ready
+  }
+
   const runImport = async ({ links, file, images, attachments = [], task, sampling }, draftKey, viewSignal) => {
     const signal = importSignal()
     const questionAttachments = attachments?.length ? [...attachments] : []
@@ -417,7 +440,6 @@ export default function useVideoImport({
     let rootItem = null
     let destination = 'chat'
     let pageSwapped = false
-    let uploadedAttachments = []
     let attachmentUploadTask = null
     updateActivity(key, () => ({
       task: effectiveTask,
@@ -456,30 +478,7 @@ export default function useVideoImport({
           moveActivity(key, rootId)
           key = rootId
           if (questionAttachments.length) {
-            attachmentUploadTask = Promise.allSettled(
-              questionAttachments.map((img) => uploadAttachment(rootItem.id, img, { signal })),
-            ).then((results) => {
-              if (signal.aborted) return []
-              const ready = []
-              const errors = []
-              for (const result of results) {
-                if (result.status === 'fulfilled' && result.value?.id) {
-                  ready.push({ id: result.value.id, url: result.value.url })
-                } else if (result.status === 'rejected' && result.reason?.name !== 'AbortError') {
-                  errors.push(result.reason?.message || '截图上传失败')
-                }
-              }
-              uploadedAttachments = ready
-              const nextTask = !task && !ready.length ? '' : effectiveTask
-              updateActivity(rootId, (activity) => activity && {
-                ...activity,
-                task: nextTask,
-                attachmentsPending: false,
-                initialAttachments: ready,
-                attachmentError: errors[0] || '',
-              })
-              return ready
-            })
+            attachmentUploadTask = uploadInitialAttachments(rootId, item.id, questionAttachments, task, signal)
           }
           if (!viewSignal.aborted) {
             setConversationId(rootId)
@@ -513,9 +512,12 @@ export default function useVideoImport({
       next += 1
     }
     const others = await Promise.all(sources.slice(next).map((source, index) => importOne(source, next + index)))
-    if (attachmentUploadTask) await attachmentUploadTask
+    const uploadedAttachments = attachmentUploadTask ? await attachmentUploadTask : []
     if (!rootId || signal.aborted) {
-      if (!signal.aborted) updateActivity(key, (activity) => activity && { ...activity, attachmentsPending: false })
+      if (!signal.aborted) updateActivity(key, (activity) => activity && {
+        ...activity, attachmentsPending: false,
+        retryFiles: links?.length && questionAttachments.length ? { files: questionAttachments, task } : null,
+      })
       return
     }
     if (viewSignal.aborted && !agentSessions.snapshot(rootId, []).length) {
@@ -683,6 +685,9 @@ export default function useVideoImport({
           const root = job.session_id || job.job_id
           moveActivity(key, root)
           key = root
+          const retry = importActivity?.retryFiles
+          if (retry) await uploadInitialAttachments(root, job.job_id, retry.files, retry.task, signal)
+          signal.throwIfAborted()
           if (!viewSignal?.aborted) {
             setConversationId(root)
             displayJob(job, { isImport: true, includeScreentext })

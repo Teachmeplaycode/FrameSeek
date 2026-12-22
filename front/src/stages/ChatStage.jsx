@@ -313,7 +313,7 @@ export default function ChatStage({
         return false
       }
     }
-    const links = onImportLinks && !switches.imported && chosenCommand !== QUIZ_COMMAND && !clip && !selected.length
+    const links = onImportLinks && !switches.imported && chosenCommand !== QUIZ_COMMAND && chosenCommand !== 'GIF' && !clip && !selected.length
       ? videoLinks(question) : []
     if (links.length) {
       if (links.length > 5) {
@@ -368,7 +368,7 @@ export default function ChatStage({
   }
 
   const quizDraft = command === QUIZ_COMMAND || (!command && quizCommandInput(draft) !== null)
-  const draftLinks = onImportLinks && !quizDraft ? videoLinks(draft) : []
+  const draftLinks = onImportLinks && !quizDraft && command !== 'GIF' ? videoLinks(draft) : []
   const sourceCount = sources?.filter((source) => source.id).length || 0
   const scopeNote = quizDraft ? '出题范围：当前视频'
     : draftLinks.length ? `${draftLinks.length} 个链接 · 加入当前会话`

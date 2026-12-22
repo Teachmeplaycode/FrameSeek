@@ -142,3 +142,21 @@ test('home: link with screenshot and no text uses the default stuck prompt', asy
     images: ['a00000000001'],
   }])
 })
+
+test('home: retry keeps the initial question screenshot on the first successful source', async ({ page }) => {
+  const mock = new MockApi(page)
+  mock.batch = { fail: [1] }
+  await mock.install()
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '视频链接或问题' })
+  await paste(input, LINK)
+  await page.locator('.home-composer__box input[type=file]').setInputFiles({
+    name: 'retry.png', mimeType: 'image/png', buffer: TINY_PNG,
+  })
+  await input.fill('帮我看看这张图')
+  await page.locator('.import-control__submit').click()
+  await page.getByRole('button', { name: '重试链接' }).click()
+  await expect.poll(() => mock.runsSent()).toMatchObject([{
+    video_id: 'multi2', question: '帮我看看这张图', images: ['a00000000001'],
+  }])
+})
