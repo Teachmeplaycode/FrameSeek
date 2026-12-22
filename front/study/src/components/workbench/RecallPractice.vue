@@ -8,6 +8,7 @@ import { composeWorkbench, reviewWorkbench } from '../../services/workbench/api'
 import { persistPractice, type PracticeItem } from '../../services/workbench/history'
 import { recallPrompt, recallStyles, type RecallStyle } from '../../services/workbench/recallPractice'
 import { practiceAnswer, practiceParts, type Work } from '../../services/workbench/spec'
+import { submittedSheet } from '../../services/workbench/submission'
 import { createId } from '../../stores/reviewHelpers'
 import type { KnowledgePoint } from '../../types'
 import PracticeBoard from './PracticeBoard.vue'
@@ -69,7 +70,7 @@ async function request(mode: 'compose' | 'review') {
       await save({ id: createId('ai'), sheet, work: [], prompt: '复习「' + props.point.title + '」', keepTask: false })
     } else if (item.value && answer.value && !tooLong.value) {
       const submitted = item.value
-      const review = await reviewWorkbench(submitted.sheet, answer.value, request.signal)
+      const review = await reviewWorkbench(submittedSheet(submitted.sheet, submitted.work), answer.value, request.signal)
       if (request.signal.aborted || submitted !== item.value) return
       preview.value = false
       revealed.value = true
@@ -103,6 +104,7 @@ async function request(mode: 'compose' | 'review') {
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
     <p v-if="failed && item" class="error-line" role="alert">本次作答尚未保存，请先复制答案。<button class="btn-ghost btn-sm" @click="save(item)">重新保存</button></p>
     <PracticeBoard v-if="item" :key="item.id" :sheet="item.sheet" :work="item.work" origin="知识点练习"
+      :view="item.view" @view="save({ ...item, view: $event })"
       :locked="disabled || (!!busy && busy !== 'image')" @busy="busy = $event ? 'image' : ''" @change="change">
       <div class="actions">
         <span v-if="!failed" class="note" role="status">{{ saving ? '保存中…' : '已保存，可在做题时继续练习' }}</span>

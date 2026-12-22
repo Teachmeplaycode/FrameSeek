@@ -2,14 +2,16 @@
 import { computed, defineAsyncComponent, ref } from 'vue'
 import { ArrowRight, Check, Circle, CircleDot, FileCode2, ListOrdered, Network, SquarePen, SquareTerminal, Table2, Terminal, Undo2 } from 'lucide-vue-next'
 import { isReference, type Block } from '../../services/workbench/spec'
+import { changeCell } from '../../services/workbench/interval'
+import IntervalTable from './IntervalTable.vue'
 import PracticeFiles from './PracticeFiles.vue'
 import PracticeTerminal from './PracticeTerminal.vue'
 import PracticeTree from './PracticeTree.vue'
 import PracticeWriting from './PracticeWriting.vue'
 const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'))
 
-const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean }>()
-const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean] }>()
+const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean; hideChart?: boolean }>()
+const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean]; toggleChart: [] }>()
 const icons = { files: FileCode2, table: Table2, terminal: Terminal, tree: Network, text: SquarePen, order: ListOrdered, select: CircleDot }
 const reference = computed(() => isReference(props.block))
 const blanks = computed(() => props.block.kind === 'table' ? props.block.rows.flat().flatMap((c, i) => c === null ? [i] : []) : [])
@@ -24,18 +26,24 @@ const cellName = computed(() => {
 const tableError = ref('')
 function fillCell(value: string) {
   if (cell.value === undefined || props.locked) return
+  if (props.block.kind === 'table' && props.block.interval && !/^[0-9]{1,12}$/.test(value)) {
+    tableError.value = '请只输出一个非负整数。'
+    return
+  }
   tableError.value = value.length > 240 || /[\r\n]/.test(value) ? '每格限一行、240 字符，请只输出一个结果。' : ''
   if (!tableError.value) {
     selectedCell.value = cell.value
     update(cell.value, value)
   }
 }
+function selectCell(index: number) {
+  selectedCell.value = index
+  tableError.value = ''
+}
 function update(index: number, value: string) {
-  if (props.locked) return
-  const cells = [...props.cells]
-  while (cells.length <= index) cells.push('')
-  cells[index] = value
-  emit('change', cells)
+  if (props.locked || props.block.kind !== 'table') return
+  selectCell(index)
+  emit('change', changeCell(props.block, props.cells, index, value))
 }
 function choose(i: number) {
   if (props.block.kind === 'select') emit('change', props.cells[0] === String(i) ? [] : [String(i)])
@@ -49,6 +57,8 @@ function choose(i: number) {
       <component :is="icons[block.kind]" :size="17" :stroke-width="1.8" aria-hidden="true" />
       <h3>{{ block.label }}</h3>
       <small v-if="reference">只读</small>
+      <button v-else-if="block.kind === 'table' && block.interval" type="button" class="btn-ghost btn-sm"
+        :disabled="locked" :aria-expanded="!hideChart" @click="emit('toggleChart')">{{ hideChart ? '显示图示' : '收起图示' }}</button>
       <small v-else-if="blanks.length">{{ blanks.filter(i => cells[i]?.trim()).length }} / {{ blanks.length }} 已填</small>
       <button v-if="blanks.length" type="button" class="btn-ghost btn-sm" :aria-expanded="!!calculatorOpen"
         :disabled="locked" @click="calculatorOpen = !calculatorOpen"><SquareTerminal :size="14" />表格计算</button>
@@ -58,6 +68,8 @@ function choose(i: number) {
     <PracticeTerminal v-else-if="block.kind === 'terminal'" :files="block.files" :cells="cells" :locked="locked" @change="emit('change', $event)" />
     <PracticeTree v-else-if="block.kind === 'tree'" :values="block.values" :cells="cells" :locked="locked" @change="emit('change', $event)" />
 
+    <IntervalTable v-else-if="block.kind === 'table' && block.interval" :block="block" :cells="cells" :locked="locked"
+      :hidden="!!hideChart" :target="calculatorOpen ? cell : undefined" @select="selectCell" @edit="update" />
     <div v-else-if="block.kind === 'table'" class="grid-scroll">
       <table :aria-label="block.label">
         <thead><tr><th v-for="(title, i) in block.columns" :key="i" scope="col">{{ title }}</th></tr></thead>
@@ -66,7 +78,7 @@ function choose(i: number) {
             <td v-for="(value, c) in row" :key="c">
               <input v-if="value === null" type="text" autocomplete="off" :disabled="locked" maxlength="240"
                 :class="{ target: calculatorOpen && cell === r * row.length + c }"
-                @focus="selectedCell = r * row.length + c; tableError = ''"
+                @focus="selectCell(r * row.length + c)"
                 :aria-label="`第 ${r + 1} 行 ${block.columns[c]}`" :value="cells[r * row.length + c] ?? ''" placeholder="填写"
                 @input="update(r * row.length + c, ($event.target as HTMLInputElement).value)" />
               <template v-else>{{ value }}</template>

@@ -3,6 +3,32 @@ import type { Workbench } from './spec'
 // Hand-authored, offline starter exercises use exactly the same renderer as generated sheets.
 export const examples: { id: string; label: string; prompt: string; sheet: Workbench }[] = [
   {
+    id: 'schedule', label: '调度纠错', prompt: '给我一道先来先服务的排程纠错题，在时间轴上修正冲突，附一道可选追问。',
+    sheet: {
+      title: '修正进程调度表', layout: 'top',
+      task: '单核 CPU 按先来先服务（FCFS）调度，忽略切换开销。修正表中的开始时刻，进程一旦开始便连续运行到结束。',
+      blocks: [{
+        kind: 'table', label: '进程排程', columns: ['进程', '到达', '耗时', '开始'],
+        rows: [['P1', '0', '4', null], ['P2', '1', '3', null], ['P3', '2', '2', null], ['P4', '10', '1', null]],
+        interval: { key: '进程', length: '耗时', start: '开始', unit: 'ms', limit: 12, initial: { P1: 0, P2: 3, P3: 7, P4: 10 } },
+      }],
+      followUp: { kind: 'text', label: '修正后，平均等待时间是多少？', placeholder: '写下计算过程和结果，单位为 ms' },
+    },
+  },
+  {
+    id: 'allocation', label: '内存分配', prompt: '给我一道连续内存分配题，修正重叠的分区，再追加一问。',
+    sheet: {
+      title: '调整连续内存分区', layout: 'top',
+      task: '有 16 KiB 连续内存。A、B、C 从地址 0 起依次紧凑排列，D 放在末尾并在它之后保留 1 KiB。请修正表中起址。',
+      blocks: [{
+        kind: 'table', label: '内存分区', columns: ['分区', '大小', '起址'],
+        rows: [['A', '5', null], ['B', '4', null], ['C', '3', null], ['D', '1', null]],
+        interval: { key: '分区', length: '大小', start: '起址', unit: 'KiB', limit: 16, initial: { A: 0, B: 4, C: 9, D: 14 } },
+      }],
+      followUp: { kind: 'text', label: '分配后总共还剩多少空闲内存？', placeholder: '写下计算过程和结果，单位为 KiB' },
+    },
+  },
+  {
     id: 'pom', label: '配置依赖', prompt: '给学生管理系统的 Spring Boot 工程补上 MySQL 运行时驱动，提供 pom.xml 模板。',
     sheet: {
       title: '为学生管理系统接入 MySQL',

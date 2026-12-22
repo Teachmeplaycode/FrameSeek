@@ -26,6 +26,13 @@ FIRST = {"block": 1, "expected": "2", "observed": "2.0", "verdict": "correct", "
 SECOND = {"block": 3, "expected": "1", "observed": "3", "verdict": "incorrect", "maxScore": 50, "score": 0, "reason": "末项求和有误"}
 VISUAL = {"referenceAnswer": "参考过程", "parts": [SECOND, FIRST]}
 
+INTERVAL = {"key": "文件", "length": "长度", "start": "首块", "unit": "块", "limit": 10}
+DISK = {"kind": "table", "label": "磁盘区间", "columns": ["首块", "长度", "文件"],
+        "rows": [[None, "4", "A"], [None, "3", "B"]], "interval": INTERVAL}
+FOLLOW = {"kind": "text", "label": "还剩多少块？", "placeholder": "写下计算过程"}
+LINKED = {"title": "文件分配", "task": "按序从零开始紧凑放置文件。", "layout": "top",
+          "blocks": [DISK], "followUp": FOLLOW}
+
 
 def photo(color):
     output = io.BytesIO()
@@ -81,6 +88,74 @@ def test_supports_composing_tools_and_retaining_exact_stem():
 def test_invalid_plan_is_never_returned(blocks):
     with pytest.raises(ValidationError):
         wb.Workbench.model_validate({**SHEET, "blocks": blocks})
+
+
+def test_generated_sheet_uses_one_real_field_and_reserves_the_last_photo_slot(api):
+    client, model = api
+    model.reply = LINKED
+    url = "/api/study/workbench"
+    assert client.post(url, json={"prompt": "磁盘区间分配"}).json() == LINKED
+    assert "interval" in model.calls[0][0]["content"] and "followUp" in model.calls[0][0]["content"]
+    # Keep-task, mixed banks and submissions never gain a new question implicitly.
+    frozen = {k: v for k, v in LINKED.items() if k != "followUp"}
+    assert client.post(url, json={"prompt": "原题", "keepTask": True}).json() == {**frozen, "task": "原题"}
+    q = {"type": "short", "stem": frozen["task"]}
+    wb.attach_to_question(q, LINKED)
+    assert q["workbench"] == frozen
+    assert client.post(url, json={"sheet": LINKED, "answer": "A=0"}).status_code == 422
+    model.reply = REVIEW
+    assert client.post(url, json={"sheet": frozen, "answer": "A=0"}).status_code == 200
+    assert json.loads(model.calls[-1][1]["content"])["sheet"] == frozen
+    submission = wb.ReviewRequest(sheet={**frozen, "blocks": [DISK, FOLLOW]},
+                                  answer="A=0，B=4", images=[{"block": 1, "image": photo("green")}])
+    assert wb.answer_numbers(submission.sheet) == [1, 2]
+    assert "还剩多少块" in wb.messages(submission)[1]["content"][1]["text"]
+
+
+@pytest.mark.parametrize("bad", [
+    {"key": "首块"}, {"start": "未提供"}, {"start": "长度", "length": "首块"}, {"limit": 6},
+    {"unit": " "}, {"limit": True}, {"limit": 1_000_001}, {"onInput": "run"},
+    {"initial": {"A": 0}}, {"initial": {"A": 0, "B": 4}}, {"initial": {"A": 7, "B": 7}},
+    {"initial": {"A": False, "B": 1}}, {"initial": {"A": -1, "B": 2}},
+])
+def test_reject_broken_references_and_never_rewrite_cells(bad):
+    table = {**DISK, "interval": {**INTERVAL, **bad}}
+    data = {**LINKED, "blocks": [table]}
+    with pytest.raises(ValidationError):
+        wb.Workbench.model_validate(data)
+    if "initial" in bad:
+        with pytest.raises(ValidationError):
+            wb.generated_sheet(data, original=False)
+        return
+    fallback = wb.generated_sheet(data, original=False).model_dump()
+    assert fallback["blocks"] == [{k: v for k, v in DISK.items() if k != "interval"}]
+    assert fallback["followUp"] == FOLLOW
+    assert data["blocks"][0]["interval"] == {**INTERVAL, **bad}
+
+
+@pytest.mark.parametrize("table", [
+    {"columns": ["首块", "首块", "文件"]},
+    {"rows": [[None, "2", "B"], [None, "3", "B"]]},
+    {"rows": [[None, "0", "A"], [None, "3", "B"]]},
+    {"rows": [[None, "-1", "A"], [None, "3", "B"]]},
+    {"rows": [[None, "1.5", "A"], [None, "3", "B"]]},
+    {"rows": [["0", "4", "A"], [None, "3", "B"]]},
+    {"rows": [[None, None, "A"], [None, "3", "B"]]},
+])
+def test_interval_needs_fixed_positive_lengths_unique_row_keys_and_editable_starts(table):
+    with pytest.raises(ValidationError):
+        wb.Table.model_validate({**DISK, **table})
+
+
+def test_optional_question_and_conflicting_draft_are_bounded_and_data_only():
+    linked = {**LINKED, "blocks": [{**DISK, "interval": {**INTERVAL, "initial": {"B": 3, "A": 0}}}]}
+    assert wb.Workbench.model_validate(linked).model_dump() == linked
+    for extra in ({"followUp": FILES}, {"followUp": {**FOLLOW, "label": DISK["label"]}},
+                  {"followUp": {**FOLLOW, "answer": "3"}}, {"blocks": [DISK] * 7}):
+        with pytest.raises(ValidationError):
+            wb.Workbench.model_validate({**linked, **extra})
+    with pytest.raises(ValidationError):
+        wb.generated_sheet({**linked, "script": "execute"}, original=False)
 
 
 def test_original_and_user_file_are_kept_separate(api):

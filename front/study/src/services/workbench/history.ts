@@ -4,11 +4,11 @@ import { studyStorageKey } from '../studyIdentity'
 import { createId } from '../../stores/reviewHelpers'
 import type { LanguageReview, StudySet } from '../../types'
 import { examples } from './examples'
-import { validFeedback, validWork, validWorkbench, type SavedWorkbench, type Workbench } from './spec'
+import { allBlocks, validFeedback, validWork, validWorkbench, type PracticeView, type SavedWorkbench, type Workbench } from './spec'
 
 const INDEX = 'study.workbench.v1'
 export type PracticeItem = SavedWorkbench & {
-  id: string; prompt: string; keepTask: boolean; review?: LanguageReview; bank?: string
+  id: string; prompt: string; keepTask: boolean; review?: LanguageReview; bank?: string; view?: PracticeView
 }
 
 function read(key: string) {
@@ -81,7 +81,7 @@ export function persistPractice(item: PracticeItem, items?: PracticeItem[]) {
   // Snapshot before queuing. A later switch or reset must not change this write.
   const snapshot = JSON.stringify(item)
   const ids = items?.map(i => i.id)
-  const hasPhotos = sheet.blocks.some((b, i) => b.kind === 'text' && work[i]?.[1])
+  const hasPhotos = allBlocks(sheet).some((b, i) => b.kind === 'text' && work[i]?.[1])
   return enqueue(async () => {
     const key = INDEX + '.' + id
     // Exercises generated during recitation also go into history. Keep the
