@@ -266,6 +266,11 @@ export default function App() {
   const abortRef = useRef(null) // the currently visible timeline and sample
   const sessionRequestRef = useRef(null)
   const navigationRef = useRef(null)
+  const chatFallback = useRef(null)
+  const onChatFallback = useCallback((node) => {
+    chatFallback.current = node
+    if (!node) navigationRef.current?.resume()
+  }, [])
 
   useLayoutEffect(() => () => {
     abortRef.current?.abort()
@@ -299,7 +304,9 @@ export default function App() {
     const wipeSnake = wipe.querySelector('.wipe__snake')
     const pixels = [...wipe.querySelectorAll('.wipe__pixel')]
     return new Promise((resolve) => {
+      let releaseTimer
       const finish = (completed) => {
+        clearTimeout(releaseTimer)
         navigationRef.current = null
         resolve(completed)
       }
@@ -309,7 +316,15 @@ export default function App() {
         .set(wipeSnake, { opacity: 0, scale: 0.84, x: 0, y: 6, rotation: 0 })
         .to(pixels, { scale: 1.035, duration: 0.2, ease: EASE.enter, stagger: (index) => pixelDelay(index) }, 0)
         .to(wipeSnake, { opacity: 1, scale: 1, x: 0, y: 0, rotation: 0, duration: 0.28, ease: EASE.enter }, 0.24)
-        .add(apply, 0.44)
+        .addPause(0.44, () => {
+          // Commit the swap under full cover. A cold lazy chunk can outlast the
+          // entire animation; Suspense detaches the fallback when chat commits.
+          const timeline = navigationRef.current
+          flushSync(apply)
+          if (!timeline || navigationRef.current !== timeline) return
+          if (!chatFallback.current) timeline.resume()
+          else releaseTimer = setTimeout(() => timeline.resume(), 5000)
+        })
         .to(wipeSnake, snakeTo
           ? { ...snakeTo, scale: 0.32, opacity: 0, duration: 0.42, ease: EASE.enter }
           : { opacity: 0, scale: 0.7, duration: 0.24, ease: EASE.exit }, 0.56)
@@ -810,7 +825,7 @@ export default function App() {
       onDelete={async () => setSource(await deleteSource(video.jobId))} />
   ) : null
   const chatStage = video || stage === 'chat' ? (
-    <Suspense fallback={null}>
+    <Suspense fallback={<span hidden ref={onChatFallback} />}>
     <ChatStage
       key={viewKey || video?.videoId}
       agentSessions={agentSessions}
