@@ -3,7 +3,8 @@ import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileSearch, LayoutGrid,
   Maximize2, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
 } from 'lucide-vue-next'
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { practiceAnswer, validWork, validWorkbench, type Work } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
@@ -25,7 +26,7 @@ import { useReviewStore } from '../stores/review'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
 import { orderedChoice } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
-import { publicStudySignedIn } from '../services/studyIdentity'
+import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { gradeQuestion, usesRuleBasedScore } from '../services/grading/grader'
 import { isAnswerUnverified } from '../services/questions/verificationState'
 import { canRequestLanguageReview, needsLanguageReview } from '../services/judge/languageReview'
@@ -35,9 +36,22 @@ import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
 import { modKeyLabel } from '../services/platform'
 
 const modKey = modKeyLabel()
+const PracticeBoard = defineAsyncComponent(() => import('../components/workbench/PracticeBoard.vue'))
 
 const store = useReviewStore()
 const currentQuestion = computed(() => store.quizQuestions[store.activeQuestionIndex])
+const practice = computed(() => {
+  const q = currentQuestion.value
+  return q?.type === 'short' && validWorkbench(q.workbench) ? { ...q.workbench, task: q.stem } : undefined
+})
+const practiceWork = computed(() => {
+  const work = currentQuestion.value && store.answerWorkspaces[currentQuestion.value.id]?.practice
+  return practice.value && validWork(work, practice.value) ? work : []
+})
+function setPractice(work: Work) {
+  if (!practice.value || !currentQuestion.value || store.submitting || currentChecking.value) return
+  store.setAnswer(currentQuestion.value.id, practiceAnswer(practice.value, work), { practice: work })
+}
 const liveCurrentQuestion = computed(() => {
   const q = currentQuestion.value
   if (!q) return undefined
@@ -177,13 +191,14 @@ function setGradingMode(mode: QuizGradingMode) {
   }
 }
 
-const pendingAi = computed(() => publicStudySignedIn() ? store.quizQuestions.filter(question => {
+const pendingAi = computed(() => store.quizQuestions.filter(question => {
+  if (!publicStudySignedIn() && (publicStudyMode() || !question.workbench)) return false
   const answer = store.answers[question.id]
   if (!hasQuestionAnswer(question, answer)) return false
   const checked = store.instantChecks[question.id]
   if (checked?.languageReview && JSON.stringify(checked.userAnswer) === JSON.stringify(answer)) return false
   return needsLanguageReview(gradeQuestion(question, answer, undefined, store.codeReviews[question.id]))
-}).length : 0)
+}).length)
 
 function submit(useAi = true) {
   if (locked.value) return
@@ -427,6 +442,28 @@ onBeforeUnmount(() => {
     <div ref="stage" class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
       <div class="quiz-stage__main">
         <CodeStatementRepair v-if="currentQuestion && needsStatement" :key="currentQuestion.id" :question="currentQuestion" />
+        <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id"
+          :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+          @busy="editingAnswerImage = $event" @change="setPractice">
+          <div class="practice-grading">
+            <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+            <span v-if="answerTooLong(currentQuestion, store.answers[currentQuestion.id])" class="error-line" role="alert">作答超过 12,000 字符，请精简后再交卷。</span>
+            <template v-else>
+              <span>{{ Array.isArray(store.answers[currentQuestion.id]) ? '评阅时会将作答图和文字一起发送给视觉模型。' : 'AI 仅静态评阅题目和正式作答，不会运行代码。' }}</span>
+              <button v-if="instantMode && !currentInstantResult?.languageReview" type="button" class="btn-dark btn-sm"
+                :disabled="!currentAnswered || currentChecking || locked" @click="store.checkQuestionNow(currentQuestion.id)">
+                {{ currentChecking ? 'AI 判题中…' : '判这一题' }}
+              </button>
+            </template>
+          </div>
+          <section v-if="instantMode && currentInstantResult && !currentChecking" ref="feedbackHead"
+            class="instant-feedback card" aria-live="polite">
+            <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
+            <p>{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}</p>
+            <p v-for="(issue, i) in currentInstantResult.languageReview?.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
+            <details v-if="currentExpectedAnswer"><summary>查看参考作法</summary><pre>{{ currentExpectedAnswer }}</pre></details>
+          </section>
+        </PracticeBoard>
         <ProgrammingWorkbench
           v-else-if="currentQuestion && showWorkbench"
           v-model:ratio="columnRatio"
@@ -614,6 +651,7 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .quiz-page {
+  position: relative;
   height: calc(100dvh - var(--header-height));
   min-height: 0;
   display: grid;
@@ -731,6 +769,11 @@ onBeforeUnmount(() => {
   padding: clamp(8px, 1vw, 16px);
 }
 .quiz-stage__main { min-width: 0; height: 100%; container: quiz-stage / inline-size; }
+.quiz-stage__main > .practice-board { width: min(1200px, 100%); margin-inline: auto; padding: 14px 12px 40px; }
+.practice-grading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
+.practice-grading > span { margin-right: auto; }
+.practice-board .instant-feedback { overflow-wrap: anywhere; }
+.practice-board .instant-feedback pre { white-space: pre-wrap; }
 .quiz-stage__main:has(.quiz-card--pinned) { container-type: size; }
 .quiz-stage__main > .code-repair {
   width: min(48rem, 100%);

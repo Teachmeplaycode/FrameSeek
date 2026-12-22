@@ -4,6 +4,7 @@ from fastapi import FastAPI, File, HTTPException, Query, UploadFile
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 
+from .. import workbench
 from .browser_models import browser_ocr_manifest_payload, browser_ocr_model_response
 from .config import CORS_ORIGINS
 from .jobs import OcrJobService
@@ -24,7 +25,8 @@ engine_manager = OcrEngineManager()
 ocr_jobs = OcrJobService(engine_manager)
 
 app = FastAPI(title="Review Slide Tool OCR", version="0.3.0")
-app.include_router(create_ai_router(AiImportService()))
+ai_service = AiImportService()
+app.include_router(create_ai_router(ai_service))
 app.include_router(code_judge_router)
 app.include_router(code_completion_router)
 app.include_router(answer_assist_router)
@@ -43,6 +45,17 @@ app.add_middleware(
 @app.exception_handler(OcrPathError)
 async def invalid_ocr_storage(_, exc: OcrPathError) -> JSONResponse:
     return JSONResponse(status_code=503, content={"detail": str(exc)})
+
+
+@app.post("/api/workbench")
+async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
+    if workbench.visual(data):
+        from .language_review import review_workbench_images
+        return await review_workbench_images(data)
+    return await ai_service.request_answer_model(
+        data.model_dump(exclude={"images"}), workbench.messages(data)[0]["content"], "只回复完整的 JSON 对象。",
+        lambda raw: workbench.parse_workbench(raw, data), "实操练习",
+    )
 
 
 @app.get("/api/health")

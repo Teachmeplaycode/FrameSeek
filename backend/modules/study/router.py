@@ -21,7 +21,7 @@ from modules.frames import FrameJob
 from modules.llm.vision import VisionRouter
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 
-from . import question_agent, question_sources, question_verifier
+from . import question_agent, question_sources, question_verifier, workbench
 from .answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE, checked_choice_explanation
 from .code_statement import CODE_GUIDANCE, code_stem, complete_code_statement, is_listing, is_short_listing
@@ -943,6 +943,12 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
     router = APIRouter(prefix="/api/study")
     pool = source_pool or question_sources.LocalPoolProvider()
     public_providers = public_source_providers if public_source_providers is not None else [question_sources.CodeforcesProvider()]
+
+    @router.post("/workbench")
+    async def build_workbench(request: workbench.WorkbenchRequest | workbench.ReviewRequest):
+        if visitors.enabled():
+            raise HTTPException(403, "请通过学习账号生成实操题")
+        return await workbench.compose_local(get_client, request, vision_enabled)
 
     @router.get("/sources")
     async def list_question_sources():

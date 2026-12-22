@@ -67,6 +67,7 @@ type ImageRef = { label: string; url: string; crop?: OcrBox }
 
 export function formatUserAnswerForTutor(question: QuizQuestion | ParsedQuestion, value: string | string[] | undefined): string {
   if (value === undefined) return ''
+  if (question.workbench && Array.isArray(value)) return value[1] ?? ''
   if (isMathQuestionType(question.type) || (question.type === 'short' && Array.isArray(value) && isMathImage(value[2] ?? ''))) {
     const [, working, image] = mathResponse(value, isMathQuestionType(question.type) ? question.type : 'proof')
     const parts = [working.trim()]
@@ -132,7 +133,12 @@ export function listQuestionImageRefs(
       }
     })
   }
-  if (isMathQuestionType(question.type) || (visual && visual.source !== 'synthetic_text') ||
+  if (question.workbench && Array.isArray(userAnswer)) {
+    question.workbench.blocks.forEach((block, i) => {
+      const url = userAnswer[i + 2]
+      if (block.kind === 'text' && url && isMathImage(url)) refs.push({ label: '学生作答图 · ' + block.label, url })
+    })
+  } else if (isMathQuestionType(question.type) || (visual && visual.source !== 'synthetic_text') ||
     (question.type === 'short' && Array.isArray(userAnswer) && isMathImage(userAnswer[2] ?? ''))) {
     const [, , attachment] = mathResponse(userAnswer, isMathQuestionType(question.type) ? question.type : 'proof')
     if (isMathImage(attachment) && !seenUrls.has(attachment)) {

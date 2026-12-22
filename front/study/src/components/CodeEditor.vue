@@ -2,7 +2,7 @@
 import { Compartment, EditorState } from '@codemirror/state'
 import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { bracketMatching, defaultHighlightStyle, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { python } from '@codemirror/lang-python'
 import { cpp } from '@codemirror/lang-cpp'
@@ -10,6 +10,7 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CodeLanguage } from '../types'
 import { createInlineCodeCompletion, type AssistStatus } from '../services/judge/inlineCodeCompletion'
 import { formatCode, INDENT } from '../services/judge/formatCode'
+import { localCompletions } from '../services/editor/codeCompletion'
 
 const model = defineModel<string>({ required: true })
 const props = defineProps<{ language: CodeLanguage; disabled: boolean; assistEnabled: boolean; problem: string }>()
@@ -26,7 +27,7 @@ const completion = createInlineCodeCompletion({
   onStatus: (status) => emit('assistStatus', status),
 })
 
-const syntax = () => props.language === 'cpp' ? cpp() : python()
+const syntax = () => [localCompletions(props.language), props.language === 'cpp' ? cpp() : python()]
 const editing = () => [EditorState.readOnly.of(props.disabled), EditorView.editable.of(!props.disabled)]
 const embeddedSyntaxColors: Record<string, string> = {
   '#404740': '#514c46', // metadata
@@ -97,7 +98,10 @@ watch(model, (value) => {
 watch(() => props.language, () => view?.dispatch({ effects: languageExtension.reconfigure(syntax()) }))
 watch(() => props.disabled, () => view?.dispatch({ effects: editingExtension.reconfigure(editing()) }))
 watch([() => props.assistEnabled, () => props.disabled, () => props.language, () => props.problem], () => {
-  if (view) completion.dismiss(view)
+  if (view) {
+    closeCompletion(view)
+    completion.dismiss(view)
+  }
 })
 onBeforeUnmount(() => {
   completion.cancelPending()
@@ -105,6 +109,11 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+  suggest: () => {
+    if (!view || props.disabled) return
+    view.focus()
+    startCompletion(view)
+  },
   gotoLine: (number: number) => {
     if (!view) return
     const line = view.state.doc.line(Math.min(Math.max(1, number), view.state.doc.lines))

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, Check, Eye, HelpCircle, Lightbulb, ListFilter, Loader2, RotateCcw, Sparkles, X } from 'lucide-vue-next'
 import StudyFilter from '../components/StudyFilter.vue'
 import MathText from '../components/MathText.vue'
@@ -23,14 +23,19 @@ import {
 import { MASTERY_LABELS } from '../services/knowledge/mastery'
 import { modKeyLabel } from '../services/platform'
 import type { RecallRating } from '../types'
+import { readLocal, writeLocal } from '../services/db/browserStorage'
+import type { PracticeItem } from '../services/workbench/history'
 
+const RecallPractice = defineAsyncComponent(() => import('../components/workbench/RecallPractice.vue'))
 const modKey = modKeyLabel()
 
-type Mode = 'spiral' | 'flash' | 'write'
+type Mode = 'dynamic' | 'spiral' | 'flash' | 'write'
 type Scope = 'due' | 'all'
 
 const store = useReviewStore()
-const mode = ref<Mode>('spiral')
+const preference = 'study.recite.mode'
+const dynamicItem = ref<PracticeItem>()
+const ratingPending = ref(false)
 const scope = ref<Scope>('due')
 const scopeOptions = [
   { value: 'due', label: '待复习与新卡' },
@@ -66,10 +71,13 @@ const ratings: { id: RecallRating; label: string; key: string }[] = [
 ]
 
 const modes: { id: Mode; label: string; hint: string }[] = [
+  { id: 'dynamic', label: '动态练习', hint: '让 AI 围绕当前知识点出题，作答后核对要点' },
   { id: 'spiral', label: '螺旋记忆', hint: '先认读闪卡，过 2~3 张后自动回环填空巩固' },
   { id: 'flash', label: '闪卡', hint: '看标题主动回忆，再翻面自评' },
   { id: 'write', label: '默写', hint: '完整默写要点，支持 AI 对照批改' },
 ]
+const lastMode = readLocal(preference)
+const mode = ref<Mode>(modes.find(entry => entry.id === lastMode)?.id ?? 'dynamic')
 
 const activeSpiralItem = computed(() => (mode.value === 'spiral' ? currentSpiralItem(spiralDeck.value) : null))
 const activePointId = computed(() => {
@@ -154,6 +162,7 @@ async function continueDailyRecite() {
 }
 
 function buildQueue() {
+  dynamicItem.value = undefined
   const ordered = store.recitationQueue
   const focus = store.focusKnowledgeId
   let ids = ordered
@@ -187,9 +196,11 @@ function resetCard() {
 }
 
 function switchMode(nextMode: Mode) {
-  if (mode.value === nextMode) return
+  if (mode.value === nextMode || ratingPending.value) return
   mode.value = nextMode
+  writeLocal(preference, nextMode)
   resetCard()
+  if (nextMode === 'dynamic' && dynamicItem.value?.review) revealed.value = true
 }
 
 function reveal() {
@@ -285,11 +296,17 @@ function onBlankKeydown(idx: number, event: KeyboardEvent) {
 
 // ---------- Linear Modes (Pure Flash / Write) ----------
 async function rateLinear(rating: RecallRating) {
-  if (!point.value || !revealed.value) return
-  tally.value[rating] += 1
-  await store.rateRecall(point.value.id, rating)
-  linearIndex.value += 1
-  resetCard()
+  if (!point.value || !revealed.value || ratingPending.value) return
+  ratingPending.value = true
+  const id = point.value.id
+  try {
+    await store.rateRecall(id, rating)
+    if (point.value?.id !== id) return
+    tally.value[rating] += 1
+    dynamicItem.value = undefined
+    linearIndex.value += 1
+    resetCard()
+  } finally { ratingPending.value = false }
 }
 
 async function askCoach() {
@@ -325,6 +342,7 @@ function blankWidthEm(seg: SpiralLineSegment): string {
 }
 
 function onKey(event: KeyboardEvent) {
+  if (mode.value === 'dynamic') return
   const target = event.target as HTMLElement | null
   if (!target) return
   const typing = target.tagName === 'TEXTAREA' || target.tagName === 'INPUT' || target.tagName === 'SELECT' || target.isContentEditable
@@ -394,7 +412,7 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <section class="recite-studio">
+  <section class="recite-studio" :class="{ 'recite-studio--dynamic': mode === 'dynamic', 'has-exercise': mode === 'dynamic' && dynamicItem && !done }">
     <header class="recite-topbar">
       <div class="recite-topbar__left">
         <button type="button" class="recite-back-btn" @click="store.openLibrary()">
@@ -433,6 +451,7 @@ onBeforeUnmount(() => {
             type="button"
             :class="{ active: mode === item.id }"
             :aria-pressed="mode === item.id"
+            :disabled="ratingPending"
             :title="item.hint"
             @click="switchMode(item.id)"
           >
@@ -466,9 +485,9 @@ onBeforeUnmount(() => {
     <div v-if="done" class="recite-sheet recite-sheet--done">
       <div class="recite-done__head">
         <span class="recite-stage-tag is-pass">本轮完成</span>
-        <h2>全部知识点已完成记忆闭环</h2>
+        <h2>本轮复习完成</h2>
         <p class="recite-done__desc">
-          本轮掌握 {{ mode === 'spiral' ? spiralStats.mastered : linearQueue.length }} 项，当前知识库整体掌握度
+          本轮复习 {{ mode === 'spiral' ? spiralStats.mastered : linearQueue.length }} 项，当前知识库整体掌握度
           <strong>{{ Math.round(store.graphMetrics.sync * 100) }}%</strong>，剩余 {{ store.graphMetrics.due }} 项待到期复习。
         </p>
       </div>
@@ -502,7 +521,7 @@ onBeforeUnmount(() => {
             {{ activeSpiralItem?.stage === 'cloze' ? '回环巩固 · 填空检测' : '第 1 步 · 闪卡认读' }}
           </span>
           <span v-else class="recite-stage-tag">
-            {{ mode === 'flash' ? '闪卡自测' : '全文默写' }}
+            {{ mode === 'dynamic' ? '动态练习' : mode === 'flash' ? '闪卡自测' : '全文默写' }}
           </span>
           <span class="recite-chapter">{{ point.chapter || '核心要点' }}</span>
         </div>
@@ -519,8 +538,28 @@ onBeforeUnmount(() => {
         <MathText :text="point.title" :infer="false" />
       </h2>
 
+      <RecallPractice v-if="mode === 'dynamic'" v-model="dynamicItem" v-model:revealed="revealed"
+        :point="point" :disabled="ratingPending">
+        <div class="recite-content">
+          <strong>知识点原文</strong>
+          <p v-if="point.summary" class="recite-summary"><MathText :text="point.summary" :infer="false" /></p>
+          <ul v-if="point.keyPoints.length" class="recite-points">
+            <li v-for="(kp, kIdx) in point.keyPoints" :key="kIdx">
+              <span class="recite-points__bullet" aria-hidden="true" />
+              <div class="recite-points__text"><MathText :text="kp" :infer="false" /></div>
+            </li>
+          </ul>
+        </div>
+        <div class="recite-rating-grid" role="group" aria-label="掌握程度评分">
+          <button v-for="item in ratings" :key="item.id" type="button" class="recite-choice-btn"
+            :disabled="ratingPending" :class="{ 'is-retry': item.id === 'again' }" @click="rateLinear(item.id)">
+            <strong>{{ item.label }}</strong>
+            <small>{{ intervals[item.id] }}后再见</small>
+          </button>
+        </div>
+      </RecallPractice>
       <!-- MODE 1A: SPIRAL STAGE 1 (FLASHCARD RECOGNITION) -->
-      <template v-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
+      <template v-else-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
         <div v-if="!revealed" class="recite-prompt-box" @click="reveal">
           <p class="recite-prompt-box__main">先在脑中回想该知识点的核心定义、结构与关键表达</p>
           <span class="recite-prompt-box__sub">点击卡片或按 <kbd>Space</kbd> 展开核对 · 认识后将在 2~3 张卡后回环填空</span>
@@ -679,7 +718,7 @@ onBeforeUnmount(() => {
       </div>
 
       <!-- Footer Controls -->
-      <footer class="recite-sheet__foot">
+      <footer v-if="mode !== 'dynamic'" class="recite-sheet__foot">
         <!-- Spiral Stage 1 Actions -->
         <template v-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
           <template v-if="!revealed">
@@ -778,11 +817,11 @@ onBeforeUnmount(() => {
 
     <div v-else class="recite-sheet recite-sheet--empty">
       <h2>当前题库尚未归纳知识点</h2>
-      <p class="recite-done__desc">先在题库或图文教程中归纳知识点，即可开启螺旋闪卡与回环填空背诵。</p>
+      <p class="recite-done__desc">先在题库或图文教程中归纳知识点，再选择动态练习、螺旋记忆、闪卡或默写。</p>
       <button type="button" class="recite-btn recite-btn--primary" @click="store.openLibrary()">返回题库</button>
     </div>
 
-    <p v-if="point && !done" class="recite-shortcuts">
+    <p v-if="point && !done && mode !== 'dynamic'" class="recite-shortcuts">
       <template v-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
         <template v-if="!revealed"><kbd>Space</kbd> 展开要点</template>
         <template v-else><kbd>1</kbd> 不熟 · <kbd>2</kbd> / <kbd>Space</kbd> 认识并排入回环填空 · <kbd>3</kbd> 直接斩</template>
@@ -812,6 +851,11 @@ onBeforeUnmount(() => {
 }
 
 /* ---------- Unified Studio Top Bar ---------- */
+.recite-studio--dynamic { position: relative; padding: 20px var(--gutter) 46px; }
+.recite-studio--dynamic.has-exercise { max-width: 1280px; }
+.recite-studio--dynamic .recite-sheet { min-height: 0; padding: clamp(14px, 2.4vw, 28px); }
+.has-exercise .recite-sheet { padding: 0; background: transparent; border: none; gap: 12px; }
+.has-exercise .recite-sheet__title { font-size: 21px; }
 .recite-topbar {
   display: flex;
   flex-wrap: wrap;
@@ -892,6 +936,8 @@ onBeforeUnmount(() => {
 
 .recite-mode-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
+  max-width: 100%;
   align-items: center;
   gap: 2px;
   padding: 2px;
@@ -911,6 +957,9 @@ onBeforeUnmount(() => {
   font-weight: 500;
   white-space: nowrap;
   transition: background-color 140ms ease, color 140ms ease;
+}
+@media(max-width: 480px) {
+  .recite-mode-tabs button { padding-inline: 8px; }
 }
 
 .recite-mode-tabs button:hover:not(.active) {

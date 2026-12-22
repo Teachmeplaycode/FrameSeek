@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { insertCalculation } from '../services/editor/calculate'
 import {
   applyEditorCommand,
   EditorHistory,
@@ -11,6 +12,8 @@ import { MATH_SYMBOL_GROUPS, type MathSymbolItem } from '../services/questions/m
 import AnswerEditorToolbar from './AnswerEditorToolbar.vue'
 import MathSymbolPalette from './MathSymbolPalette.vue'
 import MathText from './MathText.vue'
+
+const CodeCalculator = defineAsyncComponent(() => import('./CodeCalculator.vue'))
 
 const props = withDefaults(defineProps<{
   modelValue: string
@@ -25,6 +28,8 @@ const props = withDefaults(defineProps<{
   requirement?: string
   limit?: number
   showTools?: boolean
+  showCalculator?: boolean
+  scratch?: boolean
   showSymbols?: boolean
   showHistory?: boolean
   showPreview?: boolean
@@ -70,6 +75,7 @@ const emit = defineEmits<{
 
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const symbolsOpen = ref(false)
+const calculatorOpen = ref<boolean>()
 const previewMode = ref(false)
 const expanded = ref(false)
 const copied = ref(false)
@@ -315,8 +321,18 @@ function onInput(event: Event) {
 
 function runCommand(command: EditorFormatCommand) {
   if (!interactive.value || previewMode.value) return
+  if (command === 'codeBlock' && props.showCalculator && currentSelection().start === currentSelection().end) {
+    calculatorOpen.value = true
+    return
+  }
   const next = applyEditorCommand(currentSelection(), command)
   applyRange(next, { force: true })
+}
+
+function addCalculation(value: string, block: boolean) {
+  if (!interactive.value || previewMode.value) return
+  applyRange(insertCalculation(currentSelection(), value, block), { force: true })
+  void nextTick(() => textarea.value?.scrollIntoView?.({ block: 'nearest' }))
 }
 
 function insertSymbol(item: MathSymbolItem) {
@@ -448,6 +464,7 @@ defineExpose({
     :class="{
       'answer-editor--ruled': ruled && !previewMode,
       'answer-editor--compact': compact,
+      'answer-editor--calculating': calculatorOpen && !previewMode,
       'answer-editor--en': lang === 'en',
       'answer-editor--disabled': disabled,
       'answer-editor--readonly': readonly,
@@ -469,6 +486,9 @@ defineExpose({
       :can-restore-clear="clearedBackup.length > 0"
       :show-history="showHistory"
       :show-format="showTools"
+      :show-calculator="showCalculator"
+      :calculator-open="calculatorOpen"
+      @toggle-calculator="calculatorOpen = !calculatorOpen"
       :show-symbols="showSymbols"
       :symbols-open="symbolsOpen"
       :show-preview="showPreview"
@@ -492,6 +512,10 @@ defineExpose({
         <slot name="toolbar-extra" />
       </template>
     </AnswerEditorToolbar>
+
+    <CodeCalculator v-if="showCalculator && calculatorOpen !== undefined" v-show="calculatorOpen && !previewMode"
+      :disabled="!interactive || !calculatorOpen || previewMode" :target="scratch ? '草稿' : '答案'" :answer="text"
+      @close="calculatorOpen = false" @insert="addCalculation" />
 
     <MathSymbolPalette
       v-if="interactive && showSymbols && symbolsOpen && !previewMode"
@@ -617,6 +641,7 @@ defineExpose({
 }
 
 .answer-editor--expanded {
+  overflow-y: auto;
   animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);

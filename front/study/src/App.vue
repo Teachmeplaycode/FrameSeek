@@ -24,6 +24,7 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
 
 const AsciiField = defineAsyncComponent(() => import('./components/AsciiField.vue'))
 const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
+const PracticeStation = studyView(() => import('./stations/PracticeStation.vue'))
 const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
 const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
 const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
@@ -50,7 +51,7 @@ if (publicStudyMode()) {
 } else useBankOrganization(store)
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
-const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
+const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial', 'workbench'].indexOf(view.value === 'import' ? 'home' : view.value))
 // The ASCII field is the home page's texture; on work screens it recedes behind the content.
 const fieldIntensity = computed(() => ({ home: 1, graph: 0.35, quiz: 0.25 } as Record<string, number>)[view.value] ?? 0.45)
 
@@ -59,7 +60,7 @@ const { quizExpanded, hostSection, requestPractice, quizSettings, applyQuizSetti
 
 <template>
   <template v-if="!embedded">
-    <AsciiField :intensity="fieldIntensity" />
+    <AsciiField v-if="view !== 'workbench'" :intensity="fieldIntensity" />
     <div class="paper-wash" aria-hidden="true" />
   </template>
 
@@ -72,6 +73,7 @@ const { quizExpanded, hostSection, requestPractice, quizSettings, applyQuizSetti
       <MistakeStation v-else-if="view === 'mistakes'" />
       <MemoryStation v-else-if="view === 'memory'" />
       <TutorialStation v-else-if="view === 'tutorial'" />
+      <PracticeStation v-else-if="view === 'workbench'" />
       <LibraryStation v-else-if="view === 'library'" :request-practice="embedded && !publicStudyMode() ? requestPractice : undefined" />
       <ImportSlide v-else-if="view === 'home' || view === 'import'" :embedded="embedded" />
       <PreviewSlide v-else-if="store.slideIndex === 1" />

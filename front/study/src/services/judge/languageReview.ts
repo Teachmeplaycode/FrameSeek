@@ -75,6 +75,13 @@ export async function requestLanguageReview(
   if (!hasReviewableAnswer(result)) throw new Error('本题没有可判的作答')
   const visualOnly = isVisualOnlyQuestion(question)
   const type = visualOnly ? 'short' : question.type
+  if (type === 'short' && question.workbench) {
+    const { reviewWorkbench } = await import('../workbench/api')
+    if (exceedsReviewLimit(Array.isArray(userAnswer) ? userAnswer[1] ?? '' : userAnswer)) {
+      throw new Error(`作答超过 ${REVIEW_LIMIT} 字符送评上限，未截断或发送答案`)
+    }
+    return reviewWorkbench({ ...question.workbench, task: question.stem }, userAnswer)
+  }
   const isChoice = isChoiceQuestion(question) && !visualOnly
   const isGap = !isChoice && ['blank', 'cloze', 'passage_cloze', 'vocabulary'].includes(type)
   const submittedBlanks = isGap ? (Array.isArray(userAnswer) ? userAnswer : [userAnswer]) : undefined

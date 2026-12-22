@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { MathfieldElement } from 'mathlive'
 import 'mathlive/fonts.css'
 import { Slice, type Node as DocNode } from 'prosemirror-model'
@@ -13,6 +13,7 @@ import { answerSchema, readAnswer, typesetEnteredMath, writeAnswer } from '../se
 import { MATH_QUICK_TEMPLATES, MATH_SYMBOL_GROUPS, type MathSymbolItem } from '../services/questions/mathSymbols'
 import AnswerEditorToolbar from './AnswerEditorToolbar.vue'
 import MathSymbolPalette from './MathSymbolPalette.vue'
+const CodeCalculator = defineAsyncComponent(() => import('./CodeCalculator.vue'))
 
 const props = defineProps<{
   modelValue: string
@@ -27,6 +28,7 @@ const emit = defineEmits<{
 }>()
 
 const paletteOpen = ref(false)
+const calculatorOpen = ref<boolean>()
 const expanded = ref(false)
 const copied = ref(false)
 const clearedBackup = ref('')
@@ -228,6 +230,17 @@ function selectSymbol(item: MathSymbolItem) {
   insert(item.latexInput)
 }
 
+function addCalculation(value: string, block: boolean) {
+  if (props.disabled || !editor) return
+  const { state } = editor
+  const { $from, $to } = state.selection
+  const before = block && $from.parentOffset > 0 ? '\n' : ''
+  const after = block && $to.parentOffset < $to.parent.content.size ? '\n' : ''
+  const slice = Slice.maxOpen(readAnswer(before + value + after).content)
+  editor.dispatch(closeHistory(state.tr).replaceSelection(slice).scrollIntoView())
+  editor.focus()
+}
+
 function returnToText() {
   if (!active || !editor) return
   const field = active
@@ -407,6 +420,9 @@ onBeforeUnmount(() => {
       :can-redo="canRedo"
       :can-restore-clear="clearedBackup.length > 0"
       show-history
+      show-calculator
+      :calculator-open="calculatorOpen"
+      @toggle-calculator="returnToText(); calculatorOpen = !calculatorOpen"
       show-symbols
       :symbols-open="paletteOpen"
       show-expand
@@ -439,6 +455,9 @@ onBeforeUnmount(() => {
         </button>
       </template>
     </AnswerEditorToolbar>
+
+    <CodeCalculator v-if="calculatorOpen !== undefined" v-show="calculatorOpen" :answer="modelValue"
+      :disabled="disabled || !calculatorOpen" @close="calculatorOpen = false" @insert="addCalculation" />
 
     <MathSymbolPalette
       v-if="paletteOpen && !disabled"
@@ -490,6 +509,7 @@ onBeforeUnmount(() => {
 }
 
 .math-entry--expanded {
+  overflow-y: auto;
   animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);

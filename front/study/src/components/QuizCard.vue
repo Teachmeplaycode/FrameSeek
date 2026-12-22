@@ -353,6 +353,7 @@ function blankIndex(part: string): number {
             :limit="REVIEW_LIMIT"
             :shortcut-hint="shortcutHint"
             show-tools
+            :show-calculator="question.type !== 'translation'"
             :show-symbols="question.type !== 'translation'"
             :show-preview="question.type !== 'translation'"
             show-expand

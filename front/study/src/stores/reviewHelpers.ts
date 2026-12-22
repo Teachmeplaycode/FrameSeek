@@ -38,7 +38,8 @@ export function hasAnyAnswer(value: string | string[] | undefined): boolean {
   return Boolean(value?.trim())
 }
 
-export function hasQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual'>, value: string | string[] | undefined): boolean {
+export function hasQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual' | 'workbench'>, value: string | string[] | undefined): boolean {
+  if (question.workbench) return hasAnyAnswer(value)
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, value)
   if (isVisualOnlyQuestion(question) || hasShortDrawing(question, value)) return hasMathAnswer('proof', value)
   return hasAnswer(value)
