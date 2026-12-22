@@ -330,3 +330,40 @@ test('a question submitted with five links persists once with five answers even 
     releaseAgents()
   }
 })
+
+test('a single conversation can upload and parse a new local video into its sources', async ({ page }) => {
+  const api = await openPrimary(page)
+  await expect(page.locator('.composer').getByRole('button', { name: '加视频' })).toBeVisible()
+  await page.locator('.composer input[type=file]').setInputFiles({
+    name: '新补充教程.mp4',
+    mimeType: 'video/mp4',
+    buffer: Buffer.from('fake-mp4-content'),
+  })
+  const row = page.locator('.import-activity__source', { hasText: '新补充教程' })
+  await expect(row).toContainText('解析完成')
+  await openSource(page, '新补充教程')
+  await expect(sidebar(page).locator('[data-current]')).toContainText(PRIMARY)
+  expect(api.requests.some(({ method, path }) => method === 'POST' && path === '/api/videos')).toBe(true)
+})
+
+test('pasting a new video link with a screenshot attachment parses the link and asks with that screenshot', async ({ page }) => {
+  const api = await openPrimary(page)
+  api.batch = {}
+  await page.locator('.composer input[type=file]').setInputFiles({
+    name: 'shot.png',
+    mimeType: 'image/png',
+    buffer: Buffer.from(
+      'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+      'base64',
+    ),
+  })
+  await expect(page.locator('.image-chip')).toHaveAttribute('data-state', 'ready')
+  await send(page, `帮我在这段新视频里找这个界面 ${LINKS[0]}`)
+  await expect(page.locator('.import-activity__source', { hasText: '教程1' })).toContainText('解析完成')
+  await expect.poll(() => api.runsSent()).toMatchObject([{
+    video_id: 'multi1',
+    session_id: 'primary',
+    question: '帮我在这段新视频里找这个界面',
+    images: ['a00000000001'],
+  }])
+})

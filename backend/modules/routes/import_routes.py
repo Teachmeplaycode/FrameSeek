@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -253,12 +253,25 @@ def create_router(
         file: UploadFile = File(...),
         task: str = Form(""),
         sampling_spec: str = Form("", alias="sampling"),
+        session_id: Annotated[str | None, Form()] = None,
+        source_order: Annotated[int, Form(ge=0, le=1_000_000)] = 0,
     ):
         """Upload a local video: it then runs exactly like a link job (frames + transcript, then deleted)."""
         visitors = get_visitors()
         visitors.check_platform(local_platform)
-        get_member_service().charge("uploads")
         get_prune()()
+        store = get_store()
+        own_job = get_own_job()
+        parent_id = None
+        clean_session_id = session_id.strip() if isinstance(session_id, str) else ""
+        if clean_session_id:
+            if len(clean_session_id) > 80:
+                raise HTTPException(422, "会话标识无效")
+            own_job(clean_session_id)
+            parent_id = store.conversation_id(clean_session_id) or clean_session_id
+            if parent_id != clean_session_id:
+                own_job(parent_id)
+        get_member_service().charge("uploads")
         name = Path(file.filename or "").name or "上传的视频"
         job_id = uuid.uuid4().hex[:12]
         root = get_data_dir() / job_id
@@ -273,6 +286,8 @@ def create_router(
                         raise HTTPException(413, f"文件超过 {max_upload >> 30} GB 上限")
                     out.write(chunk)
             video = await get_resolve_file()(path, name)
+            if parent_id:
+                own_job(parent_id)
             log.event("upload", job_id=job_id, size=size, duration=video.duration)
         except BaseException:
             shutil.rmtree(root, ignore_errors=True)
@@ -290,7 +305,7 @@ def create_router(
         job.queued = False
         frames_run = get_start_sampling()(job, plan)
         get_jobs()[job_id] = job
-        get_store().create(job, f"上传：{name}", task, owner)
+        store.create(job, f"上传：{name}", task, owner, parent_id=parent_id, source_order=source_order)
         seed_context(job)  # the uploaded file's title, before its transcription starts
 
         transcribe_coro = get_transcribe()(job)
@@ -319,7 +334,7 @@ def create_router(
 
         get_spawn()(process())
         get_warm_decider()()
-        return get_snapshot()(job)
+        return {**get_snapshot()(job), "session_id": parent_id or job_id}
 
     @router.get("/api/link-jobs/{job_id}")
     async def job_snapshot(job_id: str):

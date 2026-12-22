@@ -187,13 +187,13 @@ export function submitAgentQuestion({
   if (!videoId) return null
   const frameIndices = selected.length ? selected.map((f) => f.index) : options.frameIndices || []
   const attachmentSourceId = options.attachmentSourceId || videoId
-  const hasAttachments = frameIndices.length || options.images?.length
+  const hasFrameAttachments = frameIndices.length > 0
   const scope = frameIndices.length ? { type: 'frames', frames: frameIndices } : { type: 'all' }
   const candidates = new Map(sources.filter((source) => source.id).map(({ id, title, duration, kind }) => [id, { id, title, duration, kind }]))
   const activeSource = candidates.get(videoId)
   candidates.set(videoId, { ...activeSource, id: videoId, title: video?.title || activeSource?.title, description: video?.description })
   const requestedIds = options.sourceIds?.length ? options.sourceIds : [videoId]
-  const ids = onlySource ? [onlySource] : hasAttachments ? [attachmentSourceId] : requestedIds
+  const ids = onlySource ? [onlySource] : hasFrameAttachments ? [attachmentSourceId] : requestedIds
   const targets = [...new Set(ids)].map((id) => candidates.get(id)).filter(Boolean)
   if (!targets.length) return null
   const session = agentSessions.open(conversationKey, initialMessages)
@@ -211,8 +211,8 @@ export function submitAgentQuestion({
     const apply = (fn) => update((list) => list.map((message) => message.id === answers[i].id ? fn(message) : message))
     const isPrimary = target.id === videoId
     const link = !isPrimary || Boolean(video?.jobId)
-    const getsAttachments = target.id === attachmentSourceId
-    const available = getsAttachments && frameIndices.length ? selected
+    const getsFrameAttachments = target.id === attachmentSourceId
+    const available = getsFrameAttachments && frameIndices.length ? selected
       : isPrimary ? frames.filter((f) => f.src && (!f.status || f.status === 'ok')) : []
     const request = {
       video_id: target.id,
@@ -222,11 +222,11 @@ export function submitAgentQuestion({
       question,
       ...(options.command ? { command: options.command } : {}),
       ...(options.command === QUIZ_COMMAND ? { question_count: options.questionCount ?? quizQuestionCount(question) } : {}),
-      scope: getsAttachments ? scope : { type: 'all' },
+      scope: getsFrameAttachments ? scope : { type: 'all' },
       web: options.web ?? true,
       papers: options.papers ?? true,
       ...(typeof options.swarm === 'boolean' ? { swarm: options.swarm } : {}),
-      images: getsAttachments ? (options.images || []).map((image) => image.id) : [],
+      images: (options.images || []).map((image) => image.id),
       frames: available.map(({ index, time }) => ({ index, time })),
       coverage: isPrimary && coverage ? { ok: coverage.ok, total: coverage.total, missing_ranges: coverage.missing_ranges } : undefined,
       video: target.title ? { title: target.title, description: target.description || '' } : undefined,

@@ -97,6 +97,21 @@ test('a background import keeps the swarm preference when starting its overview'
   })
 })
 
+test('a slow chat module stays behind the same wipe until the composer mounts', async ({ page }) => {
+  let delayed = false
+  await page.route(/\/stages\/ChatStage\.jsx(?:\?|$)/, async route => {
+    delayed = true
+    // Simulate module delivery taking longer than the entire normal wipe.
+    await new Promise(resolve => setTimeout(resolve, 1300))
+    await route.continue()
+  })
+  const { input } = await openImport(page)
+  await input.press('Enter')
+  await expectHandoff(page)
+  expect(delayed).toBe(true)
+  await page.evaluate(() => window.releaseImport())
+})
+
 test('real import starts under the homepage, crosses the pixel wipe, and keeps streaming in chat', async ({ page }) => {
   const { input, title, events } = await openImport(page)
   await input.evaluate(element => {

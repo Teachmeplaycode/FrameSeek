@@ -1,6 +1,6 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSettings, IconSwarm } from '../components/Icons'
-import { SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
+import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
 import { resolveLink } from '../api/client'
@@ -29,9 +29,14 @@ function isImage(file) {
   return file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)
 }
 
+function isVideo(file) {
+  return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
+}
+
 export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
+  const [picPreviews, setPicPreviews] = useState([])
   const [draft, setDraft] = useState('')
   const [attachedLinks, setAttachedLinks] = useState([])
   const [resolvedMeta, setResolvedMeta] = useState({})
@@ -61,6 +66,18 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
 
   const links = [...new Set([...attachedLinks, ...extractLinks(draft)])]
   const task = withoutLinks(draft)
+  const hasVideoSource = Boolean(file || links.length)
+  const questionAttachments = hasVideoSource ? pics : []
+
+  useEffect(() => {
+    if (!hasVideoSource || !pics.length) {
+      setPicPreviews([])
+      return undefined
+    }
+    const urls = pics.map((item) => URL.createObjectURL(item))
+    setPicPreviews(urls)
+    return () => urls.forEach((url) => URL.revokeObjectURL(url))
+  }, [hasVideoSource, pics])
 
   useEffect(() => {
     const pending = links.filter((url) => !resolvedRef.current.has(url))
@@ -78,12 +95,14 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     }
     return () => ctrl.abort()
   }, [links.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mode = pics.length ? 'images' : file ? 'file' : links.length > 1 ? 'links' : links.length ? 'link' : 'empty'
+  const mode = file ? 'file' : links.length > 1 ? 'links' : links.length ? 'link' : pics.length ? 'images' : 'empty'
   const shownError = error || externalError
   const sendLabel = mode === 'images' ? '读取图片' : mode === 'link' ? '解析链接'
     : mode === 'links' ? `解析 ${links.length} 个链接` : '开始解析'
   const hint = links.length > MAX_IMPORT_LINKS ? `一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`
-    : publicDemo && mode === 'empty' ? '支持 B 站、抖音、小红书、快手、视频号等平台的分享链接' : ''
+    : hasVideoSource && pics.length > MAX_QUESTION_IMAGES ? `配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`
+    : hasVideoSource && pics.length && !task ? '已附带提问截图；不写问题就默认问「我卡在哪一步、下一步怎么做」'
+    : publicDemo && mode === 'empty' ? '支持 B 站、抖音、小红书、快手、视频号等平台的分享链接，也可同时附带提问截图' : ''
 
   useLayoutEffect(() => {
     if (!samplingOpen) return
@@ -105,6 +124,11 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setFile(null)
     setPics([])
   }
+  const removeQuestionImage = (index) => {
+    clearError()
+    setPics((list) => list.filter((_, i) => i !== index))
+    draftRef.current?.focus({ preventScroll: true })
+  }
   const setSampling = (next) => {
     setSamplingState(next)
     try {
@@ -118,41 +142,72 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setSamplingOpen(false)
     samplingButtonRef.current?.focus({ preventScroll: true })
   }
-  const accept = (picked) => {
+  const accept = (picked, { appendImages = false } = {}) => {
     const files = [...(picked || [])]
     if (!files.length) return
-    const images = files.every(isImage)
-    if (!images && files.some(isImage)) {
-      setError('视频和图片请分开导入，一次选择一个视频或一组图片')
+    const imageFiles = files.filter(isImage)
+    const videoFiles = files.filter(isVideo)
+    if (imageFiles.length + videoFiles.length !== files.length) {
+      setError('请选择 MP4、MOV、WEBM 等视频文件，或者图片')
       return
     }
-    if (images && files.length > MAX_PICTURES) {
-      setError(`一次最多 ${MAX_PICTURES} 张图片`)
-      return
-    }
-    if (!images && files.length > 1) {
+    if (videoFiles.length > 1) {
       setError('一次只能导入一个视频，请重新选择')
       return
     }
-    if (!images && !files[0].type.startsWith('video/') && !/\.(mp4|mov|webm|mkv|m4v)$/i.test(files[0].name)) {
-      setError('请选择 MP4、MOV、WEBM 等视频文件，或者几张图片')
+    if (videoFiles.length === 1) {
+      const nextPics = imageFiles.length ? imageFiles : pics
+      if (nextPics.length > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图`)
+        return
+      }
+      clearError()
+      setAttachedLinks([])
+      setDraft(task)
+      setFile(videoFiles[0])
+      setPics(nextPics)
+      draftRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (hasVideoSource) {
+      if (pics.length + imageFiles.length > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图`)
+        return
+      }
+      clearError()
+      setPics((list) => [...list, ...imageFiles])
+      draftRef.current?.focus({ preventScroll: true })
+      return
+    }
+    const nextPics = appendImages ? [...pics, ...imageFiles] : imageFiles
+    if (nextPics.length > MAX_PICTURES) {
+      setError(`一次最多 ${MAX_PICTURES} 张图片`)
       return
     }
     clearError()
-    setAttachedLinks([])
-    setDraft(task)
-    setFile(images ? null : files[0])
-    setPics(images ? files : [])
+    setFile(null)
+    setPics(nextPics)
     draftRef.current?.focus({ preventScroll: true })
   }
   const paste = (event) => {
-    const pastedLinks = extractLinks(event.clipboardData.getData('text/plain'))
-    if (!pastedLinks.length) return
+    const pastedImages = [...(event.clipboardData?.files || [])].filter(isImage)
+    const pastedLinks = extractLinks(event.clipboardData?.getData('text/plain') || '')
+    if (!pastedImages.length && !pastedLinks.length) return
     event.preventDefault()
-    clearError()
-    clearMedia()
-    setAttachedLinks([...new Set([...links, ...pastedLinks])])
-    setDraft(task)
+    if (pastedLinks.length) {
+      const totalImages = pics.length + pastedImages.length
+      if (totalImages > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请先移除多余图片`)
+        return
+      }
+      clearError()
+      setFile(null)
+      setAttachedLinks([...new Set([...links, ...pastedLinks])])
+      if (pastedImages.length) setPics((list) => [...list, ...pastedImages])
+      setDraft(task)
+      return
+    }
+    accept(pastedImages, { appendImages: true })
   }
   const removeLink = (url) => {
     clearError()
@@ -163,17 +218,21 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const changeDraft = (text) => {
     setDraft(text)
     clearError()
-    if ((file || pics.length) && extractLinks(text).length) clearMedia()
+    if (file && extractLinks(text).length) setFile(null)
   }
   const submit = (event) => {
     if (links.length > MAX_IMPORT_LINKS) {
       setError(`一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`)
       return
     }
+    if (hasVideoSource && pics.length > MAX_QUESTION_IMAGES) {
+      setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`)
+      return
+    }
     const trigger = event?.currentTarget
     if (mode === 'images') onStart({ images: pics, task, trigger })
-    else if (mode === 'file') onStart({ file, task, sampling: samplingSpec(sampling, { swarm }), trigger })
-    else if (links.length) onStart({ links, task, sampling: samplingSpec(sampling, { swarm }), trigger })
+    else if (mode === 'file') onStart({ file, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
+    else if (links.length) onStart({ links, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
     else {
       setError('请先粘贴视频链接，或用「＋」上传视频或图片')
       draftRef.current?.focus()
@@ -254,11 +313,25 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     </li>
                   )
                 })}
-                {file || pics.length ? (
+                {file ? (
                   <li className="home-composer__attachment">
-                    {file ? <IconFilm size={15} /> : <IconImage size={15} />}
-                    <span>{file ? `${file.name} · ${fmtBytes(file.size)}` : `${pics.length} 张图片`}</span>
-                    <button type="button" aria-label={file ? '移除视频' : '移除图片'} onClick={() => { clearMedia(); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
+                    <IconFilm size={15} />
+                    <span>{file.name} · {fmtBytes(file.size)}</span>
+                    <button type="button" aria-label="移除视频" onClick={() => { setFile(null); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
+                  </li>
+                ) : null}
+                {hasVideoSource && pics.length ? pics.map((pic, index) => (
+                  <li key={`${pic.name}-${pic.size}-${pic.lastModified}-${index}`} className="home-composer__attachment" title={pic.name}>
+                    {picPreviews[index] ? <img className="home-composer__attachment-thumb" src={picPreviews[index]} alt="" /> : <IconImage size={15} />}
+                    <span>提问截图 {index + 1}</span>
+                    <button type="button" aria-label={`移除提问截图 ${index + 1}`} onClick={() => removeQuestionImage(index)}><IconClose size={14} /></button>
+                  </li>
+                )) : null}
+                {!hasVideoSource && pics.length ? (
+                  <li className="home-composer__attachment">
+                    <IconImage size={15} />
+                    <span>{pics.length} 张图片</span>
+                    <button type="button" aria-label="移除图片" onClick={() => { clearMedia(); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
                   </li>
                 ) : null}
               </ul>
@@ -267,7 +340,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
               {!compact ? <span aria-hidden="true">›</span> : null}
               <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input" rows={2}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
-                placeholder={mode !== 'empty' ? '写下你想整理或提问的内容' : '粘贴任意视频链接，或写下你的问题'}
+                placeholder={hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴任意视频链接，或写下你的问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
