@@ -96,6 +96,7 @@ def test_generated_sheet_uses_one_real_field_and_reserves_the_last_photo_slot(ap
     url = "/api/study/workbench"
     assert client.post(url, json={"prompt": "磁盘区间分配"}).json() == LINKED
     assert "interval" in model.calls[0][0]["content"] and "followUp" in model.calls[0][0]["content"]
+    assert "首块号" in model.calls[0][0]["content"] and "禁止辅助图" in model.calls[0][0]["content"]
     # Keep-task, mixed banks and submissions never gain a new question implicitly.
     frozen = {k: v for k, v in LINKED.items() if k != "followUp"}
     assert client.post(url, json={"prompt": "原题", "keepTask": True}).json() == {**frozen, "task": "原题"}
