@@ -78,3 +78,67 @@ test('home: sampling opens in a modal without resizing the composer', async ({ p
   await expect(dialog).toHaveCount(0)
   await expect(control).toBeFocused()
 })
+
+const TINY_PNG = Buffer.from(
+  'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mP8z8BQDwAEhQGAhKmMIQAAAABJRU5ErkJggg==',
+  'base64',
+)
+
+test('home: link and question screenshot can be submitted together in either order', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '视频链接或问题' })
+  const attachments = page.getByRole('list', { name: '已添加内容' })
+
+  // Upload a screenshot first, then paste a video link: screenshot stays attached as 提问截图 1.
+  await page.locator('.home-composer__box input[type=file]').setInputFiles({
+    name: 'stuck.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG,
+  })
+  await expect(attachments).toContainText('1 张图片')
+  await paste(input, LINK)
+  await expect(attachments).toContainText('B 站链接')
+  await expect(attachments).toContainText('提问截图 1')
+
+  // Adding a second screenshot appends instead of clearing the link.
+  await page.locator('.home-composer__box input[type=file]').setInputFiles({
+    name: 'detail.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG,
+  })
+  await expect(attachments).toContainText('提问截图 2')
+  await attachments.getByRole('button', { name: '移除提问截图 2' }).click()
+  await expect(attachments).not.toContainText('提问截图 2')
+
+  await input.fill('帮我看看这张图在视频哪一步')
+  await page.locator('.import-control__submit').click()
+  await expect(page.locator('.chat-shell')).toBeVisible()
+  await expect.poll(() => mock.runsSent()).toMatchObject([{
+    video_id: 'job1',
+    question: '帮我看看这张图在视频哪一步',
+    images: ['a00000000001'],
+  }])
+})
+
+test('home: link with screenshot and no text uses the default stuck prompt', async ({ page }) => {
+  const mock = new MockApi(page)
+  await mock.install()
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '视频链接或问题' })
+  await paste(input, LINK)
+  await page.locator('.home-composer__box input[type=file]').setInputFiles({
+    name: 'stuck.png',
+    mimeType: 'image/png',
+    buffer: TINY_PNG,
+  })
+  await expect(page.getByRole('list', { name: '已添加内容' })).toContainText('提问截图 1')
+  await page.locator('.import-control__submit').click()
+  await expect(page.locator('.chat-shell')).toBeVisible()
+  await expect.poll(() => mock.runsSent()).toMatchObject([{
+    video_id: 'job1',
+    question: '我跟着做卡在这一步了，帮我看看我现在在视频的哪一步、哪里不一样、下一步该怎么做？',
+    images: ['a00000000001'],
+  }])
+})

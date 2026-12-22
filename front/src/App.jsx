@@ -349,6 +349,7 @@ export default function App() {
     watchSource,
     displayJob,
     addConversationLinks,
+    addConversationVideos,
     retrySource,
     retryMissing,
     start,
@@ -816,6 +817,7 @@ export default function App() {
       onOpenStudyQuiz={publicDemo || healthStatus !== 'ready' ? null : openStudyQuiz}
       conversationKey={conversationId || viewKey}
       onImportLinks={conversationId ? addConversationLinks : null}
+      onUploadVideo={conversationId ? addConversationVideos : null}
       onInitialQuestionSent={() => updateActivity(conversationId, (activity) => activity && { ...activity, submitted: true })}
       desktopLayout={desktopLayout}
       timelineTray={timelineTray}

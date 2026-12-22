@@ -506,6 +506,14 @@
   font-size: var(--fs-body-sm);
 }
 .home-composer__attachment > svg { flex: none; color: var(--text-secondary); }
+.home-composer__attachment-thumb {
+  flex: none;
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-xs, 4px);
+  object-fit: cover;
+  border: var(--border-hairline);
+}
 .home-composer__attachment > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .home-composer__attachment > button {
   display: grid;

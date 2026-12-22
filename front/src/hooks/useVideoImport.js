@@ -6,12 +6,13 @@ import {
   linkFrameUrl,
   retryLinkJob,
   streamLinkJob,
+  uploadAttachment,
   uploadImages,
   uploadVideo,
 } from '../api/client'
 import { mockUpload } from '../api/mock'
 import { submitAgentQuestion } from '../api/useAgentChat'
-import { loadSwitches } from '../components/Composer'
+import { STUCK, loadSwitches } from '../components/Composer'
 import { samplingSpec } from '../components/SamplingOptions'
 import { loadSampling } from '../stages/ImportPanel'
 import { clipIntent } from '../lib/clipIntent'
@@ -402,9 +403,11 @@ export default function useVideoImport({
     return nextFrames
   }, [sourceFromJob])
 
-  const runImport = async ({ links, file, images, task, sampling }, draftKey, viewSignal) => {
+  const runImport = async ({ links, file, images, attachments = [], task, sampling }, draftKey, viewSignal) => {
     const signal = importSignal()
-    const autoWatch = !task && Boolean(links?.length)
+    const questionAttachments = attachments?.length ? [...attachments] : []
+    const effectiveTask = task || (questionAttachments.length ? STUCK : '')
+    const autoWatch = !effectiveTask && Boolean(links?.length)
     const localName = file?.name || `${images?.length || 0} 张图片`
     const sources = links?.length
       ? links.map((url, order) => ({ key: `${draftKey}:${order}`, url, title: url, order, sampling, status: 'resolving' }))
@@ -414,7 +417,17 @@ export default function useVideoImport({
     let rootItem = null
     let destination = 'chat'
     let pageSwapped = false
-    updateActivity(key, () => ({ task, autoWatch, sources, showActivity: true }))
+    let uploadedAttachments = []
+    let attachmentUploadTask = null
+    updateActivity(key, () => ({
+      task: effectiveTask,
+      autoWatch,
+      sources,
+      showActivity: true,
+      attachmentsPending: questionAttachments.length > 0,
+      initialAttachments: [],
+      attachmentError: '',
+    }))
     wipeThrough(() => {
       if (viewSignal.aborted) return
       pageSwapped = true
@@ -429,10 +442,10 @@ export default function useVideoImport({
       try {
         const onProgress = (upload) => update(index, { upload })
         const job = source.url
-          ? await createLinkJob(source.url, { task: rootId ? '' : task, sampling, sessionId: rootId, sourceOrder: index, signal })
+          ? await createLinkJob(source.url, { task: rootId ? '' : effectiveTask, sampling, sessionId: rootId, sourceOrder: index, signal })
           : images?.length
-            ? await uploadImages(images, { task, signal, onProgress })
-            : await uploadVideo(file, { task, sampling, signal, onProgress })
+            ? await uploadImages(images, { task: effectiveTask, signal, onProgress })
+            : await uploadVideo(file, { task: effectiveTask, sampling, signal, onProgress })
         signal.throwIfAborted()
         const primary = !rootId
         const includeScreentext = job.video.kind === 'images' || sampling?.ocr_fps !== 0
@@ -442,6 +455,32 @@ export default function useVideoImport({
           rootItem = item
           moveActivity(key, rootId)
           key = rootId
+          if (questionAttachments.length) {
+            attachmentUploadTask = Promise.allSettled(
+              questionAttachments.map((img) => uploadAttachment(rootItem.id, img, { signal })),
+            ).then((results) => {
+              if (signal.aborted) return []
+              const ready = []
+              const errors = []
+              for (const result of results) {
+                if (result.status === 'fulfilled' && result.value?.id) {
+                  ready.push({ id: result.value.id, url: result.value.url })
+                } else if (result.status === 'rejected' && result.reason?.name !== 'AbortError') {
+                  errors.push(result.reason?.message || '截图上传失败')
+                }
+              }
+              uploadedAttachments = ready
+              const nextTask = !task && !ready.length ? '' : effectiveTask
+              updateActivity(rootId, (activity) => activity && {
+                ...activity,
+                task: nextTask,
+                attachmentsPending: false,
+                initialAttachments: ready,
+                attachmentError: errors[0] || '',
+              })
+              return ready
+            })
+          }
           if (!viewSignal.aborted) {
             setConversationId(rootId)
             displayJob(job, { isImport: true, file, includeScreentext })
@@ -474,13 +513,23 @@ export default function useVideoImport({
       next += 1
     }
     const others = await Promise.all(sources.slice(next).map((source, index) => importOne(source, next + index)))
-    if (!rootId || signal.aborted) return
+    if (attachmentUploadTask) await attachmentUploadTask
+    if (!rootId || signal.aborted) {
+      if (!signal.aborted) updateActivity(key, (activity) => activity && { ...activity, attachmentsPending: false })
+      return
+    }
     if (viewSignal.aborted && !agentSessions.snapshot(rootId, []).length) {
       const ready = [rootItem, ...others.filter(Boolean)]
       const currentSwitches = loadSwitches()
+      const finalTask = !task && questionAttachments.length && !uploadedAttachments.length ? '' : effectiveTask
       const overview = autoWatch ? videoImportOverview(ready, currentSwitches) : null
-      const initial = task && (rootItem.kind === 'images' || !clipIntent(task)) ? {
-        question: task, options: { ...currentSwitches, sourceIds: ready.map((item) => item.id) },
+      const initial = finalTask && (rootItem.kind === 'images' || !clipIntent(finalTask)) ? {
+        question: finalTask,
+        options: {
+          ...currentSwitches,
+          sourceIds: ready.map((item) => item.id),
+          ...(uploadedAttachments.length ? { images: uploadedAttachments } : {}),
+        },
       } : overview
       if (initial && submitAgentQuestion({
         agentSessions, conversationKey: rootId, videoId: rootItem.id,
@@ -490,7 +539,7 @@ export default function useVideoImport({
     refreshSessions()
   }
 
-  const addConversationLinks = (links, task, switches) => {
+  const addConversationLinks = (links, task, switches = {}) => {
     if (!conversationId) return false
     const key = conversationId
     const signal = importSignal()
@@ -522,10 +571,71 @@ export default function useVideoImport({
       if (signal.aborted) return []
       const imported = results.filter(Boolean)
       const sourceIds = imported.map((item) => item.id)
-      if (task && sourceIds.length) {
+      const followUp = task || (!switches.command && switches.images?.length ? STUCK : '')
+      if ((followUp || switches.command) && sourceIds.length) {
         submitAgentQuestion({
           agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
-          sources: imported, question: task, options: { ...switches, sourceIds },
+          sources: imported, question: followUp, options: { ...switches, sourceIds },
+        })
+      }
+      refreshSessions()
+      return sourceIds
+    })
+  }
+
+  const addConversationVideos = (pickedFiles, task = '', switches = {}) => {
+    if (!conversationId) return false
+    const list = Array.isArray(pickedFiles) ? pickedFiles : pickedFiles ? [pickedFiles] : []
+    if (!list.length) return false
+    const key = conversationId
+    const signal = importSignal()
+    const batchId = ++importSequence.current
+    const sampling = samplingSpec(loadSampling(), { swarm: Boolean((switches || loadSwitches()).swarm) })
+    const order = importActivity?.sources.length || 1
+    const items = list.map((file, index) => ({
+      key: `${batchId}:video:${index}`,
+      file,
+      title: file.name || '上传的视频',
+      kind: 'video',
+      order: order + index,
+      sampling,
+      status: 'uploading',
+      upload: 0,
+    }))
+    updateActivity(key, (activity) => ({
+      ...activity,
+      sources: [...(activity?.sources || []), ...items.map(({ file: _file, ...rest }) => rest)],
+      showActivity: true,
+    }))
+    return Promise.all(items.map(async (source) => {
+      const match = (item) => item.key === source.key
+      try {
+        const job = await uploadVideo(source.file, {
+          sessionId: key,
+          sourceOrder: source.order,
+          sampling,
+          signal,
+          onProgress: (upload) => updateSourceRow(key, match, { upload }),
+        })
+        if (signal.aborted) return null
+        const includeScreentext = sampling.ocr_fps !== 0
+        const item = sourceFromJob(job, includeScreentext)
+        updateSourceRow(key, match, { ...item, upload: 1 })
+        if (item.status === 'reading') watchSource(key, job, { includeScreentext })
+        return item
+      } catch (err) {
+        if (!signal.aborted) updateSourceRow(key, match, { status: 'failed', error: err.message })
+        return null
+      }
+    })).then((results) => {
+      if (signal.aborted) return []
+      const imported = results.filter(Boolean)
+      const sourceIds = imported.map((item) => item.id)
+      const followUp = task || (!switches.command && switches.images?.length ? STUCK : '')
+      if ((followUp || switches.command) && sourceIds.length) {
+        submitAgentQuestion({
+          agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
+          sources: imported, question: followUp, options: { ...switches, sourceIds },
         })
       }
       refreshSessions()
@@ -648,7 +758,7 @@ export default function useVideoImport({
 
   const retryMissing = () => retrySource(importActivity?.sources.find((item) => item.id === sourceJob) || { id: sourceJob })
 
-  const start = useCallback(async ({ file, task, links = null, images = null, sampling = null, trigger = document.activeElement, onAccepted }) => {
+  const start = useCallback(async ({ file, task, links = null, images = null, attachments = null, sampling = null, trigger = document.activeElement, onAccepted }) => {
     if (navigationRef.current) return
     if (publicDemo && member && !member.user) {
       setMemberDialog({
@@ -682,7 +792,7 @@ export default function useVideoImport({
     setWorkbenchOpen(false)
     setSeek(null)
     if (links?.length || file || images?.length) {
-      await runImport({ links, file, images, task, sampling }, draftKey, signal)
+      await runImport({ links, file, images, attachments, task, sampling }, draftKey, signal)
       return
     }
 
@@ -778,6 +888,7 @@ export default function useVideoImport({
     watchSource,
     displayJob,
     addConversationLinks,
+    addConversationVideos,
     retrySource,
     retryMissing,
     start,

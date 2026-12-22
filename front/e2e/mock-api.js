@@ -500,8 +500,26 @@ export class MockApi {
       return json(this.snapshot('job1'))
     }
     if (path === '/api/videos') {
-      this.addSession('upload1', { title: 'clip' })
-      return json(this.snapshot('upload1', { v: video({ platform: 'local', video_id: 'clip.mp4', title: 'clip' }) }))
+      const raw = req.postDataBuffer()?.toString('utf8') || ''
+      const field = (name) => {
+        const match = raw.match(new RegExp(`name="${name}"\\r\\n\\r\\n([^\\r\\n]*)`))
+        return match ? match[1] : ''
+      }
+      const filenameMatch = raw.match(/name="file"; filename="([^"]+)"/)
+      const filename = filenameMatch ? filenameMatch[1] : 'clip.mp4'
+      const title = filename.replace(/\.[^.]+$/, '') || 'clip'
+      const sessionId = field('session_id')
+      const order = Number(field('source_order') || 0)
+      if (sessionId) {
+        this.videoUploads = (this.videoUploads || 0) + 1
+        const id = `upload${this.videoUploads}`
+        const v = video({ platform: 'local', video_id: filename, title })
+        const snapshot = this.snapshot(id, { v })
+        this.sourceJobs.set(id, { sessionId, order, snapshot })
+        return json({ ...snapshot, session_id: sessionId })
+      }
+      this.addSession('upload1', { title })
+      return json(this.snapshot('upload1', { v: video({ platform: 'local', video_id: filename, title }) }))
     }
     if (path === '/api/images' && req.method() === 'POST') {
       // Uploaded pictures (backend modules/frames/images.py): an image job, no speech, text per picture.

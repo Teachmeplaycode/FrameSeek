@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { CommandIcon, IconBook, IconClose, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
@@ -56,8 +56,10 @@ export function syncDefaultSwarm(agentMode) {
   if (agentMode === 'swarm') setComposerSwitch('swarm', true)
 }
 
-const MAX_IMAGES = 4
-const STUCK = '我跟着做卡在这一步了，帮我看看我现在在视频的哪一步、哪里不一样、下一步该怎么做？'
+export const MAX_IMAGES = 4
+export const STUCK = '我跟着做卡在这一步了，帮我看看我现在在视频的哪一步、哪里不一样、下一步该怎么做？'
+const isImageFile = (file) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)
+const isVideoFile = (file) => file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 // Grey completion after the caret (Tab takes it) only where there is a keyboard and a mouse.
 const canComplete = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches)
 
@@ -93,7 +95,7 @@ function SelectedCommand({ command, onRemove }) {
 // complete(text, signal) → the rest of the question; hints: questions to complete from without asking.
 export default function Composer({ draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
   canGenerateQuiz = false, canImportLinks = false, linksToImport = 0, suggestions = [], onSuggest = null, stuckPill = false, attachmentSourceId = null,
-  onUpload = null, complete = null, hints = [], timeline = null, pictures = false }) {
+  onUpload = null, onUploadVideo = null, complete = null, hints = [], timeline = null, pictures = false }) {
   const [switches, setSwitches] = useState(loadSwitches)
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
@@ -149,9 +151,26 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
     requestAnimationFrame(() => inputRef.current?.focus())
   }
 
+  const openImagePicker = () => {
+    if (!fileRef.current) return
+    fileRef.current.accept = 'image/*'
+    fileRef.current.multiple = true
+    fileRef.current.click()
+  }
+  const openVideoPicker = () => {
+    if (!fileRef.current) return
+    fileRef.current.accept = 'video/*,.mkv,.m4v'
+    fileRef.current.multiple = true
+    fileRef.current.click()
+  }
   const addFiles = (files) => {
-    if (quiz || !onUpload) return
-    const pictures = [...files].filter((f) => f.type.startsWith('image/')).slice(0, MAX_IMAGES - images.length)
+    if (quiz) return
+    const picked = [...(files || [])]
+    if (!picked.length) return
+    const videos = onUploadVideo ? picked.filter(isVideoFile) : []
+    if (videos.length) onUploadVideo(videos, { ...switches })
+    if (!onUpload) return
+    const pictures = picked.filter(isImageFile).slice(0, MAX_IMAGES - images.length)
     for (const file of pictures) {
       const key = `${Date.now()}-${Math.random()}`
       const preview = URL.createObjectURL(file)
@@ -163,7 +182,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
   }
   const removeImage = (key) => setUploads((list) => list.filter((im) => im.key !== key))
   const onPaste = (e) => {
-    const files = [...(e.clipboardData?.files || [])].filter((f) => f.type.startsWith('image/'))
+    const files = [...(e.clipboardData?.files || [])].filter(isImageFile)
     if (files.length && onUpload && !quiz) { e.preventDefault(); addFiles(files) }
   }
 
@@ -218,18 +237,18 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
 
   const pills = !selectedCommand && !draft && !running && !blocked && onSuggest ? suggestions.slice(0, 4) : []
   const stuck = !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
-  const attachmentHint = [canImportLinks && '粘贴视频链接', onUpload && '粘贴或拖入截图'].filter(Boolean).join('、')
+  const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '粘贴或拖入截图'].filter(Boolean).join('、')
   const placeholder = selectedCommand?.key === QUIZ_COMMAND ? '例如：出 3 道选择题，重点考操作顺序'
     : selectedCommand ? '补充你关注的问题（可选），直接发送也可以'
     : attachmentHint ? `问点什么…  可${attachmentHint}，Enter 发送`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
   return (
-    <div className="composer" onDragOver={(e) => { if (onUpload && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
-      onDrop={(e) => { if (onUpload && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
+    <div className="composer" onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
+      onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       {pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">
           {stuck ? (
-            <button type="button" className="composer__pill composer__pill--stuck" onClick={() => fileRef.current?.click()}
+            <button type="button" className="composer__pill composer__pill--stuck" onClick={openImagePicker}
               title="附上你屏幕卡住时的截图，直接发送就问卡在哪一步">
               <IconImage size={13} /> 卡住了？发截图问在第几步
             </button>
@@ -324,14 +343,20 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
             </button>
           ) : null}
           {onUpload && !quiz ? (
-            <>
-              <button type="button" className="chip-btn" onClick={() => fileRef.current?.click()} disabled={images.length >= MAX_IMAGES}
-                title="附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）">
-                <IconImage size={13} /> 截图
-              </button>
-              <input ref={fileRef} type="file" accept="image/*" multiple hidden
-                onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-            </>
+            <button type="button" className="chip-btn" onClick={openImagePicker} disabled={images.length >= MAX_IMAGES}
+              title="附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）">
+              <IconImage size={13} /> 截图
+            </button>
+          ) : null}
+          {onUploadVideo && !quiz ? (
+            <button type="button" className="chip-btn" onClick={openVideoPicker}
+              title="上传新的本地视频加入当前对话（也可直接粘贴视频链接或拖入视频）">
+              <IconFilm size={13} /> 加视频
+            </button>
+          ) : null}
+          {(onUpload || onUploadVideo) && !quiz ? (
+            <input ref={fileRef} type="file" accept={onUploadVideo ? 'image/*,video/*,.mkv,.m4v' : 'image/*'} multiple hidden
+              onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
           ) : null}
           {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
             const on = Boolean(switches[key])

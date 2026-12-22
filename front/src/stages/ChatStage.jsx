@@ -31,7 +31,7 @@ import '../styles/markdown.css'
 import '../styles/chat-stage.css'
 import '../styles/desktop-conversation.css'
 
-const videoLinks = (text) => extractLinks(text).filter((url) => linkPlatform(url)?.id)
+const videoLinks = (text) => extractLinks(text).filter((url) => linkPlatform(url)?.id || /\.(mp4|mov|webm|mkv|m4v|m3u8)(\?|#|$)/i.test(url))
 const allSourcesQuestion = (text) => /(?:每[个部条支]|所有|全部|这[些几]).{0,6}(?:来源|视频|教程)|each video|all (?:the )?videos/i.test(text)
 
 const STICK_THRESHOLD = 48 // px from bottom that still counts as "following"
@@ -56,11 +56,14 @@ export default function ChatStage({
   onBusy = null, replayRequest = null, clip = null, onClearClip = null, framesPanel = null, onOpenSession = null,
   desktopLayout = false, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
   workbenchEvidence = null, onWorkbenchBusyChange = null, agentSessions, conversationKey,
-  onImportLinks = null, onInitialQuestionSent, onOpenStudyQuiz = null, picturePanel = null, pictureFocusKey = null,
+  onImportLinks = null, onUploadVideo = null, onInitialQuestionSent, onOpenStudyQuiz = null, picturePanel = null, pictureFocusKey = null,
 }) {
   const desktop = desktopLayout
   const sources = importActivity?.sources
-  const preparing = Boolean(sources && (!video?.jobId || sources.some(({ status }) => status === 'resolving' || status === 'uploading')))
+  const preparing = Boolean(
+    importActivity?.attachmentsPending
+    || (sources && (!video?.jobId || sources.some(({ status }) => status === 'resolving' || status === 'uploading'))),
+  )
   const { messages, send, regenerate, stop, running, stopping, replay, cancelReplay, studio } = useAgentChat({
     agentSessions, conversationKey, videoId: video?.videoId, frames, coverage, video, initialMessages, sources,
   })
@@ -260,10 +263,16 @@ export default function ChatStage({
     if (!active || !video?.videoId || preparing || running) return
     if (messages.length || importActivity?.submitted || seeded.current === conversationKey) return
     const task = importActivity?.task || video.task
+    const initialImages = importActivity?.initialAttachments || []
     const currentSwitches = loadSwitches()
-    const overview = !task && importActivity?.autoWatch ? videoImportOverview(sources, currentSwitches) : null
+    const overview = !task && !initialImages.length && importActivity?.autoWatch ? videoImportOverview(sources, currentSwitches) : null
     const initial = task && (importActivity?.task || video.autoAsk) ? {
-      question: task, options: { ...currentSwitches, sourceIds: sources?.map((source) => source.id).filter(Boolean) },
+      question: task,
+      options: {
+        ...currentSwitches,
+        sourceIds: sources?.map((source) => source.id).filter(Boolean),
+        ...(initialImages.length ? { images: initialImages } : {}),
+      },
     } : overview
     if (initial) {
       if (ask(initial.question, { ...initial.options, imported: true })) {
@@ -277,7 +286,7 @@ export default function ChatStage({
     // Wait only for a change in readiness or the queued question, never each streamed token.
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [active, video?.videoId, video?.task, conversationKey, preparing, running, messages.length,
-    importActivity?.task, importActivity?.autoWatch, importActivity?.submitted])
+    importActivity?.task, importActivity?.autoWatch, importActivity?.submitted, importActivity?.attachmentsPending])
 
   // Suggested questions as pills above the input: the ones written for this video, else general ones,
   // less those already asked. They also seed the grey Tab completion, with the questions asked before.
@@ -304,7 +313,7 @@ export default function ChatStage({
         return false
       }
     }
-    const links = onImportLinks && !switches.imported && !chosenCommand && !clip && !selected.length && !switches.images?.length
+    const links = onImportLinks && !switches.imported && chosenCommand !== QUIZ_COMMAND && !clip && !selected.length
       ? videoLinks(question) : []
     if (links.length) {
       if (links.length > 5) {
@@ -313,8 +322,9 @@ export default function ChatStage({
       }
       const task = extractLinks(question).length === links.length ? withoutLinks(question)
         : links.reduce((text, url) => text.replaceAll(url, ''), question).trim()
-      if (!onImportLinks(links, task, switches)) return false
+      if (!onImportLinks(links, task, { ...switches, ...(chosenCommand ? { command: chosenCommand } : {}) })) return false
       setDraft('')
+      setCommand(null)
       return true
     }
     navigationLockRef.current = false
@@ -347,8 +357,18 @@ export default function ChatStage({
     return true
   }
 
+  const handleUploadVideos = (files, switches = {}) => {
+    if (!onUploadVideo || !files?.length) return
+    if (files.length > 5) {
+      setImportError('一次最多解析 5 个视频，请移除多余文件')
+      return
+    }
+    setImportError('')
+    onUploadVideo(files, '', switches)
+  }
+
   const quizDraft = command === QUIZ_COMMAND || (!command && quizCommandInput(draft) !== null)
-  const draftLinks = onImportLinks && !command && !quizDraft ? videoLinks(draft) : []
+  const draftLinks = onImportLinks && !quizDraft ? videoLinks(draft) : []
   const sourceCount = sources?.filter((source) => source.id).length || 0
   const scopeNote = quizDraft ? '出题范围：当前视频'
     : draftLinks.length ? `${draftLinks.length} 个链接 · 加入当前会话`
@@ -468,7 +488,7 @@ export default function ChatStage({
       ) : null}
       </div>
       {!visionEnabled ? <p className="chat__vision-note mono-sm muted">仅文字模式。截图问答需启用视觉模型。</p> : null}
-      {importError ? <p className="chat__vision-note mono-sm" role="alert">{importError}</p> : null}
+      {importError || importActivity?.attachmentError ? <p className="chat__vision-note mono-sm" role="alert">{importError || importActivity?.attachmentError}</p> : null}
       <Composer
         draft={draft}
         setDraft={(text) => { setImportError(''); setDraft(text) }}
@@ -495,6 +515,7 @@ export default function ChatStage({
         onSuggest={(question) => ask(question, loadSwitches())}
         attachmentSourceId={jobId}
         onUpload={video?.jobId && visionEnabled ? (file) => uploadAttachment(video.jobId, file) : null}
+        onUploadVideo={onUploadVideo ? handleUploadVideos : null}
         complete={video?.jobId && !pictures ? (text, signal) => completeQuestion(video.jobId, text, { signal }) : null}
         hints={hints}
         timeline={desktop ? timelineTray : null}

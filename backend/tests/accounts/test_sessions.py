@@ -221,3 +221,106 @@ def test_manual_cards_are_saved_with_their_attached_source(tmp_path, monkeypatch
         assert store.history(primary.id, source_id=child.id) == []
     finally:
         store.close()
+
+
+def test_local_video_can_attach_to_existing_conversation_and_share_attachments(tmp_path, monkeypatch):
+    import app
+    import cv2
+    import numpy as np
+    from modules.video_source import ResolvedVideo
+
+    async def resolve_file(path, name):
+        return ResolvedVideo("local", path.stem, f"local://{path.stem}", name, 42.0, [])
+
+    store = SessionStore(tmp_path / "db.sqlite3")
+    primary = make_job(tmp_path / "primary", ["ok"])
+    primary.transcript, primary.screentext = app.Transcript(), app.ScreenText()
+    unrelated = make_job(tmp_path / "unrelated", ["ok"])
+    unrelated.id, unrelated.video.title = "unrelated", "其他会话"
+    unrelated.transcript, unrelated.screentext = app.Transcript(), app.ScreenText()
+    store.create(primary, "第一个链接")
+    store.create(unrelated, "无关链接")
+
+    monkeypatch.setattr(app, "store", store)
+    monkeypatch.setattr(app, "jobs", {primary.id: primary, unrelated.id: unrelated})
+    monkeypatch.setattr(app, "DATA_DIR", tmp_path / "jobs")
+    monkeypatch.setattr(app, "resolve_file", resolve_file)
+    monkeypatch.setattr(app, "spawn", lambda work: work.close())
+    monkeypatch.setattr(app, "warm_decider", lambda: None)
+    monkeypatch.setattr(app.chapter_service, "start", lambda _: None)
+    monkeypatch.setattr(app.member_service, "charge", lambda _: None)
+    monkeypatch.setattr(app, "vision_enabled", lambda: True)
+    monkeypatch.setattr(app, "get_llm", lambda: None)
+    monkeypatch.setattr(app, "get_decider", lambda: None)
+    monkeypatch.delenv("PUBLIC_DEMO", raising=False)
+
+    seen_images: list[list[str]] = []
+
+    async def fake_answer(job, *args, images=None, **kwargs):
+        seen_images.append([str(p) for p in (images or [])])
+        yield {"type": "assistant.message.delta", "delta": job.video.title}
+        yield {"type": "run.completed"}
+
+    monkeypatch.setattr(app, "run_agent", fake_answer)
+    client = TestClient(app.app)
+    try:
+        # Attaching a local video to a nonexistent session fails before creating a job.
+        bad = client.post(
+            "/api/videos",
+            files={"file": ("clip.mp4", b"fake-mp4", "video/mp4")},
+            data={"session_id": "missing-session", "source_order": "1"},
+        )
+        assert bad.status_code == 404
+
+        # Attaching a local video to an existing conversation joins its sources list.
+        uploaded = client.post(
+            "/api/videos",
+            files={"file": ("followup.mp4", b"fake-mp4", "video/mp4")},
+            data={"session_id": primary.id, "source_order": "1"},
+        )
+        assert uploaded.status_code == 200, uploaded.text
+        child_id = uploaded.json()["job_id"]
+        assert uploaded.json()["session_id"] == primary.id
+
+        opened = client.get(f"/api/sessions/{primary.id}").json()
+        assert [src["job_id"] for src in opened["sources"]] == [primary.id, child_id]
+        assert {item["id"] for item in client.get("/api/sessions").json()["sessions"]} == {primary.id, unrelated.id}
+
+        # Upload a screenshot attachment on primary, and another on unrelated.
+        ok, png = cv2.imencode(".png", np.zeros((12, 12, 3), dtype=np.uint8))
+        assert ok
+        primary_att = client.post(
+            f"/api/link-jobs/{primary.id}/attachments",
+            files={"file": ("shot.png", png.tobytes(), "image/png")},
+        ).json()
+        unrelated_att = client.post(
+            f"/api/link-jobs/{unrelated.id}/attachments",
+            files={"file": ("other.png", png.tobytes(), "image/png")},
+        ).json()
+
+        # Asking the newly attached local video with primary's screenshot resolves primary's attachment,
+        # while an attachment ID from an unrelated conversation is ignored.
+        resp = client.post(
+            "/api/agent/runs",
+            json={
+                "video_id": child_id,
+                "session_id": primary.id,
+                "turn_id": "turn-with-shot",
+                "source_order": 0,
+                "question": "帮我对照截图看看这段新视频",
+                "images": [primary_att["id"], unrelated_att["id"]],
+            },
+        )
+        assert resp.status_code == 200, resp.text
+        assert '"type": "run.completed"' in resp.text
+        assert len(seen_images) == 1
+        assert len(seen_images[0]) == 1
+        assert seen_images[0][0].endswith(f"{primary.id}/attachments/{primary_att['id']}.jpg")
+
+        saved_user = client.get(f"/api/sessions/{primary.id}").json()["messages"][0]
+        assert saved_user["images"] == [{
+            "id": primary_att["id"],
+            "url": f"/api/link-jobs/{primary.id}/attachments/{primary_att['id']}.jpg",
+        }]
+    finally:
+        store.close()
