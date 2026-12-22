@@ -44,7 +44,7 @@ export type HostSection = 'practice' | 'knowledge' | 'mistakes'
 function sectionFromStore(store: ReviewStore): HostSection | null {
   if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
   if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
-  if ((!store.station && store.slideIndex >= 1) || store.station === 'import' || store.station === 'workbench') return 'practice'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
   return null
 }
 type PracticeSnapshot = {
@@ -478,11 +478,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
               const candidate = store.recentSets.find((set) => Boolean(set.questions.length)) ?? store.recentSets[0]
               if (candidate && !(store.importing && !publicRequest) && !store.submitting) await store.loadStudySet(candidate)
             }
-            if (store.currentSet?.questions.length) {
-              if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
-            } else {
-              store.openLibrary()
-            }
+            if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
             return
           }
           if (message.view === 'practice') {
@@ -780,10 +776,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
   watch(() => store.station, next => {
     if (embedded) return
     const url = new URL(location.href)
-    if (next === 'workbench') url.searchParams.set('practice', '1')
-    // The user may leave a practice deep link before the initial bank read finishes.
-    else if (url.searchParams.get('practice') === '1') url.searchParams.delete('practice')
-    else return
+    // Old bookmarks now lead into the normal round. Don't override an explicit navigation.
+    if (!next || url.searchParams.get('practice') !== '1') return
+    url.searchParams.delete('practice')
     history.replaceState(history.state, '', url)
   })
 
@@ -816,7 +811,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
     try {
       await store.init()
       if (!disposed && !embedded && !store.station && new URLSearchParams(location.search).get('practice') === '1') {
-        store.openStation('workbench')
+        store.openPractice()
       }
     } catch (error) {
       store.error = error instanceof Error ? error.message : '无法读取本机题库'

@@ -68,11 +68,12 @@ async function request(mode: 'compose' | 'review') {
       // Store the generated question, never a copy of the private source notes.
       await save({ id: createId('ai'), sheet, work: [], prompt: '复习「' + props.point.title + '」', keepTask: false })
     } else if (item.value && answer.value && !tooLong.value) {
-      const review = await reviewWorkbench(item.value.sheet, answer.value, request.signal)
-      if (request.signal.aborted) return
+      const submitted = item.value
+      const review = await reviewWorkbench(submitted.sheet, answer.value, request.signal)
+      if (request.signal.aborted || submitted !== item.value) return
       preview.value = false
       revealed.value = true
-      await save({ ...item.value, review })
+      await save({ ...submitted, review })
     }
   } catch (cause) {
     if (!request.signal.aborted) error.value = cause instanceof Error && !(cause instanceof TypeError)
@@ -104,7 +105,7 @@ async function request(mode: 'compose' | 'review') {
     <PracticeBoard v-if="item" :key="item.id" :sheet="item.sheet" :work="item.work" origin="知识点练习"
       :locked="disabled || (!!busy && busy !== 'image')" @busy="busy = $event ? 'image' : ''" @change="change">
       <div class="actions">
-        <span v-if="!failed" class="note" role="status">{{ saving ? '保存中…' : '已存入实操题的生成记录' }}</span>
+        <span v-if="!failed" class="note" role="status">{{ saving ? '保存中…' : '已保存，可在做题时继续练习' }}</span>
         <button type="button" class="btn-outline btn-sm" :aria-expanded="preview" :disabled="!!busy || !answer || disabled" @click="preview = !preview">{{ preview ? '收起预览' : '预览作答' }}</button>
         <button v-if="busy === 'review'" class="btn-outline btn-sm" @click="cancel"><Loader2 :size="15" class="spin" />评阅中 · 取消</button>
         <button v-else class="btn-dark btn-sm" type="button" :disabled="!!busy || !answer || tooLong || disabled" @click="request('review')">

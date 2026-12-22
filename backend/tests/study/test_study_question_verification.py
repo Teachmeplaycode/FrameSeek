@@ -278,6 +278,28 @@ def test_blind_solve_prompt_is_strictly_isolated_from_answer_and_source():
     assert '"answer"' not in blind_user_text
 
 
+def test_mixed_quiz_verification_uses_valid_inputs_without_a_key_or_prior_work():
+    blocks = [
+        {"kind": "table", "label": "进程", "columns": ["名称", "时长"], "rows": [["P1", "5"]]},
+        {"kind": "files", "label": "补全", "files": [{"name": "run.py", "content": "# TODO", "editable": True}]},
+    ]
+    stem = "根据如下表完成程序。"
+    sheet = {"title": "调度", "task": stem, "layout": "side", "blocks": blocks}
+    question = {"type": "short", "stem": stem, "workbench": sheet, "answer": "HIDDEN_KEY",
+                "explanation": "HIDDEN_REASON", "work": "PRIVATE_WORK"}
+    model = SequencedModel([{}, {}])
+    asyncio.run(qv.blind_solve_question(model, question, {}))
+    asyncio.run(qv.check_grounding(model, question, Evidence("来源", "evidence", ""), {}))
+    blind, grounded = [json.loads(prompt[1]["content"][0]["text"]) for prompt in model.prompts]
+    assert blind == {"type": "short", "stem": stem, "materials": blocks}
+    assert grounded["题目"]["materials"] == blocks
+    assert not qv.analyze_question_heuristics(question)[0]
+    for invalid in (None, {**sheet, "answer": "HIDDEN_KEY"}, {**sheet, "task": "另一道题"},
+                    {**sheet, "blocks": [{**blocks[0], "rows": [[None, None]]}]}):
+        bad = {**question, "workbench": invalid}
+        assert any("上下文" in msg for msg in qv.analyze_question_heuristics(bad)[0])
+
+
 def test_blind_conflict_triggers_auto_repair_and_grades_auto_fixed_or_needs_review():
     draft_q = {
         "id": "q1",

@@ -166,6 +166,10 @@ export const useReviewStore = defineStore('review', {
           this.codeLanguages = draft.codeLanguages ?? {}
           this.hintUsage = draft.hintUsage ?? {}
           this.quizConfig = draft.config
+          if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
+            const { restoreQuizReviews } = await import('../services/workbench/round')
+            restoreQuizReviews(this)
+          }
           const activeId = draft.questions[draft.activeQuestionIndex]?.id
           this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
           this.unlockTo(3)
@@ -249,7 +253,7 @@ export const useReviewStore = defineStore('review', {
 
     /** One entry point for practice: resume a running round, otherwise open the setup. */
     openPractice() {
-      if (!this.currentSet) return
+      if (!this.currentSet) return this.unlockTo(2)
       if (this.quizQuestions.length && !this.results.length) {
         this.unlockTo(3)
         return
@@ -281,7 +285,7 @@ export const useReviewStore = defineStore('review', {
     },
 
     openStation(station: Station, focusId: string | null = null) {
-      if (!this.currentSet && station !== 'library' && station !== 'import' && station !== 'workbench') return
+      if (!this.currentSet && station !== 'library' && station !== 'import') return
       this.station = station
       this.focusKnowledgeId = focusId
       window.scrollTo?.(0, 0)
@@ -946,6 +950,10 @@ export const useReviewStore = defineStore('review', {
       if (patch.type !== undefined) question.suggestedType = undefined
       const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (question.workbench) {
+        if (question.type !== 'short' || question.options.length || question.passage || question.figureAssetIds?.length) delete question.workbench
+        else if (patch.stem !== undefined) question.workbench = { ...question.workbench, task: question.stem }
+      }
       if (substantiveEdit && question.type === 'choice') Object.assign(question, inspectOrderedChoice(question))
       if (patch.explanation !== undefined) {
         question.explanationEdited = patch.explanationSource !== 'ai'
@@ -1226,6 +1234,7 @@ export const useReviewStore = defineStore('review', {
       questions.forEach((question) => {
         if (!question.answer.trim()) {
           question.type = type
+          if (type !== 'short') delete question.workbench
           question.confidence = Math.max(question.confidence, 0.7)
         }
       })
@@ -1470,11 +1479,12 @@ export const useReviewStore = defineStore('review', {
       if (this.submitting) return
       if (workspace) this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...workspace }
       this.answers[questionId] = value
+      if (this.answerWorkspaces[questionId]) delete this.answerWorkspaces[questionId].practiceReview
       delete this.instantChecks[questionId]
       const sig = answerSignature(value)
       if (this.prefetchedReviews[questionId]?.signature !== sig) delete this.prefetchedReviews[questionId]
       if (this.codeSubmissions[questionId]?.source !== value) delete this.codeSubmissions[questionId]
-      this.persistQuizDraft()
+      return this.persistQuizDraft()
     },
 
     codeLanguageFor(question: QuizQuestion): CodeLanguage {
@@ -1666,6 +1676,7 @@ export const useReviewStore = defineStore('review', {
         applyLanguageReview(grade, review, usesRuleBasedScore(grade))
         this.prefetchedReviews[questionId] = { signature: sig, review }
         this.instantChecks[questionId] = this.withHintPenalty({ ...grade })
+        if (question.workbench) this.updateWorkspace(questionId, { practiceReview: review })
       } catch (error) {
         if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
         const message = error instanceof Error ? error.message : '判题服务暂时不可用'

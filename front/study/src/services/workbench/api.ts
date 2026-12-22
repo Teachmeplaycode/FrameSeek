@@ -28,13 +28,13 @@ export async function composeWorkbench(prompt: string, keepTask: boolean, signal
   return data
 }
 
-export async function reviewWorkbench(sheet: Workbench, answer: string | string[], signal?: AbortSignal): Promise<LanguageReview> {
+export async function reviewWorkbench(sheet: Workbench, answer: string | string[], signal?: AbortSignal, reference?: string): Promise<LanguageReview> {
   if (!validWorkbench(sheet)) throw new Error('题目材料格式无效，无法发送。')
   const { text, images } = practiceParts(sheet, answer)
   if (Array.isArray(answer) && answer.slice(2).filter(Boolean).length !== images.length) {
     throw new Error('作答图片与题目不匹配，请检查后再评阅。')
   }
-  const result = await request({ sheet, answer: text, ...(images.length ? { images } : {}) }, signal)
+  const result = await request({ sheet, answer: text, ...(reference && { reference }), ...(images.length ? { images } : {}) }, signal)
   if (!validFeedback(result)) {
     throw new Error('评阅结果不完整，已保留你的作答。')
   }

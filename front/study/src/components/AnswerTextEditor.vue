@@ -393,16 +393,34 @@ async function copyContent() {
   } catch {
     ok = false
   }
-  if (!ok && textarea.value) {
+  if (!ok) {
+    // The document editor has no backing textarea. Copy its serialized value,
+    // including code fences, without replacing the selection in the answer.
+    const previous = document.activeElement
+    const selection = window.getSelection()
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined
+    const el = textarea.value ?? document.createElement('textarea')
+    const temporary = !textarea.value
+    const { selectionStart, selectionEnd, selectionDirection } = el
     try {
-      const el = textarea.value
-      const prevStart = el.selectionStart
-      const prevEnd = el.selectionEnd
+      if (temporary) {
+        el.value = text.value
+        el.readOnly = true
+        el.style.cssText = 'position:fixed;left:-9999px;top:0'
+        document.body.append(el)
+      }
       el.select()
       ok = document.execCommand?.('copy') ?? false
-      el.setSelectionRange(prevStart, prevEnd)
     } catch {
       ok = false
+    } finally {
+      if (temporary) el.remove()
+      else el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if (temporary && selection && range) {
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
     }
   }
   if (ok) {

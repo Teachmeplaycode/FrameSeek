@@ -2632,3 +2632,120 @@ test('direct desktop Word batch supplements every bank without requiring a separ
   })))
   await expect.poll(() => [...stems].sort()).toEqual([...prompts].sort())
 })
+
+test('normal generation mixes prose, command, template, tree and table answers in one round', async ({ page }) => {
+  await new MockApi(page).install()
+  const exercises = [
+    ['什么是临界区？', null, '访问共享资源的一段代码'],
+    ['从 app.log 筛选 ERROR 行。', { kind: 'terminal', label: '筛选日志',
+      files: [{ name: 'app.log', editable: false, content: 'INFO start\nERROR full' }] }, 'grep ERROR app.log'],
+    ['在 pom.xml 补上 MySQL 驱动依赖。', { kind: 'files', label: '补全 Maven 依赖',
+      files: [{ name: 'pom.xml', editable: true, content: '<project>\n  <dependencies><!-- TODO --></dependencies>\n</project>' }] }, 'mysql-connector-j'],
+    ['把 8、3 依次插入二叉搜索树。', { kind: 'tree', label: '插入节点', values: [8, 3] }, '8 的左子节点为 3'],
+    ['进程从 1 等到 4，请填写等待时间。', { kind: 'table', label: '填表', columns: ['进程', '等待'], rows: [['P1', null]] }, '3'],
+  ]
+  const requests = await captureQuestions(page, () => {
+    const bank = draft(exercises.length)
+    return { ...bank, title: '计算机综合练习', questions: bank.questions.map((q, i) => {
+      const [stem, block, answer] = exercises[i]
+      return { ...q, stem, raw: stem, answer, explanation: '按题目要求作答。', ...(block && {
+        workbench: { title: block.label, task: stem, layout: 'side', blocks: [block] },
+      }) }
+    }) }
+  })
+  const reviews = []
+  await page.route('**/api/study/workbench', route => {
+    const request = route.request().postDataJSON()
+    reviews.push(request)
+    return route.fulfill({ json: {
+      score: 92, issues: [], summary: '按本题材料核对完成', referenceAnswer: request.reference, model: 'AI 静态评阅',
+    } })
+  })
+  await page.route('**/api/study/recall/api/language/review', route => route.fulfill({ json: {
+    score: 92, issues: [], summary: '概念正确', referenceAnswer: exercises[0][2], model: 'AI 判题',
+  } }))
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByLabel('练习要求').fill('出 5 道专业课综合练习，包含操作系统、Linux、Spring Boot、数据结构')
+  await study.getByRole('button', { name: '发送' }).click()
+  await expect(study.getByText('已生成 5 道题')).toBeVisible()
+  await study.getByRole('button', { name: '打开题库' }).click()
+  const btn = name => embed.getByRole('button', { name, exact: true })
+  const shot = name => page.screenshot({ path: test.info().outputPath('mixed-' + name + '.png'), animations: 'disabled' })
+  await expect(embed.locator('.question-materials')).toHaveCount(4)
+  await embed.locator('.question-materials summary').nth(1).click()
+  await expect(embed.locator('.question-materials').nth(1)).toContainText('pom.xml')
+  await btn('保存并练习').click()
+  await btn('开始作答').click()
+  await expect(btn('实操题')).toHaveCount(0)
+  const choose = async index => {
+    await btn('题目列表').click()
+    const list = embed.getByRole('dialog', { name: '题目列表' })
+    await list.getByRole('button', { name: new RegExp(exercises[index][0].slice(0, 5)) }).click()
+  }
+  await choose(0)
+  const text = embed.getByRole('tabpanel', { name: '正式答案' }).locator('.ProseMirror')
+  await text.fill('访问共享资源的一段代码')
+  await shot('plain')
+  await choose(1)
+  const field = embed.getByLabel('输入命令')
+  await field.fill('grep ERROR app.log')
+  await field.press('Enter')
+  await expect(embed.getByRole('log')).toContainText('ERROR full')
+  await shot('terminal')
+  await choose(2)
+  const editor = embed.locator('.practice-files .cm-content')
+  await expect(editor).toContainText('TODO')
+  await editor.click()
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText(`<project>
+  <dependencies>
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+  </dependencies>
+</project>`)
+  await expect(embed.locator('.pom')).toContainText('mysql-connector-j · runtime')
+  await expect(editor).toContainText('mysql-connector-j')
+  await shot('files')
+  await choose(3)
+  await btn('将 3 放到 8 的左子节点').click()
+  await expect(embed.getByText('已作答 1 / 1 项')).toBeVisible()
+  await choose(4)
+  await embed.getByLabel('第 1 行 等待').fill('3')
+  await expect(embed.getByText('已在本机保存')).toBeVisible()
+  await expect(btn('题目列表')).toHaveAttribute('aria-description', /共 5 题，已答 5 题/)
+  await shot('table')
+  expect(requests).toHaveLength(1)
+  expect(reviews).toHaveLength(0)
+  await page.reload()
+  await openStudySection(page, 'quiz')
+  await expect(embed.getByLabel('第 1 行 等待')).toHaveValue('3')
+  await choose(0)
+  await expect(text).toHaveText('访问共享资源的一段代码')
+  await choose(1)
+  await expect(embed.getByRole('log')).toContainText('ERROR full')
+  await choose(2)
+  await expect(editor).toContainText('mysql-connector-j')
+  await btn('交卷预览').click()
+  const preview = embed.getByRole('dialog', { name: '交卷预览' })
+  await expect(preview.locator('article')).toHaveCount(5)
+  for (const [, , answer] of exercises) await expect(preview).toContainText(answer)
+  await expect(preview).not.toContainText('TODO')
+  await shot('preview')
+  await btn('关闭交卷预览').click()
+  await btn('交卷').first().click()
+  await btn('交卷并用 AI 判题').click()
+  await expect(embed.locator('.result-review').first()).toBeVisible()
+  expect(reviews).toHaveLength(4)
+  for (const [stem, , answer] of exercises.slice(1)) {
+    const request = reviews.find(req => req.sheet.task === stem)
+    expect(request.reference).toBe(answer)
+    expect(request.answer).toContain(answer)
+    const reviewed = embed.locator('.result-review').filter({ hasText: stem })
+    await expect(reviewed.locator('.compare-grid section').first()).toContainText(answer)
+  }
+  await shot('review')
+})

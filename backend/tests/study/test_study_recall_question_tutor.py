@@ -29,6 +29,19 @@ def tutor_client(tmp_path, monkeypatch):
     return TestClient(app), store
 
 
+@pytest.mark.parametrize("ollama", [True, False])
+def test_tutor_guided_mode_keeps_original_materials_separate_from_work(ollama):
+    materials = "Main.java\n" + "a" * 6000 + "\nP1 | 0 | 4 | ___"
+    data = answer_assist.TutorInput(
+        stem="填写等待时间", materials=materials, question="如何开始？",
+        reference="隐藏的标准答案", userAnswer="我填写的值", revealAnswer=False,
+    )
+    context = answer_assist.build_tutor_messages(data, for_ollama=ollama)[1]["content"]
+    assert materials in context
+    assert "学生当前作答：我填写的值" in context
+    assert "隐藏的标准答案" not in context
+
+
 def test_tutor_revealed_mode_includes_answer_and_preserves_markdown_table(tutor_client, monkeypatch):
     client, _ = tutor_client
     captured = {}

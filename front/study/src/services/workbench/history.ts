@@ -109,6 +109,11 @@ export function forgetPractice(id: string) {
     const key = INDEX + '.' + id
     if (readLocal(key) === 'photo') await removePhotos(id)
     removeLocal(key)
+    const index = read(INDEX)
+    if (Array.isArray(index?.ids)) {
+      const ids = index.ids.filter((entry: string) => entry !== id)
+      writeLocal(INDEX, JSON.stringify({ active: index.active === id ? ids[0] : index.active, ids }))
+    }
   })
 }
 
@@ -116,10 +121,10 @@ export function forgetPractice(id: string) {
 export function practiceBank(sheet: Workbench): StudySet {
   const now = Date.now()
   return {
-    id: createId('set'), title: sheet.title, sourceFile: '实操题', createdAt: now, updatedAt: now,
+    id: createId('set'), title: sheet.title, sourceFile: '自主练习', createdAt: now, updatedAt: now,
     origin: 'questions', aiReviewDisabled: true,
     questions: [{
-      id: createId('q'), type: 'short', stem: sheet.task, sourceSection: '实操题', options: [], answer: '',
+      id: createId('q'), type: 'short', stem: sheet.task, sourceSection: sheet.title, options: [], answer: '',
       raw: sheet.task, confidence: 1, warnings: [], enabled: true, workbench: sheet,
     }],
   }

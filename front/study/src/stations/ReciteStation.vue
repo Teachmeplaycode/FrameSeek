@@ -35,6 +35,7 @@ type Scope = 'due' | 'all'
 const store = useReviewStore()
 const preference = 'study.recite.mode'
 const dynamicItem = ref<PracticeItem>()
+const queueVersion = ref(0)
 const ratingPending = ref(false)
 const scope = ref<Scope>('due')
 const scopeOptions = [
@@ -162,6 +163,8 @@ async function continueDailyRecite() {
 }
 
 function buildQueue() {
+  // A fresh queue can start on the same point. Retire its pending generation and review too.
+  queueVersion.value++
   dynamicItem.value = undefined
   const ordered = store.recitationQueue
   const focus = store.focusKnowledgeId
@@ -538,7 +541,7 @@ onBeforeUnmount(() => {
         <MathText :text="point.title" :infer="false" />
       </h2>
 
-      <RecallPractice v-if="mode === 'dynamic'" v-model="dynamicItem" v-model:revealed="revealed"
+      <RecallPractice v-if="mode === 'dynamic'" :key="queueVersion" v-model="dynamicItem" v-model:revealed="revealed"
         :point="point" :disabled="ratingPending">
         <div class="recite-content">
           <strong>知识点原文</strong>

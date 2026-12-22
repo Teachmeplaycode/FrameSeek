@@ -30,7 +30,7 @@ import { PRACTICE_QUESTION_TYPES } from '../types'
 import type { MaterialOptions } from '../services/importers/aiImporter'
 import type { KnowledgeRun } from '../services/knowledge/publicKnowledge'
 
-export type Station = 'graph' | 'recite' | 'mistakes' | 'library' | 'memory' | 'import' | 'tutorial' | 'workbench'
+export type Station = 'graph' | 'recite' | 'mistakes' | 'library' | 'memory' | 'import' | 'tutorial'
 export type SettingsTab = 'study' | 'api' | 'ollama' | 'usage' | 'judge' | 'interface'
 
 export type FileBatchSettings = {

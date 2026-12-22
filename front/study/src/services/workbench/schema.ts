@@ -1,3 +1,5 @@
+import type { ParsedQuestion } from '../../types'
+
 // The model chooses data and controls. Rendering, file access and actions stay in the client.
 export type ExerciseFile = { name: string; content: string; editable: boolean }
 export type FileBlock = { kind: 'files'; label: string; files: ExerciseFile[] }
@@ -78,4 +80,12 @@ export function validWorkbench(value: unknown): value is Workbench {
     && (value.layout === 'side' || value.layout === 'top') && list(value.blocks, 7)
     && value.blocks.every(validBlock) && value.blocks.some(block => !isReference(block))
     && Array.from(JSON.stringify(value)).length <= 24_000
+}
+
+// Imported tools are optional. Never let them hide a passage, answer key,
+// prompt figure, choice, cloze or a programming judge.
+export function supportsWorkbench(q: ParsedQuestion, value: unknown = q.workbench): value is Workbench {
+  return q.type === 'short' && !q.options.length && !q.blankAnswers?.length && !q.passage && !q.visual
+    && !q.figureAssetIds?.length && !q.programming && !('cloze' in q && q.cloze)
+    && validWorkbench(value) && value.task.trim() === q.stem.trim()
 }

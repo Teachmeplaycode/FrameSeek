@@ -11,12 +11,11 @@ import { canConfirmQuestionAnswer } from '../questions/questionTypes'
 import { isChoiceQuestion } from '../questions/visualQuestion'
 import { applyQuestionExplanation, explanationQuestionKey, normalizeQuestionText } from '../questions/questionExplanation'
 import { questionFigureFields, questionFigureIds } from '../questions/questionFigureFields'
-import { importStudyFile } from './fileImporter'
 import { importedAssetsToStudyAssets } from './ocrVisuals'
 import { prepareQuestionFigureAssets } from './figureAssets'
+import { supportsWorkbench } from '../workbench/schema'
 import { buildQuestionsFromImport } from './importedQuestions'
 import { sourceCandidates, sourceNumber } from './sourceIntegrity'
-import { finishDocumentInspection } from './inspectedQuestionBank'
 import { aiImportFile, aiRequest, isRetryableOrganizationTransport, startAiImport, waitForAiImport } from './aiImporter'
 import { applyAnswerSuggestion, needsAnswerSuggestion, answerSuggestionInput, requestAnswerSuggestions } from './answerSuggestions'
 import { applyExplanation, bankPaused, pauseBank, explanationState, canGenerateQuestionExplanation, explanationSummary, fillExplanations, hasFigures } from './questionExplanation'
@@ -106,6 +105,8 @@ export function mergeResult(set: StudySet, result: ImportedText, figureIds: Map<
       if (candidate.type === question.type && candidate.answerLayout && !question.answerLayout) {
         question.answerLayout = candidate.answerLayout
       }
+      if (!question.workbench && candidate.workbench && !candidate.figureAssetIds?.length
+        && supportsWorkbench(question, candidate.workbench)) question.workbench = candidate.workbench
       applyQuestionExplanation(question, candidate)
       suggestedCount += Number(applySuggestion(question, candidate))
       for (const field of questionFigureFields) {
@@ -264,10 +265,17 @@ export function useBankOrganization(store: ReviewStore) {
       let result: ImportedText
       try {
         const response = await retryTransport(() => waitForAiImport(activeJobId, progress, abort.signal), abort.signal)
-        result = set.inspectedDocument ? await finishDocumentInspection(response, file, abort.signal) : response
+        result = response
+        if (set.inspectedDocument) {
+          const { finishDocumentInspection } = await import('./inspectedQuestionBank')
+          abort.signal.throwIfAborted()
+          result = await finishDocumentInspection(response, file, abort.signal)
+        }
       } catch (error) {
         if (abort.signal.aborted || !canImportPdfPages(error, set, state)) throw error
         await update({ ...state, stage: '正在用 OCR 恢复原页与题框' })
+        const { importStudyFile } = await import('./fileImporter')
+        abort.signal.throwIfAborted()
         const initial = await importStudyFile(file, { textOcrEnabled: false }, abort.signal)
         const imported = await store.collectOcrImport(initial, abort.signal)
         abort.signal.throwIfAborted()

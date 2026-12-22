@@ -9,6 +9,7 @@ import { isMathQuestionType } from '../services/questions/mathResponse'
 import { hasPendingWordMath } from '../services/questions/formulaValidation'
 import { hasRichMarkdownBlocks } from '../services/questions/richTextBlocks'
 import { hasStudyMath } from '../services/questions/mathText'
+import { materialText, supportsWorkbench } from '../services/workbench/spec'
 import MathText from './MathText.vue'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
@@ -226,6 +227,10 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
             <MathText :text="question.stem" :infer="isMathQuestion" />
           </div>
         </template>
+        <details v-if="question.workbench && supportsWorkbench(question)" class="question-materials">
+          <summary>随题材料 · {{ question.workbench.title }}</summary>
+          <pre>{{ materialText(question.workbench) }}</pre>
+        </details>
         <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
       </div>
       <div v-if="question.type === 'writing'" class="field">
@@ -364,6 +369,9 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
 </template>
 
 <style scoped>
+.question-materials { font-size: 14px; margin-block: 10px; min-width: 0; }
+.question-materials summary { cursor: pointer; overflow-wrap: anywhere; }
+.question-materials pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 10px; background: var(--soft); }
 .pending-answer-explanation {
   margin: 4px 0 0;
   white-space: pre-wrap;

@@ -54,7 +54,7 @@ async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewReq
         return await review_workbench_images(data)
     return await ai_service.request_answer_model(
         data.model_dump(exclude={"images"}), workbench.messages(data)[0]["content"], "只回复完整的 JSON 对象。",
-        lambda raw: workbench.parse_workbench(raw, data), "实操练习",
+        lambda raw: workbench.parse_workbench(raw, data), "练习题",
     )
 
 

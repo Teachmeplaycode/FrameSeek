@@ -36,6 +36,10 @@ import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
 import { modKeyLabel } from '../services/platform'
 
 const modKey = modKeyLabel()
+const QuestionComposer = defineAsyncComponent(() => import('../components/QuestionComposer.vue'))
+const adding = ref(false)
+const resetting = ref(false)
+const resetCount = ref(0)
 const PracticeBoard = defineAsyncComponent(() => import('../components/workbench/PracticeBoard.vue'))
 
 const store = useReviewStore()
@@ -48,9 +52,15 @@ const practiceWork = computed(() => {
   const work = currentQuestion.value && store.answerWorkspaces[currentQuestion.value.id]?.practice
   return practice.value && validWork(work, practice.value) ? work : []
 })
-function setPractice(work: Work) {
+const savedQuestion = ref('')
+let saveIndex = 0
+async function setPractice(work: Work) {
   if (!practice.value || !currentQuestion.value || store.submitting || currentChecking.value) return
-  store.setAnswer(currentQuestion.value.id, practiceAnswer(practice.value, work), { practice: work })
+  const id = currentQuestion.value.id
+  const index = ++saveIndex
+  savedQuestion.value = ''
+  await store.setAnswer(id, practiceAnswer(practice.value, work), { practice: work })
+  if (index === saveIndex && !store.draftSaveError) savedQuestion.value = id
 }
 const liveCurrentQuestion = computed(() => {
   const q = currentQuestion.value
@@ -112,6 +122,7 @@ const editingAnswerImage = ref(false)
 const tutorOpen = ref(false)
 const stage = ref<HTMLElement>()
 watch(() => currentQuestion.value?.id, () => {
+  resetting.value = false
   if (stage.value) stage.value.scrollTop = 0
 }, { flush: 'post' })
 const tutorHistoryByQuestion = ref<Record<string, TutorMessage[]>>({})
@@ -314,7 +325,7 @@ function instantStatusText(): string {
 }
 
 function onKey(event: KeyboardEvent) {
-  if (browsing.value || preview.value || answerOpen.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
+  if (adding.value || browsing.value || preview.value || answerOpen.value || event.defaultPrevented || event.isComposing || locked.value || event.metaKey || event.ctrlKey || event.altKey) return
   if (event.composedPath().some((target) => target instanceof Element && target.matches(
     'input, textarea, select, [role="combobox"], [contenteditable], .programming-workbench, .math-entry, math-field, dialog, .question-tutor',
   ))) return
@@ -442,11 +453,20 @@ onBeforeUnmount(() => {
     <div ref="stage" class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
       <div class="quiz-stage__main">
         <CodeStatementRepair v-if="currentQuestion && needsStatement" :key="currentQuestion.id" :question="currentQuestion" />
-        <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id"
-          :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+        <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id + ':' + resetCount"
+          v-model:scratch-open="scratchOpen" :question-id="currentQuestion.id"
+          :origin="`第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
           @busy="editingAnswerImage = $event" @change="setPractice">
           <div class="practice-grading">
             <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
+            <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" role="status">已在本机保存</span>
+            <template v-if="resetting">
+              <span>清空本题作答并恢复模板？</span>
+              <button type="button" class="btn-ghost btn-sm" @click="resetting = false">取消</button>
+              <button type="button" class="btn-dark btn-sm" :disabled="locked || currentChecking"
+                @click="setPractice([]); resetCount++; resetting = false">确认重置</button>
+            </template>
+            <button v-else type="button" class="btn-ghost btn-sm" :disabled="locked || currentChecking" @click="resetting = true">重置本题</button>
             <span v-if="answerTooLong(currentQuestion, store.answers[currentQuestion.id])" class="error-line" role="alert">作答超过 12,000 字符，请精简后再交卷。</span>
             <template v-else>
               <span>{{ Array.isArray(store.answers[currentQuestion.id]) ? '评阅时会将作答图和文字一起发送给视觉模型。' : 'AI 仅静态评阅题目和正式作答，不会运行代码。' }}</span>
@@ -459,7 +479,7 @@ onBeforeUnmount(() => {
           <section v-if="instantMode && currentInstantResult && !currentChecking" ref="feedbackHead"
             class="instant-feedback card" aria-live="polite">
             <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
-            <p>{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}</p>
+            <p :role="currentInstantResult.languageReview ? 'status' : 'alert'">{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}<template v-if="!currentInstantResult.languageReview"> 已保留原题和作答。</template></p>
             <p v-for="(issue, i) in currentInstantResult.languageReview?.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
             <details v-if="currentExpectedAnswer"><summary>查看参考作法</summary><pre>{{ currentExpectedAnswer }}</pre></details>
           </section>
@@ -624,11 +644,14 @@ onBeforeUnmount(() => {
     <QuestionNavigator v-if="browsing" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
       :done="isDone" :disabled="locked" :view="initialView" @update:view="navView = $event"
       @jump="jump" @close="browsing = false">
+      <button type="button" class="btn-outline" :disabled="locked || !!store.results.length"
+        @click="browsing = false; confirmSubmit = false; adding = true">添加题目</button>
       <div class="drawer-mode">
         判题方式
         <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
       </div>
     </QuestionNavigator>
+    <QuestionComposer v-if="adding" in-round @close="adding = false" />
     <QuestionTutor
       v-if="currentQuestion && !needsStatement"
       variant="sidebar"

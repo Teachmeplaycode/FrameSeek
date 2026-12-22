@@ -24,7 +24,7 @@ import {
   type WebSource,
 } from '../../types'
 import { validLayout } from '../quiz/answerLayout'
-import { validWorkbench } from '../workbench/schema'
+import { supportsWorkbench } from '../workbench/schema'
 import { normalizeRichQuestionText } from '../questions/richTextBlocks'
 import { isPracticeQuestion, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { createId } from '../../stores/reviewHelpers'
@@ -156,7 +156,7 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
     for (const question of list ?? []) {
       delete question.noteSource
       delete question.sourceVideoId
-      if (question.workbench && (question.type !== 'short' || !validWorkbench(question.workbench))) delete question.workbench
+      if (question.workbench && !supportsWorkbench(question)) delete question.workbench
       if (compactAccount) {
         question.raw = question.stem
         delete question.explanationTask
@@ -488,7 +488,7 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       base.ocrReviewState = 'needs_review'
       base.warnings.push('原页图像缺失，请重新导入。')
     }
-    if (base.type === 'short' && validWorkbench(rec.workbench)) {
+    if (supportsWorkbench({ ...base, stem }, rec.workbench)) {
       base.workbench = rec.workbench
       base.stem = stem
     } else if (rec.answerLayout) {

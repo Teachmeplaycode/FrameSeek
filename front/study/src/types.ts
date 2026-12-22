@@ -147,6 +147,7 @@ export type AnswerLayout = {
 // active draft so layout choices and scratch work cannot affect old attempts.
 export type AnswerWorkspace = {
   practice?: import('./services/workbench/spec').Work
+  practiceReview?: LanguageReview
   table?: string[][]
   notes?: string
   notesImage?: string

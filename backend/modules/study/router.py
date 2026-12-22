@@ -459,6 +459,7 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
     for row, question in zip(accepted_rows, questions):
         figures.bind_explanation(row, question)
         apply_answer_layout(question, row.get("answerLayout"))
+        workbench.attach_to_question(question, row.get("workbench"))
     new_assets = [asset for frame, asset in figures.assets.items()
                   if not accepted_figures or frame not in accepted_figures.assets]
     if accepted_figures:
@@ -947,7 +948,7 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
     @router.post("/workbench")
     async def build_workbench(request: workbench.WorkbenchRequest | workbench.ReviewRequest):
         if visitors.enabled():
-            raise HTTPException(403, "请通过学习账号生成实操题")
+            raise HTTPException(403, "请登录学习账号后出题或评阅")
         return await workbench.compose_local(get_client, request, vision_enabled)
 
     @router.get("/sources")

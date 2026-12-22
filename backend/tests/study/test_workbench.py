@@ -97,6 +97,9 @@ def test_original_and_user_file_are_kept_separate(api):
     assert result.json() == {**REVIEW, "model": "AI 静态评阅"}
     assert json.loads(model.calls[1][1]["content"]) == review
     assert "不运行代码" in model.calls[1][0]["content"]
+    with_key = {**review, "reference": "标准答案"}
+    assert client.post(url, json=with_key).status_code == 200
+    assert json.loads(model.calls[2][1]["content"]) == with_key
 
 
 def test_bad_inputs_never_call_model_and_failures_are_recoverable(api):
@@ -136,7 +139,7 @@ def test_review_routes_multiple_photos_in_block_order_with_no_text_fallback(api)
     request = wb.ReviewRequest.model_validate(data)
     assert wb.visual(request)
     assert wb.messages(request)[1]["content"] == [
-        {"type": "text", "text": request.model_dump_json(exclude={"images"})},
+        {"type": "text", "text": request.model_dump_json(exclude={"images", "reference"})},
         {"type": "text", "text": "学生作答图 · 第 1 个区块【题一】"},
         {"type": "image_url", "image_url": {"url": a}},
         {"type": "text", "text": "学生作答图 · 第 3 个区块【题二】"},

@@ -102,6 +102,44 @@ describe('AnswerTextEditor', () => {
     }
   })
 
+  it.each(['missing', 'denied'])('copies a document with a %s clipboard API and restores the editor selection', async mode => {
+    const modelValue = '解题步骤\n计算结果'
+    const wrapper = mount(AnswerTextEditor, {
+      attachTo: document.body, props: { modelValue, showTools: true, showCalculator: true },
+    })
+    const clipboard = Object.getOwnPropertyDescriptor(navigator, 'clipboard')
+    const command = Object.getOwnPropertyDescriptor(document, 'execCommand')
+    const copy = vi.fn(() => {
+      const el = document.querySelector('textarea')!
+      return el.value.slice(el.selectionStart, el.selectionEnd)
+    })
+    try {
+      Object.defineProperty(navigator, 'clipboard', { configurable: true,
+        value: mode === 'missing' ? undefined : { writeText: () => Promise.reject(new Error('denied')) } })
+      Object.defineProperty(document, 'execCommand', { configurable: true, value: () => copy() === modelValue })
+      const doc = wrapper.get('.ProseMirror').element as HTMLElement
+      const selection = window.getSelection()!
+      const range = document.createRange()
+      range.selectNodeContents(doc.querySelector('p')!)
+      selection.removeAllRanges()
+      selection.addRange(range)
+      const selected = selection.toString()
+      expect(selected).toContain('解题步骤')
+      await wrapper.get('button[aria-label="复制内容"]').trigger('click')
+      await flushPromises()
+      expect(copy).toHaveReturnedWith(modelValue)
+      expect(wrapper.find('button[aria-label="已复制"]').exists()).toBe(true)
+      expect(document.querySelector('textarea')).toBeNull()
+      expect(selection.toString()).toBe(selected)
+    } finally {
+      wrapper.unmount()
+      if (clipboard) Object.defineProperty(navigator, 'clipboard', clipboard)
+      else Reflect.deleteProperty(navigator, 'clipboard')
+      if (command) Object.defineProperty(document, 'execCommand', command)
+      else Reflect.deleteProperty(document, 'execCommand')
+    }
+  })
+
   it('supports one-click clear with undo recovery and Ctrl/Cmd+Enter submit', async () => {
     const wrapper = mount(AnswerTextEditor, {
       props: {

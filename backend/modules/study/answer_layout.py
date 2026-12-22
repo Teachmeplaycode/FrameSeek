@@ -8,7 +8,14 @@ ANSWER_LAYOUT_GUIDANCE = """
 "answerLayout":{"components":["paper","table"],"refs":["stem"],"placement":"side"}
 components 从 paper（自由书写）、table（表格）、timeline（时间轴）、drawing（画板）中选取，可组合，不重复。
 refs 可省略，只能引用当前题干 stem 或当前题的题图 figure:0、figure:1 等，题图按顺序从 0 编号。placement 可省略，top 表示上下排列，side 表示左右排列。
-仅按原题任务建议布局，不得增加必答要求。计算调度耗时可建议时间轴草稿，原题要求填表时建议作答表格。不得在布局内提供答案、数据、解析图、选项映射、网址、样式或代码。无合适建议时省略整个字段。"""
+仅按原题任务建议布局，不得增加必答要求。计算调度耗时可建议时间轴草稿，原题要求填表时建议作答表格。不得在布局内提供答案、数据、解析图、选项映射、网址、样式或代码。无合适建议时省略整个字段。
+同一套练习可以混合使用不同工具。只有要求操作、补文件、构树、排序或填指定表格的开放题，才用 type="short" 并附加 "workbench":{"title":"简短标题","layout":"side","blocks":[...]}，题干仍写在 stem，保留题目原有的答案和知识点字段。普通简答沿用原格式，不加 workbench。含选项、题图、阅读材料、填空、普通计算、证明及带运行用例的编程题沿用各自原格式。
+layout 可为 side 或 top。blocks 选取 1 到 7 个下列对象，按需组合，只提供原题所需的材料和可答项，不可填入答案、解析、脚本或网页。原题本身应能独立作答，整理原卷不得添加或修改操作要求、数据、模板。
+- 补工程、依赖、函数或脚本用 {"kind":"files","label":"补全依赖","files":[{"name":"pom.xml","content":"含 TODO 的完整模板","editable":true}]}，文件名限字母数字及 _.-，只读文件 editable=false。工程给足框架与所需数据库表，保留数据访问层，不含口令。
+- 命令操作用 {"kind":"terminal","label":"筛选日志","files":[{"name":"app.log","content":"原始记录","editable":false}]}。仅支持模拟的 ls、pwd、cat、grep 纯文本、head、tail、sort、uniq、wc -l、管道及 > 新文件。其他命令改用脚本文件。
+- {"kind":"table","label":"进程","columns":["进程","等待"],"rows":[["P1",null]]}，已知条件用字符串，只有明确要求填写的格子用 null。只读数据表可与其他工具组合。
+- {"kind":"tree","label":"插入节点","values":[8,3,10]} 仅用于按顺序插入二叉搜索树的互异整数。{"kind":"order","label":"排列步骤","items":["步骤乙","步骤甲"]} 按乱序给出。
+- 题目还要求解释时补 {"kind":"text","label":"说明","placeholder":"写下理由"}。"""
 
 _ALLOWED_TYPES = {"short", "calculation", "proof", "drawing"}
 _COMPONENTS = {"paper", "table", "timeline", "drawing"}

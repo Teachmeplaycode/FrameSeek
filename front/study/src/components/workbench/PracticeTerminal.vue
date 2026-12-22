@@ -25,6 +25,7 @@ async function execute() {
   if (target && state.value.disk.has(target)) selected.value = target
   if (output.value) output.value.scrollTop = output.value.scrollHeight
   field.value?.focus()
+  field.value?.scrollIntoView?.({ block: 'nearest' })
 }
 function recall(increment: number) {
   position.value = Math.max(0, Math.min(props.cells.length, (position.value ?? props.cells.length) + increment))
@@ -74,7 +75,7 @@ button:hover, button[aria-pressed=true] { background: var(--blue-wash); color: v
 .failed { color: #ff9f95; }
 b { color: #7fe2c0; }
 form { min-height: 44px; padding-bottom: 10px; }
-form input { min-width: 0; flex: 1; caret-color: #7fe2c0; background: none; font: inherit; color: inherit; padding: 6px; border: none; }
+form input { scroll-margin-block: 14px; min-width: 0; flex: 1; caret-color: #7fe2c0; background: none; font: inherit; color: inherit; padding: 6px; border: none; }
 form input::placeholder { color: #a7afbd; }
 form button { background: #323c4e; padding: 8px; color: #fff; }
 .support { font: 12px/1.8 var(--sans); padding: 12px 18px; color: var(--faint); }

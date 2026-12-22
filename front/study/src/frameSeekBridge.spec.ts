@@ -70,9 +70,10 @@ it('keeps an explicit library visit while a practice deep link is still initiali
     await flushPromises()
     expect(store.station).toBe('library')
     expect(location.search).toBe('?keep=1')
-    store.openStation('workbench')
+    store.openPractice()
     await flushPromises()
-    expect(new URLSearchParams(location.search).get('practice')).toBe('1')
+    expect(store.slideIndex).toBe(2)
+    expect(location.search).toBe('?keep=1')
   } finally {
     history.replaceState(null, '', initialUrl)
   }

@@ -12,7 +12,7 @@ import { simulate } from './shell'
 import { answerText, blockProgress, changeBlock, practiceAnswer, practiceParts, treePositions, validFeedback, validWork, validWorkbench, type Workbench } from './spec'
 import { answerTooLong } from '../quiz/answerLimits'
 import { hasQuestionAnswer } from '../../stores/reviewHelpers'
-import { formatUserAnswerForTutor } from '../assist/questionTutor'
+import { askQuestionTutor, formatUserAnswerForTutor } from '../assist/questionTutor'
 
 const sheet = (id: string) => examples.find(item => item.id === id)!.sheet
 const mix: Workbench = {
@@ -115,6 +115,24 @@ describe('practice data boundaries', () => {
     })
   })
   afterEach(() => vi.unstubAllGlobals())
+
+  it.each([
+    ['fcfs', 'P1 | 0 | 4 | ___ | ___ | ___'],
+    ['linux', 'ERROR connection lost'],
+    ['students', 'public class StudentService'],
+  ])('sends the original %s materials to the tutor separately from answers', async (id, data) => {
+    const fetch = vi.fn().mockResolvedValueOnce(Response.json({ answer: '先核对原始条件' }))
+    vi.stubGlobal('fetch', fetch)
+    const question = practiceBank(sheet(id)).questions[0]!
+    question.answer = '不应发送的参考答案'
+    await askQuestionTutor({ question, userAnswer: id === 'fcfs' ? undefined : '自己的修改',
+      prompt: '该从哪里开始？', revealAnswer: false, history: [] })
+    const body = JSON.parse(fetch.mock.calls[0][1].body)
+    expect(body.materials).toContain(data)
+    expect(body.materials).not.toContain('自己的修改')
+    expect(body.userAnswer).toBe(id === 'fcfs' ? '' : '自己的修改')
+    expect(body.reference).toBe('')
+  })
 
   it('maps a handwritten answer to the right sub-question across submission and grading', async () => {
     const image = 'data:image/jpeg;base64,' + 'A'.repeat(16_000)
