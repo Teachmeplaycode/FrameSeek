@@ -2,6 +2,7 @@ import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedI
 import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
+import { submittedQuestion } from '../services/workbench/submission'
 import type {
   AnswerWorkspace,
   Attempt,
@@ -1472,7 +1473,7 @@ export const useReviewStore = defineStore('review', {
     updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
       if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
       this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
-      this.persistQuizDraft()
+      return this.persistQuizDraft()
     },
 
     setAnswer(questionId: string, value: string | string[], workspace?: Partial<AnswerWorkspace>) {
@@ -1626,7 +1627,8 @@ export const useReviewStore = defineStore('review', {
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const sig = answerSignature(userAnswer)
-      const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
+      const submitted = submittedQuestion(question, this.answerWorkspaces[questionId]?.practice)
+      const grade = gradeQuestion(submitted, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       const prefetched = this.prefetchedReviews[questionId]
       if (prefetched && prefetched.signature === sig) {
         applyLanguageReview(grade, prefetched.review, usesRuleBasedScore(grade))
@@ -1805,7 +1807,8 @@ export const useReviewStore = defineStore('review', {
           questionId,
           value,
         }))
-        const results = gradeQuiz(questions, answers, this.codeSubmissions, this.codeReviews)
+        const submitted = questions.map(q => submittedQuestion(q, this.answerWorkspaces[q.id]?.practice))
+        const results = gradeQuiz(submitted, answers, this.codeSubmissions, this.codeReviews)
         for (const grade of results) {
           const { question, userAnswer } = grade
           if (publicStudyMode() || question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue

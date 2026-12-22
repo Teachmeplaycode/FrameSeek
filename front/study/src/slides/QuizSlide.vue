@@ -4,7 +4,7 @@ import {
   Maximize2, Menu, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { practiceAnswer, validWork, validWorkbench, type Work } from '../services/workbench/spec'
+import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
@@ -54,12 +54,17 @@ const practiceWork = computed(() => {
 })
 const savedQuestion = ref('')
 let saveIndex = 0
-async function setPractice(work: Work) {
+async function setPractice(change: Work | PracticeView) {
   if (!practice.value || !currentQuestion.value || store.submitting || currentChecking.value) return
   const id = currentQuestion.value.id
   const index = ++saveIndex
   savedQuestion.value = ''
-  await store.setAnswer(id, practiceAnswer(practice.value, work), { practice: work })
+  if (Array.isArray(change)) {
+    await store.setAnswer(id, practiceAnswer(practice.value, change), { practice: change, ...(!change.length && { practiceView: undefined }) })
+  } else {
+    // View preferences must not clear an existing grade or record a blank answer.
+    await store.updateWorkspace(id, { practiceView: change })
+  }
   if (index === saveIndex && !store.draftSaveError) savedQuestion.value = id
 }
 const liveCurrentQuestion = computed(() => {
@@ -467,6 +472,8 @@ onBeforeUnmount(() => {
         <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id + ':' + resetCount"
           v-model:scratch-open="scratchOpen" :question-id="currentQuestion.id"
           :origin="`第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+          :view="store.answerWorkspaces[currentQuestion.id]?.practiceView"
+          @view="setPractice"
           @busy="editingAnswerImage = $event" @change="setPractice">
           <template #status>
             <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" class="muted small" role="status">已在本机保存</span>

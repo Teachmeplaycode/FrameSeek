@@ -3,6 +3,7 @@ import { cloneStudySet } from '../../stores/reviewHelpers'
 import { getStoredStudySet, saveImportedStudySet, saveStudySet } from '../db/indexedDb'
 import { applyInPlaceRevision } from '../questions/revisionVersioning'
 import { practiceBank } from './history'
+import { submittedQuestion } from './submission'
 import { gradeQuestion, applyLanguageReview } from '../grading/grader'
 import { practiceAnswer, validFeedback, validWork, validWorkbench, type Work, type Workbench } from './spec'
 
@@ -76,7 +77,7 @@ export function restoreQuizReviews(store: Store) {
     if (!validWorkbench(sheet) || !validWork(workspace?.practice, sheet) || !validFeedback(review)) continue
     const answer = practiceAnswer(sheet, workspace.practice)
     if (JSON.stringify(answer) !== JSON.stringify(store.answers[question.id])) continue
-    const result = gradeQuestion(question, answer)
+    const result = gradeQuestion(submittedQuestion(question, workspace.practice), answer)
     applyLanguageReview(result, review)
     store.instantChecks[question.id] = store.withHintPenalty(result)
   }
