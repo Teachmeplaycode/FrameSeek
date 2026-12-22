@@ -1,14 +1,14 @@
 <script setup lang="ts">
-import { EditorState, Compartment, type Extension } from '@codemirror/state'
-import { EditorView, highlightActiveLine, keymap, lineNumbers } from '@codemirror/view'
+import { EditorState, Compartment, Transaction, type Extension } from '@codemirror/state'
+import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
 import { bracketMatching, defaultHighlightStyle, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
 import { closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { localCompletions } from '../../services/editor/codeCompletion'
 
-const props = defineProps<{ name: string; locked: boolean; value: string; peers?: string; calculator?: boolean }>()
-const emit = defineEmits<{ change: [text: string]; run: [] }>()
+const props = defineProps<{ name: string; locked: boolean; value: string; peers?: string; calculator?: boolean; inline?: boolean; fits?: (code: string) => boolean }>()
+const emit = defineEmits<{ change: [text: string]; run: []; leave: [] }>()
 const host = ref<HTMLElement>()
 const tooLong = ref(false)
 const mode = new Compartment()
@@ -34,9 +34,14 @@ onMounted(() => {
     extensions: [
       lineNumbers(), history(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
       ...(props.calculator ? [EditorView.lineWrapping] : []),
+      ...(props.inline ? [placeholder('在这里写代码，或点「示例」试算')] : []),
       localCompletions(props.name, () => props.peers ?? ''),
       indentUnit.of(/\.(py|java|cpp)$/.test(props.name) ? '    ' : '  '), EditorState.tabSize.of(4), mode.of(readOnly()), syntax.of([]),
-      keymap.of([{ key: 'Mod-Enter', run: () => {
+      keymap.of([{ key: 'Escape', run: () => {
+        if (!props.inline || props.locked) return false
+        emit('leave')
+        return true
+      } }, { key: 'Mod-Enter', run: () => {
         if (!props.calculator || props.locked) return false
         emit('run')
         return true
@@ -45,7 +50,8 @@ onMounted(() => {
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorState.transactionFilter.of(tr => {
         if (!tr.docChanged) return tr
-        tooLong.value = tr.newDoc.length > 24_000
+        tooLong.value = (tr.newDoc.length > 24_000 && tr.newDoc.length >= tr.startState.doc.length)
+          || (props.fits ? !props.fits(tr.newDoc.toString()) : false)
         return tooLong.value ? [] : tr
       }),
       EditorView.contentAttributes.of({ 'aria-label': props.name, spellcheck: 'false', autocapitalize: 'off' }),
@@ -62,7 +68,11 @@ watch(() => props.locked, () => {
   view?.dispatch({ effects: mode.reconfigure(readOnly()) })
 })
 watch(() => props.value, value => {
-  if (view && view.state.doc.toString() !== value) view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value } })
+  if (view && view.state.doc.toString() !== value) {
+    tooLong.value = false
+    view.dispatch({ changes: { from: 0, to: view.state.doc.length, insert: value },
+      annotations: Transaction.addToHistory.of(false), filter: false })
+  }
 })
 onBeforeUnmount(() => { view?.destroy(); view = undefined })
 defineExpose({
@@ -77,7 +87,7 @@ defineExpose({
 
 <template>
   <div ref="host" class="practice-code" @keydown.stop />
-  <p v-if="tooLong" class="error-line" role="alert">这次输入超过单文件 24,000 字符上限，已保留修改前的内容。</p>
+  <p v-if="tooLong" class="error-line" role="alert">{{ inline ? '本次输入超过作答长度上限，请精简代码或正文。' : '这次输入超过单文件 24,000 字符上限，已保留修改前的内容。' }}</p>
 </template>
 
 <style scoped>

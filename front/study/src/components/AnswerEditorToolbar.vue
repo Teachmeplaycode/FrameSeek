@@ -19,7 +19,7 @@ export type EditorFormatCommand =
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useId, watch, type Component } from 'vue'
 import {
-  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, IndentDecrease, IndentIncrease, Italic, List, SquareTerminal,
+  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, ImagePlus, IndentDecrease, IndentIncrease, Italic, List, SquareTerminal,
   ListOrdered, Maximize2, Minimize2, Minus, PencilLine, PenLine, Plus, Quote, Redo2, RotateCcw, Sigma, SquareFunction,
   Table2, Undo2,
 } from 'lucide-vue-next'
@@ -40,7 +40,8 @@ const props = defineProps<{
   showSymbols?: boolean
   symbolsOpen?: boolean
   showCalculator?: boolean
-  calculatorOpen?: boolean
+  showImage?: boolean
+  hasImage?: boolean
   showPreview?: boolean
   previewMode?: boolean
   showExpand?: boolean
@@ -55,7 +56,8 @@ const emit = defineEmits<{
   undo: []
   redo: []
   toggleSymbols: []
-  toggleCalculator: []
+  insertCode: []
+  insertImage: []
   togglePreview: []
   toggleExpand: []
   copy: []
@@ -403,9 +405,14 @@ onBeforeUnmount(() => {
         <div class="ae-toolbar__utilities">
           <slot name="extra" />
           <button v-if="editable && showCalculator" class="ae-btn ae-btn--text ae-btn--calc" type="button"
-            aria-label="代码计算" title="插入可运行的代码块" :aria-expanded="!!calculatorOpen" :disabled="formatLocked"
-            @mousedown.prevent @click="emit('toggleCalculator')">
-            <SquareTerminal :size="15" aria-hidden="true" />计算
+            aria-label="插入代码块" title="在光标处插入可运行的代码块" :disabled="formatLocked"
+            @mousedown.prevent @click="emit('insertCode')">
+            <SquareTerminal :size="15" aria-hidden="true" />代码块
+          </button>
+          <button v-if="editable && showImage" class="ae-btn" type="button"
+            :aria-label="hasImage ? '更换作答图片' : '插入图片'" :title="hasImage ? '更换作答图片' : '在光标处插入图片，也可粘贴或拖入'"
+            :disabled="formatLocked" @mousedown.prevent @click="emit('insertImage')">
+            <ImagePlus :size="15" aria-hidden="true" />
           </button>
           <button
             v-if="previewVisible"
@@ -488,6 +495,10 @@ onBeforeUnmount(() => {
       @keydown="onMenuKeydown"
     >
       <div v-for="(group, index) in MORE_TOOLS" :key="index" class="ae-menu__group" role="group">
+        <button v-if="index === 0 && showImage" type="button" class="ae-menu__item" role="menuitem" tabindex="-1"
+          @mousedown.prevent @click="closeMenu(true); emit('insertImage')">
+          <ImagePlus :size="15" aria-hidden="true" /><span>{{ hasImage ? '更换作答图片' : '插入图片' }}</span>
+        </button>
         <button
           v-for="tool in group"
           :key="tool.command"
@@ -501,7 +512,7 @@ onBeforeUnmount(() => {
         >
           <component :is="tool.icon" :size="15" aria-hidden="true" />
           <span>{{ tool.name }}</span>
-          <kbd v-if="tool.hint" class="ae-menu__hint" aria-hidden="true">{{ tool.hint }}</kbd>
+          <kbd v-if="tool.hint" class="ae-menu__hint" aria-hidden="true">{{ tool.command === 'codeBlock' && showCalculator ? '可运行' : tool.hint }}</kbd>
         </button>
       </div>
     </div>
@@ -818,6 +829,12 @@ onBeforeUnmount(() => {
   .ae-toolbar__edit {
     gap: 2px 4px;
   }
+}
+
+@container ae-toolbar (max-width: 460px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__heading { display: none; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities { gap: 2px; margin-inline: 0; flex: 1 0 100%; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn--calc { margin-right: auto; }
 }
 
 /* Phone width: let single buttons wrap instead of whole groups, and drop what could dangle at a line end. */

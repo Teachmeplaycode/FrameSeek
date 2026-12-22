@@ -95,7 +95,7 @@ function choose(i: number) {
     <template v-if="calculatorOpen !== undefined && blanks.length">
       <div v-show="calculatorOpen" class="table-calc">
         <small>点击表格中的空格选择填入位置。{{ cell !== undefined && cells[cell] ? '插入结果将替换该格原有内容。' : '' }}</small>
-        <CodeCalculator :disabled="locked || !calculatorOpen" result-only :target="cellName"
+        <CodeCalculator :disabled="locked || !calculatorOpen" :target="cellName"
           @close="calculatorOpen = false" @insert="fillCell" />
         <p v-if="tableError" class="error-line" role="alert">{{ tableError }}</p>
       </div>

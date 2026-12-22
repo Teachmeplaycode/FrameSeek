@@ -56,12 +56,19 @@ const pinLabel = computed(() => conditions.value === 'flow' ? '固定题面' : '
 const layoutLabel = computed(() => conditions.value === 'top' ? '左右排列' : '上下排列')
 const table = computed(() => plan.value.table ? workspace.value.table : undefined)
 const editable = computed(() => editorValue(props.question, props.value, table.value))
-const drawAnswer = computed(() => plan.value.drawing || hasShortDrawing(props.question, props.value))
+const photo = computed(() => Array.isArray(editable.value) ? editable.value[2] ?? '' : '')
+// DrawingPad stores a PNG. A JPEG inserted in a short answer must not swap
+// the active editor for the drawing board and lose its caret/undo history.
+const drawAnswer = computed(() => plan.value.drawing || (hasShortDrawing(props.question, props.value)
+  && photo.value.startsWith('data:image/png;base64,')))
 const oversized = computed(() => answerTooLong(props.question, props.value))
 
 function write(value: string | string[]) {
   const textOnly = props.question.type === 'short' && !visualOnly.value && Array.isArray(value) && !value[2]
   emit('answer', props.question.id, withTable(textOnly ? value[1] : value, table.value))
+}
+function writeText(text: string, image = photo.value) {
+  write(props.question.type === 'short' && image ? ['', text, image] : text)
 }
 function editGrid(rows: string[][]) {
   const answer = withTable(editable.value, rows)
@@ -77,7 +84,7 @@ function insertSuggestion(text: string) {
   const draft = selectedText.value
   const separateWords = props.question.type === 'writing' && /[\p{Script=Latin}\d.,!?;:]$/u.test(draft)
     && /^[\p{Script=Latin}\d]/u.test(text)
-  write(`${draft}${separateWords ? ' ' : ''}${text}`)
+  writeText(`${draft}${separateWords ? ' ' : ''}${text}`)
 }
 
 function onEssayKey(event: KeyboardEvent) {
@@ -90,7 +97,10 @@ function onEssayKey(event: KeyboardEvent) {
   }
 }
 
-const selectedText = computed(() => Array.isArray(editable.value) ? editable.value.join(' ') : editable.value)
+const selectedText = computed(() => {
+  if (!Array.isArray(editable.value)) return editable.value
+  return hasShortDrawing(props.question, props.value) ? editable.value[1] ?? '' : editable.value.join(' ')
+})
 const mathType = computed(() => isMathQuestionType(props.question.type) ? props.question.type : null)
 const visualOnly = computed(() => isVisualOnlyQuestion(props.question))
 const typeLabel = computed(() => visualQuestionTypeLabel(props.question))
@@ -145,16 +155,20 @@ const usesUnifiedTextEditor = computed(() => !choice.value && !inlinePassage.val
   && !['true_false', 'cloze', 'blank', 'vocabulary', 'passage_cloze'].includes(props.question.type))
 const canTransferScratch = computed(() => usesUnifiedTextEditor.value || Boolean(mathType.value || visualOnly.value || drawAnswer.value))
 
-function transferFromScratch(text: string) {
+const canTransferImage = computed(() => !drawAnswer.value && !photo.value &&
+  (props.question.type === 'short' || !!mathType.value || visualOnly.value))
+
+function transferFromScratch(text: string, image?: string) {
   if (!text.trim() || !canTransferScratch.value) return
   if (mathType.value || visualOnly.value || drawAnswer.value) {
     const current = Array.isArray(editable.value) ? [...editable.value] : ['', String(editable.value ?? ''), '']
     const existing = (current[1] ?? '').trimEnd()
     current[1] = existing ? `${existing}\n${text}` : text
+    if (image && canTransferImage.value) current[2] = image
     write(current)
   } else {
     const existing = selectedText.value.trimEnd()
-    write(existing ? `${existing}\n${text}` : text)
+    writeText(existing ? `${existing}\n${text}` : text, image || photo.value)
   }
   scratchOpen.value = false
 }
@@ -238,7 +252,8 @@ function blankIndex(part: string): number {
       <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
       <AnswerTabs v-model="scratchOpen" class="answer-layout__response" :question-id="question.id"
         :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)"
-        :can-transfer-scratch="canTransferScratch" @busy="emit('busy', $event)" @transfer-scratch="transferFromScratch">
+        :can-transfer-scratch="canTransferScratch" :can-transfer-image="canTransferImage"
+        @busy="emit('busy', $event)" @transfer-scratch="transferFromScratch">
         <template v-if="inlinePassage" #context>
           <p class="cloze-context">{{ question.stem }}</p>
         </template>
@@ -354,15 +369,17 @@ function blankIndex(part: string): number {
             :shortcut-hint="shortcutHint"
             show-tools
             :show-calculator="question.type !== 'translation'"
+            :image="question.type === 'short' ? photo : undefined"
+            @busy="emit('busy', $event)"
             :show-symbols="question.type !== 'translation'"
             :show-preview="question.type !== 'translation'"
             show-expand
-            @update:model-value="write"
+            @update:model-value="writeText"
             @keydown="onEssayKey"
             @submit="emit('submit')"
           />
 
-          <AnswerAssist v-if="assistEligible" ref="assist" :question="question" :value="value" @insert="insertSuggestion" />
+          <AnswerAssist v-if="assistEligible" ref="assist" :question="question" :value="hasShortDrawing(question, value) ? selectedText : value" @insert="insertSuggestion" />
         </template>
         <p v-if="oversized && !usesUnifiedTextEditor && !(mathType || visualOnly || drawAnswer)" class="error-line" role="alert">
           作答超过 {{ REVIEW_LIMIT }} 字符送评上限。请精简后再交卷，当前内容已保留。

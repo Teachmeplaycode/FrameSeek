@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { ArrowUpRight, ChartGantt, PencilRuler, StickyNote, Table2 } from 'lucide-vue-next'
+import { photoParts } from '../services/editor/answerBlocks'
 import { useReviewStore } from '../stores/review'
 import type { AnswerWorkspace } from '../types'
 import AnswerTextEditor from './AnswerTextEditor.vue'
@@ -12,10 +13,11 @@ const props = defineProps<{
   questionId: string
   defaultTool?: AnswerWorkspace['scratchTool']
   canTransfer?: boolean
+  canTransferImage?: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
-  transfer: [text: string]
+  transfer: [text: string, image?: string]
 }>()
 const store = useReviewStore()
 const workspace = computed(() => store.answerWorkspaces[props.questionId] ?? {})
@@ -26,15 +28,18 @@ const tools = {
   drawing: { label: '草图', icon: PencilRuler },
 }
 const selected = computed(() => workspace.value.scratchTool ?? props.defaultTool ?? 'notes')
-const drawing = ref(false)
+const busy = ref(false)
 const notesText = computed(() => workspace.value.notes ?? '')
 
 function save(patch: Partial<AnswerWorkspace>) { store.updateWorkspace(props.questionId, patch) }
-function setBusy(busy: boolean) { drawing.value = busy; emit('busy', busy) }
+function setBusy(value: boolean) { busy.value = value; emit('busy', value) }
+function saveNotes(notes: string, notesImage = '') { save({ notes, notesImage }) }
+const textOnly = computed(() => !!workspace.value.notesImage && !props.canTransferImage)
+const transferText = computed(() => textOnly.value ? photoParts(notesText.value).join('\n').trim() : notesText.value.trim())
 function transferNotes() {
-  const text = notesText.value.trim()
+  const text = transferText.value
   if (!text || !props.canTransfer || store.submitting) return
-  emit('transfer', text)
+  emit('transfer', text, props.canTransferImage ? workspace.value.notesImage : undefined)
 }
 </script>
 
@@ -44,7 +49,7 @@ function transferNotes() {
       <LiquidPill :watch="selected" radius="8px" :blur="3.8" />
       <button v-for="({ label, icon }, key) in tools" :key="key" type="button" class="quiz-tool"
         :aria-label="label" :title="label" :aria-pressed="selected === key"
-        :disabled="drawing || store.submitting" @click="save({ scratchTool: key })">
+        :disabled="busy || store.submitting" @click="save({ scratchTool: key })">
         <component :is="icon" :size="17" aria-hidden="true" />
       </button>
     </div>
@@ -64,24 +69,25 @@ function transferNotes() {
       :disabled="store.submitting"
       show-tools
       show-calculator
-      scratch
+      :image="workspace.notesImage ?? ''"
+      @busy="setBusy"
       show-symbols
       show-preview
       show-expand
-      @update:model-value="save({ notes: $event })"
+      @update:model-value="saveNotes"
     >
       <template #toolbar-extra>
         <button
-          v-if="canTransfer && notesText.trim() && !store.submitting"
+          v-if="canTransfer && transferText && !store.submitting" :disabled="busy"
           type="button"
           class="scratchpad__transfer"
-          aria-label="填入正式答案"
+          :aria-label="textOnly ? '仅填入文字和代码' : '填入正式答案'"
           title="将草稿内容追加到正式答案并切回作答区"
           @mousedown.prevent
           @click="transferNotes"
         >
           <ArrowUpRight :size="14" aria-hidden="true" />
-          <span>填入正式答案</span>
+          <span>{{ textOnly ? '仅填入文字和代码' : '填入正式答案' }}</span>
         </button>
       </template>
     </AnswerTextEditor>
@@ -131,9 +137,10 @@ function transferNotes() {
   color: var(--paper);
 }
 .scratchpad > .answer-grid { margin-top: 0; }
-/* Let the tab panel scroll when the calculator is taller than the remaining space. */
 .scratchpad > :deep(.answer-editor) { flex: 1 1 auto; overflow-y: auto; }
-.scratchpad > :deep(.answer-editor--calculating) { flex-shrink: 0; }
+.scratchpad :deep(.answer-editor__document) { flex: 1 1 auto; min-height: 148px; max-height: none; }
+.scratchpad :deep(.answer-document) { min-height: 0; height: 100%; }
+.scratchpad :deep(.answer-document .ProseMirror) { min-height: 100%; }
 .scratchpad__transfer {
   display: inline-flex;
   align-items: center;

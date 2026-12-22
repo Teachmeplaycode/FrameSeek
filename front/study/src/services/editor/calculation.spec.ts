@@ -1,8 +1,12 @@
 import { CompletionContext } from '@codemirror/autocomplete'
 import { EditorState } from '@codemirror/state'
 import { afterEach, describe, expect, it, vi } from 'vitest'
-import { calculate, calculationBlocks, formatCalculation, insertCalculation, MAX_OUTPUT } from './calculate'
-import { readAnswer, writeAnswer } from '../questions/mathDocument'
+import { calculate, MAX_OUTPUT } from './calculate'
+import { countableAnswer, editableCalculations, formatCalculation, photoParts, PHOTO_LINE, submittedAnswer } from './answerBlocks'
+import { continueAfterBlock, insertAnswerBlock, formatProse } from './answerTransactions'
+import { EditorState as DocumentState, TextSelection } from 'prosemirror-state'
+import { answerSchema, answerPhoto, readAnswer, writeAnswer } from '../questions/mathDocument'
+import { applyEditorCommand } from './answerEditorCommands'
 import { codeSource } from './codeCompletion'
 
 afterEach(() => vi.unstubAllGlobals())
@@ -37,11 +41,10 @@ describe('calculation output', () => {
     const python = 'print(6 * 7)'
     const js = '/*\n```\n*/\nconsole.log(7)'
     const answer = ['步骤', formatCalculation(python, 'python'), '```java\nint n;\n```', formatCalculation(js, 'javascript')].join('\n')
-    const expected = [{ lang: 'python', code: python, number: 1 }, { lang: 'javascript', code: js, number: 3 }]
-    expect(calculationBlocks(answer, false)).toEqual(expected)
-    expect(calculationBlocks(answer, true)).toEqual(expected.slice(1))
-    expect(calculationBlocks('~~~c++\nint main() {}\n~~~', false)).toEqual([{ lang: 'cpp', code: 'int main() {}', number: 1 }])
-    expect(calculationBlocks('```js\n' + 'a'.repeat(24001) + '\n```', true)).toEqual([])
+    expect(editableCalculations(answer).map(({ lang, code }) => [lang, code])).toEqual([['python', python], ['javascript', js]])
+    expect(editableCalculations('~~~c++\nint main() {}\n~~~')[0]?.lang).toBe('cpp')
+    expect(editableCalculations('```js\n' + 'a'.repeat(24001) + '\n```')).toEqual([])
+    expect(editableCalculations('```js\nconst unfinished = 1')).toEqual([])
   })
 
   it('keeps literal dollar signs in code alongside typeset math', () => {
@@ -49,16 +52,61 @@ describe('calculation output', () => {
     const text = '推导 $x$ 后\n' + formatCalculation(python, 'python')
     const saved = writeAnswer(readAnswer(text).content)
     expect(saved).toContain('\\(x\\)')
-    expect(calculationBlocks(saved, false)[0]?.code).toBe(python)
+    expect(editableCalculations(saved)[0]?.code).toBe(python)
   })
 
-  it('replaces only the selected range and preserves text on both sides of a code block', () => {
-    const result = insertCalculation({ text: '合计 ? ms', start: 3, end: 4 }, '22', false)
-    expect(result).toEqual({ text: '合计 22 ms', start: 5, end: 5 })
-    const code = formatCalculation('print(22)\n', 'python')
-    const next = insertCalculation({ text: '过程结论', start: 2, end: 2 }, code, true)
-    expect(next.text).toBe('过程\n```python\nprint(22)\n```\n结论')
-    expect(next.text.slice(next.start)).toBe('结论')
+  it('inserts a live block at a prose selection and writes output below it without changing its neighbors', () => {
+    const doc = readAnswer('过程?结论', false)
+    const start = DocumentState.create({ doc, selection: TextSelection.create(doc, 3, 4) })
+    const node = answerSchema.nodes.calculation!.create({ lang: 'python', code: 'print(22)\n' })
+    const next = start.apply(insertAnswerBlock(start, node))
+    expect(next.doc.childCount).toBe(3)
+    expect(next.doc.child(1).attrs.code).toBe('print(22)\n')
+    const saved = writeAnswer(next.doc.content)
+    expect(saved).toBe('过程\n```python\nprint(22)\n\n```\n结论')
+    expect(readAnswer(saved, false).child(1).attrs.code).toBe('print(22)\n')
+    const result = next.apply(continueAfterBlock(next, next.doc.firstChild!.nodeSize, '22\nOK'))
+    expect(writeAnswer(result.doc.content)).toBe(saved.replace('结论', '22\nOK\n结论'))
+    const command = formatProse(result, range => applyEditorCommand(range, 'bold'))
+    expect(writeAnswer(command!.doc.content)).toContain('OK****\n结论')
+    expect(command!.doc.child(1)).toBe(next.doc.child(1))
+  })
+
+  it('inserts between existing paragraphs without adding blank lines', () => {
+    for (const [text, pos] of [['前文\n后文', 3], ['前文\n后文', 5], ['前文\n\n后文', 5]] as const) {
+      const doc = readAnswer(text, false)
+      const start = DocumentState.create({ doc, selection: TextSelection.create(doc, pos) })
+      const node = answerSchema.nodes.calculation!.create({ lang: 'javascript', code: '1 + 1' })
+      const next = start.apply(insertAnswerBlock(start, node))
+      expect(writeAnswer(next.doc.content)).toBe('前文\n' + formatCalculation('1 + 1', 'javascript') + '\n后文')
+      expect(next.selection.$from.parent.textContent).toBe('后文')
+      expect(next.selection.$from.parentOffset).toBe(0)
+    }
+  })
+
+  it('omits formatting metadata from the answer count and keeps the source code', () => {
+    const empty = formatCalculation('', 'python')
+    const code = formatCalculation('1 + 1', 'javascript')
+    const text = [empty, '计算', code, PHOTO_LINE].join('\n')
+    expect(countableAnswer(text, true).trim()).toBe('计算\n1 + 1')
+    expect(submittedAnswer('short', text)).toBe(['', '计算', code, PHOTO_LINE].join('\n'))
+    expect(submittedAnswer('code', text)).toBe(text)
+  })
+
+  it('round-trips ordered pictures and code with literal photo labels and nested fences', () => {
+    const image = 'data:image/jpeg;base64,AAAA'
+    const code = '/*\n```\n' + PHOTO_LINE + '\n*/\nconsole.log("$x$")'
+    const before = '思路\n' + formatCalculation(code, 'javascript')
+    const text = [before, PHOTO_LINE, '结论'].join('\n')
+    const doc = readAnswer(text, false, image)
+    expect(doc.content.content.map(n => n.type.name)).toEqual(['paragraph', 'calculation', 'photo', 'paragraph'])
+    expect(doc.child(1).attrs.code).toBe(code)
+    expect(answerPhoto(doc)).toBe(image)
+    expect(writeAnswer(doc.content)).toBe(text)
+    expect(photoParts(text)).toEqual([before, '结论'])
+    expect(answerPhoto(readAnswer(text, false))).toBe('')
+    expect(submittedAnswer('short', formatCalculation('  ', 'python'))).toBe('')
+    expect(submittedAnswer('short', ['', text, image])).toEqual(['', text, image])
   })
 
   it('uses just one empty-input run and never offers a failed or oversized stdout as an answer', async () => {

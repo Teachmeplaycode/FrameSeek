@@ -1,7 +1,5 @@
 import { CODE_VERDICT_LABELS, runCode } from '../judge/codeJudge'
-import { fencedBlocks } from '../parser/markdownFences'
 import { publicStudyMode } from '../studyIdentity'
-import type { SelectionRange } from './answerEditorCommands'
 
 export const languages = {
   python: { label: 'Python', file: 'calc.py', example: 'values = [4, 7, 11]\nprint(sum(values))' },
@@ -11,30 +9,6 @@ export const languages = {
 export type CalcLanguage = keyof typeof languages
 export type Calculation = { output: string; error?: never } | { error: string; output?: never }
 export const MAX_OUTPUT = 4096
-
-// Reuse only a student's own fenced answers, never a prompt or model feedback.
-export function calculationBlocks(text: string, browserOnly: boolean) {
-  return fencedBlocks(text).flatMap(({ language, code }, i) => {
-    const lang = language.toLowerCase().replace(/^py$/, 'python').replace(/^js$/, 'javascript').replace(/^c\+\+$/, 'cpp')
-    if (lang !== 'javascript' && lang !== 'python' && lang !== 'cpp') return []
-    if (browserOnly && lang !== 'javascript') return []
-    if (!code.trim() || code.length > 24_000) return []
-    return [{ lang: lang as CalcLanguage, code, number: i + 1 }]
-  })
-}
-export function formatCalculation(source: string, lang: CalcLanguage) {
-  const longest = Array.from(source.matchAll(/^[ \t]*(`{3,})[ \t]*$/gm), m => m[1]!.length)
-  const fence = '`'.repeat(Math.max(2, ...longest) + 1)
-  return fence + lang + '\n' + source.trimEnd() + '\n' + fence
-}
-export function insertCalculation({ text, start, end }: SelectionRange, value: string, block: boolean): SelectionRange {
-  const left = text.slice(0, start)
-  const right = text.slice(end)
-  const prefix = block && left && !left.endsWith('\n') ? '\n' : ''
-  const suffix = block && !right.startsWith('\n') ? '\n' : ''
-  const next = left + prefix + value + suffix
-  return { text: next + right, start: next.length, end: next.length }
-}
 
 function runInBrowser(source: string, signal: AbortSignal): Promise<Calculation> {
   return new Promise((resolve) => {

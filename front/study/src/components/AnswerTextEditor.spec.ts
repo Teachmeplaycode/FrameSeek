@@ -142,8 +142,8 @@ describe('unified quiz editor & review workflow', () => {
       expect(wrapper.find('.answer-editor').exists()).toBe(true)
       const [answerTab, scratchTab] = wrapper.findAll('[role=tab]')
       await scratchTab.trigger('click')
-      const scratchTextarea = wrapper.findAll('[role=tabpanel]')[1].get('textarea')
-      await scratchTextarea.setValue('补充推导步骤')
+      const notes = wrapper.findAll('[role=tabpanel]')[1].get('.ProseMirror')
+      await notes.trigger('paste', { clipboardData: { getData: () => '补充推导步骤', files: [] } })
       await flushPromises()
       await wrapper.get('button[aria-label="填入正式答案"]').trigger('click')
       expect(wrapper.emitted('answer')?.at(-1)).toEqual(['q1', '已有要点\n补充推导步骤'])
@@ -184,8 +184,8 @@ describe('unified quiz editor & review workflow', () => {
 
       store.jumpToQuestion(1)
       await flushPromises()
-      await wrapper.get('.answer-editor textarea').setValue('公平、高效')
-      await wrapper.get('.answer-editor textarea').trigger('keydown', { key: 'Enter', metaKey: true })
+      await wrapper.get('.answer-editor .ProseMirror').trigger('paste', { clipboardData: { getData: () => '公平、高效', files: [] } })
+      await wrapper.get('.answer-editor .ProseMirror').trigger('keydown', { key: 'Enter', metaKey: true })
       expect(checkSpy).toHaveBeenCalledWith('s1')
 
       // Pressing Enter on a focused quiz button after instant grading should not hijack button activation.

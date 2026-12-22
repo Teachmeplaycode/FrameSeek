@@ -68,7 +68,7 @@ it('preserves board locks, the grid toggle and the effect of replacing a drawing
   wrapper.unmount()
 
   const media = mount(MathAnswerFields, { props: { modelValue: ['', '步骤', ''] }, global: { stubs: { DrawingPad: true } } })
-  expect(tool(media, '上传手写图片').isVisible()).toBe(true)
+  expect(media.get('button[aria-label="插入图片"]').isVisible()).toBe(true)
   await media.setProps({ type: 'drawing' })
   expect(tool(media, '上传作图图片').isVisible()).toBe(true)
   await media.setProps({ modelValue: ['', '步骤', 'data:image/png;base64,abc'] })

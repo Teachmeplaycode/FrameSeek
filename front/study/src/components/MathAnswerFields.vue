@@ -44,6 +44,10 @@ const uploadLabel = computed(() => {
   return showBoard.value ? '上传作图图片' : '上传手写图片'
 })
 
+function changeDocument(text: string, src = '') {
+  if (!props.disabled) emit('update:modelValue', ['', text, showBoard.value ? response.value[2] : src])
+}
+
 function update(slot: 1 | 2, value: string) {
   if (props.disabled) return
   const next: MathResponse = [...response.value]
@@ -85,7 +89,8 @@ onBeforeUnmount(() => {
   <div class="math-answer-fields">
     <MathEntry v-if="type === 'calculation' || type === 'proof'" :label="notesLabel"
       :model-value="response[1]" :disabled="disabled" :maxlength="12000" :shortcut-hint="shortcutHint"
-      @update:model-value="update(1, $event)" @submit="emit('submit')" />
+      :image="showBoard ? undefined : photo" @update:model-value="changeDocument"
+      @busy="emit('busy', $event)" @submit="emit('submit')" />
     <AnswerTextEditor v-else-if="!isDrawing"
       :model-value="response[1]"
       :label="notesLabel"
@@ -99,7 +104,9 @@ onBeforeUnmount(() => {
       show-symbols
       show-preview
       show-expand
-      @update:model-value="update(1, $event)"
+      :image="showBoard ? undefined : photo"
+      @update:model-value="changeDocument"
+      @busy="emit('busy', $event)"
       @submit="emit('submit')"
     />
 
@@ -110,10 +117,10 @@ onBeforeUnmount(() => {
       @update:model-value="update(2, $event)"
       @busy="setPadBusy"
     />
-    <figure v-if="photo" class="math-photo">
+    <figure v-if="showBoard && photo" class="math-photo">
       <img :src="photo" :alt="isDrawing ? '已上传的作图图片' : '已上传的手写过程'" />
     </figure>
-    <div class="math-media-toolbar" role="group" aria-label="作答图片">
+    <div v-if="showBoard" class="math-media-toolbar" role="group" aria-label="作答图片">
       <input ref="input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="选择作答图片" :disabled="mediaLocked" hidden @change="choosePhoto" />
       <button type="button" class="quiz-tool" :aria-label="uploadLabel" :title="uploadLabel"
         :disabled="mediaLocked" @click="input?.click()">

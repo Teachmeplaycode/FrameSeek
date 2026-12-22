@@ -1,3 +1,4 @@
+import { submittedAnswer } from '../editor/answerBlocks'
 import { publicStudyMode } from '../studyIdentity'
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
 import { hasShortDrawing } from '../quiz/answerLayout'
@@ -25,6 +26,7 @@ export function gradeQuiz(questions: QuizQuestion[], answers: UserAnswer[], code
 const REVIEW_STATUS: Record<CodeReview['verdict'], GradeStatus> = { correct: 'correct', partial: 'partial', wrong: 'wrong' }
 
 export function gradeQuestion(question: QuizQuestion, userAnswer: string | string[], submission?: CodeSubmission, review?: CodeReview): GradedQuestion {
+  if (!question.workbench) userAnswer = submittedAnswer(question.type, userAnswer)
   if (isCodeReferenceOnly(question)) {
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
   }

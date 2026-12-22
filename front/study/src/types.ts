@@ -149,6 +149,7 @@ export type AnswerWorkspace = {
   practice?: import('./services/workbench/spec').Work
   table?: string[][]
   notes?: string
+  notesImage?: string
   timeline?: string[][]
   sketch?: string
   scratchTable?: string[][]

@@ -1,5 +1,6 @@
 import type { Block, Work, Workbench } from './schema'
 import type { LanguageReview } from '../../types'
+import { photoOffset, PHOTO_LINE, withoutEmptyCalculations } from '../editor/answerBlocks'
 import { isPreparedMathImage } from '../questions/mathPhoto'
 export * from './schema'
 
@@ -82,7 +83,11 @@ export function blockProgress(block: Block, cells: string[]): [number, number] {
 export function blockAnswer(block: Block, cells: string[]): string {
   if (!cells.length) return ''
   switch (block.kind) {
-    case 'text': return [cells[0]?.trim(), cells[1] && isPreparedMathImage(cells[1]) ? '（附作答图）' : ''].filter(Boolean).join('\n')
+    case 'text': {
+      const text = withoutEmptyCalculations(cells[0] ?? '').trim()
+      return cells[1] && isPreparedMathImage(cells[1]) && photoOffset(text) < 0
+        ? [text, PHOTO_LINE].filter(Boolean).join('\n') : text
+    }
     case 'files': return block.files.flatMap((f, i) => {
       const value = cells[i]
       return f.editable && value?.trim() && value.trim() !== f.content.trim() ? [`${f.name}\n${value}`] : []
