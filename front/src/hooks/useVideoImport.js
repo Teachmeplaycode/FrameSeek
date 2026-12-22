@@ -17,6 +17,7 @@ import { samplingSpec } from '../components/SamplingOptions'
 import { loadSampling } from '../stages/ImportPanel'
 import { clipIntent } from '../lib/clipIntent'
 import { startClientOcr } from '../lib/clientOcr'
+import { videoLinkKey } from '../lib/links'
 import { fmtTime } from '../lib/format'
 import { hasSourceIssue, importProgressPatch, videoImportOverview } from '../lib/importProgress'
 import { DUR, EASE, prefersReducedMotion } from '../lib/motion'
@@ -279,6 +280,7 @@ export default function useVideoImport({
       id: job.job_id,
       video_id: v.video_id,
       url: job.url || v.canonical_url,
+      part: v.part || 1,
       title: v.title || v.video_id,
       kind: v.kind || 'video',
       duration: v.duration,
@@ -295,11 +297,16 @@ export default function useVideoImport({
     }
   }, [])
 
-  const updateSourceRow = useCallback((id, test, patch) => updateActivity(id, (activity) => activity && {
-    ...activity,
-    sources: activity.sources.map((source) => (test(source)
+  const updateSourceRow = useCallback((id, test, patch) => updateActivity(id, (activity) => {
+    if (!activity) return activity
+    const rows = activity.sources.map((source) => (test(source)
       ? { ...source, ...(typeof patch === 'function' ? patch(source) : patch) }
-      : source)),
+      : source))
+    // A session refresh can append a saved job before the original POST resolves.
+    // Keep the local row (its order, retry state and key), dropping only that duplicate.
+    if (!patch.id) return { ...activity, sources: rows }
+    const first = rows.findIndex((source) => source.id === patch.id)
+    return { ...activity, sources: rows.filter((source, i) => source.id !== patch.id || i === first) }
   }), [updateActivity])
 
   const importSignal = () => {
@@ -541,15 +548,41 @@ export default function useVideoImport({
     refreshSessions()
   }
 
+  const askImported = (key, session, imported, followUp) => {
+    const sourceIds = imported.map((source) => source.id)
+    const waiting = Boolean(session.answer)
+    const mark = (queued) => updateSourceRow(key, (item) => sourceIds.includes(item.id), { queued })
+    if (waiting) mark(true)
+    agentSessions.whenIdle(key, session, () => {
+      if (waiting) mark(false)
+      submitAgentQuestion({
+        agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
+        sources: imported, question: followUp.question, options: { ...followUp.options, sourceIds },
+      })
+    })
+  }
+
   const addConversationLinks = (links, task, switches = {}) => {
     if (!conversationId) return false
     const key = conversationId
     const signal = importSignal()
+    const session = agentSessions.open(key, initialMessages)
+    const question = task || (!switches.command && switches.images?.length ? STUCK : '')
+    const followUp = question || switches.command ? { question, options: switches } : null
+    if (links.length === 1) {
+      const match = videoLinkKey(links[0])
+      const existing = importActivity?.sources.find((source) => source.id && ['done', 'reading'].includes(source.status)
+        && videoLinkKey(source.url, source) === match)
+      if (existing) {
+        if (followUp) askImported(key, session, [existing], followUp)
+        return Promise.resolve([existing.id])
+      }
+    }
     const batchId = ++importSequence.current
     const sampling = samplingSpec(loadSampling(), { swarm: Boolean((switches || loadSwitches()).swarm) })
     const order = importActivity?.sources.length || 1
     const items = links.map((url, index) => ({
-      key: `${batchId}:${index}`, url, title: url, order: order + index, sampling, status: 'resolving',
+      appended: true, key: `${batchId}:${index}`, url, title: url, order: order + index, sampling, status: 'resolving',
     }))
     updateActivity(key, (activity) => ({
       ...activity,
@@ -566,20 +599,14 @@ export default function useVideoImport({
         if (item.status === 'reading') watchSource(key, job, { includeScreentext: job.video.kind === 'images' || sampling.ocr_fps !== 0 })
         return item
       } catch (err) {
-        if (!signal.aborted) updateSourceRow(key, match, { status: 'failed', error: err.message, retryable: err.retryable })
+        if (!signal.aborted) updateSourceRow(key, match, { status: 'failed', error: err.message, retryable: err.retryable, followUp })
         return null
       }
     })).then((results) => {
       if (signal.aborted) return []
       const imported = results.filter(Boolean)
       const sourceIds = imported.map((item) => item.id)
-      const followUp = task || (!switches.command && switches.images?.length ? STUCK : '')
-      if ((followUp || switches.command) && sourceIds.length) {
-        submitAgentQuestion({
-          agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
-          sources: imported, question: followUp, options: { ...switches, sourceIds },
-        })
-      }
+      if (followUp && imported.length) askImported(key, session, imported, followUp)
       refreshSessions()
       return sourceIds
     })
@@ -591,11 +618,14 @@ export default function useVideoImport({
     if (!list.length) return false
     const key = conversationId
     const signal = importSignal()
+    const session = agentSessions.open(key, initialMessages)
+    const question = task || (!switches.command && switches.images?.length ? STUCK : '')
+    const followUp = question || switches.command ? { question, options: switches } : null
     const batchId = ++importSequence.current
     const sampling = samplingSpec(loadSampling(), { swarm: Boolean((switches || loadSwitches()).swarm) })
     const order = importActivity?.sources.length || 1
     const items = list.map((file, index) => ({
-      key: `${batchId}:video:${index}`,
+      appended: true, key: `${batchId}:video:${index}`,
       file,
       title: file.name || '上传的视频',
       kind: 'video',
@@ -633,13 +663,7 @@ export default function useVideoImport({
       if (signal.aborted) return []
       const imported = results.filter(Boolean)
       const sourceIds = imported.map((item) => item.id)
-      const followUp = task || (!switches.command && switches.images?.length ? STUCK : '')
-      if ((followUp || switches.command) && sourceIds.length) {
-        submitAgentQuestion({
-          agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
-          sources: imported, question: followUp, options: { ...switches, sourceIds },
-        })
-      }
+      if (followUp && imported.length) askImported(key, session, imported, followUp)
       refreshSessions()
       return sourceIds
     })
@@ -671,6 +695,7 @@ export default function useVideoImport({
     try {
       if (!source.id) {
         const viewSignal = abortRef.current?.signal
+        const session = source.followUp && agentSessions.open(key, initialMessages)
         patch({ status: 'resolving', error: '' })
         const job = await createLinkJob(source.url, {
           task: conversationId ? '' : importActivity?.task,
@@ -695,7 +720,8 @@ export default function useVideoImport({
           }
         }
         const next = sourceFromJob(job, includeScreentext)
-        patch({ ...next, url: source.url, error: '', retryable: undefined })
+        patch({ ...next, url: source.url, error: '', retryable: undefined, followUp: null })
+        if (source.followUp) askImported(key, session, [next], source.followUp)
         refreshSessions()
         if (next.status === 'reading') await watch(job, { includeScreentext, viewSignal: conversationId ? null : viewSignal })
         return

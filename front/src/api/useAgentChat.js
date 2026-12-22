@@ -40,6 +40,17 @@ function createAgentSessions() {
     session.messages = fn(session.messages)
     notify(key)
   }
+  // A link may finish resolving while the same chat is answering an earlier question.
+  // Keep its original session identity, so removing the chat also discards queued work.
+  const whenIdle = (key, session, send) => {
+    if (sessions.get(key) !== session) return
+    if (!session.answer) return send()
+    const unsubscribe = subscribe(key, () => {
+      if (sessions.get(key) === session && session.answer) return
+      unsubscribe()
+      if (sessions.get(key) === session) send()
+    })
+  }
   const stop = async (key) => {
     const session = sessions.get(key)
     session?.replay?.abort()
@@ -85,7 +96,7 @@ function createAgentSessions() {
       notify(key)
     }
   }
-  return { open, subscribe, update, stop, remove, dispose,
+  return { open, subscribe, update, whenIdle, stop, remove, dispose,
     snapshot: (key, fallback) => sessions.get(key)?.messages ?? fallback,
     cancelReplay: (key) => sessions.get(key)?.replay?.abort() }
 }

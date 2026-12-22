@@ -1,6 +1,8 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import MessageBubble from '../components/MessageBubble'
+import SourcePicker from '../components/SourcePicker'
+import useChatSources from '../hooks/useChatSources'
 import ImportActivity from '../components/ImportActivity'
 import { hasSourceIssue, VIDEO_IMPORT_OVERVIEW, videoImportOverview } from '../lib/importProgress'
 import Composer, { loadSwitches } from '../components/Composer'
@@ -60,13 +62,13 @@ export default function ChatStage({
 }) {
   const desktop = desktopLayout
   const sources = importActivity?.sources
-  const preparing = Boolean(
-    importActivity?.attachmentsPending
-    || (sources && (!video?.jobId || sources.some(({ status }) => status === 'resolving' || status === 'uploading'))),
-  )
   const { messages, send, regenerate, stop, running, stopping, replay, cancelReplay, studio } = useAgentChat({
     agentSessions, conversationKey, videoId: video?.videoId, frames, coverage, video, initialMessages, sources,
   })
+  const navigation = useChatSources({ active, running, jobId: video?.jobId, onOpenSession, onImportLinks })
+  const preparing = Boolean(navigation.opening || importActivity?.attachmentsPending || (sources && (
+    !video?.jobId || sources.some(({ appended, status }) => !appended && ['resolving', 'uploading'].includes(status))
+  )))
   // The workbench sidebar: open or not and which tab, remembered across visits.
   const [bench, setBench] = useState(() => {
     try {
@@ -243,7 +245,7 @@ export default function ChatStage({
   useLayoutEffect(() => {
     const el = scrollRef.current
     if (el && messages.length && followRef.current) el.scrollTop = el.scrollHeight
-  }, [messages, active, benchIsOpen])
+  }, [messages, active, benchIsOpen, sources?.length])
   useLayoutEffect(() => {
     if (!following && jumpRef.current && !prefersReducedMotion()) {
       gsap.fromTo(jumpRef.current, { opacity: 0, y: 8 }, { opacity: 1, y: 0, duration: 0.2, ease: 'power2.out' })
@@ -300,7 +302,9 @@ export default function ChatStage({
     const quizArgs = !switches.command ? quizCommandInput(input) : null
     const chosenCommand = switches.command || (quizArgs !== null ? QUIZ_COMMAND : null)
     const question = quizArgs ?? input
-    if ((!question && !clip && !chosenCommand) || !video?.videoId || preparing || running) return false
+    const links = onImportLinks && !switches.imported && chosenCommand !== QUIZ_COMMAND && chosenCommand !== 'GIF'
+      ? videoLinks(question) : []
+    if ((!question && !clip && !chosenCommand) || !video?.videoId || preparing || (running && !links.length)) return false
     setImportError('')
     if (chosenCommand === QUIZ_COMMAND) {
       const count = quizQuestionCount(question)
@@ -313,16 +317,18 @@ export default function ChatStage({
         return false
       }
     }
-    const links = onImportLinks && !switches.imported && chosenCommand !== QUIZ_COMMAND && chosenCommand !== 'GIF' && !clip && !selected.length
-      ? videoLinks(question) : []
     if (links.length) {
+      if (clip || selected.length) {
+        setImportError('已选画面属于当前视频。请先移除选帧或慢放区间，再添加链接。')
+        return false
+      }
       if (links.length > 5) {
         setImportError('一次最多解析 5 个链接，请移除多余链接')
         return false
       }
       const task = extractLinks(question).length === links.length ? withoutLinks(question)
         : links.reduce((text, url) => text.replaceAll(url, ''), question).trim()
-      if (!onImportLinks(links, task, { ...switches, ...(chosenCommand ? { command: chosenCommand } : {}) })) return false
+      if (!navigation.append(links, task, { ...switches, ...(chosenCommand ? { command: chosenCommand } : {}) })) return false
       setDraft('')
       setCommand(null)
       return true
@@ -371,7 +377,6 @@ export default function ChatStage({
   const draftLinks = onImportLinks && !quizDraft && command !== 'GIF' ? videoLinks(draft) : []
   const sourceCount = sources?.filter((source) => source.id).length || 0
   const scopeNote = quizDraft ? '出题范围：当前视频'
-    : draftLinks.length ? `${draftLinks.length} 个链接 · 加入当前会话`
     : sourceCount > 1 && !clip && !selected.length ? (allSourcesQuestion(draft) ? `范围：${sourceCount} 个来源` : '范围：当前来源') : pictures
     ? `范围：${selected.length ? `已选 ${selected.length} 张` : '全部图片'}${screentext ? ` · 图片文字 ${screenStep(screentext).value || '等待'}` : ''}`
     : `范围：${clip ? `先慢放 ${fineClock(clip.start)}–${fineClock(clip.end)}` : selected.length ? `已选 ${selected.length} 帧` : '整段视频'}${transcript ? ` · 语音 ${speechStep(transcript).value || '等待'}` : ''}${screentext ? ` · 字幕 ${screenStep(screentext).value || '等待'}` : ''}`
@@ -403,13 +408,13 @@ export default function ChatStage({
         setCommand('卡点'); setDraft(`我做到第 ${s.n} 步「${s.action}」卡住了，下一步该怎么做？（可以附上截图）`)
       }}
       onToNotes={() => { setStepsToNotes((n) => n + 1); setBenchTab('notes') }} />,
-    compare: <CompareTab key={comparisonVideo?.jobId} video={comparisonVideo} activeId={jobId} sources={sources} onImportLinks={onImportLinks} onSeek={onSeek} onOpenSession={onOpenSession} onBusy={(b) => setBusyTabs((t) => ({ ...t, compare: b }))} />,
+    compare: <CompareTab key={comparisonVideo?.jobId} video={comparisonVideo} activeId={jobId} sources={sources} onImportLinks={onImportLinks} onSeek={onSeek} onOpenSession={navigation.open} onBusy={(b) => setBusyTabs((t) => ({ ...t, compare: b }))} />,
     transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} onSeek={onSeek} />,
     notes: <NotesTab video={video} messages={primaryMessages} conversation={conversation} stepsToNotes={stepsToNotes} />,
   }
 
   const activityCard = sources && (importActivity.showActivity || sources.length > 1 || sources.some((source) => source.status !== 'done' || hasSourceIssue(source))) ? (
-    <ImportActivity sources={sources} primaryId={jobId} onOpen={onOpenSession}
+    <ImportActivity sources={sources} primaryId={jobId} onOpen={navigation.open}
       onShowAccounts={onShowAccounts} onRetry={onRetryImport} />
   ) : null
   const directory = <TurnNavigation conversation={conversation} activeKey={activeTurnKey} compact={desktop || compactDirectory} onJump={jumpToTurn} />
@@ -458,14 +463,15 @@ export default function ChatStage({
             messages.map((m, index) => {
               const messageSource = m.source || (m.role === 'assistant' ? rootSource : null)
               const otherSource = messageSource && messageSource.id !== jobId ? messageSource : null
+              const answerTitle = m.source?.title || otherSource?.title
               return (
                 <React.Fragment key={m.id}>
                   <div className="chat__message-anchor" data-message-id={m.id} tabIndex={-1}
                     ref={(node) => { if (node) messageRefs.current.set(m.id, node); else messageRefs.current.delete(m.id) }}>
-                    {m.source?.title ? <p className="chat__answer-source">{m.source.title}</p> : null}
+                    {answerTitle ? <p className="chat__answer-source">{answerTitle}</p> : null}
                     <MessageBubble message={m} onStop={stop} onOpenStudyQuiz={onOpenStudyQuiz}
                       compactSources={desktop}
-                      onTime={otherSource ? (time) => onOpenSession?.(otherSource.id, time) : onSeek}
+                      onTime={otherSource ? (time) => navigation.open(otherSource.id, time) : onSeek}
                       duration={otherSource ? otherSource.duration : duration}
                       pictures={otherSource ? otherSource.kind === 'images' : pictures}
                       renderStudio={(msg) => <ClipStudio jobId={otherSource?.id || jobId} title={otherSource?.title || video?.title}
@@ -490,6 +496,7 @@ export default function ChatStage({
       {!visionEnabled ? <p className="chat__vision-note mono-sm muted">仅文字模式。截图问答需启用视觉模型。</p> : null}
       {importError || importActivity?.attachmentError ? <p className="chat__vision-note mono-sm" role="alert">{importError || importActivity?.attachmentError}</p> : null}
       <Composer
+        sourceControl={<SourcePicker sources={sources} jobId={jobId} navigation={navigation} onRetry={onRetryImport} />}
         draft={draft}
         setDraft={(text) => { setImportError(''); setDraft(text) }}
         canGenerateQuiz={canGenerateQuiz}

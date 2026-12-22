@@ -509,7 +509,8 @@ export default function App() {
   }
 
   // A source has its own timeline, while the conversation keeps its messages and attachments.
-  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false, askClip = false } = {}) => {
+  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false, askClip = false, autoSignal = null } = {}) => {
+    if (autoSignal && (autoSignal.aborted || (sessionRequestRef.current && !sessionRequestRef.current.signal.aborted))) return
     setHistoryOpen(false)
     setSidebarDrawerOpen(false)
     sessionRequestRef.current?.abort()
@@ -532,6 +533,8 @@ export default function App() {
     sessionRequestRef.current = controller
     const { signal } = controller
     let saved
+    const cancelJump = () => controller.abort()
+    autoSignal?.addEventListener('abort', cancelJump, { once: true })
     try {
       if (!id && direct) {
         const recent = await refreshSessions({ signal, rethrow: true })
@@ -546,13 +549,17 @@ export default function App() {
     } catch (err) {
       if (signal.aborted) return
       sessionRequestRef.current = null
+      if (autoSignal) return false
       if (direct && id && err.status === 404) {
         if (lastConversation.current?.sourceId === id) lastConversation.current = null
         dropSessionLocal(id)
       }
       setSessionsError(err.message)
-      if (!direct && !chatLobby && (!desktopLayout || !dockedSidebar || !sidebarOpen)) setHistoryOpen(true)
-      return
+      if (!withinConversation && !direct && !chatLobby && (!desktopLayout || !dockedSidebar || !sidebarOpen)) setHistoryOpen(true)
+      return false
+    } finally {
+      autoSignal?.removeEventListener('abort', cancelJump)
+      if (signal.aborted && sessionRequestRef.current === controller) sessionRequestRef.current = null
     }
     if (signal.aborted) return
     if (reload && !reload.answering && !saved.active_runs?.length) {
@@ -563,7 +570,12 @@ export default function App() {
     const root = saved.session_id || (withinConversation ? conversationId : id)
     const same = root === conversationId
     const group = saved.sources?.length ? saved.sources : [saved]
-    const job = group.find((source) => source.job_id === (reload?.sourceId || id)) || saved
+    const target = group.find((source) => source.job_id === (reload?.sourceId || id))
+    if (withinConversation && (!same || !target)) {
+      sessionRequestRef.current = null
+      return false
+    }
+    const job = target || saved
     const openingSource = (source) => source.running || pendingEvidence(source.transcript) || pendingEvidence(visibleScreentext(source.screentext))
     const apply = () => {
       if (signal.aborted) return
@@ -626,6 +638,7 @@ export default function App() {
     }
     if (switching || reload || direct) apply()
     else wipeThrough(apply)
+    return true
   }
 
   useEffect(() => {
@@ -636,9 +649,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const openChatSource = (id, at) => {
-    const inConversation = importActivity?.sources.some((source) => source.id === id)
-    openSession(id, at, inConversation)
+  const openChatSource = (id, at, autoSignal = null) => {
+    // The import promise may resolve before the new source has rendered.
+    const inConversation = Boolean(autoSignal) || importActivity?.sources.some((source) => source.id === id)
+    return openSession(id, at, inConversation, { autoSignal })
   }
 
   const removeSession = (id) => removeSavedSession(id, () => {

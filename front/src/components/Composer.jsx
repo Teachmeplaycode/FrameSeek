@@ -1,6 +1,7 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
@@ -93,7 +94,7 @@ function SelectedCommand({ command, onRemove }) {
 // onUpload(file) → { id, url }: a picture for the question (button, paste or drop); a question with
 //   pictures and no text asks where the person is stuck.
 // complete(text, signal) → the rest of the question; hints: questions to complete from without asking.
-export default function Composer({ draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
+export default function Composer({ sourceControl = null, draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
   canGenerateQuiz = false, canImportLinks = false, linksToImport = 0, suggestions = [], onSuggest = null, stuckPill = false, attachmentSourceId = null,
   onUpload = null, onUploadVideo = null, complete = null, hints = [], timeline = null, pictures = false }) {
   const [switches, setSwitches] = useState(loadSwitches)
@@ -189,7 +190,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
   // Tab completion: a question the app already knows that starts with what's typed, else the model.
   useEffect(() => {
     setGhost('')
-    if (selectedCommand || menuOpen || !complete || !canComplete() || running || /^\//.test(draft) || draft.trim().length < 2 || /\s$/.test(draft)) return undefined
+    if (selectedCommand || menuOpen || !complete || !canComplete() || running || extractLinks(draft).length || /^\//.test(draft) || draft.trim().length < 2 || /\s$/.test(draft)) return undefined
     const known = hints.find((h) => h.length > draft.length && h.startsWith(draft))
     if (known) { setGhost(known.slice(draft.length)); return undefined }
     const ctl = new AbortController()
@@ -197,11 +198,11 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
       complete(draft, ctl.signal).then((rest) => { if (!ctl.signal.aborted && rest) setGhost(rest) }).catch(() => {})
     }, 450)
     return () => { clearTimeout(timer); ctl.abort() }
-  }, [draft, running, selectedCommand?.key, menuOpen]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, running, selectedCommand?.key, menuOpen, attachmentSourceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () => {
     const q = draft.trim() || (!selectedCommand && ready.length ? STUCK : '')
-    if ((!q && !clip && !selectedCommand) || running || blocked || menuOpen || uploading) return
+    if ((!q && !clip && !selectedCommand) || (running && !linksToImport) || blocked || menuOpen || uploading) return
     const accepted = onSend(q, { ...switches, ...(selectedCommand ? { command: selectedCommand.key } : {}), images: ready.map(({ id, url }) => ({ id, url })) })
     if (accepted === false) return
     setUploads((list) => list.filter((image) => image.sourceId !== attachmentSourceId))
@@ -304,6 +305,15 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
             <span className="composer__chrome-title">提问</span>
           </div>
         )}
+        {sourceControl}
+        {linksToImport > 0 ? (
+          <div className="composer__links">
+            <IconFilm size={14} />
+            <span>{linksToImport} 个链接 · {running ? '保留当前视频' : linksToImport === 1 ? '加入当前会话，就绪后切换' : '加入当前会话，手动切换'}</span>
+            {running ? <button type="button" className="link-btn" onClick={submit}
+              disabled={blocked || menuOpen || uploading}>加入会话</button> : null}
+          </div>
+        ) : null}
         {menuOpen ? (
           <ul ref={menuRef} id="composer-task-menu" className="slash-menu" role="listbox" aria-label="常用任务">
             {matches.map((c, i) => (
@@ -371,7 +381,7 @@ export default function Composer({ draft, setDraft, command = null, setCommand, 
             onClick={() => { setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
             <IconSlashCommand size={13} /> 命令
           </button>
-          {scopeNote ? <span className="composer__scope" title={scopeNote}>{scopeNote}</span> : null}
+          {scopeNote && !linksToImport ? <span className="composer__scope" title={scopeNote}>{scopeNote}</span> : null}
           {running ? (
             <button type="button" className="btn btn--dark btn--icon composer__action" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}><IconStop /></button>
           ) : (
