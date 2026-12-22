@@ -264,6 +264,15 @@ def test_local_video_can_attach_to_existing_conversation_and_share_attachments(t
     monkeypatch.setattr(app, "run_agent", fake_answer)
     client = TestClient(app.app)
     try:
+        for invalid_order in ("-1", "1000001"):
+            rejected = client.post(
+                "/api/videos",
+                files={"file": ("clip.mp4", b"fake-mp4", "video/mp4")},
+                data={"session_id": primary.id, "source_order": invalid_order},
+            )
+            assert rejected.status_code == 422
+            assert rejected.json()["detail"][0]["loc"][-1] == "source_order"
+
         # Attaching a local video to a nonexistent session fails before creating a job.
         bad = client.post(
             "/api/videos",

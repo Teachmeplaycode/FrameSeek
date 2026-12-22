@@ -9,7 +9,7 @@ import time
 import uuid
 from collections.abc import Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Annotated, Any
 
 from fastapi import APIRouter, File, Form, HTTPException, UploadFile
 from fastapi.responses import FileResponse, StreamingResponse
@@ -253,8 +253,8 @@ def create_router(
         file: UploadFile = File(...),
         task: str = Form(""),
         sampling_spec: str = Form("", alias="sampling"),
-        session_id: str | None = Form(None),
-        source_order: int = Form(0, ge=0, le=1_000_000),
+        session_id: Annotated[str | None, Form()] = None,
+        source_order: Annotated[int, Form(ge=0, le=1_000_000)] = 0,
     ):
         """Upload a local video: it then runs exactly like a link job (frames + transcript, then deleted)."""
         visitors = get_visitors()
