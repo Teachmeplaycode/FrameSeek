@@ -55,6 +55,29 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+it('keeps an explicit library visit while a practice deep link is still initializing', async () => {
+  const initialUrl = location.href
+  const store = useReviewStore(createPinia())
+  let finish!: () => void
+  vi.spyOn(store, 'init').mockImplementation(() => new Promise<void>(resolve => { finish = resolve }))
+  vi.spyOn(window, 'scrollTo').mockImplementation(() => {})
+  try {
+    history.replaceState(null, '', '?practice=1&keep=1')
+    wrapper = mount({ setup() { useFrameSeekBridge(store); return () => h('div') } })
+    store.openLibrary()
+    await flushPromises()
+    finish()
+    await flushPromises()
+    expect(store.station).toBe('library')
+    expect(location.search).toBe('?keep=1')
+    store.openStation('workbench')
+    await flushPromises()
+    expect(new URLSearchParams(location.search).get('practice')).toBe('1')
+  } finally {
+    history.replaceState(null, '', initialUrl)
+  }
+})
+
 it('only exchanges public study data with a host using the same account scope', async () => {
   const scope = vi.spyOn(identity, 'getStudyScope').mockReturnValue('synthetic-A')
   const { sent, send, persist } = await setupBridge()

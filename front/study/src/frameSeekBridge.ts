@@ -777,11 +777,13 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
   }, { deep: true })
 
-  watch(() => store.station, (next, previous) => {
-    if (embedded || (next !== 'workbench' && previous !== 'workbench')) return
+  watch(() => store.station, next => {
+    if (embedded) return
     const url = new URL(location.href)
     if (next === 'workbench') url.searchParams.set('practice', '1')
-    else url.searchParams.delete('practice')
+    // The user may leave a practice deep link before the initial bank read finishes.
+    else if (url.searchParams.get('practice') === '1') url.searchParams.delete('practice')
+    else return
     history.replaceState(history.state, '', url)
   })
 
@@ -813,7 +815,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
   onMounted(async () => {
     try {
       await store.init()
-      if (!embedded && new URLSearchParams(location.search).get('practice') === '1') store.openStation('workbench')
+      if (!disposed && !embedded && !store.station && new URLSearchParams(location.search).get('practice') === '1') {
+        store.openStation('workbench')
+      }
     } catch (error) {
       store.error = error instanceof Error ? error.message : '无法读取本机题库'
     }

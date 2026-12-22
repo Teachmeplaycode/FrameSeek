@@ -164,7 +164,8 @@ header, footer { padding: 5px 8px; flex-wrap: wrap; background: var(--soft); }
 footer { justify-content: flex-end; border-top: 1px solid var(--line); }
 .spacer { flex: 1; }
 button, select { border: 1px solid transparent; font: 500 12px/1.5 var(--sans); min-height: 30px; padding: 4px 8px; color: var(--ink); background: transparent; border-radius: 6px; }
-select { width: auto; background: var(--panel-solid); border-color: var(--line); max-width: 100%; }
+/* WebKit's native select ignores min-height and otherwise shrinks to 20px. */
+select { width: auto; height: 30px; background: var(--panel-solid); border-color: var(--line); max-width: 100%; }
 .run { color: var(--study-accent-ink, #fff); background: var(--study-accent, var(--blue)); }
 .insert { margin-left: auto; flex-shrink: 0; color: var(--ink); background: var(--panel-solid); border-color: var(--line-strong); }
 button:hover:enabled { border-color: var(--blue); }
