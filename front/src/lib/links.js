@@ -14,3 +14,13 @@ export function extractLinks(text) {
 export function withoutLinks(text) {
   return text.replace(URL, '').replace(BILIBILI_ID, '').trim()
 }
+
+// Ignore Bilibili share tracking, but never combine different parts of a video.
+// Other platforms may put the actual video identifier in the query, so match them exactly.
+export function videoLinkKey(url, source) {
+  const video = /^https?:\/\/(?:www\.|m\.)?bilibili\.com\/video\/(BV[0-9A-Za-z]{10}|av\d+)\/?(?:[?#]|$)/i.exec(url)
+  if (!video) return url
+  const params = new URLSearchParams(url.split('#')[0].split('?')[1])
+  const id = video[1].startsWith('BV') && source?.video_id ? source.video_id : video[1]
+  return `bilibili:${id}:${params.get('p') || source?.part || 1}`
+}

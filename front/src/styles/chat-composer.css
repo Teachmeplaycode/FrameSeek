@@ -254,3 +254,12 @@
   .composer__surface,
   .composer__surface::before { transition: none; }
 }
+
+.composer__links {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-6);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+.composer__links .link-btn { margin-left: auto; min-height: 36px; }
