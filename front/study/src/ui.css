@@ -2297,22 +2297,23 @@ progress::-moz-progress-bar { background: var(--blue); }
 /* ---------- Setup ---------- */
 
 .setup-page {
-  padding: clamp(24px, 5vh, 56px) var(--gutter) 56px;
+  padding: clamp(12px, 2.5vh, 24px) clamp(10px, 2vw, 24px) 24px;
 }
 
 .setup-card {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: min(640px, 100%);
-  gap: 26px;
+  gap: 16px;
   margin-inline: auto;
-  padding: clamp(24px, 4vw, 40px);
-  border-radius: 26px;
-  box-shadow: var(--shadow-lg);
+  padding: clamp(14px, 2vw, 24px);
+  border-radius: 14px;
+  box-shadow: none;
 }
 
 .setup-card__head h1 {
   margin: 0;
-  font-size: 30px;
+  font-size: clamp(20px, 2vw, 24px);
 }
 
 .setup-card__head p {
@@ -2325,7 +2326,7 @@ progress::-moz-progress-bar { background: var(--blue); }
 }
 
 .setup-block + .setup-block {
-  padding-top: 22px;
+  padding-top: 14px;
   border-top: 1px solid var(--line);
 }
 
