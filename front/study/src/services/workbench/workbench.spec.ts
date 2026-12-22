@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { parseStudyBankArchive, serializeStudyBankArchive } from '../db/bankArchive'
 import { mistakeBank } from '../db/mistakeBank'
-import { applyLanguageReview, gradeQuestion, isScoreIncluded } from '../grading/grader'
+import { applyLanguageReview, gradeQuestion, isScoreIncluded, summarizeScore } from '../grading/grader'
 import { needsLanguageReview } from '../judge/languageReview'
 import { buildQuizSession } from '../quiz/session'
 import { composeWorkbench, reviewWorkbench } from './api'
@@ -205,6 +205,50 @@ describe('practice data boundaries', () => {
     const data = JSON.parse(archive)
     data.studySet.questions[0].workbench.work = ['private']
     expect(parseStudyBankArchive(JSON.stringify(data)).studySet.questions[0].workbench).toBeUndefined()
+  })
+
+  it('keeps only valid exercise templates across bank versions and the compact account copy', async () => {
+    const bank = practiceBank(mix)
+    const original = bank.questions[0]!
+    const withDraft = { ...mix, work: [['private-draft']] }
+    const questions = [
+      original,
+      { ...original, id: 'bad', workbench: withDraft },
+      { ...original, id: 'mismatch', type: 'blank' as const },
+    ]
+    bank.questions = questions
+    bank.bankVersion = 2
+    bank.archivedQuestions = questions
+    bank.revisionHistory = [{ version: 1, updatedAt: 1, title: '第一版', questions }]
+
+    const archive = await serializeStudyBankArchive(bank)
+    expect(archive).not.toContain('private-draft')
+    const restored = parseStudyBankArchive(archive).studySet
+    for (const list of [restored.questions, restored.archivedQuestions, restored.revisionHistory?.[0]?.questions]) {
+      expect(list?.map(q => q.workbench)).toEqual([mix, undefined, undefined])
+    }
+    const compact = JSON.parse(await serializeStudyBankArchive(bank, [], true)).studySet
+    expect(compact.questions[0].workbench).toEqual(mix)
+    expect(compact.questions[1].workbench).toBeUndefined()
+    expect(compact.questions[2].workbench).toBeUndefined()
+    expect(compact.archivedQuestions).toBeUndefined()
+    expect(compact.revisionHistory).toBeUndefined()
+    expect(questions[1]?.workbench).toEqual(withDraft)
+  })
+
+  it('excludes an ungraded exercise with a reference but keeps a protected or corrected score', () => {
+    const [question] = buildQuizSession(practiceBank(mix).questions,
+      { count: 1, types: ['short'], enableCloze: false, clozeRatio: .3, reviewMode: 'random' })
+    const pending = gradeQuestion({ ...question, answer: '参考答案' }, '排序说明')
+    const graded = { ...pending }
+    applyLanguageReview(graded, review)
+    expect(summarizeScore([graded, pending])).toBe(90)
+    const correction = {
+      previousAnswer: '参考答案', correctedAnswer: '修订答案', previousStatus: pending.status,
+      previousScore: 0, correctedAt: 1,
+    }
+    expect(summarizeScore([graded, { ...pending, correction: { ...correction, scoreProtected: true } }])).toBe(45)
+    expect(summarizeScore([graded, { ...pending, correction, score: .6 }])).toBe(75)
   })
 
   it('rejects invalid responses without replacing the current exercise and sends just the new prompt', async () => {

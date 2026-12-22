@@ -8,13 +8,6 @@ import { hasMathAnswer, isMathImage, isMathQuestionType, mathResponse } from '..
 import { exceedsReviewLimit, REVIEW_LIMIT } from '../quiz/answerLimits'
 import { hasShortDrawing } from '../quiz/answerLayout'
 import { judgeRequest } from './codeReview'
-import {
-  buildLanguageReviewCacheKey,
-  getCachedLanguageReview,
-  getInFlightLanguageReview,
-  setCachedLanguageReview,
-  trackInFlightLanguageReview,
-} from './languageReviewCache'
 
 function hasReviewableAnswer(result: GradedQuestion): boolean {
   const { question, userAnswer } = result
@@ -121,6 +114,10 @@ export async function requestLanguageReview(
     authoritativeScore: fixedScore !== undefined ? Math.round(fixedScore * 100) : undefined,
     reference: question.answer.trim().slice(0, 8000),
   }
+  const {
+    buildLanguageReviewCacheKey, getCachedLanguageReview, getInFlightLanguageReview,
+    setCachedLanguageReview, trackInFlightLanguageReview,
+  } = await import('./languageReviewCache')
   const cacheKey = buildLanguageReviewCacheKey(payload)
   if (!options?.force) {
     const cached = getCachedLanguageReview(cacheKey)
