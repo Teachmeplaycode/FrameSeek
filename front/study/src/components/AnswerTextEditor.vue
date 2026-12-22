@@ -1,5 +1,8 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { countableAnswer, photoParts } from '../services/editor/answerBlocks'
+import { fencedBlocks } from '../services/parser/markdownFences'
+import AnswerDocument from './AnswerDocument.vue'
 import {
   applyEditorCommand,
   EditorHistory,
@@ -25,6 +28,9 @@ const props = withDefaults(defineProps<{
   requirement?: string
   limit?: number
   showTools?: boolean
+  showCalculator?: boolean
+  image?: string
+  hardLimit?: number
   showSymbols?: boolean
   showHistory?: boolean
   showPreview?: boolean
@@ -63,13 +69,15 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  'update:modelValue': [value: string]
+  'update:modelValue': [value: string, image?: string]
+  busy: [value: boolean]
   keydown: [event: KeyboardEvent]
   submit: []
 }>()
 
 const textarea = ref<HTMLTextAreaElement | null>(null)
 const symbolsOpen = ref(false)
+const doc = ref<InstanceType<typeof AnswerDocument>>()
 const previewMode = ref(false)
 const expanded = ref(false)
 const copied = ref(false)
@@ -97,8 +105,9 @@ const canRedo = computed(() => {
 })
 
 const charCount = computed(() => Array.from(text.value).length)
-const effectiveCount = computed(() => Array.from(text.value).filter((char) => /[\p{L}\p{N}]/u.test(char)).length)
-const wordCount = computed(() => text.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0)
+const countable = computed(() => props.showCalculator ? countableAnswer(text.value, !!props.image) : text.value)
+const effectiveCount = computed(() => Array.from(countable.value).filter((char) => /[\p{L}\p{N}]/u.test(char)).length)
+const wordCount = computed(() => countable.value.match(/[\p{Script=Latin}\p{N}]+(?:['’\-][\p{Script=Latin}\p{N}]+)*/gu)?.length ?? 0)
 
 const countText = computed(() => {
   if (props.countMode === 'none') return ''
@@ -116,6 +125,7 @@ type PreviewBlock =
   | { kind: 'heading'; text: string }
   | { kind: 'quote'; text: string }
   | { kind: 'rule' }
+  | { kind: 'photo' }
   | { kind: 'ul'; items: string[] }
   | { kind: 'ol'; items: string[] }
   | { kind: 'rich'; text: string }
@@ -148,8 +158,18 @@ function parseInlineSegments(line: string): InlineSegment[] {
 }
 
 const previewBlocks = computed<PreviewBlock[]>(() => {
-  if (!previewMode.value || !text.value.trim()) return []
-  const lines = text.value.replace(/\r\n?/g, '\n').split('\n')
+  if (!previewMode.value) return []
+  if (!props.image) return previewText(text.value)
+  const [before, after] = photoParts(text.value)
+  return [...previewText(before), { kind: 'photo' }, ...previewText(after)]
+})
+
+function previewText(value: string): PreviewBlock[] {
+  const normalized = value.replace(/\r\n?/g, '\n')
+  const lines = normalized.split('\n')
+  const fences = new Map(fencedBlocks(normalized).map(block => [
+    normalized.slice(0, block.start).split('\n').length - 1, normalized.slice(block.start, block.end),
+  ]))
   const blocks: PreviewBlock[] = []
   let i = 0
   while (i < lines.length) {
@@ -159,18 +179,10 @@ const previewBlocks = computed<PreviewBlock[]>(() => {
       i += 1
       continue
     }
-    if (/^```/.test(trimmed)) {
-      const buf = [line]
-      i += 1
-      while (i < lines.length) {
-        buf.push(lines[i] ?? '')
-        if (/^```/.test((lines[i] ?? '').trim())) {
-          i += 1
-          break
-        }
-        i += 1
-      }
-      blocks.push({ kind: 'rich', text: buf.join('\n') })
+    const fence = fences.get(i)
+    if (fence) {
+      blocks.push({ kind: 'rich', text: fence })
+      i += fence.split('\n').length
       continue
     }
     if (trimmed === '$$') {
@@ -239,14 +251,14 @@ const previewBlocks = computed<PreviewBlock[]>(() => {
     i += 1
     while (i < lines.length) {
       const nextLine = (lines[i] ?? '').trim()
-      if (!nextLine || /^```|^#{1,4}\s+|^>\s?|^[-*+]\s+|^\d+[.、)]\s+|^(-{3,}|\*{3,}|_{3,})$|^\$\$$/.test(nextLine)) break
+      if (!nextLine || fences.has(i) || /^#{1,4}\s+|^>\s?|^[-*+]\s+|^\d+[.、)]\s+|^(-{3,}|\*{3,}|_{3,})$|^\$\$$/.test(nextLine)) break
       para.push(lines[i] ?? '')
       i += 1
     }
     blocks.push({ kind: 'paragraph', text: para.join('\n') })
   }
   return blocks
-})
+}
 
 function currentSelection(): SelectionRange {
   const el = textarea.value
@@ -289,6 +301,7 @@ onBeforeUnmount(() => {
 })
 
 watch(text, (next) => {
+  if (props.showCalculator) return
   if (next.length > 0 && clearedBackup.value) clearedBackup.value = ''
   if (next !== lastEmitted) {
     lastEmitted = next
@@ -315,18 +328,30 @@ function onInput(event: Event) {
 
 function runCommand(command: EditorFormatCommand) {
   if (!interactive.value || previewMode.value) return
+  if (doc.value) {
+    if (command === 'codeBlock') doc.value.insertCode()
+    else doc.value.format(range => applyEditorCommand(range, command))
+    return
+  }
   const next = applyEditorCommand(currentSelection(), command)
   applyRange(next, { force: true })
 }
 
+function changeDocument(text: string, image: string) {
+  if (props.image === undefined) emit('update:modelValue', text)
+  else emit('update:modelValue', text, image)
+}
+
 function insertSymbol(item: MathSymbolItem) {
   if (!interactive.value || previewMode.value) return
+  if (doc.value) return doc.value.format(range => insertTextSnippet(range, item.textBefore, item.textAfter))
   const next = insertTextSnippet(currentSelection(), item.textBefore, item.textAfter)
   applyRange(next, { force: true })
 }
 
 function performUndo() {
   if (!interactive.value) return
+  if (doc.value) return doc.value.moveHistory(false)
   const previous = history.undo()
   if (!previous) return
   historyTick.value += 1
@@ -335,6 +360,7 @@ function performUndo() {
 
 function performRedo() {
   if (!interactive.value) return
+  if (doc.value) return doc.value.moveHistory(true)
   const next = history.redo()
   if (!next) return
   historyTick.value += 1
@@ -342,12 +368,14 @@ function performRedo() {
 }
 
 function clearDraft() {
+  if (doc.value) return doc.value.clear()
   if (!interactive.value || !text.value) return
   clearedBackup.value = text.value
   applyRange({ text: '', start: 0, end: 0 }, { force: true })
 }
 
 function undoClear() {
+  if (doc.value) return doc.value.restore()
   if (!interactive.value || !clearedBackup.value) return
   const restored = clearedBackup.value
   clearedBackup.value = ''
@@ -365,16 +393,34 @@ async function copyContent() {
   } catch {
     ok = false
   }
-  if (!ok && textarea.value) {
+  if (!ok) {
+    // The document editor has no backing textarea. Copy its serialized value,
+    // including code fences, without replacing the selection in the answer.
+    const previous = document.activeElement
+    const selection = window.getSelection()
+    const range = selection?.rangeCount ? selection.getRangeAt(0).cloneRange() : undefined
+    const el = textarea.value ?? document.createElement('textarea')
+    const temporary = !textarea.value
+    const { selectionStart, selectionEnd, selectionDirection } = el
     try {
-      const el = textarea.value
-      const prevStart = el.selectionStart
-      const prevEnd = el.selectionEnd
+      if (temporary) {
+        el.value = text.value
+        el.readOnly = true
+        el.style.cssText = 'position:fixed;left:-9999px;top:0'
+        document.body.append(el)
+      }
       el.select()
       ok = document.execCommand?.('copy') ?? false
-      el.setSelectionRange(prevStart, prevEnd)
     } catch {
       ok = false
+    } finally {
+      if (temporary) el.remove()
+      else el.setSelectionRange(selectionStart, selectionEnd, selectionDirection)
+      if (previous instanceof HTMLElement && previous.isConnected) previous.focus({ preventScroll: true })
+      if (temporary && selection && range) {
+        selection.removeAllRanges()
+        selection.addRange(range)
+      }
     }
   }
   if (ok) {
@@ -402,6 +448,7 @@ function onKeydown(event: KeyboardEvent) {
   }
   if (!interactive.value || previewMode.value || !mod || event.altKey) return
   const key = event.key.toLowerCase()
+  if (doc.value && (key === 'z' || key === 'y')) return
   if (key === 'z' && !event.shiftKey) {
     if (history.canUndo()) {
       event.preventDefault()
@@ -436,7 +483,7 @@ function onExpandedKeydown(event: KeyboardEvent) {
 }
 
 defineExpose({
-  focus: () => textarea.value?.focus(),
+  focus: () => doc.value ? doc.value.focus() : textarea.value?.focus(),
   textarea,
 })
 </script>
@@ -460,15 +507,20 @@ defineExpose({
       :title="label"
       :requirement="requirement"
       :hide-title="hideTitle"
-      :disabled="disabled"
+      :disabled="disabled || doc?.uploading"
       :readonly="readonly"
       :compact="compact"
-      :has-content="text.length > 0"
-      :can-undo="canUndo"
-      :can-redo="canRedo"
-      :can-restore-clear="clearedBackup.length > 0"
+      :has-content="text.length > 0 || !!image"
+      :can-undo="doc ? doc.canUndo : canUndo"
+      :can-redo="doc ? doc.canRedo : canRedo"
+      :can-restore-clear="doc ? doc.canRestore : clearedBackup.length > 0"
       :show-history="showHistory"
       :show-format="showTools"
+      :show-calculator="showCalculator"
+      :show-image="image !== undefined"
+      :has-image="!!image"
+      @insert-code="doc?.insertCode()"
+      @insert-image="doc?.choosePhoto()"
       :show-symbols="showSymbols"
       :symbols-open="symbolsOpen"
       :show-preview="showPreview"
@@ -501,7 +553,14 @@ defineExpose({
       @close="symbolsOpen = false"
     />
 
+    <div v-if="showCalculator" v-show="!previewMode" class="answer-editor__document"
+      :style="{ '--answer-body-height': Math.max(100, rows * 28 + 28) + 'px' }">
+      <AnswerDocument ref="doc" :text="text" :image="image" :label="ariaLabel || label || '答案输入框'"
+        :placeholder="placeholder" :hard-limit="hardLimit" :disabled="!interactive || previewMode"
+        @change="changeDocument" @busy="emit('busy', $event)" @keydown="onKeydown" @submit="emit('submit')" />
+    </div>
     <textarea
+      v-else
       v-show="!previewMode"
       ref="textarea"
       class="answer-editor__input"
@@ -533,6 +592,7 @@ defineExpose({
             <MathText :text="block.text" :infer="false" />
           </blockquote>
           <hr v-else-if="block.kind === 'rule'" class="ae-prev__rule">
+          <img v-else-if="block.kind === 'photo'" class="ae-prev__image" :src="image" alt="已插入的作答图片" />
           <ul v-else-if="block.kind === 'ul'" class="ae-prev__list">
             <li v-for="(item, iIdx) in block.items" :key="iIdx">
               <template v-for="(seg, sIdx) in parseInlineSegments(item)" :key="sIdx">
@@ -576,6 +636,7 @@ defineExpose({
         </span>
         <span v-if="statusText" class="answer-editor__status" role="status">{{ statusText }}</span>
       </div>
+      <span class="answer-editor__hint answer-editor__hint--code">Esc 返回正文</span>
       <span v-if="expanded" class="answer-editor__hint">Esc 退出放大</span>
       <span v-else-if="shortcutHint && !disabled" class="answer-editor__hint">{{ shortcutHint }}</span>
     </div>
@@ -617,6 +678,7 @@ defineExpose({
 }
 
 .answer-editor--expanded {
+  overflow-y: auto;
   animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);
@@ -732,6 +794,10 @@ defineExpose({
   gap: 10px;
 }
 
+.answer-editor__document { display: flex; flex-direction: column; min-width: 0; max-height: max(330px, 62dvh); }
+.answer-editor--expanded .answer-editor__document { flex: 1; min-height: 0; max-height: none; }
+.answer-editor--expanded .answer-editor__document :deep(.ProseMirror) { min-height: 100%; }
+.ae-prev__image { max-width: 100%; max-height: 340px; margin: auto; border-radius: 8px; }
 .answer-editor__preview-empty {
   margin: 0;
   color: var(--faint, var(--muted));
@@ -812,6 +878,12 @@ defineExpose({
 
 .answer-editor__status {
   color: var(--ink-soft);
+}
+
+.answer-editor__hint--code,
+.answer-editor:has(.calc--inline:focus-within) .answer-editor__hint:not(.answer-editor__hint--code) { display: none; }
+@media (min-width: 641px) {
+  .answer-editor:has(.calc--inline:focus-within) .answer-editor__hint--code { display: inline; }
 }
 
 .answer-editor__hint {

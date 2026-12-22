@@ -1,4 +1,5 @@
 import type { ImportedText, OcrPage, ParsedQuestion } from '../../types'
+import { supportsWorkbench } from '../workbench/schema'
 import { parseQuestions } from '../parser/questionParser'
 import { questionFigureFields } from '../questions/questionFigureFields'
 import { canConfirmQuestionAnswer, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
@@ -21,6 +22,7 @@ export function buildQuestionsFromImport(
   const resolve = resolveFigureId ?? ((id: string) => available && !available.has(id) ? undefined : id)
   return parseImportedQuestions(imported).map((row) => {
     const question = { ...row }
+    if (row.workbench && !supportsWorkbench(row)) delete question.workbench
     let lostFigure = false
     if (pages && row.visual && !pages.has(row.visual.assetId) && !row.ignored) {
       question.ocrReviewState = 'needs_review'

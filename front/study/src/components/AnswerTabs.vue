@@ -12,10 +12,11 @@ const props = defineProps<{
   defaultTool?: AnswerWorkspace['scratchTool']
   disabled: boolean
   canTransferScratch?: boolean
+  canTransferImage?: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
-  transferScratch: [text: string]
+  transferScratch: [text: string, image?: string]
 }>()
 const scratch = defineModel<boolean>({ required: true })
 const id = useId()
@@ -76,7 +77,8 @@ function navigate(event: KeyboardEvent) {
     <div v-show="scratch" :id="id + '-pad'" role="tabpanel" :aria-labelledby="id + '-scratch'">
       <slot name="context" />
       <AnswerScratchpad v-if="visited || scratch" :question-id="questionId" :default-tool="defaultTool"
-        :can-transfer="canTransferScratch" @busy="emit('busy', $event)" @transfer="emit('transferScratch', $event)" />
+        :can-transfer="canTransferScratch" :can-transfer-image="canTransferImage" @busy="emit('busy', $event)"
+        @transfer="(text, image) => emit('transferScratch', text, image)" />
     </div>
   </div>
 </template>

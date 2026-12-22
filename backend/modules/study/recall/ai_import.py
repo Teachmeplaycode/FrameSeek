@@ -1603,6 +1603,9 @@ def normalize_question_row(item, index, generated, allow_figures):
                     valid_tests.append({"input": case["input"], "expected": case["expected"], "public": True})
         question["programming"] = {"language": programming["language"], "tests": valid_tests}
     apply_answer_layout(question, item.get("answerLayout"), unbound_figures=allow_figures)
+    if item.get("workbench") and not item.get("passage"):
+        from ..workbench import attach_to_question
+        attach_to_question(question, item["workbench"])
     return question
 
 

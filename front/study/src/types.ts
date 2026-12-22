@@ -146,8 +146,11 @@ export type AnswerLayout = {
 // Only the canonical user answer is submitted. Workspace state is saved in the
 // active draft so layout choices and scratch work cannot affect old attempts.
 export type AnswerWorkspace = {
+  practice?: import('./services/workbench/spec').Work
+  practiceReview?: LanguageReview
   table?: string[][]
   notes?: string
+  notesImage?: string
   timeline?: string[][]
   sketch?: string
   scratchTable?: string[][]
@@ -157,6 +160,7 @@ export type AnswerWorkspace = {
 }
 
 export type ParsedQuestion = {
+  workbench?: import('./services/workbench/spec').Workbench
   sourceVideoId?: string
   // Ranges refer to UTF-16 offsets in the LF-normalized cited revision.
   noteSource?: { rootId: string; documentId: string; revision: string; ranges: [number, number][]; studyScope?: string }

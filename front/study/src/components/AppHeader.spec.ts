@@ -64,7 +64,18 @@ describe('AppHeader embedded section split', () => {
     setActivePinia(createPinia())
   })
 
-  it('splits the 9 study features cleanly across the 3 host sections when embedded', () => {
+  it('opens the same quiz setup with or without an imported bank', async () => {
+    const store = useReviewStore()
+    const header = mount(AppHeader, { props: { embedded: true, hostSection: 'practice' } })
+    const buttons = header.findAll('.app-tabs button')
+    expect(buttons.map(b => b.text())).toEqual(['题库', '做题'])
+    await buttons[1].trigger('click')
+    expect(store.station).toBeNull()
+    expect(store.slideIndex).toBe(2)
+    expect(buttons[1].attributes('aria-current')).toBe('page')
+  })
+
+  it('splits study features across the 3 host sections when embedded', () => {
     const store = seedSet()
 
     store.openStation('graph')

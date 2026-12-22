@@ -478,11 +478,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
               const candidate = store.recentSets.find((set) => Boolean(set.questions.length)) ?? store.recentSets[0]
               if (candidate && !(store.importing && !publicRequest) && !store.submitting) await store.loadStudySet(candidate)
             }
-            if (store.currentSet?.questions.length) {
-              if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
-            } else {
-              store.openLibrary()
-            }
+            if (store.station || store.slideIndex < 2 || store.slideIndex >= 4) store.openPractice()
             return
           }
           if (message.view === 'practice') {
@@ -777,6 +773,15 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
   }, { deep: true })
 
+  watch(() => store.station, next => {
+    if (embedded) return
+    const url = new URL(location.href)
+    // Old bookmarks now lead into the normal round. Don't override an explicit navigation.
+    if (!next || url.searchParams.get('practice') !== '1') return
+    url.searchParams.delete('practice')
+    history.replaceState(history.state, '', url)
+  })
+
   watch(() => [store.station, store.slideIndex] as const, () => {
     if (!embedded || !ready || syncingFromHost) return
     const nextSection = sectionFromStore(store)
@@ -805,6 +810,9 @@ export function useFrameSeekBridge(store: ReviewStore) {
   onMounted(async () => {
     try {
       await store.init()
+      if (!disposed && !embedded && !store.station && new URLSearchParams(location.search).get('practice') === '1') {
+        store.openPractice()
+      }
     } catch (error) {
       store.error = error instanceof Error ? error.message : '无法读取本机题库'
     }

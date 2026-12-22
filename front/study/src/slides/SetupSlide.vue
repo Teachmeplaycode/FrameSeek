@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { Play } from 'lucide-vue-next'
-import { computed } from 'vue'
+import { computed, ref } from 'vue'
+import QuestionComposer from '../components/QuestionComposer.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
 import LiquidPill from '../components/LiquidPill.vue'
 import { useReviewStore } from '../stores/review'
@@ -10,6 +11,8 @@ import { questionTypePickerOptions } from '../services/questions/typePickerOptio
 import { filterQuestionPool, practiceSectionLabel } from '../services/quiz/session'
 
 const store = useReviewStore()
+const composing = ref(!store.currentSet?.questions.length)
+const hasBank = computed(() => !!store.currentSet?.questions.length)
 
 const allTypeOptions = questionTypePickerOptions(PRACTICE_QUESTION_TYPES)
 
@@ -102,7 +105,16 @@ function updateTypes(types: string[]) {
 
 <template>
   <section class="setup-page">
-    <div class="setup-card card">
+    <div v-if="composing" class="setup-card card">
+      <header class="setup-card__head">
+        <h1>开始一轮练习</h1>
+        <p class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
+      </header>
+      <QuestionComposer />
+      <button v-if="hasBank" class="btn-ghost" type="button" @click="composing = false">返回当前题库选题</button>
+      <button v-else class="btn-ghost" type="button" @click="store.openLibrary()">从题库选题</button>
+    </div>
+    <div v-else class="setup-card card">
       <header class="setup-card__head">
         <h1>开始一轮练习</h1>
         <p class="muted">从「{{ store.currentSet?.title }}」里可用的 {{ availableCount }} 道题中抽取。</p>
@@ -164,6 +176,8 @@ function updateTypes(types: string[]) {
           <Play :size="18" /> 开始作答
         </button>
         <button v-if="store.quizQuestions.length && !store.results.length" class="btn-outline btn-lg" type="button" @click="store.unlockTo(3)">回到进行中的一轮</button>
+        <button v-if="!store.quizQuestions.length || store.results.length" type="button" class="btn-ghost"
+          @click="composing = true">按要求出题</button>
       </footer>
     </div>
   </section>

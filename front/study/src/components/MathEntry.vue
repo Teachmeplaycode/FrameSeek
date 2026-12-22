@@ -1,15 +1,13 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, ref } from 'vue'
 import { MathfieldElement } from 'mathlive'
 import 'mathlive/fonts.css'
-import { Slice, type Node as DocNode } from 'prosemirror-model'
-import { EditorState, Plugin, TextSelection } from 'prosemirror-state'
-import { EditorView, type NodeView } from 'prosemirror-view'
-import 'prosemirror-view/style/prosemirror.css'
-import { baseKeymap } from 'prosemirror-commands'
-import { closeHistory, history, redo, redoDepth, undo, undoDepth } from 'prosemirror-history'
-import { keymap } from 'prosemirror-keymap'
-import { answerSchema, readAnswer, typesetEnteredMath, writeAnswer } from '../services/questions/mathDocument'
+import type { Node as DocNode } from 'prosemirror-model'
+import { TextSelection } from 'prosemirror-state'
+import type { EditorView, NodeView } from 'prosemirror-view'
+import { closeHistory } from 'prosemirror-history'
+import { answerSchema, writeAnswer } from '../services/questions/mathDocument'
+import AnswerDocument from './AnswerDocument.vue'
 import { MATH_QUICK_TEMPLATES, MATH_SYMBOL_GROUPS, type MathSymbolItem } from '../services/questions/mathSymbols'
 import AnswerEditorToolbar from './AnswerEditorToolbar.vue'
 import MathSymbolPalette from './MathSymbolPalette.vue'
@@ -18,24 +16,21 @@ const props = defineProps<{
   modelValue: string
   label: string
   maxlength: number
+  image?: string
   disabled?: boolean
   shortcutHint?: string
 }>()
 const emit = defineEmits<{
-  'update:modelValue': [value: string]
+  'update:modelValue': [value: string, image?: string]
   submit: []
+  busy: [value: boolean]
 }>()
 
 const paletteOpen = ref(false)
 const expanded = ref(false)
 const copied = ref(false)
-const clearedBackup = ref('')
-const surface = ref<HTMLElement>()
-const issue = ref('')
+const doc = ref<InstanceType<typeof AnswerDocument>>()
 const editingMath = ref(false)
-const canUndo = ref(false)
-const canRedo = ref(false)
-let editor: EditorView | undefined
 let active: MathfieldElement | null = null
 let lastActiveMath: MathfieldElement | null = null
 let copyResetTimer: ReturnType<typeof setTimeout> | undefined
@@ -46,27 +41,16 @@ MathfieldElement.fontsDirectory = null
 MathfieldElement.soundsDirectory = null
 
 const charCount = computed(() => Array.from(props.modelValue ?? '').length)
-const hasContent = computed(() => (props.modelValue ?? '').length > 0)
+const hasContent = computed(() => !!props.modelValue || !!props.image)
 
-function syncHistoryFlags() {
-  if (!editor) {
-    canUndo.value = false
-    canRedo.value = false
-    return
-  }
-  canUndo.value = undoDepth(editor.state) > 0
-  canRedo.value = redoDepth(editor.state) > 0
+function changeDocument(text: string, image: string) {
+  if (props.image === undefined) emit('update:modelValue', text)
+  else emit('update:modelValue', text, image)
 }
 
-function attributes() {
-  return {
-    role: 'textbox',
-    'aria-label': props.label,
-    'aria-multiline': 'true',
-    'aria-readonly': String(!!props.disabled),
-    'data-placeholder': '在这里写下你的推导…',
-    spellcheck: 'false',
-  }
+function onKeydown(event: KeyboardEvent) {
+  const editor = doc.value?.view()
+  if (editor) enterAdjacent(editor, event)
 }
 
 function inlineMath(node: DocNode, view: EditorView, getPos: () => number | undefined): NodeView {
@@ -197,6 +181,7 @@ function enterAdjacent(view: EditorView, event: KeyboardEvent) {
 }
 
 function insert(input: string) {
+  const editor = doc.value?.view()
   if (!editor || props.disabled) return
   const targetField = active ?? (lastActiveMath?.isConnected ? lastActiveMath : null)
   if (targetField) {
@@ -206,7 +191,9 @@ function insert(input: string) {
   }
   const { state } = editor
   const { from, to } = state.selection
-  const selected = writeAnswer(state.selection.content().content)
+  const selection = state.selection.content().content
+  if (selection.content.some(node => node.isBlock && !node.isTextblock)) return
+  const selected = writeAnswer(selection)
   // Read the selected prose literally when wrapping it, even if it contains TeX syntax.
   const argument = !selected ? '\\placeholder{}' : /^[\p{L}\p{N} .,+−=/-]+$/u.test(selected)
     ? selected : '\\text{' + selected.replace(/[\\{}#$%&_~^]/g, (char) => '\\' + char) + '}'
@@ -229,6 +216,7 @@ function selectSymbol(item: MathSymbolItem) {
 }
 
 function returnToText() {
+  const editor = doc.value?.view()
   if (!active || !editor) return
   const field = active
   const math = field.closest('.answer-formula')
@@ -243,39 +231,8 @@ function returnToText() {
   editor.focus()
 }
 
-function performUndo() {
-  if (!editor || props.disabled) return
-  undo(editor.state, (tr) => editor!.dispatch(tr))
-  editor.focus()
-}
-
-function performRedo() {
-  if (!editor || props.disabled) return
-  redo(editor.state, (tr) => editor!.dispatch(tr))
-  editor.focus()
-}
-
-function clearContent() {
-  if (!editor || props.disabled) return
-  const current = writeAnswer(editor.state.doc.content)
-  if (!current) return
-  clearedBackup.value = current
-  const tr = closeHistory(editor.state.tr).replaceWith(0, editor.state.doc.content.size, readAnswer('').content)
-  editor.dispatch(tr)
-  editor.focus()
-}
-
-function restoreCleared() {
-  if (!editor || props.disabled || !clearedBackup.value) return
-  const restored = clearedBackup.value
-  clearedBackup.value = ''
-  const doc = readAnswer(restored)
-  const tr = closeHistory(editor.state.tr).replaceWith(0, editor.state.doc.content.size, doc.content)
-  editor.dispatch(tr)
-  editor.focus()
-}
-
 async function copyContent() {
+  const editor = doc.value?.view()
   const value = editor ? writeAnswer(editor.state.doc.content) : props.modelValue
   if (!value) return
   let ok = false
@@ -302,93 +259,7 @@ function onExpandedKeydown(event: KeyboardEvent) {
   }
 }
 
-onMounted(() => {
-  editor = new EditorView(surface.value!, {
-    state: EditorState.create({
-      doc: readAnswer(props.modelValue),
-      plugins: [history(), new Plugin({
-        appendTransaction(transactions, _previous, state) {
-          if (editor?.composing || !transactions.some((tr) => tr.docChanged || tr.getMeta('compositionFinished'))) return null
-          const tr = typesetEnteredMath(state)
-          return tr.docChanged ? tr : null
-        },
-      }), keymap({
-        'Mod-z': undo,
-        'Shift-Mod-z': redo,
-        'Mod-y': redo,
-        'Mod-Enter': () => {
-          if (props.disabled) return false
-          emit('submit')
-          return true
-        },
-      }), keymap(baseKeymap)],
-    }),
-    editable: () => !props.disabled,
-    attributes,
-    nodeViews: { math: inlineMath },
-    handleKeyDown: enterAdjacent,
-    handleDOMEvents: {
-      focus() {
-        lastActiveMath = null
-        return false
-      },
-      compositionend(view) {
-        // The browser commits the composed characters after this event.
-        queueMicrotask(() => {
-          if (!view.isDestroyed && !view.composing) view.dispatch(view.state.tr.setMeta('compositionFinished', true))
-        })
-        return false
-      },
-    },
-    clipboardTextSerializer: (slice) => writeAnswer(slice.content),
-    // Only the plain-text payload is trusted, including when pasting from this editor.
-    handlePaste(view, event) {
-      if (props.disabled) return true
-      const text = event.clipboardData?.getData('text/plain')
-      if (!text) return true
-      const slice = Slice.maxOpen(readAnswer(text).content)
-      view.dispatch(view.state.tr.replaceSelection(slice).scrollIntoView())
-      return true
-    },
-    dispatchTransaction(tr) {
-      const view = editor!
-      const next = view.state.apply(tr)
-      const value = next.doc !== view.state.doc ? writeAnswer(next.doc.content) : undefined
-      if (value !== undefined && (props.disabled || (value.length > props.maxlength && value.length >= writeAnswer(view.state.doc.content).length))) {
-        if (!props.disabled) issue.value = '最多可输入 ' + props.maxlength + ' 字。'
-        return
-      }
-      view.updateState(next)
-      syncHistoryFlags()
-      if (value !== undefined) {
-        issue.value = ''
-        if (value.length > 0 && clearedBackup.value) clearedBackup.value = ''
-        if (value !== props.modelValue) emit('update:modelValue', value)
-      }
-    },
-  })
-  syncHistoryFlags()
-})
-
-watch(() => props.modelValue, (value) => {
-  if (!editor || value === writeAnswer(editor.state.doc.content)) return
-  const doc = readAnswer(value)
-  if (doc.eq(editor.state.doc)) return
-  // A replacement may be another question's draft. Its undo history stays independent.
-  editor.updateState(EditorState.create({ doc, plugins: editor.state.plugins }))
-  issue.value = ''
-  clearedBackup.value = ''
-  syncHistoryFlags()
-})
-watch(() => [props.disabled, props.label], () => {
-  editor?.setProps({ attributes })
-  editor?.dom.querySelectorAll<MathfieldElement>('math-field').forEach((field) => { field.readOnly = !!props.disabled })
-})
-onBeforeUnmount(() => {
-  clearTimeout(copyResetTimer)
-  editor?.destroy()
-  editor = undefined
-})
+onBeforeUnmount(() => clearTimeout(copyResetTimer))
 </script>
 
 <template>
@@ -401,12 +272,17 @@ onBeforeUnmount(() => {
   >
     <AnswerEditorToolbar
       :title="label"
-      :disabled="disabled"
+      :disabled="disabled || doc?.uploading"
       :has-content="hasContent"
-      :can-undo="canUndo"
-      :can-redo="canRedo"
-      :can-restore-clear="clearedBackup.length > 0"
+      :can-undo="doc?.canUndo"
+      :can-redo="doc?.canRedo"
+      :can-restore-clear="doc?.canRestore"
       show-history
+      show-calculator
+      :show-image="image !== undefined"
+      :has-image="!!image"
+      @insert-code="returnToText(); doc?.insertCode()"
+      @insert-image="returnToText(); doc?.choosePhoto()"
       show-symbols
       :symbols-open="paletteOpen"
       show-expand
@@ -414,13 +290,13 @@ onBeforeUnmount(() => {
       show-copy
       show-clear
       :copied="copied"
-      @undo="performUndo"
-      @redo="performRedo"
+      @undo="doc?.moveHistory(false)"
+      @redo="doc?.moveHistory(true)"
       @toggle-symbols="paletteOpen = !paletteOpen"
       @toggle-expand="expanded = !expanded"
       @copy="copyContent"
-      @clear="clearContent"
-      @restore-clear="restoreCleared"
+      @clear="doc?.clear()"
+      @restore-clear="doc?.restore()"
     >
       <template #math-tools="{ disabled: toolsDisabled }">
         <button
@@ -448,16 +324,21 @@ onBeforeUnmount(() => {
       @close="paletteOpen = false"
     />
 
-    <div ref="surface" class="math-entry__surface" />
+    <div class="math-entry__surface">
+      <AnswerDocument ref="doc" :text="modelValue" :image="image" :label="label" :disabled="disabled"
+        :hard-limit="maxlength" placeholder="在这里写下你的推导…" :math-view="inlineMath"
+        @change="changeDocument" @focus="lastActiveMath = null" @keydown="onKeydown"
+        @busy="emit('busy', $event)" @submit="emit('submit')" />
+    </div>
     <button v-if="editingMath" type="button" class="math-entry__return" @mousedown.prevent @click="returnToText">
       返回正文 <span aria-hidden="true">↗</span>
     </button>
     <div class="math-entry__footer">
       <span>{{ charCount }} 字符 · 输入 $...$ 自动排版公式</span>
+      <span class="math-entry__hint math-entry__hint--code">Esc 返回正文</span>
       <span v-if="expanded" class="math-entry__hint">Esc 退出放大</span>
       <span v-else-if="shortcutHint && !disabled" class="math-entry__hint">{{ shortcutHint }}</span>
     </div>
-    <small v-if="issue" role="alert" class="error-line">{{ issue }}</small>
   </section>
 </template>
 
@@ -490,6 +371,7 @@ onBeforeUnmount(() => {
 }
 
 .math-entry--expanded {
+  overflow-y: auto;
   animation: study-expand 220ms var(--study-ease);
   position: fixed;
   inset: clamp(10px, 2.2vw, 28px);
@@ -521,29 +403,6 @@ onBeforeUnmount(() => {
   flex: 1 1 auto;
   min-height: 0;
   overflow: auto;
-}
-
-.math-entry__surface :deep(.ProseMirror) {
-  outline: none;
-  padding: 14px 16px;
-  min-height: 156px;
-  color: var(--ink);
-  font: inherit;
-  font-size: clamp(15px, 1.55vw, 16px);
-  line-height: 1.82;
-  overflow-wrap: anywhere;
-}
-
-.math-entry__surface :deep(.ProseMirror p) {
-  margin: 0;
-  min-height: 1.82em;
-}
-
-.math-entry__surface :deep(.ProseMirror:has(>p:only-child >br:only-child)::before) {
-  content: attr(data-placeholder);
-  position: absolute;
-  color: var(--faint, var(--muted));
-  pointer-events: none;
 }
 
 /* MathLive renders the formula inline while editing. */
@@ -622,6 +481,12 @@ onBeforeUnmount(() => {
   font-size: 12px;
   line-height: 1.4;
   font-variant-numeric: tabular-nums;
+}
+
+.math-entry__hint--code,
+.math-entry:has(.calc--inline:focus-within) .math-entry__hint:not(.math-entry__hint--code) { display: none; }
+@media (min-width: 641px) {
+  .math-entry:has(.calc--inline:focus-within) .math-entry__hint--code { display: inline; }
 }
 
 .math-entry__hint {

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { requestStudyLogin, type HostSection } from '../frameSeekBridge'
-import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
 import { ChevronDown, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 
@@ -71,7 +71,7 @@ const tabs = computed<Tab[]>(() => {
   const practice: Tab = {
     id: 'practice',
     label: props.embedded ? '做题' : '练习',
-    enabled: Boolean(set?.questions.length),
+    enabled: true,
     active: flow && (store.slideIndex === 2 || store.slideIndex === 3),
     go: () => store.openPractice(),
   }
@@ -92,17 +92,28 @@ const tabs = computed<Tab[]>(() => {
   }
 
   if (props.embedded) {
-    if (!set) return [library]
+    if (!set) return [library, practice]
     if (effectiveSection.value === 'knowledge') return [graph, tutorial, library]
     if (effectiveSection.value === 'mistakes') return [mistakes, recite, memory]
     return [library, bank, practice, result]
   }
 
-  if (!set) return [library]
+  if (!set) return [library, practice]
   return [library, graph, tutorial, recite, bank, practice, result, mistakes]
 })
 
 const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${tabs.value.length}`)
+
+const tabList = ref<HTMLElement>()
+watchPostEffect(() => {
+  const nav = tabList.value
+  if (!activeTabKey.value || !nav || nav.scrollWidth <= nav.clientWidth) return
+  const tab = nav.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!tab) return
+  const item = tab.getBoundingClientRect()
+  const box = nav.getBoundingClientRect()
+  if (item.left < box.left || item.right > box.right) nav.scrollLeft += (item.left + item.right - box.left - box.right) / 2
+})
 
 const assistLabel = computed(() => {
   if (!store.assist.enabled) return 'AI 辅助'
@@ -134,8 +145,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <span>{{ store.currentSet.title }}</span>
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
-    <nav class="app-tabs" aria-label="工作区">
-      <LiquidPill :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
+    <nav ref="tabList" class="app-tabs" aria-label="工作区">
+      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
       <button
         v-for="tab in tabs"
         :key="tab.id"

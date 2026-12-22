@@ -37,6 +37,8 @@ function normalizeOptions(options: QuestionOption[] | undefined, preserveIndenta
  */
 export function isLightQuestionRevision(original: ParsedQuestion, incoming: ParsedQuestion): boolean {
   if (original.type !== incoming.type) return false
+  // A different starter file, table or command input changes the task even if the stem is identical.
+  if (JSON.stringify(original.workbench) !== JSON.stringify(incoming.workbench)) return false
   const keepIndent = original.type === 'code' || /```/.test(original.stem) || /```/.test(incoming.stem)
   if (normalizePromptText(original.stem, keepIndent) !== normalizePromptText(incoming.stem, keepIndent)) return false
   if (normalizePromptText(original.passage ?? '', keepIndent) !== normalizePromptText(incoming.passage ?? '', keepIndent)) return false

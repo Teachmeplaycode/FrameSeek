@@ -19,7 +19,7 @@ export type EditorFormatCommand =
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, onUpdated, ref, useId, watch, type Component } from 'vue'
 import {
-  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, IndentDecrease, IndentIncrease, Italic, List,
+  Bold, Check, ChevronDown, Code, Copy, Eraser, Eye, FileCode2, Heading3, ImagePlus, IndentDecrease, IndentIncrease, Italic, List, SquareTerminal,
   ListOrdered, Maximize2, Minimize2, Minus, PencilLine, PenLine, Plus, Quote, Redo2, RotateCcw, Sigma, SquareFunction,
   Table2, Undo2,
 } from 'lucide-vue-next'
@@ -39,6 +39,9 @@ const props = defineProps<{
   showFormat?: boolean
   showSymbols?: boolean
   symbolsOpen?: boolean
+  showCalculator?: boolean
+  showImage?: boolean
+  hasImage?: boolean
   showPreview?: boolean
   previewMode?: boolean
   showExpand?: boolean
@@ -53,6 +56,8 @@ const emit = defineEmits<{
   undo: []
   redo: []
   toggleSymbols: []
+  insertCode: []
+  insertImage: []
   togglePreview: []
   toggleExpand: []
   copy: []
@@ -399,6 +404,16 @@ onBeforeUnmount(() => {
 
         <div class="ae-toolbar__utilities">
           <slot name="extra" />
+          <button v-if="editable && showCalculator" class="ae-btn ae-btn--text ae-btn--calc" type="button"
+            aria-label="插入代码块" title="在光标处插入可运行的代码块" :disabled="formatLocked"
+            @mousedown.prevent @click="emit('insertCode')">
+            <SquareTerminal :size="15" aria-hidden="true" />代码块
+          </button>
+          <button v-if="editable && showImage" class="ae-btn" type="button"
+            :aria-label="hasImage ? '更换作答图片' : '插入图片'" :title="hasImage ? '更换作答图片' : '在光标处插入图片，也可粘贴或拖入'"
+            :disabled="formatLocked" @mousedown.prevent @click="emit('insertImage')">
+            <ImagePlus :size="15" aria-hidden="true" />
+          </button>
           <button
             v-if="previewVisible"
             type="button"
@@ -480,6 +495,10 @@ onBeforeUnmount(() => {
       @keydown="onMenuKeydown"
     >
       <div v-for="(group, index) in MORE_TOOLS" :key="index" class="ae-menu__group" role="group">
+        <button v-if="index === 0 && showImage" type="button" class="ae-menu__item" role="menuitem" tabindex="-1"
+          @mousedown.prevent @click="closeMenu(true); emit('insertImage')">
+          <ImagePlus :size="15" aria-hidden="true" /><span>{{ hasImage ? '更换作答图片' : '插入图片' }}</span>
+        </button>
         <button
           v-for="tool in group"
           :key="tool.command"
@@ -493,7 +512,7 @@ onBeforeUnmount(() => {
         >
           <component :is="tool.icon" :size="15" aria-hidden="true" />
           <span>{{ tool.name }}</span>
-          <kbd v-if="tool.hint" class="ae-menu__hint" aria-hidden="true">{{ tool.hint }}</kbd>
+          <kbd v-if="tool.hint" class="ae-menu__hint" aria-hidden="true">{{ tool.command === 'codeBlock' && showCalculator ? '可运行' : tool.hint }}</kbd>
         </button>
       </div>
     </div>
@@ -794,6 +813,10 @@ onBeforeUnmount(() => {
   }
 }
 
+@container ae-toolbar (min-width: 621px) and (max-width: 790px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn { padding-inline: 4px; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit { gap: 2px; }
+}
 @container ae-toolbar (max-width: 560px) {
   .ae-btn__label {
     display: none;
@@ -808,10 +831,20 @@ onBeforeUnmount(() => {
   }
 }
 
+@container ae-toolbar (max-width: 460px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__heading { display: none; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities { gap: 2px; margin-inline: 0; flex: 1 0 100%; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn--calc { margin-right: auto; }
+}
+
 /* Phone width: let single buttons wrap instead of whole groups, and drop what could dangle at a line end. */
 @container ae-toolbar (max-width: 400px) {
   .ae-toolbar__bar {
     padding-inline: 12px 4px;
+    column-gap: 4px;
+  }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading {
+    flex: 0 1 auto;
   }
 
   .ae-toolbar__edit {
@@ -831,6 +864,26 @@ onBeforeUnmount(() => {
   .ae-toolbar__sep,
   .ae-toolbar__chevron {
     display: none;
+  }
+}
+
+/* Fit the available tools into a single editing row on narrow phones.
+   Keep their full touch height and share the width among visible actions. */
+@container ae-toolbar (max-width: 322px) {
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit {
+    display: grid;
+    grid-auto-flow: column;
+    grid-auto-columns: minmax(0, 1fr);
+    flex: 1 0 100%;
+  }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit .ae-btn,
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__group--math :slotted(button) {
+    min-width: 0;
+    padding-inline: 1px;
+  }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities .ae-btn:not(.ae-btn--calc) {
+    min-width: min(34px, 11cqi);
+    padding-inline: 3px;
   }
 }
 

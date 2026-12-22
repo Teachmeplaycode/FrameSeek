@@ -166,6 +166,10 @@ export const useReviewStore = defineStore('review', {
           this.codeLanguages = draft.codeLanguages ?? {}
           this.hintUsage = draft.hintUsage ?? {}
           this.quizConfig = draft.config
+          if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
+            const { restoreQuizReviews } = await import('../services/workbench/round')
+            restoreQuizReviews(this)
+          }
           const activeId = draft.questions[draft.activeQuestionIndex]?.id
           this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
           this.unlockTo(3)
@@ -249,7 +253,7 @@ export const useReviewStore = defineStore('review', {
 
     /** One entry point for practice: resume a running round, otherwise open the setup. */
     openPractice() {
-      if (!this.currentSet) return
+      if (!this.currentSet) return this.unlockTo(2)
       if (this.quizQuestions.length && !this.results.length) {
         this.unlockTo(3)
         return
@@ -946,6 +950,10 @@ export const useReviewStore = defineStore('review', {
       if (patch.type !== undefined) question.suggestedType = undefined
       const wasBlank = question.type === 'blank'
       Object.assign(question, patch)
+      if (question.workbench) {
+        if (question.type !== 'short' || question.options.length || question.passage || question.figureAssetIds?.length) delete question.workbench
+        else if (patch.stem !== undefined) question.workbench = { ...question.workbench, task: question.stem }
+      }
       if (substantiveEdit && question.type === 'choice') Object.assign(question, inspectOrderedChoice(question))
       if (patch.explanation !== undefined) {
         question.explanationEdited = patch.explanationSource !== 'ai'
@@ -1226,6 +1234,7 @@ export const useReviewStore = defineStore('review', {
       questions.forEach((question) => {
         if (!question.answer.trim()) {
           question.type = type
+          if (type !== 'short') delete question.workbench
           question.confidence = Math.max(question.confidence, 0.7)
         }
       })
@@ -1466,14 +1475,16 @@ export const useReviewStore = defineStore('review', {
       this.persistQuizDraft()
     },
 
-    setAnswer(questionId: string, value: string | string[]) {
+    setAnswer(questionId: string, value: string | string[], workspace?: Partial<AnswerWorkspace>) {
       if (this.submitting) return
+      if (workspace) this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...workspace }
       this.answers[questionId] = value
+      if (this.answerWorkspaces[questionId]) delete this.answerWorkspaces[questionId].practiceReview
       delete this.instantChecks[questionId]
       const sig = answerSignature(value)
       if (this.prefetchedReviews[questionId]?.signature !== sig) delete this.prefetchedReviews[questionId]
       if (this.codeSubmissions[questionId]?.source !== value) delete this.codeSubmissions[questionId]
-      this.persistQuizDraft()
+      return this.persistQuizDraft()
     },
 
     codeLanguageFor(question: QuizQuestion): CodeLanguage {
@@ -1571,7 +1582,7 @@ export const useReviewStore = defineStore('review', {
       if (this.submitting || this.uiPrefs.gradingMode !== 'submit') return
       const questions = this.quizQuestions
       const question = questions.find((item) => item.id === questionId)
-      if (!question || question.type === 'code') return
+      if (!question || question.type === 'code' || question.workbench) return
       this.syncLiveQuestion(question)
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
@@ -1665,6 +1676,7 @@ export const useReviewStore = defineStore('review', {
         applyLanguageReview(grade, review, usesRuleBasedScore(grade))
         this.prefetchedReviews[questionId] = { signature: sig, review }
         this.instantChecks[questionId] = this.withHintPenalty({ ...grade })
+        if (question.workbench) this.updateWorkspace(questionId, { practiceReview: review })
       } catch (error) {
         if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
         const message = error instanceof Error ? error.message : '判题服务暂时不可用'
@@ -1812,7 +1824,7 @@ export const useReviewStore = defineStore('review', {
         for (const grade of results) {
           const { question, userAnswer } = grade
           if (question.type !== 'code' || (!publicStudyMode() && question.programming?.tests.length) || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
-          if (publicStudyMode() && (!publicStudySignedIn() || !useAi) && !grade.codeReview) {
+          if ((!useAi || (publicStudyMode() && !publicStudySignedIn())) && !grade.codeReview) {
             grade.detail = '请对照参考代码自评'
             continue
           }
@@ -1898,7 +1910,7 @@ export const useReviewStore = defineStore('review', {
 
     async reviewLanguageAnswers(results: GradedQuestion[], isCurrent: () => boolean, historical = false, useAi = true) {
       const candidates = results.filter(item => needsLanguageReview(item) && (!publicStudyMode() || item.question.type !== 'code'))
-      if (publicStudyMode() && (!publicStudySignedIn() || !useAi)) {
+      if (!useAi || (publicStudyMode() && !publicStudySignedIn())) {
         for (const item of candidates) item.detail = '请对照参考答案自评'
         return
       }
@@ -1960,11 +1972,13 @@ export const useReviewStore = defineStore('review', {
       this.showStandardAnswers = true
       this.unlockTo(4)
       this.error = ''
-      if ((publicStudyMode() && !retry) || !results.some(needsLanguageReview)) return
+      // Restoring a saved round must not silently send a file that the learner chose to self-assess.
+      const eligible = retry ? results : results.filter(result => !result.question.workbench)
+      if ((publicStudyMode() && !retry) || !eligible.some(needsLanguageReview)) return
       this.submitting = true
       const isCurrent = () => this.attemptId === attempt.id && this.currentSet?.id === attempt.studySetId
       try {
-        await this.reviewLanguageAnswers(results, isCurrent, true)
+        await this.reviewLanguageAnswers(eligible, isCurrent, true)
         if (!isCurrent()) return
         if (results.some((result, i) => {
           const prior = attempt.results[i]
