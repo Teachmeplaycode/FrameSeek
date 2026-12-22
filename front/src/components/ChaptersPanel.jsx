@@ -66,7 +66,7 @@ export default function ChaptersPanel({ data = null, onSeek = null, embedded = f
                 onPointerEnter={() => onHover?.(i)} onPointerLeave={() => onHover?.(null)}
                 onFocus={() => onHover?.(i)} onBlur={() => onHover?.(null)}
                 title={`${c.title} ${fmtClock(c.start)}–${fmtClock(c.end)}`}>
-                <span className="chapters__no mono-sm">{String(i + 1).padStart(2, '0')}</span>
+                <span className="chapters__no mono-sm">{i + 1}</span>
                 <span className="chapters__body">
                   <strong>{c.title}</strong>
                   <span className="chapters__summary">{c.summary}</span>

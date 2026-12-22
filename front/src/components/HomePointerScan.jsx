@@ -1,18 +1,16 @@
 import React, { useLayoutEffect, useRef } from 'react'
 import gsap from 'gsap'
+import { heroStage, tapeClock } from '../lib/heroStage'
+import { token } from '../lib/tokens'
 
 const SCAN_MEDIA = '(hover: hover) and (pointer: fine) and (prefers-reduced-motion: no-preference)'
 const POOL = 5
-const GRID = 4
+const FORMATS = [[16, 9], [20, 11], [9, 16], [12, 12], [14, 8]] // landscape, portrait and square frames, in cells
 const LOCK_MS = 260
 const OUT_MS = 240
 const ANCHOR_GAP = 5
-const TAGS = ['按钮', '菜单', '面板', '图层', '工具栏', '步骤', '字幕', '时间轴', '关键帧']
 
 const { random } = gsap.utils
-const snap = (value) => Math.round(value / GRID) * GRID
-const pick = (list) => list[Math.floor(Math.random() * list.length)]
-const score = () => (0.72 + Math.random() * 0.26).toFixed(2)
 
 function overlaps(a, b, pad = 0) {
   return (
@@ -23,8 +21,9 @@ function overlaps(a, b, pad = 0) {
   )
 }
 
-// Optical viewfinder frames pop up around the pointer with anchored telemetry leader lines
-// that draw from the spawn origin once and hold still instead of chasing the cursor.
+// Small frames found around the pointer, each tied to it by a line that is drawn once and holds
+// still. Over the WebGL picture a frame sits on a slat of the ribbon, shows the sharp original
+// (lib/rasterPass.js draws it) and is labelled with that slat's time on the tape.
 export default function HomePointerScan({ active }) {
   const layerRef = useRef(null)
 
@@ -50,13 +49,14 @@ export default function HomePointerScan({ active }) {
           link: linkGroup.querySelector('.home-scan__link'),
           anchor: linkGroup.querySelector('.home-scan__anchor'),
           rect: { left: 0, top: 0, width: 0, height: 0 },
-          id: node.querySelector('.home-scan__id'),
-          tag: node.querySelector('.home-scan__tag'),
+          label: node.querySelector('.home-scan__label'),
           hasLink: false,
           busy: false,
         }
       })
       const pointer = { x: 0, y: 0, movedAt: 0 }
+      let cell = 6
+      const snap = (value) => Math.round(value / cell) * cell
       let present = false
       let spawnTimer = 0
 
@@ -69,27 +69,25 @@ export default function HomePointerScan({ active }) {
         }
       }
 
-      const composerObstacle = (bounds) => {
-        const el = document.querySelector('.home-composer__box')
-        if (!el) return null
-        const r = el.getBoundingClientRect()
-        if (!r.width || !r.height) return null
-        return {
-          left: r.left - bounds.left,
-          top: r.top - bounds.top,
-          width: r.width,
-          height: r.height,
-        }
-      }
+      // The import box, the title and the viewfinder stay clear.
+      const obstacles = (bounds) => [
+        ...Array.from(document.querySelectorAll('.home-composer__box, .magazine-hero__title'), (el) => el.getBoundingClientRect()),
+        heroStage.lens,
+      ].filter((r) => r?.width && r.height)
+        .map((r) => ({ left: r.left - bounds.left, top: r.top - bounds.top, width: r.width, height: r.height }))
 
-      const findClearRect = (bounds, width, height, lockOn) => {
-        const obstacle = composerObstacle(bounds)
+      const findClearRect = (bounds, width, height) => {
+        const blocked = obstacles(bounds)
         for (let attempt = 0; attempt < 8; attempt += 1) {
           let cx
           let cy
-          if (lockOn && attempt < 2) {
-            cx = pointer.x + random(-8, 8)
-            cy = pointer.y + random(-8, 8)
+          let u = null
+          if (heroStage.pick) {
+            const slat = heroStage.pick(pointer.x + bounds.left, pointer.y + bounds.top, 120, 380)
+            if (!slat) continue
+            cx = slat.x - bounds.left
+            cy = slat.y - bounds.top
+            u = slat.u
           } else {
             const angle = random(0, Math.PI * 2)
             const reach = random(56, 220)
@@ -98,17 +96,22 @@ export default function HomePointerScan({ active }) {
           }
           const left = snap(gsap.utils.clamp(10, Math.max(10, bounds.width - width - 10), cx - width / 2))
           const top = snap(gsap.utils.clamp(24, Math.max(24, bounds.height - height - 10), cy - height / 2))
-          const candidate = { left, top, width, height }
-          if (obstacle && overlaps(candidate, obstacle, 12)) continue
+          let candidate = { left, top, width, height, u }
+          if (heroStage.snap) {
+            const at = heroStage.snap({ left: left + bounds.left, top: top + bounds.top, width, height })
+            candidate = { ...candidate, left: at.left - bounds.left, top: at.top - bounds.top }
+          }
+          if (blocked.some((r) => overlaps(candidate, r, 24))) continue
           if (boxes.some((other) => other.busy && overlaps(candidate, other.rect, 20))) continue
           return candidate
         }
         return null
       }
 
-      const anchorLink = (box, candidate, variant) => {
+      const anchorLink = (box, candidate, bounds) => {
         const ax = pointer.x
         const ay = pointer.y
+        const lens = heroStage.lens
         const tx = gsap.utils.clamp(candidate.left, candidate.left + candidate.width, ax)
         const ty = gsap.utils.clamp(candidate.top, candidate.top + candidate.height, ay)
         const dx = tx - ax
@@ -121,14 +124,24 @@ export default function HomePointerScan({ active }) {
         }
         const ux = dx / length
         const uy = dy / length
-        box.link.setAttribute('x1', (ax + ux * ANCHOR_GAP).toFixed(1))
-        box.link.setAttribute('y1', (ay + uy * ANCHOR_GAP).toFixed(1))
+        // Start at the pointer, or where the line leaves the viewfinder that surrounds it.
+        let from = ANCHOR_GAP
+        if (lens) {
+          const out = (at, u, low, size) => (u ? ((u > 0 ? low + size : low) - at) / u : Infinity)
+          from = Math.max(from, 8 + Math.min(out(ax, ux, lens.left - bounds.left, lens.width), out(ay, uy, lens.top - bounds.top, lens.height)))
+        }
+        if (from > length - 8) {
+          box.hasLink = false
+          box.linkGroup.dataset.phase = ''
+          return
+        }
+        box.link.setAttribute('x1', (ax + ux * from).toFixed(1))
+        box.link.setAttribute('y1', (ay + uy * from).toFixed(1))
         box.link.setAttribute('x2', tx.toFixed(1))
         box.link.setAttribute('y2', ty.toFixed(1))
         box.link.style.setProperty('--link-len', `${Math.ceil(length)}px`)
-        box.anchor.setAttribute('cx', ax.toFixed(1))
-        box.anchor.setAttribute('cy', ay.toFixed(1))
-        box.linkGroup.dataset.variant = variant
+        box.anchor.setAttribute('x', (tx - 2.5).toFixed(1))
+        box.anchor.setAttribute('y', (ty - 2.5).toFixed(1))
         box.hasLink = true
       }
 
@@ -138,10 +151,11 @@ export default function HomePointerScan({ active }) {
         const bounds = layer.getBoundingClientRect()
         if (!bounds.width || !bounds.height) return
 
-        const lockOn = Math.random() < 0.25 && !boxes.some((item) => item.busy && item.node.dataset.variant === 'lock')
-        const width = snap(lockOn ? random(56, 88) : random([52, 68, 84, 104, 124]))
-        const height = snap(lockOn ? width * random(0.62, 0.88) : width * random([0.52, 0.66, 0.78, 0.92]))
-        const candidate = findClearRect(bounds, width, height, lockOn)
+        cell = parseFloat(token('--cell')) || cell
+        const [cols, rows] = FORMATS[Math.floor(Math.random() * FORMATS.length)]
+        const width = cols * cell
+        const height = rows * cell
+        const candidate = findClearRect(bounds, width, height)
         if (!candidate) return
 
         Object.assign(box.node.style, {
@@ -152,15 +166,15 @@ export default function HomePointerScan({ active }) {
         })
         box.rect = candidate
 
-        const variant = lockOn ? 'lock' : random(['plain', 'outline', 'scan'])
-        box.node.dataset.variant = variant
-        box.tag.textContent = lockOn || Math.random() < 0.6 ? pick(TAGS) : ''
-        box.id.textContent = score()
-        anchorLink(box, candidate, variant)
+        box.label.textContent = candidate.u == null ? '' : tapeClock(candidate.u)
+        anchorLink(box, candidate, bounds)
         box.busy = true
+        if (candidate.u != null) {
+          heroStage.boxes.set(box.node, { left: candidate.left + bounds.left, top: candidate.top + bounds.top, width, height })
+        }
 
         setPhase(box, 'lock')
-        const hold = lockOn ? random(1000, 1600) : random(800, 1400)
+        const hold = random(900, 1700)
         later(() => {
           if (!box.busy) return
           setPhase(box, 'hold')
@@ -170,6 +184,7 @@ export default function HomePointerScan({ active }) {
 
       const release = (box) => {
         if (!box.busy || box.node.dataset.phase === 'out') return
+        heroStage.boxes.delete(box.node)
         setPhase(box, 'out')
         later(() => {
           box.node.dataset.phase = ''
@@ -229,6 +244,7 @@ export default function HomePointerScan({ active }) {
       return () => {
         present = false
         timers.forEach((id) => window.clearTimeout(id))
+        heroStage.boxes.clear()
         boxes.forEach((box) => {
           box.busy = false
           box.hasLink = false
@@ -252,14 +268,13 @@ export default function HomePointerScan({ active }) {
         {Array.from({ length: POOL }, (_, index) => (
           <g className="home-scan__link-group" key={index}>
             <line className="home-scan__link" />
-            <circle className="home-scan__anchor" r="2.2" />
+            <rect className="home-scan__anchor" width="5" height="5" />
           </g>
         ))}
       </svg>
       {Array.from({ length: POOL }, (_, index) => (
         <div className="home-scan__box" key={index}>
-          <span className="home-scan__beam" />
-          <span className="home-scan__label"><span className="home-scan__tag" /><span className="home-scan__id" /></span>
+          <span className="home-scan__label" />
         </div>
       ))}
     </div>

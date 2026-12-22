@@ -1,5 +1,5 @@
 import React, { useId, useState } from 'react'
-import Glyph from '../components/Glyph'
+import { Icon } from '../components/Icons'
 import MathText from '../components/MathText'
 import { linkFrameUrl } from '../api/client'
 import { fmtClock } from '../lib/format'
@@ -84,7 +84,7 @@ export default function StudyConversationTurn({ turn, busy, progress, onOpenBank
       </div>
       {bankId || steps.length > 0 || observations.length > 0 || summary || progress || error || stopped ? (
         <div className="study-chat__reply" data-active={Boolean(progress) || undefined}>
-          <Glyph name="burst" className="study-chat__signature" />
+          <Icon name="teach" className="study-chat__signature" />
           <div className="study-chat__reply-body">
             {steps.length > 0 && <StudySteps steps={steps} active={Boolean(progress)} failed={Boolean(error)} />}
             {progress && !steps.some((step) => step.status === 'running') ? <p className="study-chat__status" role="status">{progress}</p> : null}

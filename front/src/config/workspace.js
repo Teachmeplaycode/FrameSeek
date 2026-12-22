@@ -11,12 +11,11 @@ export const BRAND = {
 
 export const WORKSPACE_CONTENT = {
   // 帧寻 turns any long video into searchable, verifiable frame-level evidence.
-  title: ['以帧寻真，', '万物皆可寻'], // the closing dot is drawn in the accent colour (workspace.css)
+  title: ['以帧寻真，', '万物皆可寻'], // the full stop is drawn as a dot (home.css)
   subtitle: '以帧寻真，万物皆可寻——主动补看定位每一秒原帧证据',
   description: '导入任意长视频或录像，凭一句描述或一张截图主动补看，秒级定位可回看的原帧证据。',
   descriptionAccent: '主动补看，秒级定位可回看的原帧证据',
-  evidence: ['主动寻物 · 轨迹定位 · 原帧溯源'],
-  issue: 'FIELD NOTES / 001',
+  sources: '支持 B 站、抖音、小红书、快手、视频号等平台的链接，也可以附上截图提问',
   capabilities: [
     { label: '操作步骤', title: '列出步骤', description: '按顺序列出每一步，标上时间，点一下回到那一秒。', task: '按顺序列出这个教程的操作步骤，每步标上时间', mark: '01' },
     { label: '关键片段', title: '总结内容', description: '找到人物、产品和场景出现的时间点。', task: '总结这份内容的主题和主要观点', mark: '02' },
@@ -39,9 +38,23 @@ export const SCULPTURE_SETTINGS = {
   count: 250,
   lowCount: 200,
   frame: { w: 22, h: 12 },
-  sideOffset: 6, // the left loop passes behind the glass import slide
+  sideOffset: 6, // the SVG fallback's shift to the right
+  loops: { w: 29.6, h: 21.4 }, // full size of the two loops, rocking included
+  // The picture is printed as a raster of --cell sized dots (lib/rasterPass.js).
+  raster: {
+    scanEvery: 9, // seconds between two passes of the scan head
+    scanFor: 3.4, // seconds one pass takes
+    lens: {
+      cells: [48, 27], // the viewfinder is a 16:9 frame on the raster
+      halo: 11, // cells around it that are being read, as characters
+      haloSmall: 4,
+      stride: [0.09, 0.3], // how far along the ribbon it looks next
+      travel: 1500, // ms, longer for longer strides
+      dwell: 2100, // ms spent on a found frame
+    },
+  },
   // An occasional PV-style signal distortion on the model only (no inversion), homepage only.
-  // Frame looks and burst rhythm live in lib/useModelGlitch.js, the shader in lib/postPass.js.
+  // Frame looks and burst rhythm live in lib/useModelGlitch.js, the shader in lib/rasterPass.js.
   glitch: {
     enabled: true,
     firstDelay: 2.8,

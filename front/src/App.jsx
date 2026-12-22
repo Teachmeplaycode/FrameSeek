@@ -8,12 +8,11 @@ import WorkspaceRail from './components/WorkspaceRail'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
-import HeroOrnaments from './components/HeroOrnaments'
+import { useStageClip } from './lib/useStageClip'
 import HomeTicker from './components/HomeTicker'
 import Wordmark from './components/Wordmark'
 import SnakeMark from './components/SnakeMark'
 import useMobileViewport from './lib/useMobileViewport'
-import DockNav from './components/DockNav'
 import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
@@ -721,6 +720,7 @@ export default function App() {
   const canRetry = Boolean(video?.jobId)
   const showSculpture = !inConversation && !chatLobby
   const homeScene = stage === 'idle' || stage === 'uploading'
+  useStageClip(sculptureLayerRef, homeScene)
   const sculptureMode = stage === 'analyzing' || stage === 'ready' ? 'analyzing' : 'idle'
   const settledFrames = analysis.frames + (analysis.missing || 0)
   const isVerifying = stage === 'analyzing' && Boolean(analysis.total) && settledFrames >= analysis.total && !analysis.index
@@ -752,9 +752,9 @@ export default function App() {
   const timelineProcessing = importActivity?.sources.some((item) => ['uploading', 'resolving', 'reading'].includes(item.status)) || Boolean(video && !analysis.index)
   const timelineTray = desktopLayout && !pictures && (video || timelineProcessing) ? (
     <TimelineTray open={timelineOpen} onOpenChange={setTimelineOpen} processing={timelineProcessing} busy={chatBusy}
-      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} onSeek={seekTimeline} onFind={openFinder}>
+      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} cited={cited} onSeek={seekTimeline} onFind={openFinder}>
       <Suspense fallback={null}>
-        <TimelineSculpture inTray
+        <TimelineSculpture
           frames={frames}
           extras={extraFrames.filter((g) => !hiddenExtras.has(g.id))}
           onClearExtras={(kind) => setHiddenExtras((hidden) => new Set([...hidden, ...extraFrames.filter((g) => g.kind === kind).map((g) => g.id)]))}
@@ -1006,7 +1006,7 @@ export default function App() {
         ) : (stage === 'chat' || stage === 'pictures') && video?.title ? (
           <p className="topbar__title" title={video.title}>{video.title}</p>
         ) : null}
-        <DockNav className="topbar__right">
+        <div className="topbar__right">
           {stage === 'idle' ? (
             <a className="btn btn--ghost btn--demo" href="https://www.bilibili.com/video/BV1CA4W6kEQP/"
               target="_blank" rel="noopener noreferrer" title="在新标签页打开 B 站项目演示">
@@ -1052,24 +1052,16 @@ export default function App() {
             </button>
           )) : null}
           {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
-        </DockNav>
+        </div>
       </header>
 
       <main className="wireframe" hidden={Boolean(mobileProcessing)}>
-        <span className="wireframe__tick wireframe__tick--tl" />
-        <span className="wireframe__tick wireframe__tick--tr" />
-        <span className="wireframe__tick wireframe__tick--bl" />
-        <span className="wireframe__tick wireframe__tick--br" />
-
         {showSculpture ? (
           <div ref={sculptureLayerRef} className="layer layer--sculpture">
             {!mobile ? (
-              <>
-                {homeScene ? <HeroOrnaments /> : null}
-                <Suspense fallback={null}>
-                  <SculptureCanvas key={theme} mode={sculptureMode} complete={stage === 'ready'} align={homeScene ? 'side' : 'center'} glassRef={homeScene ? slideRef : null} />
-                </Suspense>
-              </>
+              <Suspense fallback={null}>
+                <SculptureCanvas mode={sculptureMode} complete={stage === 'ready'} align={homeScene ? 'side' : 'center'} />
+              </Suspense>
             ) : null}
           </div>
         ) : null}

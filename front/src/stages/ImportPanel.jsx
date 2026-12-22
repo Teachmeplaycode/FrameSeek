@@ -1,5 +1,5 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSettings, IconSwarm } from '../components/Icons'
+import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSliders, IconSwarm } from '../components/Icons'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
@@ -7,10 +7,8 @@ import { resolveLink } from '../api/client'
 import { fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { linkPlatform } from '../lib/platforms'
-import { BRAND, WORKSPACE_CONTENT } from '../config/workspace'
-import Wordmark from '../components/Wordmark'
+import { WORKSPACE_CONTENT } from '../config/workspace'
 import SnakeMark from '../components/SnakeMark'
-import HomeMotifs from '../components/HomeMotifs'
 import HomePointerScan from '../components/HomePointerScan'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 
@@ -32,6 +30,9 @@ function isImage(file) {
 function isVideo(file) {
   return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 }
+
+// 「帧」 carries the brand colour.
+const titleLine = (line) => line.split(/(帧)/).map((part) => (part === '帧' ? <em key="frame">帧</em> : part))
 
 export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
@@ -102,7 +103,7 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const hint = links.length > MAX_IMPORT_LINKS ? `一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`
     : hasVideoSource && pics.length > MAX_QUESTION_IMAGES ? `配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`
     : hasVideoSource && pics.length && !task ? '已附带提问截图；不写问题就默认问「我卡在哪一步、下一步怎么做」'
-    : publicDemo && mode === 'empty' ? '支持 B 站、抖音、小红书、快手、视频号等平台的分享链接，也可同时附带提问截图' : ''
+    : mode === 'empty' ? WORKSPACE_CONTENT.sources : ''
 
   useLayoutEffect(() => {
     if (!samplingOpen) return
@@ -239,45 +240,7 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     }
   }
 
-  const accent = WORKSPACE_CONTENT.descriptionAccent
-  const descIndex = accent ? WORKSPACE_CONTENT.description.indexOf(accent) : -1
-
-  return (
-    <section className={compact ? 'chat-lobby__import' : 'magazine-hero'} aria-label={compact ? '新会话素材' : undefined}>
-      {!compact ? <>
-      {showDesktopDetails ? <><HomeMotifs active={active} /><HomePointerScan active={active} /></> : null}
-      <div className="magazine-hero__brand" data-exit>
-        <div className="magazine-hero__brand-layout">
-          <div className="magazine-hero__imprint">
-            {BRAND.product ? <strong>{BRAND.product}</strong> : null}
-            <p>{WORKSPACE_CONTENT.evidence.map(line => <span key={line}>{line}</span>)}</p>
-          </div>
-          <div className="magazine-hero__lettering" aria-hidden="true"><Wordmark /></div>
-        </div>
-      </div>
-      <div className="home-intro" data-exit>
-        <div>
-          <h1 className="magazine-hero__title">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</h1>
-          <p className="magazine-hero__description">
-            {descIndex >= 0 ? (
-              <>
-                {WORKSPACE_CONTENT.description.slice(0, descIndex)}
-                <em className="magazine-hero__accent">{accent}</em>
-                {WORKSPACE_CONTENT.description.slice(descIndex + accent.length)}
-              </>
-            ) : WORKSPACE_CONTENT.description}
-            <span className="magazine-hero__evidence-inline">{WORKSPACE_CONTENT.evidence.join('')}</span>
-          </p>
-        </div>
-      </div>
-      </> : null}
-      {compact ? (
-        <div className="chat-lobby__hero">
-          <SnakeMark className="chat-lobby__mark" />
-          <h2 className="chat-lobby__title">开始新的视频分析</h2>
-          <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
-        </div>
-      ) : null}
+  const entry = (
       <div className="import-entry">
         <div
           ref={slideRef}
@@ -286,12 +249,6 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
           onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
           onDrop={(event) => { event.preventDefault(); setDragging(false); accept(event.dataTransfer.files) }}
         >
-          {!compact ? (
-            <div className="home-composer__header" data-exit>
-              <span className="home-composer__window-marks" aria-hidden="true"><i /><i /><i /></span>
-              <span>导入素材</span>
-            </div>
-          ) : null}
           <input ref={inputRef} type="file" accept="video/*,.mkv,.m4v,image/*" multiple hidden
             onChange={(event) => { accept(event.target.files); event.target.value = '' }} />
           <div className="import-slide__body home-composer__body">
@@ -337,7 +294,6 @@ ${url}` : url} data-platform={source?.id || undefined}>
               </ul>
             ) : null}
             <div className="home-composer__prompt">
-              {!compact ? <span aria-hidden="true">›</span> : null}
               <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input" rows={2}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
                 placeholder={hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴任意视频链接，或写下你的问题'}
@@ -362,19 +318,20 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     samplingOrigin.current = captureWindowOrigin(event.currentTarget)
                     setSamplingOpen(true)
                   }} aria-haspopup="dialog" aria-expanded={samplingOpen} aria-controls="import-sampling-dialog">
-                  <IconSettings size={16} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
+                  <IconSliders size={18} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
                 </button>
                 <button type="button" className="home-composer__tool import-entry__swarm"
                   data-on={swarm || undefined} aria-pressed={swarm}
                   onClick={toggleSwarm}
                   title={`蜂群并行观看：派多个子代理并行切片预览与跨片核验，长视频更快（${swarm ? '已开启' : '已关闭'}）`}>
-                  <IconSwarm size={16} /> <span>蜂群</span>
+                  <IconSwarm size={18} /> <span>蜂群</span>
                 </button>
               </>
             ) : null}
             <button type="button" className="import-control__submit home-composer__send" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
-              <span>{sendLabel}</span><IconArrowRight size={16} />
+              <span>{sendLabel}</span>
+              <span className="home-composer__go" aria-hidden="true"><IconArrowRight size={18} /><IconArrowRight size={18} /></span>
             </button>
           </div>
         </div>
@@ -398,6 +355,41 @@ ${url}` : url} data-platform={source?.id || undefined}>
             title="「求原图」：免登录下载无水印视频、原图，转 GIF 和实况照片">只想下载视频、原图或做 GIF？去「求原图」↗</a>
         </div> : null}
       </div>
+  )
+
+  const accent = WORKSPACE_CONTENT.descriptionAccent
+  const descIndex = accent ? WORKSPACE_CONTENT.description.indexOf(accent) : -1
+
+  return (
+    <section className={compact ? 'chat-lobby__import' : 'magazine-hero'} aria-label={compact ? '新会话素材' : undefined}>
+      {!compact ? (
+      <div className="home-intro" data-exit>
+        <h1 className="magazine-hero__title">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{titleLine(line)}</span>)}</h1>
+        <p className="magazine-hero__description">
+          {descIndex >= 0 ? (
+            <>
+              {WORKSPACE_CONTENT.description.slice(0, descIndex)}
+              <em className="magazine-hero__accent">{accent}</em>
+              {WORKSPACE_CONTENT.description.slice(descIndex + accent.length)}
+            </>
+          ) : WORKSPACE_CONTENT.description}
+        </p>
+      </div>
+      ) : null}
+      {compact ? (
+        <div className="chat-lobby__hero">
+          <SnakeMark className="chat-lobby__mark" />
+          <h2 className="chat-lobby__title">开始新的视频分析</h2>
+          <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
+        </div>
+      ) : null}
+      {compact ? entry : (
+        <div className="home-stage">
+          <div className="home-stage__art" aria-hidden="true" />
+          {showDesktopDetails ? <HomePointerScan active={active} /> : null}
+          {entry}
+        </div>
+      )}
     </section>
   )
 }

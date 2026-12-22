@@ -1,67 +1,92 @@
-@import './fonts-rounded-sc.css';
+@import './fonts-display.css';
 
 /* Design tokens — single source of truth (design_2.md §1–§3, §12).
-   Components must reference these variables, never raw hex / px values. */
-:root {
-  /* §1.2 colors */
-  --bg-canvas: #F5F3EF;
-  --bg-surface: #FFFFFF;
-  --bg-surface-alt: #FAF8F5;
-  --bg-inverse: #1A1A1A;
-  --grid-line: #EDEAE5;
+   Components must reference these variables, never raw hex / px values.
 
-  --text-primary: #1A1A1A;
-  --text-secondary: #6B6B6B;
-  --text-tertiary: #9B9B9B;
-  --text-inverse: #FFFFFF;
-  --text-inverse-dim: color-mix(in srgb, var(--text-inverse) 58%, transparent);
+   Paper, ink and one light. Pages are paper with large serif headings and thin rules; the picture
+   sits on an ink stage, printed as a raster of dots; lime marks the one primary action and a frame
+   that has been found. The raster belongs to pictures only: containers are smooth and plain. */
+:root {
+  /* The raster cell of the homepage picture. */
+  --cell: 6px;
+
+  /* §1.2 colors */
+  --bg-canvas: #F7F7F4;
+  --bg-surface: #FFFFFF;
+  --bg-surface-alt: #EEEFEA;
+  --bg-inverse: #0F1311;
+  --grid-line: #E3E5DF;
+
+  --text-primary: #0F1311;
+  --text-secondary: #4A524E;
+  --text-tertiary: #69716C;
+  --text-inverse: #F5F7F2;
+  --text-inverse-dim: color-mix(in srgb, var(--text-inverse) 68%, transparent);
 
   --brand-accent: #C8F04A;
   --brand-accent-dim: #A8CC3A;
-  --brand-accent-ink: #5A7A0E;
-  --brand-accent-on: #141413;
-  --brand-accent-hover: #B7DF3A;
+  --brand-accent-ink: #496A06;
+  --brand-accent-on: #0F1311;
+  --brand-accent-hover: #D9FA6C;
 
-  --accent-active: #191919;
-  --accent-active-dim: #414141;
-  --accent-processing: #F5A623;
-  --accent-error: #E5484D;
-  --accent-success: #525252;
+  /* Lime to mint: 「帧」, found frames, the scan head. */
+  --signal-1: #C8F04A;
+  --signal-2: #6CE08A;
+  --signal-3: #2ED9A6;
+  --signal: linear-gradient(100deg, var(--signal-1), var(--signal-2) 55%, var(--signal-3));
+  /* The same three on paper, deep enough to read as large type. */
+  --signal-ink: linear-gradient(120deg, #7FC41A, #22B573 58%, #0E9C86);
+  --signal-text: #0A7558;
+
+  /* The ink stage, dark in both themes. */
+  --panel-bg: #0D110F;
+  --panel-bg-alt: #1A201D;
+  --panel-line: #2B332F;
+  --panel-text: #EDF1EA;
+  --panel-dim: #A9B2AC;
+  --panel-faint: #828C86;
+
+  --accent-active: #0F1311;
+  --accent-active-dim: #3A423E;
+  --accent-processing: #9A5B00;
+  --accent-error: #C5272D;
+  --accent-success: #434B47;
   /* frames the agent read on demand, marked on the timeline: slow-motion replay vs a closer look */
   --mark-replay: #5B5BD6;
   --text-on-replay: #FFFFFF;
-  --mark-view: #555;
-  --mark-cite: #D9822B;   /* times the answers point at */
-  --mark-cut: #8A857D;    /* shot changes */
-  --mark-chapter: #747474; /* chapter bands on the timeline: a faint background tint, not a mark colour */
+  --mark-view: #4B5550;
+  --mark-cite: #C8741A;   /* times the answers point at */
+  --mark-cut: #7D8781;    /* shot changes */
+  --mark-chapter: #6D7671; /* chapter bands on the timeline: a faint background tint, not a mark colour */
 
-  --border-default: #E0DDD8;
-  --border-strong: #C8C4BD;
-  --border-focus: #1A1A1A;
-  --border-inverse: color-mix(in srgb, var(--text-inverse) 16%, transparent);
+  --border-default: #DFE1DB;
+  --border-strong: #B4BAB3;
+  --border-focus: #0F1311;
+  --border-inverse: color-mix(in srgb, var(--text-inverse) 18%, transparent);
   --text-on-accent: #FFF;
-  --bg-inverse-hover: #2A2A2A;   /* hover on dark (inverse) buttons */
+  --bg-inverse-hover: #2A312D;   /* hover on dark (inverse) buttons */
 
-  --sculpture-light: #F0EDE8;
-  --sculpture-dark: #2A2A2A;
+  --sculpture-light: #EAE7E1;
+  --sculpture-dark: #3A3936;
   --sculpture-shadow: #D8D4CE;
 
   /* §9.2 diff colors */
-  --diff-added: #EAEAEA;
+  --diff-added: #DDF3D3;
   --diff-removed: #FBE0E0;
 
   /* §2.2 typography */
-  --font-sans: Inter, 'FrameSeek Rounded SC', -apple-system, BlinkMacSystemFont, 'Segoe UI Variable', 'Segoe UI', 'PingFang SC', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
+  --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, monospace;
-  --font-display: Unbounded, Inter, sans-serif; /* wordmark only */
+  /* Fixed headings of 24px and more, always weight 900 (scripts/subset-display-font.py). */
+  --font-display: 'FrameSeek Serif SC', 'Noto Serif SC', 'Songti SC', STSong, 'Source Han Serif SC', SimSun, serif;
 
-  --fs-display: 32px;
-  --fs-h1: 24px;
-  --fs-h2: 18px;
+  --fs-display: 40px;
+  --fs-h1: 28px;
+  --fs-h2: 19px;
   --fs-body: 15px;
   --fs-body-reading: 16px;
   --fs-body-sm: 14px;
-  --fs-caption: 12px;
+  --fs-caption: 13px;
   --fs-mono: 13px;
   --fs-mono-sm: 12px;
 
@@ -84,16 +109,22 @@
   --sp-80: 80px;
   --sp-96: 96px;
 
+  /* One family of round corners: chips and buttons are pills, a card is rounder than what it holds. */
   --radius-none: 0;
-  --radius-xs: 2px;
-  --radius-sm: 4px;
-  --radius-md: 6px;
-  --radius-lg: 8px;
-  --radius-composer: 12px;
+  --radius-xs: 6px;
+  --radius-sm: 8px;
+  --radius-md: 12px;
+  --radius-lg: 16px;
+  --radius-composer: 22px;
+  --radius-stage: 28px;
   --radius-pill: 999px;
 
   --border-hairline: 1px solid var(--border-default);
   --border-strong-line: 1px solid var(--border-strong);
+
+  /* Floating layers only; everything on the page sits flat. */
+  --shadow-float: 0 24px 60px -24px rgb(15 19 17 / 32%);
+  --scrim: rgb(15 19 17 / 42%);
 
   --page-max-width: 1440px;
   --page-padding: 24px;
@@ -107,48 +138,57 @@
   --ease-enter: cubic-bezier(0.215, 0.61, 0.355, 1);   /* power2.out */
   --ease-exit: cubic-bezier(0.55, 0.055, 0.675, 0.19);  /* power2.in */
   --ease-move: cubic-bezier(0.645, 0.045, 0.355, 1);    /* power2.inOut */
+  --ease-arrive: cubic-bezier(0.19, 1, 0.22, 1);        /* expo.out: large things coming to rest */
 }
 
-/* Dark theme: the same warm palette at night. main.jsx sets data-theme before first paint
-   (the stored choice, else the system setting). */
+/* Dark theme. main.jsx sets data-theme before first paint (the stored choice, else the system setting). */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg-canvas: #141413;
-  --bg-surface: #1C1C1A;
-  --bg-surface-alt: #232321;
-  --bg-inverse: #EDEAE4;
-  --grid-line: #252523;
+  --bg-canvas: #0A0D0B;
+  --bg-surface: #131816;
+  --bg-surface-alt: #1D2320;
+  --bg-inverse: #EDF1EA;
+  --grid-line: #1E2421;
 
-  --text-primary: #EDEAE4;
-  --text-secondary: #A8A49D;
-  --text-tertiary: #7A766F;
-  --text-inverse: #141413;
-  --brand-accent-ink: #BBE440;
-  --brand-accent-on: #141413;
-  --brand-accent-hover: #D4F662;
+  --text-primary: #EDF1EA;
+  --text-secondary: #B4BCB6;
+  --text-tertiary: #8C958F;
+  --text-inverse: #0F1311;
+  --brand-accent-ink: #C8F04A;
+  --signal-ink: var(--signal);
+  --signal-text: #4FDDB0;
 
-  --accent-active: #EFEFEF;
-  --accent-active-dim: #C9C9C9;
-  --text-on-accent: #191919;
-  --accent-error: #F2555A;
-  --accent-success: #BDBDBD;
-  --mark-replay: #8E8CF2;
-  --text-on-replay: #141413;
-  --mark-view: #C6C6C6;
+  --panel-bg: #121714;
+  --panel-bg-alt: #1F2623;
+  --panel-line: #303935;
+
+  --accent-active: #EDF1EA;
+  --accent-active-dim: #C4CCC6;
+  --text-on-accent: #0F1311;
+  --accent-processing: #F2B24C;
+  --accent-error: #FF7A78;
+  --accent-success: #B4BCB6;
+  --mark-replay: #9C9AF6;
+  --text-on-replay: #0F1311;
+  --mark-view: #C3CBC5;
   --mark-cite: #F0A04B;
-  --mark-cut: #8F8A82;
-  --mark-chapter: #898989;
+  --mark-cut: #8A968F;
+  --mark-chapter: #87928C;
 
-  --border-default: #34332F;
-  --border-strong: #4C4A45;
-  --border-focus: #EDEAE4;
-  --bg-inverse-hover: #D6D2CA;
+  --border-default: #272E2A;
+  --border-strong: #47514B;
+  --border-focus: #EDF1EA;
+  --bg-inverse-hover: #CBD3CD;
 
-  --sculpture-light: #8F8A82;
-  --sculpture-dark: #3A3936;
   --sculpture-shadow: #050505;
+  --shadow-float: 0 24px 60px -16px rgb(0 0 0 / 72%);
+  --scrim: rgb(0 0 0 / 62%);
 
-  --diff-added: #313131;
-  --diff-removed: #3A1F1F;
+  --diff-added: #1F3320;
+  --diff-removed: #3F2021;
 }
 :root[data-theme='light'] { color-scheme: light; }
+
+/* Larger screens get a larger raster. */
+@media (min-width: 1680px) { :root { --cell: 7px; } }
+@media (min-width: 2100px) { :root { --cell: 8px; } }

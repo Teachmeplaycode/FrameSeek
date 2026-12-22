@@ -4,10 +4,11 @@ import MessageBubble from '../components/MessageBubble'
 import ImportActivity from '../components/ImportActivity'
 import { hasSourceIssue, VIDEO_IMPORT_OVERVIEW, videoImportOverview } from '../lib/importProgress'
 import Composer, { loadSwitches } from '../components/Composer'
+import { peekTimeline } from '../components/TimelineTray'
 import ChaptersPanel from '../components/ChaptersPanel'
 import StepsTab from '../components/bench/StepsTab'
 import CompareTab from '../components/bench/CompareTab'
-import { IconArrowDown } from '../components/Icons'
+import { Icon, IconArrowDown, IconArrowRight } from '../components/Icons'
 import { useAgentChat } from '../api/useAgentChat'
 import { useConversationSelection } from '../api/useConversationSelection'
 import TurnNavigation from '../components/TurnNavigation'
@@ -19,7 +20,6 @@ import { WORKSPACE_CONTENT } from '../config/workspace'
 import { prefersReducedMotion } from '../lib/motion'
 import { screenStep, speechStep } from './AnalyzeHud'
 import Avatar from '../components/Avatar'
-import Glyph from '../components/Glyph'
 import { collectCited, collectExtras } from '../lib/extraFrames'
 import { QUIZ_COMMAND, quizCommandInput, quizQuestionCount } from '../lib/commands'
 import { clipIntent, rangeIn } from '../lib/clipIntent'
@@ -35,6 +35,12 @@ const videoLinks = (text) => extractLinks(text).filter((url) => linkPlatform(url
 const allSourcesQuestion = (text) => /(?:每[个部条支]|所有|全部|这[些几]).{0,6}(?:来源|视频|教程)|each video|all (?:the )?videos/i.test(text)
 
 const STICK_THRESHOLD = 48 // px from bottom that still counts as "following"
+// Pointing at a time in an answer shows that moment over the timeline strip (another video's times don't).
+const peekMoment = (event) => {
+  if (event.pointerType !== 'mouse') return
+  const chip = event.target.closest?.('[data-at]')
+  peekTimeline(chip && !chip.closest('[data-elsewhere]') ? Number(chip.dataset.at) : null)
+}
 // 114.25 → "01:54.3" (the agent reads tenths; whole seconds stay "01:54")
 const fineClock = (t) => {
   const tenths = Math.round(t * 10)
@@ -422,7 +428,7 @@ export default function ChatStage({
       <div ref={scrollRef} className="chat__scroll" onScroll={onScroll}
         onWheel={() => { navigationLockRef.current = false }} onTouchStart={() => { navigationLockRef.current = false }}
         onKeyDown={(e) => { if (['ArrowUp', 'ArrowDown', 'PageUp', 'PageDown', 'Home', 'End'].includes(e.key)) navigationLockRef.current = false }}>
-        <div className="chat__thread">
+        <div className="chat__thread" onPointerOver={desktop ? peekMoment : undefined} onPointerLeave={desktop ? () => peekTimeline(null) : undefined}>
           {importActivity?.task && !importActivity?.submitted && !messages.length
             ? <MessageBubble message={{ role: 'user', text: importActivity.task }} /> : null}
           {(!importActivity?.task || !messages.length) ? activityCard : null}
@@ -441,14 +447,14 @@ export default function ChatStage({
               ) : (
                 <div className="chat__starts" aria-label="可以从这里开始">
                   {[
-                    ['ask', '直接提问', '在下面输入，回答会标出视频里的出处', 'asterisk', () => document.querySelector('.composer__input')?.focus()],
-                    ['stuck', '卡住了，发截图', '附上你屏幕的截图，说出你在第几步、下一步点哪里', 'pinwheel', () => document.querySelector('.composer__pill--stuck, .composer [title^="附上图片"]')?.click()],
-                    ['steps', '看操作步骤', '按顺序列出每一步，配画面，自动检查漏步', 'compass', () => setBenchTab('steps')],
-                    ['notes', '整理笔记', '图文笔记，可导出 Markdown、长图、PDF', 'flower', () => setBenchTab('notes')],
-                  ].map(([key, title, note, glyph, go]) => (
+                    ['ask', '直接提问', '在下面输入，回答会标出视频里的出处', 'chat', () => document.querySelector('.composer__input')?.focus()],
+                    ['stuck', '卡住了，发截图', '附上你屏幕的截图，说出你在第几步、下一步点哪里', 'image', () => document.querySelector('.composer__pill--stuck, .composer [title^="附上图片"]')?.click()],
+                    ['steps', '看操作步骤', '按顺序列出每一步，配画面，自动检查漏步', 'list', () => setBenchTab('steps')],
+                    ['notes', '整理笔记', '图文笔记，可导出 Markdown、长图、PDF', 'notebook', () => setBenchTab('notes')],
+                  ].map(([key, title, note, icon, go]) => (
                     <button key={key} type="button" className="chat__start" data-start={key} onClick={go}>
-                      <strong>{title}</strong><span>{note}</span>
-                      {desktop ? <Glyph name={glyph} className="chat__start-glyph" /> : null}
+                      <Icon name={icon} /><strong>{title}</strong><span>{note}</span>
+                      <IconArrowRight size={18} className="chat__start-go" />
                     </button>
                   ))}
                 </div>
@@ -460,7 +466,7 @@ export default function ChatStage({
               const otherSource = messageSource && messageSource.id !== jobId ? messageSource : null
               return (
                 <React.Fragment key={m.id}>
-                  <div className="chat__message-anchor" data-message-id={m.id} tabIndex={-1}
+                  <div className="chat__message-anchor" data-message-id={m.id} data-elsewhere={otherSource ? '' : undefined} tabIndex={-1}
                     ref={(node) => { if (node) messageRefs.current.set(m.id, node); else messageRefs.current.delete(m.id) }}>
                     {m.source?.title ? <p className="chat__answer-source">{m.source.title}</p> : null}
                     <MessageBubble message={m} onStop={stop} onOpenStudyQuiz={onOpenStudyQuiz}

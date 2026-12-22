@@ -1,0 +1,54 @@
+/* Small parts of the raster language shared by every page: the dot spinner, segmented bars and
+   the ink panels the machine speaks from. */
+
+/* Eight of nine dots light up in turn (components/DotSpinner.jsx). */
+.dot-spinner {
+  --dot: 3.5px;
+  display: inline-grid;
+  grid-template-columns: repeat(3, var(--dot));
+  gap: 2px;
+  flex: none;
+}
+.dot-spinner > i {
+  width: var(--dot);
+  height: var(--dot);
+  border-radius: 50%;
+  background: currentColor;
+  opacity: 0.22;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .dot-spinner > i { animation: dot-spinner 0.96s steps(1) infinite; animation-delay: calc(var(--step, 0) * 0.12s - 0.96s); }
+}
+@keyframes dot-spinner {
+  0% { opacity: 1; }
+  25% { opacity: 0.62; }
+  50% { opacity: 0.36; }
+  75% { opacity: 0.22; }
+}
+
+/* Progress is counted in cells. --p is 0..1. */
+.raster-bar {
+  --seg: 6px;
+  position: relative;
+  height: 10px;
+  background: repeating-linear-gradient(90deg, color-mix(in srgb, currentColor 18%, transparent) 0 calc(var(--seg) - 2px), transparent 0 var(--seg));
+}
+.raster-bar::after {
+  content: '';
+  position: absolute;
+  inset: 0;
+  background: repeating-linear-gradient(90deg, currentColor 0 calc(var(--seg) - 2px), transparent 0 var(--seg));
+  clip-path: inset(0 calc(100% - round(down, var(--p, 0) * 100%, var(--seg))) 0 0);
+}
+
+/* The machine's side of the page: ink in both themes. */
+.ink-panel {
+  --text-primary: var(--panel-text);
+  --text-secondary: var(--panel-dim);
+  --text-tertiary: var(--panel-faint);
+  --border-default: var(--panel-line);
+  --bg-surface: var(--panel-bg);
+  --bg-surface-alt: var(--panel-bg-alt);
+  color: var(--panel-text);
+  background: var(--panel-bg);
+}

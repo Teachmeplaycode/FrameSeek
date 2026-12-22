@@ -17,7 +17,7 @@
 :where(
   button, summary, a.btn, a.link-btn, a[role='menuitem'], a.source-card,
   .home-ticker__nav > a, .import-entry__ref
-):not(:disabled, [aria-disabled='true'], [role='slider'], .tl-sheet, .tl-cite, .clip-studio__grip, .clip-studio__sel) {
+):not(:disabled, [aria-disabled='true'], [role='slider'], .tl-sheet, .tl-cite, .clip-studio__sel) {
   transition: var(--control-feedback-transition);
 
   @media (prefers-reduced-motion: no-preference) {
@@ -31,20 +31,22 @@
   }
 }
 
+/* Quiet tools answer with a wash of ink; an outlined button fills. */
 :where(
-  .btn--ghost, .icon-btn, .chip-btn, .home-composer__tool, .home-composer__attachment > button,
-  .home-ticker__nav > a, .more-menu__item, .desktop-sidebar__close, .desktop-sidebar__action,
-  .settings-control-button, .settings-tab, .composer__instruction-toggle, .command-chip__remove,
-  .import-control__pick, .import-control__clear, .timeline-tray__handle
+  .icon-btn, .chip-btn, .home-composer__tool, .home-composer__attachment > button,
+  .home-ticker__nav > a, .more-menu__item, .settings-control-button, .settings-tab,
+  .timeline-tray__handle, .topbar .btn--ghost
 ):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-pressed='true'], [data-on]) {
+  background-color: color-mix(in srgb, var(--text-primary) 8%, transparent);
+  color: var(--text-primary);
+}
+:where(.btn--ghost:not(.topbar *)):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [aria-pressed='true']) {
   background-color: var(--control-inverse-bg);
   border-color: var(--control-inverse-bg);
   color: var(--control-inverse-fg);
 }
 
 .home-ticker__nav img { transition: var(--control-feedback-transition); }
-.home-ticker__nav > a:is(:hover, :focus-visible) img { filter: invert(1); }
-:root[data-theme='dark'] .home-ticker__nav > a:is(:hover, :focus-visible) img { filter: none; }
 
 @media (prefers-reduced-motion: reduce) {
   :root { --control-feedback-transition: none; }

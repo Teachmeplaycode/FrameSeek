@@ -1,30 +1,20 @@
 import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { fmtClock, fmtTime, frameNo } from '../lib/format'
-import { IconChevron } from './Icons'
+import { IconChat, IconCheck, IconFilm, IconImage, IconRewind } from './Icons'
 import { prefersReducedMotion } from '../lib/motion'
 import FrameLightbox from './FrameLightbox'
 import { captureWindowOrigin } from '../lib/window-motion'
 import IntervalForm from './IntervalForm'
 import '../styles/timeline-dock.css'
 
-const NEIGHBOR_RADIUS = 3
 const PREVIEW_DELAY = 400 // ms
-const PREVIEW_WIDTH = 220
-const HOVER_LIFT = -8 // px
-const SEEK_HOLD = 2500 // ms a sheet pointed at from an answer stays raised
-const REST_ANGLE = -52 // deg, sheets stand obliquely like a deck seen from the side
-const HOVER_ANGLE = -12 // deg, hovered sheet turns its face to the viewer
-const CARD_HEIGHT = 60 // px
-const CARD_DEPTH = 4 // px, sheet thickness
-const TRAY_CARD_WIDTH = 96
-const TRAY_CARD_HEIGHT = 54
-const TRAY_SLOT_WIDTH = TRAY_CARD_WIDTH + 8
+const PREVIEW_WIDTH = 240
+const SEEK_HOLD = 2500 // ms a sheet pointed at from an answer stays marked
+const CARD_WIDTH = 96
+const CARD_HEIGHT = 54
+const SLOT_WIDTH = CARD_WIDTH + 8
 const SCROLLBAR_IDLE = 650 // ms
-
-// At rest the sheets stand level and uniform. On hover the target and its neighbours rise and
-// turn along a cosine bell, so the lifted group forms one smooth curve.
-const bell = (d) => 0.5 + 0.5 * Math.cos((Math.PI * d) / (NEIGHBOR_RADIUS + 1))
 
 // Frames may carry `status` (link jobs): 'pending' sheets are placeholders, 'missing' ones are
 // hatched and can't be selected. Local-file frames have no status and are always available.
@@ -47,16 +37,13 @@ const fine = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).t
 // modules/chapters), alternating two tints so neighbouring chapters stay apart.
 // Dragging across the track frames a stretch (≤ 10 s): onRange(start, end, 'play' | 'ask')
 // replays it now or attaches it to the next question; busy disables 'play' while an answer runs.
-// open / onOpenChange: the track can fold away to give the chat more height; `pulse` (a changing
-// number) flashes the head to show where frames are picked.
-export default function TimelineSculpture({ frames, pictures = false, extras = [], onClearExtras = null, onPick = null, cuts = [], cited = [], chapters = [], activeChapter = null, busy = false, onRange = null, duration, selected, onToggle, onClear, onRetry = null, retrying = false, seek = null, open = true, onOpenChange = null, onPositionChange = null, pulse = 0, inTray = false }) {
+// open: the tray around it is unfolded; `pulse` (a changing number) flashes the head to show where
+// frames are picked.
+export default function TimelineSculpture({ frames, pictures = false, extras = [], onClearExtras = null, onPick = null, cuts = [], cited = [], chapters = [], activeChapter = null, busy = false, onRange = null, duration, selected, onToggle, onClear, onRetry = null, retrying = false, seek = null, open = true, onPositionChange = null, pulse = 0 }) {
   const trackRef = useRef(null)
   const viewportRef = useRef(null)
   const seekScrollLeft = useRef(null)
   const sectionRef = useRef(null)
-  const deckRef = useRef(null)
-  const bodies = useRef([])
-  const cards = useRef([])
   const timer = useRef(0)
   const [preview, setPreview] = useState(null)
   const [trackWidth, setTrackWidth] = useState(0)
@@ -77,7 +64,6 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
     return [...frames, ...extra].sort((a, b) => a.time - b.time || (a.kind ? 1 : 0) - (b.kind ? 1 : 0))
   }, [frames, extras])
   const count = items.length
-  const hasItems = count > 0
   const bands = useMemo(() => extras.map((g) => {
     const first = items.findIndex((f) => f.group === g)
     let last = first
@@ -121,61 +107,9 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
       viewport?.removeEventListener('scroll', onScroll)
       clearTimeout(scrollbarTimer)
     }
-  }, [inTray])
-
-  // §7.1 analyzing_to_chat: sheets distribute from a center stack into time order.
-  const playedIntro = useRef(false)
-  useLayoutEffect(() => {
-    if (inTray || !open || !hasItems || playedIntro.current) return undefined
-    gsap.set(cards.current.filter(Boolean), { rotationY: REST_ANGLE })
-    cards.current.forEach((el) => { if (el) el.dataset.posed = '1' })
-    if (prefersReducedMotion()) return undefined
-    const items = deckRef.current.querySelectorAll('.tl-sheet')
-    const tween = gsap.from(items, {
-      x: (i, el) => deckRef.current.clientWidth / 2 - el.offsetLeft,
-      opacity: 0,
-      duration: 1.4,
-      ease: 'power3.inOut',
-      stagger: { each: 0.008, from: 'center' },
-      onComplete: () => { playedIntro.current = true },
-    })
-    const turn = gsap.from(cards.current.filter(Boolean), {
-      rotationY: -88,
-      duration: 1.4,
-      ease: 'power3.inOut',
-      stagger: { each: 0.008, from: 'center' },
-    })
-    return () => {
-      tween.kill()
-      turn.kill()
-      gsap.set(items, { clearProps: 'transform,opacity' })
-      if (!playedIntro.current) gsap.set(cards.current.filter(Boolean), { rotationY: REST_ANGLE })
-    }
-  }, [inTray, open, hasItems])
-
-  useLayoutEffect(() => {
-    if (inTray) return
-    const fresh = cards.current.slice(0, count).filter((el) => el && !el.dataset.posed)
-    if (!fresh.length) return
-    gsap.set(fresh, { rotationY: REST_ANGLE })
-    fresh.forEach((el) => { el.dataset.posed = '1' })
-  }, [inTray, count])
+  }, [])
 
   const hover = (index) => {
-    if (!inTray) bodies.current.slice(0, count).forEach((el, i) => {
-      if (!el) return
-      const d = index == null ? Infinity : Math.abs(i - index)
-      const w = d <= NEIGHBOR_RADIUS ? bell(d) : 0
-      const isTarget = d === 0
-      const dur = isTarget ? 0.2 : 0.25
-      gsap.to(el, { y: HOVER_LIFT * w, scale: isTarget ? 1.05 : 1, duration: dur, ease: 'power2.out', overwrite: 'auto' })
-      gsap.to(cards.current[i], {
-        rotationY: REST_ANGLE + (HOVER_ANGLE - REST_ANGLE) * w,
-        duration: dur,
-        ease: 'power2.out',
-        overwrite: 'auto',
-      })
-    })
     clearTimeout(timer.current)
     if (index == null) {
       setPreview(null)
@@ -202,7 +136,7 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
     if (viewport) {
       const center = (nearest + 0.5) * trackRef.current.clientWidth / count
       const { scrollLeft, clientWidth } = viewport
-      if (center - TRAY_CARD_WIDTH / 2 < scrollLeft || center + TRAY_CARD_WIDTH / 2 > scrollLeft + clientWidth) {
+      if (center - CARD_WIDTH / 2 < scrollLeft || center + CARD_WIDTH / 2 > scrollLeft + clientWidth) {
         viewport.scrollLeft = center - clientWidth / 2
         if (viewport.scrollLeft !== scrollLeft) seekScrollLeft.current = viewport.scrollLeft
       }
@@ -223,10 +157,8 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
   }, [seek])
 
   const slot = trackWidth / Math.max(1, count)
-  // Outside the tray, rotated sheets overlap slightly like a fanned deck.
-  const cardWidth = inTray ? TRAY_CARD_WIDTH : Math.round(Math.max(18, Math.min(64, slot * 2)))
   const previewFrame = preview ? items[preview.index] : null
-  const visibleWidth = inTray ? scrollBounds.width : trackWidth
+  const visibleWidth = scrollBounds.width
   const previewX = preview ? (preview.index + 0.5) * slot - scrollBounds.left : 0
   const previewLeft = Math.min(Math.max(previewX - PREVIEW_WIDTH / 2, 0), Math.max(0, visibleWidth - PREVIEW_WIDTH))
 
@@ -372,16 +304,16 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
         <div ref={menuRef} className="tl-range__menu" role="menu" aria-label={`框选 ${fine(range.start)} – ${fine(range.end)}`} style={{ left: menuLeft }}>
           <button type="button" role="menuitem" onClick={() => choose('play')} disabled={busy}
             title={busy ? '正在回答，结束后再慢放' : '直接逐帧慢放这一段，不经过模型'}>
-            <span className="tl-range__icon" aria-hidden="true">▶</span>直接慢放{busy ? '（回答中）' : ''}
+            <IconRewind size={16} />直接慢放{busy ? '（回答中）' : ''}
           </button>
           <button type="button" role="menuitem" onClick={() => choose('ask')}>
-            <span className="tl-range__icon" aria-hidden="true">✎</span>带着这段提问
+            <IconChat size={16} />带着这段提问
           </button>
           <button type="button" role="menuitem" onClick={() => choose('gif')} title="从原片截出这一段做成 GIF（最长 10 秒，无声），比如表情包">
-            <span className="tl-range__icon" aria-hidden="true">◆</span>截成 GIF
+            <IconImage size={16} />截成 GIF
           </button>
           <button type="button" role="menuitem" onClick={() => choose('mp4')} title="从原片截出这一段存成 MP4（最长 60 秒，带声音）">
-            <span className="tl-range__icon" aria-hidden="true">▣</span>截成 MP4
+            <IconFilm size={16} />截成 MP4
           </button>
           <a role="menuitem" className="tl-range__ref" href={REF_URL} target="_blank" rel="noopener noreferrer">要整段无水印视频、原图或实况照片？去「求原图」↗</a>
           <button type="button" role="menuitem" className="tl-range__cancel" onClick={() => setRange(null)}>取消</button>
@@ -408,10 +340,9 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
   )
 
   return (
-    <section ref={sectionRef} className={inTray ? 'timeline timeline--in-tray' : 'timeline'} data-open={open || undefined} aria-label="视频时间轴">
+    <section ref={sectionRef} className="timeline" data-open={open || undefined} aria-label="视频时间轴">
       <header className="timeline__head">
-        <span className="eyebrow">TIMELINE</span>
-        <span className="mono-sm muted">{pictures ? `${frames.length} 张图片` : `${frames.length} 帧 · 00:00.0 – ${fmtTime(duration)}`}</span>
+        <span className="timeline__count">{pictures ? `${frames.length} 张图片` : `${frames.length} 帧 · 00:00.0 – ${fmtTime(duration)}`}</span>
         {['replay', 'view'].map((kind) => (extraCount(kind) ? (
           <span key={kind} className="mono-sm timeline__legend" data-kind={kind}><i aria-hidden="true" />{EXTRA[kind]} {extraCount(kind)} 帧
             {onClearExtras ? <button type="button" className="link-btn timeline__legend-clear" onClick={() => onClearExtras(kind)}
@@ -449,24 +380,17 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
             {open ? (pictures ? '点选附件 · 长按放大' : `点选帧${onRange ? ' · 拖选慢放 · 长按放大' : ' · 长按放大'}`) : '已收起'}
           </span>
         )}
-        {onOpenChange && !inTray ? (
-          <button type="button" className="timeline__fold" onClick={() => onOpenChange(!open)} aria-expanded={open}
-            title={open ? '收起时间轴，让对话区更高' : '展开时间轴'}>
-            <IconChevron size={12} /> {open ? '收起' : '展开'}
-          </button>
-        ) : null}
       </header>
-      <div className="timeline__body"><div className="timeline__fold-inner">
       <div className="timeline__scroll-shell"
         data-overflow-start={scrollBounds.left > 1 || undefined}
         data-overflow-end={scrollBounds.max - scrollBounds.left > 1 || undefined}>
-      <div ref={inTray ? viewportRef : null} className="timeline__viewport" data-scrolling={scrolling || undefined}
+      <div ref={viewportRef} className="timeline__viewport" data-scrolling={scrolling || undefined}
         onScroll={onPositionChange ? syncPosition : undefined}
-        tabIndex={inTray && scrollBounds.max > 1 ? 0 : undefined}
-        role={inTray && scrollBounds.max > 1 ? 'region' : undefined}
-        aria-label={inTray && scrollBounds.max > 1 ? '可左右滚动的画面' : undefined}>
+        tabIndex={scrollBounds.max > 1 ? 0 : undefined}
+        role={scrollBounds.max > 1 ? 'region' : undefined}
+        aria-label={scrollBounds.max > 1 ? '可左右滚动的画面' : undefined}>
       <div ref={trackRef} className="timeline__track" data-framing={drag ? '' : undefined}
-        style={inTray ? { '--timeline-min-width': `${count * TRAY_SLOT_WIDTH}px` } : undefined}
+        style={{ '--timeline-min-width': `${count * SLOT_WIDTH}px` }}
         onPointerLeave={() => { if (!press.current?.dragging) hover(null) }}
         onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp}
         onPointerCancel={() => { cancelLongPress(); press.current = null; setDrag(null) }}
@@ -477,9 +401,8 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
             title={`${i + 1}. ${c.title}`} aria-hidden="true" />
         ))}
         <div
-          ref={deckRef}
           className="timeline__deck"
-          style={{ '--card-w': `${cardWidth}px`, '--card-h': `${inTray ? TRAY_CARD_HEIGHT : CARD_HEIGHT}px`, '--card-d': `${CARD_DEPTH}px` }}
+          style={{ '--card-w': `${CARD_WIDTH}px`, '--card-h': `${CARD_HEIGHT}px` }}
         >
           {items.map((f, i) => {
             if (f.kind) {
@@ -502,14 +425,7 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
                   }}
                   aria-label={`${EXTRA[f.kind]}帧 ${fmtTime(f.time)}，点击放大`}
                 >
-                  <span ref={(el) => { bodies.current[i] = el }} className="tl-sheet__body">
-                    <span ref={(el) => { cards.current[i] = el }} className="tl-card">
-                      <span className="tl-card__face tl-card__face--front"><img src={f.src} alt="" draggable="false" /></span>
-                      <span className="tl-card__face tl-card__face--back" />
-                      <span className="tl-card__face tl-card__face--side" />
-                      <span className="tl-card__face tl-card__face--top" />
-                    </span>
-                  </span>
+                  <span className="tl-card__face--front"><img src={f.src} alt="" draggable="false" /></span>
                 </button>
               )
             }
@@ -529,15 +445,8 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
                 aria-disabled={!available}
                 aria-label={`${pictures ? `第 ${f.index + 1} 张` : `${frameNo(f.index)} ${fmtTime(f.time)}`}${f.status === 'missing' ? ' 未取得画面' : f.status === 'pending' ? ' 抓取中' : ''}`}
               >
-                <span ref={(el) => { bodies.current[i] = el }} className="tl-sheet__body">
-                  <span ref={(el) => { cards.current[i] = el }} className="tl-card">
-                    <span className="tl-card__face tl-card__face--front">{f.src ? <img src={f.src} alt="" draggable="false" /> : null}</span>
-                    <span className="tl-card__face tl-card__face--back" />
-                    <span className="tl-card__face tl-card__face--side" />
-                    <span className="tl-card__face tl-card__face--top" />
-                  </span>
-                  {isSel ? <span className="tl-sheet__mark" /> : null}
-                </span>
+                <span className="tl-card__face--front">{f.src ? <img src={f.src} alt="" draggable="false" /> : null}</span>
+                {isSel ? <span className="tl-sheet__mark" aria-hidden="true"><IconCheck size={12} strokeWidth={2} /></span> : null}
               </button>
             )
           })}
@@ -561,12 +470,10 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
             style={{ left: `${(first / count) * 100}%`, width: `${((last - first + 1) / count) * 100}%` }}
             title={`${EXTRA[g.kind]} ${fmtTime(g.start)} – ${fmtTime(g.end)}`} />
         ))}
-        {!inTray ? overlays : null}
       </div>
       </div>
-      {inTray ? <div className="timeline__overlays">{overlays}</div> : null}
+      <div className="timeline__overlays">{overlays}</div>
       </div>
-      </div></div>
       {zoom ? (
         <FrameLightbox
           entranceOrigin={zoom.entranceOrigin}
