@@ -470,17 +470,18 @@ ${url}` : url} data-platform={source?.id || undefined}>
             {mode !== 'images' ? (
               <>
                 <button ref={samplingButtonRef} type="button" className="home-composer__tool import-entry__sampling"
+                  data-custom={sampling.preset !== 'auto' || customized(sampling) || undefined}
                   onClick={(event) => {
                     samplingOrigin.current = captureWindowOrigin(event.currentTarget)
                     setSamplingOpen(true)
                   }} aria-haspopup="dialog" aria-expanded={samplingOpen} aria-controls="import-sampling-dialog">
-                  <IconSliders size={16} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
+                  <IconSliders size={16} /> <span className="home-composer__tool-label"><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
                 </button>
                 <button type="button" className="home-composer__tool import-entry__swarm"
                   data-on={swarm || undefined} aria-pressed={swarm}
                   onClick={toggleSwarm}
                   title={`蜂群并行观看：派多个子代理并行切片预览与跨片核验，长视频更快（${swarm ? '已开启' : '已关闭'}）`}>
-                  <IconSwarm size={16} /> <span>蜂群</span>
+                  <IconSwarm size={16} /> <span className="home-composer__tool-label">蜂群</span>
                 </button>
               </>
             ) : null}
@@ -488,7 +489,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
               data-on={menuOpen || Boolean(selectedCommand) || undefined}
               aria-label="常用任务" aria-expanded={menuOpen} aria-controls="home-task-menu" title="常用任务命令"
               onClick={() => { setManualMenu(!menuOpen); setMenuDismissed(menuOpen); setMenuActive(0); draftRef.current?.focus({ preventScroll: true }) }}>
-              <IconSlashCommand size={15} /> <span>命令</span>
+              <IconSlashCommand size={15} /> <span className="home-composer__tool-label">命令</span>
             </button>
             <button type="button" className="import-control__submit home-composer__send term__run" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
@@ -539,7 +540,10 @@ ${url}` : url} data-platform={source?.id || undefined}>
             <span className="magazine-hero__copy">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
           </span>
         </h1>
-        <p className="magazine-hero__description">{WORKSPACE_CONTENT.description}</p>
+        <p className="magazine-hero__description">
+          <span className="home-desc--desktop">{WORKSPACE_CONTENT.description}</span>
+          <span className="home-desc--mobile">{WORKSPACE_CONTENT.descriptionMobile}</span>
+        </p>
       </div>
       {entry}
     </section>

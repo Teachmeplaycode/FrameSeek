@@ -279,15 +279,20 @@ dialog.term::backdrop { background: var(--scrim); }
 :where(.term) .slash-menu__hint { color: var(--text-secondary); font-size: var(--fs-caption); }
 :where(.term) .slash-menu__item[data-active] .slash-menu__key { color: var(--signal-lit); }
 
-/* Phones: the switches in one row, the action under them over the whole width. */
-@media (max-width: 640px) {
+/* Phones: tools on the left, main action inline on the right. */
+@media (max-width: 760px) {
   .term { --term-pad: 14px; --term-indent: 18px; font-size: 13.75px; line-height: 22px; }
   :where(.term) .command-chip { height: 44px; }
   :where(.term) .command-chip__remove { width: 44px; height: 44px; }
-  .term__head { height: 32px; gap: var(--sp-10); }
-  .term__tags { gap: var(--sp-10); }
-  .term__line { --term-line-pad: 14px; font-size: 13.75px; line-height: 22px; }
-  .term__foot { flex-wrap: wrap; justify-content: flex-start; gap: 2px var(--sp-14); min-height: 44px; padding: var(--sp-4) var(--sp-8) var(--sp-8) var(--term-pad); }
-  .term__foot > p { flex: 1 1 100%; padding-block: var(--sp-6); }
-  .term__run { flex: 1 0 100%; height: 40px; margin: var(--sp-4) 0 0 calc(var(--sp-8) - var(--term-pad)); }
+  .term__head { height: 32px; gap: var(--sp-8); }
+  .term__name { gap: var(--sp-6); }
+  .term__tags { gap: var(--sp-8); }
+  .term__line { --term-line-pad: 12px; font-size: 13.75px; line-height: 22px; }
+  .term__foot { flex-wrap: wrap; justify-content: flex-start; gap: 4px var(--sp-10); min-height: 52px; padding: var(--sp-4) 6px var(--sp-4) var(--term-pad); }
+  .term__foot > p { flex: 1 1 100%; padding-block: var(--sp-4); }
+  .term__run { flex: none; height: 44px; margin: 0 0 0 auto; padding: 0 var(--sp-12); }
+}
+@media (max-width: 360px) {
+  .term { --term-pad: 12px; --term-indent: 16px; }
+  .term__tags { gap: 6px; }
 }

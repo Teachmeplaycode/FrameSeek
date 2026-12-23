@@ -1093,7 +1093,7 @@ export default function App() {
           ) : (
             <button type="button" className="btn btn--ghost btn--accounts"
               onClick={(event) => setMemberDialog({ mode: 'login', entranceOrigin: captureWindowOrigin(event.currentTarget) })} aria-haspopup="dialog">
-              <IconUser size={14} /> 登录 / 注册
+              <IconUser size={14} /> 登录<span className="btn--accounts__extra"> / 注册</span>
             </button>
           )) : null}
           {stage === 'idle' || stage === 'uploading' ? (
