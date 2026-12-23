@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { ArrowRight, Check, Cloud, Code2, Cpu, ExternalLink, Grid3X3, KeyRound, ListChecks, ListOrdered, Loader2, MonitorCog, NotebookPen, RefreshCw, X } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 import { aiRequest } from '../services/importers/aiImporter'
@@ -11,8 +11,9 @@ import { formatModelSize, isManagedOllamaUrl, LOCAL_OLLAMA_URL, ollamaModelPage,
 import type { ModelRecommendation, ModelRoleId } from '../services/models/localModels'
 import type { QuizPreferences, QuizSettings } from '../frameSeekBridge'
 import StudyFilter from './StudyFilter.vue'
-import LocalModelSetup from './LocalModelSetup.vue'
-import StudyQuizSettings from './StudyQuizSettings.vue'
+
+const LocalModelSetup = defineAsyncComponent(() => import('./LocalModelSetup.vue'))
+const StudyQuizSettings = defineAsyncComponent(() => import('./StudyQuizSettings.vue'))
 
 const props = defineProps<{ quizSettings?: QuizSettings | null }>()
 const emit = defineEmits<{
