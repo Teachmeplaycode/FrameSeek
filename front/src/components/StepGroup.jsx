@@ -1,12 +1,10 @@
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import ThoughtLine from './react-bits/ThoughtLine'
-import StepDetail, { ViewFrames } from './StepDetail'
-import DotSpinner from './DotSpinner'
-import ReadMap from './ReadMap'
-import { IconAlert, IconBook, IconChat, IconCheck, IconChevron, IconClock, IconCompass, IconEye, IconGlobe, IconSparkle, IconStop, IconText, IconWave, Icon } from './Icons'
+import StepDetail from './StepDetail'
+import Glyph from './Glyph'
+import { IconAlert, IconBook, IconChat, IconChevron, IconClock, IconCompass, IconEye, IconGlobe, IconSparkle, IconStop, IconText, IconWave } from './Icons'
 import { describeStep, isVisibleStep, SKILL_GLYPHS, SKILL_NAMES, stepKind } from '../lib/steps'
-import { fetchedFrames } from '../lib/monitor'
 import { prefersReducedMotion } from '../lib/motion'
 
 const KIND_ICON = { look: IconEye, speech: IconWave, text: IconText, web: IconGlobe, paper: IconBook, audience: IconChat, skill: IconSparkle, wait: IconClock, think: IconCompass }
@@ -39,57 +37,43 @@ function StepRow({ call, onSeek }) {
     <div className="step" data-status={call.status}>
       <button type="button" className="step__row" onClick={() => canOpen && setOpen((v) => !v)} aria-expanded={canOpen ? open : undefined}>
         <span className="step__mark" data-kind={stepKind(call)} aria-hidden="true">
-          {call.status === 'running' ? <DotSpinner />
-            : call.status === 'error' ? <IconAlert />
-              : call.status === 'stopped' ? <IconStop /> : React.createElement(KIND_ICON[stepKind(call)])}
+          {call.status === 'running' ? <i className="thought-line__pulse" />
+            : call.status === 'error' ? <IconAlert size={13} />
+              : call.status === 'stopped' ? <IconStop size={13} /> : React.createElement(KIND_ICON[stepKind(call)], { size: 13 })}
         </span>
         <span className="step__verb">{verb}</span>
         {target ? <span className="step__target">{target}</span> : null}
         {meta ? <span className="step__meta mono-sm">{meta}</span> : null}
-        {canOpen ? <span className={`step__chevron ${open ? 'is-open' : ''}`}><IconChevron /></span> : null}
+        {canOpen ? <span className={`step__chevron ${open ? 'is-open' : ''}`}><IconChevron size={11} /></span> : null}
       </button>
       <div ref={bodyRef} className="step__body">{open ? <StepDetail call={call} onSeek={onSeek} /> : null}</div>
     </div>
   )
 }
 
-const LATEST_FRAMES = 5
-
-// The frames the agent has just fetched, newest last, each with its time.
-function latestFrames(calls) {
-  const latest = fetchedFrames(calls).slice(-LATEST_FRAMES)
-  return latest.length ? { frames: latest.map(([src]) => src), secs: latest.map(([, time]) => time) } : null
-}
-
 /**
- * Consecutive tool calls of an answer. While working it is an ink panel: the current step, the places
- * of the video read so far (ReadMap), the steps and the frames just fetched. When done it settles into
- * one line, "执行了 N 步 · 12.3s", that opens again on a click.
+ * Consecutive tool calls as one collapsible line, like Claude's / Codex's activity: while working it
+ * shimmers with the current step; when done it settles into "N 步 · 12.3s" and folds away.
  * working: this group is the latest part of a running answer. progress: the run's current step label.
- * before: the answer's earlier steps, so the map keeps what they read. duration: of the video, if any.
  */
-export default function StepGroup({ part, working, progress, onSeek, duration = null, before = [] }) {
+export default function StepGroup({ part, working, progress, onSeek }) {
   const calls = part.calls.filter((c) => isVisibleStep(c) && stepKind(c) !== 'skill') // skills have their own block (SkillBlock)
   const current = [...calls].reverse().find((c) => c.status === 'running')
   const failed = calls.filter((c) => c.status === 'error').length
   const live = current ? `${describeStep(current).verb}${describeStep(current).target ? ` ${describeStep(current).target}` : ''}…` : `${progress || '思考中'}…`
   const elapsed = part.from != null && part.to != null ? Math.max(0, part.to - part.from) : undefined
-  const latest = working ? latestFrames(calls) : null
+  const glyph = <span className={`step-glyph ${working ? 'is-working' : ''}`} data-glyph={working ? 'pinwheel' : 'spark'} />
   return (
     <ThoughtLine
       className="step-group"
       working={working}
       label={live}
       doneLabel={`${calls.length ? `执行了 ${calls.length} 步` : '思考'}${failed ? ` · ${failed} 步失败` : ''}`}
-      glyph={working ? <DotSpinner /> : failed ? <IconAlert /> : <IconCheck />}
-      inset={duration ? <ReadMap calls={[...before, ...calls]} duration={duration} /> : null}
-      steps={[
-        ...calls.map((c) => <StepRow key={c.id} call={c} onSeek={onSeek} />),
-        ...(latest ? [<ViewFrames key="latest" d={latest} onSeek={onSeek} />] : []),
-      ]}
+      glyph={glyph}
+      steps={calls.map((c) => <StepRow key={c.id} call={c} onSeek={onSeek} />)}
       elapsed={working ? undefined : elapsed}
       showTimer={working || elapsed != null}
-      fontSize={12}
+      fontSize={14}
       color="var(--text-secondary)"
       defaultOpen={working}
     />
@@ -102,8 +86,8 @@ export function SkillBlock({ call, progress }) {
   const { target, meta } = describeStep(call)
   const running = call.status === 'running'
   return (
-    <div className="skill-block ink" data-status={call.status}>
-      <span className="skill-block__icon" aria-hidden="true"><Icon name={SKILL_GLYPHS[call.tool] || 'sparkle'} /></span>
+    <div className="skill-block" data-status={call.status}>
+      <span className="skill-block__icon" aria-hidden="true"><Glyph name={SKILL_GLYPHS[call.tool] || 'spark'} /></span>
       <span className="skill-block__body">
         <span className="skill-block__head">
           <span className="skill-block__tag mono-sm">技能</span>
@@ -111,7 +95,7 @@ export function SkillBlock({ call, progress }) {
           <span className="skill-block__target">{target}</span>
         </span>
         <span className="skill-block__status mono-sm">
-          {running ? <><DotSpinner />{progress || '运行中'}…</> : call.status === 'error' ? '没有完成' : meta}
+          {running ? <><i className="thought-line__pulse" />{progress || '运行中'}…</> : call.status === 'error' ? '没有完成' : meta}
         </span>
       </span>
     </div>

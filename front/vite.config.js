@@ -18,6 +18,7 @@ export default defineConfig({
       output: {
         manualChunks(id) {
           if (!id.includes('node_modules')) return undefined
+          if (id.includes('/three/')) return 'vendor-three'
           if (id.includes('/katex/')) return 'vendor-katex'
           if (id.includes('/gsap/')) return 'vendor-gsap'
           if (id.includes('/react-dom/') || id.includes('/react/') || id.includes('/scheduler/')) return 'vendor-react'

@@ -39,22 +39,20 @@ export default function VersionDialog({ api, file, initial, onClose, onRestore }
     el.scrollTop = Math.max(0, (preview.slice(0, start).split('\n').length - 3) * parseFloat(getComputedStyle(el).lineHeight))
   }, [preview, initial, selected])
 
-  return <dialog ref={dialog} className="lib-dialog lib-history term ink" aria-label="版本历史" onCancel={onClose}>
-    <div className="term__head"><strong className="term__name">版本历史</strong>
-      <button type="button" className="icon-btn" aria-label="关闭版本历史" onClick={onClose}><X size={16}/></button></div>
-    <div className="term__form">
+  return <dialog ref={dialog} className="lib-dialog lib-history" aria-label="版本历史" onCancel={onClose}>
+    <div className="lib-bar"><strong>版本历史</strong>
+      <button aria-label="关闭版本历史" onClick={onClose}><X size={16}/></button></div>
     <select aria-label="选择历史版本" value={selected} onChange={e => setSelected(e.target.value)}>
       {versions.map((version, index) => <option key={version.revision} value={version.revision}>
         {index === 0 ? '最新 · ' : ''}{version.revision === initial?.revision ? '出题版本 · ' : ''}
         {new Date(version.updatedAt).toLocaleString()} · 第 {versions.length - index} 版
       </option>)}
     </select>
-    {error && <p className="term__problem" role="alert">{error}</p>}
+    {error && <p role="alert">{error}</p>}
     {preview !== null && <textarea readOnly ref={text} aria-label="历史版本原文" value={preview} />}
-    </div>
-    <div className="term__foot">
-      <span className="term__help">恢复到草稿后，保存时才会创建新版本。</span>
-      <button type="button" className="term__run" disabled={preview === null || !!error} onClick={() => onRestore(preview)}><span>恢复到草稿</span></button>
+    <div className="lib-bar">
+      <span>只读预览。恢复到草稿后，保存时才会创建新版本。</span>
+      <button className="lib-primary" disabled={preview === null || !!error} onClick={() => onRestore(preview)}>恢复到草稿</button>
     </div>
   </dialog>
 }

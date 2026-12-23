@@ -6,13 +6,11 @@ import StudyFilter from './StudyFilter.vue'
 import { codeLanguageOptions } from './studyOptions'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
-import MathText from './MathText.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import { useReviewStore } from '../stores/review'
 import { readLocal, writeLocal } from '../services/db/browserStorage'
 import { runCode } from '../services/judge/codeJudge'
-import { programmingStatement } from '../services/questions/programmingStatement'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { formatShortcut } from '../services/platform'
 import type { AssistStatus } from '../services/judge/inlineCodeCompletion'
@@ -81,7 +79,14 @@ function onFormatted(changed: boolean) {
   formatTimer = setTimeout(() => { formatNote.value = '' }, 2400)
 }
 const tests = computed(() => props.question.programming?.tests ?? [])
-const statement = computed(() => programmingStatement(props.question))
+const statement = computed(() => {
+  const { stem } = props.question
+  // Only lift an isolated heading. Preserve code, indentation and every line of the task.
+  const title = stem.match(/^([\p{L}\p{N}][\p{L}\p{N} ·—-]{1,79})\r?\n\s*\n(?=\S)/u)
+  return title
+    ? { title: title[1], body: stem.slice(title[0].length) }
+    : { title: '题目描述', body: stem }
+})
 const samples = computed(() => tests.value.filter((test) => test.public))
 const canSubmit = computed(() => Boolean(source.value.trim()) && !busy.value && !props.locked)
 const displayResult = computed(() => panel.value ?? props.submission?.result)
@@ -148,30 +153,25 @@ async function execute(mode: 'run' | 'submit') {
       </header>
       <h2>{{ statement.title }}</h2>
       <div class="question-stem-block">
-        <div class="programming-stem">
-          <template v-for="(part, i) in statement.parts" :key="i">
-            <h3 v-if="part.label">{{ part.label }}</h3>
-            <MathText :text="part.text" :infer="false" />
-          </template>
-        </div>
+        <p class="programming-stem">{{ statement.body }}</p>
         <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="store.assetUrls" />
+        <QuestionReferenceLink v-if="question.reference" :source="question.reference" />
       </div>
       <section v-for="(sample, i) in samples" :key="i" class="programming-sample">
         <h3>样例 {{ i + 1 }}</h3>
         <div class="code-case-fields">
-          <section><span>输入</span><pre class="ink pixel">{{ sample.input || '（空）' }}</pre></section>
-          <section><span>输出</span><pre class="ink pixel">{{ sample.expected || '（空）' }}</pre></section>
+          <section><span>输入</span><pre>{{ sample.input || '（空）' }}</pre></section>
+          <section><span>输出</span><pre>{{ sample.expected || '（空）' }}</pre></section>
         </div>
       </section>
       <p v-if="!web && samples.length && samples.length === tests.length" class="sample-note muted small">提交仅核对所列样例。</p>
       <p v-if="!web && handwritten && !tests.length" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
       <p v-if="!web && !tests.length" class="programming-hint">这题没有标准输入输出用例。写完后点「AI 评判」：先在沙箱里运行你的代码，再对照题目逐条检查；交卷时没评过的也会自动评判。</p>
-      <QuestionReferenceLink v-if="question.reference" class="programming-source" :source="question.reference" />
       <button type="button" class="btn-dark programming-open-editor" @click="showCode">开始写代码</button>
     </section>
 
     <WorkspaceDivider v-model="ratio" />
-    <section class="programming-code ink pixel">
+    <section class="programming-code">
       <header class="programming-editor-header">
         <h2>代码编辑器 · 正式答案</h2>
         <div class="programming-assist" role="group" aria-label="编辑器工具">
@@ -258,51 +258,98 @@ async function execute(mode: 'run' | 'submit') {
 </template>
 
 <style scoped>
-/* The question on paper, the terminal beside it. */
-.programming-workbench[data-tab] { height: 100%; min-height: 0; }
-.programming-problem { container-type: inline-size; padding: 22px var(--gutter); }
-.programming-problem h2 { margin: 6px 0 12px; font-size: 22px; line-height: 1.5; overflow-wrap: anywhere; }
-.sample-note { margin: 12px 0; }
+.programming-problem { container-type: inline-size; }
+.programming-problem h2 { font-size: 1.2rem; line-height: 1.45; overflow-wrap: anywhere; }
+.programming-stem { margin: 0 0 1rem; }
+.programming-sample pre { background: var(--soft); }
+.sample-note { margin: .75rem 0; }
 @container (min-width: 28rem) {
-  .programming-sample .code-case-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 20px; }
+  .programming-sample .code-case-fields { grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: 1rem; }
 }
-.programming-editor-header { gap: 4px 16px; padding: 10px var(--inset); border-bottom: 1px solid var(--line); }
-.programming-editor-header h2 { font-size: inherit; line-height: inherit; }
-.programming-editor-header [role="status"] { flex: 1 0 100%; font-size: 13px; overflow-wrap: anywhere; }
-.programming-assist { gap: 4px; min-width: 0; margin-right: -8px; }
-.programming-assist :deep(.study-filter) { margin-right: 10px; }
-.programming-code { --inset: clamp(14px, 1.8vw, 24px); margin: 12px; }
-.programming-code :deep(.cm-gutters) { padding-left: calc(var(--inset) - 2px); }
-.programming-completion { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; gap: 4px; padding: 8px var(--inset); }
-.programming-console { padding: 10px var(--inset); }
-.console-header, .console-controls { display: flex; align-items: flex-start; gap: 4px 10px; min-width: 0; }
-.console-toggle { margin-left: -8px; }
-.console-controls { flex: 1; flex-wrap: wrap; align-items: center; }
-.programming-actions, .programming-input-toolbar { gap: 4px 20px; min-width: 0; }
+.programming-editor-header {
+  gap: 6px;
+  padding: 8px 12px;
+}
+.programming-editor-header h2 { margin: 0; font-size: .95rem; line-height: 1.4; }
+.programming-editor-header [role="status"] {
+  flex: 1 0 100%;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+.programming-assist {
+  gap: 6px;
+  padding: 0;
+  border: 0;
+  min-width: 0;
+}
+.programming-completion {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto;
+  gap: 6px;
+  padding: 8px 12px;
+}
+.programming-workbench .programming-console {
+  grid-template-columns: minmax(0, 1fr);
+  align-content: start;
+  gap: 0;
+  padding: 8px 12px;
+}
+.console-header, .console-controls {
+  display: flex;
+  align-items: flex-start;
+  gap: 6px;
+  min-width: 0;
+}
+.console-controls { flex: 1; flex-wrap: wrap; }
+.programming-actions, .programming-input-toolbar {
+  min-width: 0;
+  gap: 6px;
+}
 .programming-actions { margin-inline-start: auto; }
-.programming-workbench :is(.programming-input-toolbar, .programming-actions) button { height: var(--quiz-tool-size, 34px); min-height: 0; font-size: 13.75px; }
-.programming-assist :deep(.study-filter) { font-size: 13.75px; }
-.programming-actions .btn-dark { padding: 0 14px; }
-.console-panel { display: grid; gap: 14px; min-width: 0; }
-.console-panel:has(> *) { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
-.console-panel .field { margin-top: 0; }
-.programming-console__output { min-width: 0; overflow: auto; }
-@container (width > 48rem) {
-  .programming-workbench[data-tab] { grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr); }
-  .programming-code { margin-left: 0; }
-  /* The edge of the terminal is the line; the handle shows itself when it is reached for. */
-  .workspace-divider:not(:hover, :focus-visible, .moving)::before { display: none; }
-  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) { min-height: min(10rem, 35%); }
+.programming-assist :deep(.study-filter),
+.programming-workbench :is(.programming-tabs, .programming-input-toolbar, .programming-actions) button {
+  height: var(--quiz-tool-size, 34px);
+  min-height: 0;
+  border-radius: 8px;
+  padding: 0 10px;
+  gap: 6px;
+  line-height: 1;
+  font-size: 13px;
 }
-/* Too narrow for both: two words choose which one is shown. */
+.console-panel { display: grid; gap: .7rem; min-width: 0; }
+.console-panel:has(> *) { margin-top: 10px; }
+.programming-stdin { font-family: var(--mono, monospace); }
+.programming-console__output { min-width: 0; overflow: auto; }
+.programming-workbench[data-tab] {
+  height: 100%;
+  min-height: 0;
+  border-radius: var(--radius);
+}
+.programming-workbench .programming-code { overflow: auto; }
+@container (width > 48rem) {
+  .programming-workbench[data-tab] {
+    grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
+  }
+  .programming-workbench .programming-problem { border: none; }
+  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) {
+    min-height: min(10rem, 35%);
+  }
+}
 @container quiz-stage (max-width: 48rem) {
-  .programming-workbench[data-tab] { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto minmax(0, 1fr); }
-  .programming-tabs { display: flex; gap: 24px; padding: 4px var(--gutter); border-bottom: 1px solid var(--line); }
+  .programming-workbench[data-tab] {
+    grid-template-columns: minmax(0, 1fr);
+    grid-template-rows: auto minmax(0, 1fr);
+  }
+  .programming-tabs { display: flex; gap: 6px; border-bottom: 1px solid var(--line); padding: 8px 12px; }
   .programming-workbench[data-tab='problem'] .programming-code,
   .programming-workbench[data-tab='code'] .programming-problem { display: none; }
-  .programming-open-editor { display: inline-flex; margin-top: 24px; }
-  .programming-code .code-editor-host { min-height: 10rem; }
-  .programming-code .programming-console { min-height: min-content; max-height: 48%; }
-  .programming-code .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) { min-height: 10rem; }
+  .programming-problem { border-right: 0; }
+  .programming-open-editor { display: inline-flex; margin-top: 1rem; }
+  .programming-workbench .programming-code .code-editor-host { min-height: 10rem; }
+  .programming-workbench .programming-console { max-height: 48%; min-height: min-content; }
+  .programming-workbench .programming-console:has(.console-toggle[aria-expanded="true"]):has(.console-panel > *) {
+    min-height: 10rem;
+  }
 }
 </style>

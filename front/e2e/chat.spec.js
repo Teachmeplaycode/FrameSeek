@@ -275,8 +275,8 @@ test('the web demo has no platform logins', async ({ page }) => {
     mock.member = { name: '评委1', questions: { used: 0, limit: 10 }, imports: { used: 0, limit: 3 } }
     mock.linkError = { code: 'login_required', message: '解析视频号需要登录腾讯元宝：点右上角「账号」用微信扫码登录' }
   })
-  await expect(page.locator('.topbar .top-tools__docs')).toBeVisible()
-  await expect(page.locator('.topbar .top-tools__theme')).toBeVisible()
+  await expect(page.locator('.workspace-rail__docs')).toBeVisible()
+  await expect(page.locator('.workspace-rail__theme')).toBeVisible()
   await expect(page.getByRole('menu', { name: '设置菜单' })).toHaveCount(0)
   await expect(page.locator('.import-entry')).toContainText('支持 B 站、抖音、小红书、快手、视频号')
   await page.locator('.import-control__link').fill('https://weixin.qq.com/sph/AbCdEf')
@@ -332,20 +332,18 @@ test('unlimited web accounts see usage instead of a daily balance', async ({ pag
 test('the web demo greets a first visit with the illustrated guide, once; 文档 can replay it', async ({ page }) => {
   await start(page, (mock) => { mock.publicDemo = true })
   const guide = page.getByRole('dialog', { name: '快速上手图文教程' })
-  await expect(guide).toContainText('1/4')
-  await expect(guide).toContainText('导入与提问')
+  await expect(guide).toContainText('01 · 导入与提问')
   await expect(guide.locator('.guide-shot__frame img')).toHaveAttribute('src', /step-home\.webp$/)
   if (process.env.GUIDE_SHOTS) await page.screenshot({ path: `${process.env.GUIDE_SHOTS}/guide-1.png` })
   await guide.getByRole('button', { name: /下一步/ }).click()
-  await expect(guide).toContainText('网页端账号与同步')
+  await expect(guide).toContainText('02 · 网页端账号与同步')
   await expect(guide.locator('.guide-shot__frame img')).toHaveAttribute('src', /step-auth\.webp$/)
   if (process.env.GUIDE_SHOTS) await page.screenshot({ path: `${process.env.GUIDE_SHOTS}/guide-2.png` })
   await guide.getByRole('button', { name: /下一步/ }).click()
-  await expect(guide).toContainText('本地端申请 API Key')
+  await expect(guide).toContainText('03 · 本地端申请 API Key')
   await expect(guide.locator('.guide-shot__frame img')).toHaveAttribute('src', /step-qwen-key\.webp$/)
   await guide.getByRole('button', { name: /下一步/ }).click()
-  await expect(guide).toContainText('4/4')
-  await expect(guide).toContainText('填入配置并验证')
+  await expect(guide).toContainText('04 · 填入配置并验证')
   await expect(guide.locator('.guide-shot__frame img')).toHaveAttribute('src', /step-settings-api\.webp$/)
   if (process.env.GUIDE_SHOTS) await page.screenshot({ path: `${process.env.GUIDE_SHOTS}/guide-4.png` })
   await guide.getByRole('button', { name: '登录 / 注册并开始' }).click()
@@ -355,7 +353,7 @@ test('the web demo greets a first visit with the illustrated guide, once; 文档
   await page.reload()
   await expect(page.locator('.import-control__link')).toBeVisible()
   await expect(guide).toHaveCount(0) // seen once: not again
-  await page.locator('.topbar .top-tools__docs').click()
+  await page.locator('.workspace-rail__docs').click()
   const docs = page.getByRole('dialog', { name: '使用与 API 文档' })
   await expect(docs).toContainText('证据标签怎么看')
   if (process.env.GUIDE_SHOTS) await page.screenshot({ path: `${process.env.GUIDE_SHOTS}/docs.png` })
@@ -406,19 +404,19 @@ test('theme: follows the system, then light, then dark, and is remembered', asyn
   await start(page)
   const html = page.locator('html')
   const rail = page.locator('.workspace-rail')
-  const button = page.locator('.topbar .top-tools__theme')
+  const button = page.locator('.workspace-rail__theme')
   await expect(html).toHaveAttribute('data-theme', 'dark') // system
   await expect(button).toHaveAttribute('aria-label', '主题：跟随系统')
-  await expect(rail).toHaveCSS('background-color', 'rgb(10, 13, 11)')
-  await expect(button).toHaveCSS('color', 'rgb(180, 188, 182)')
+  await expect(rail).toHaveCSS('background-color', 'rgb(20, 20, 19)')
+  await expect(button).toHaveCSS('color', 'rgb(168, 164, 157)')
   await button.click()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(button).toHaveAttribute('aria-label', '主题：浅色')
-  await expect(rail).toHaveCSS('background-color', 'rgb(247, 247, 244)')
+  await expect(rail).toHaveCSS('background-color', 'rgb(245, 243, 239)')
   await page.mouse.move(0, 0)
   await button.evaluate((el) => el.blur())
-  await expect(button).toHaveCSS('color', 'rgb(74, 82, 78)')
-  await expect(page.locator('body')).toHaveCSS('color', 'rgb(15, 19, 17)')
+  await expect(button).toHaveCSS('color', 'rgb(107, 107, 107)')
+  await expect(page.locator('body')).toHaveCSS('color', 'rgb(26, 26, 26)')
   await button.click()
   await expect(html).toHaveAttribute('data-theme', 'dark')
   await expect(button).toHaveAttribute('aria-label', '主题：深色')
@@ -427,7 +425,7 @@ test('theme: follows the system, then light, then dark, and is remembered', asyn
   await expect(html).toHaveAttribute('data-theme', 'dark') // the stored choice wins over the system
   await expect(button).toHaveAttribute('aria-label', '主题：深色')
   const ink = await page.evaluate(() => getComputedStyle(document.body).color)
-  expect(ink).toBe('rgb(237, 241, 234)')
+  expect(ink).toBe('rgb(237, 234, 228)')
 })
 
 test('replayed and closer-look frames: on the timeline in their colours, enlargeable', async ({ page }) => {
@@ -441,18 +439,18 @@ test('replayed and closer-look frames: on the timeline in their colours, enlarge
   // the timeline gains the 4 + 2 frames, each kind with its legend and band
   await expect(page.locator('.tl-sheet.is-extra[data-kind="replay"]')).toHaveCount(4)
   await expect(page.locator('.tl-sheet.is-extra[data-kind="view"]')).toHaveCount(2)
-  // closer-look frames have a white outline, so they stand apart from the sampled ones
+  // closer-look frames wear the brand lime, so they stand apart from the sampled ones
   const looks = await page.locator('.tl-sheet.is-extra[data-kind="view"] .tl-card__face--front').first().evaluate((face) => {
     const probe = document.createElement('i')
-    probe.style.color = 'var(--text-primary)'
+    probe.style.color = 'var(--brand-accent)'
     face.appendChild(probe)
-    const white = getComputedStyle(probe).color
+    const lime = getComputedStyle(probe).color
     probe.remove()
     const plain = document.querySelector('.tl-sheet:not(.is-extra) .tl-card__face--front')
-    return { white, outline: { color: getComputedStyle(face).outlineColor, width: getComputedStyle(face).outlineWidth }, plain: getComputedStyle(plain).outlineWidth }
+    return { lime, border: getComputedStyle(face).borderTopColor, plain: getComputedStyle(plain).borderTopColor }
   })
-  expect(looks.outline).toEqual({ color: looks.white, width: '2px' })
-  expect(looks.plain).not.toBe('2px')
+  expect(looks.border).toBe(looks.lime)
+  expect(looks.plain).not.toBe(looks.lime)
   // with reduced motion they appear still, and hovering one starts nothing either
   await page.emulateMedia({ reducedMotion: 'reduce' })
   const look = page.locator('.tl-sheet.is-extra[data-kind="view"]').first()

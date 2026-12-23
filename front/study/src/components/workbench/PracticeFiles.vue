@@ -90,7 +90,7 @@ const pom = computed(() => {
 </script>
 
 <template>
-  <div class="practice-files ink pixel">
+  <div class="practice-files">
     <div class="file-toolbar">
       <div v-if="block.files.length > 1" class="file-tabs" aria-label="题目文件">
         <button v-for="(entry, i) in block.files" :key="entry.name" type="button" :aria-pressed="i === active"
@@ -123,23 +123,21 @@ const pom = computed(() => {
 </template>
 
 <style scoped>
-.practice-files { padding: 6px 22px 8px; }
-.practice-files :deep(.cm-lineNumbers .cm-gutterElement) { padding-left: 0; }
-.file-toolbar, .file-tabs, .file-tools, .one-file, button, .file-status, .pom { display: flex; align-items: center; gap: 8px; }
-.file-toolbar { flex-wrap: wrap; gap: 0 22px; min-height: 44px; border-bottom: 1px solid var(--line); }
-.file-tabs { flex-wrap: wrap; gap: 0 22px; min-width: 0; }
-button, .one-file { position: relative; min-height: 44px; padding: 0; border: 0; background: none; color: var(--faint); overflow-wrap: anywhere; }
+.practice-files { min-width: 0; }
+.file-toolbar, .file-tabs, .file-tools, .one-file, button, .file-status, .pom { display: flex; align-items: center; gap: 6px; }
+.file-toolbar { padding: 5px 12px; min-height: 42px; border-block: 1px solid var(--line); background: var(--soft); flex-wrap: wrap; }
+.file-tabs { flex-wrap: wrap; min-width: 0; }
+button, .one-file { font-size: 12px; background: none; border: 0; padding: 6px; border-radius: 6px; color: var(--muted); overflow-wrap: anywhere; }
+.one-file, .file-tabs button { font-family: var(--mono); }
 .one-file { color: var(--ink); }
-.one-file svg { display: none; }
-button:not(:disabled):hover, button[aria-pressed="true"] { color: var(--ink); }
-button[aria-pressed="true"]::after { content: ''; position: absolute; right: 0; bottom: -1px; left: 0; height: var(--stroke); background: var(--ink); }
-.file-tools { gap: 0 20px; margin-left: auto; }
-.file-tabs i { width: 7px; height: 7px; background: currentColor; }
-.file-error, .file-notice { margin: 10px 0; overflow-wrap: anywhere; }
+button:hover, button[aria-pressed="true"] { color: var(--blue); background: var(--blue-wash); }
+button[aria-pressed="true"] { font-weight: 600; }
+.file-tools { margin-left: auto; gap: 1px; }
+.file-tabs i { width: 6px; height: 6px; background: currentColor; border-radius: 100%; }
+.file-error, .file-notice { margin: 8px 16px; font-size: 13px; overflow-wrap: anywhere; }
 .file-error { color: var(--alert); }
-.file-readonly { max-height: 320px; margin: 0; padding: 12px 0; overflow: auto; color: var(--code); }
-.pom { flex-wrap: wrap; gap: 4px 18px; padding: 12px 0; border-top: 1px solid var(--line); }
-.pom strong { font-weight: 400; }
-.pom code { color: var(--muted); overflow-wrap: anywhere; }
-.file-status { flex-wrap: wrap; justify-content: space-between; padding: 9px 0; border-top: 1px solid var(--line); color: var(--faint); }
+.file-readonly { margin: 0; background: var(--soft); max-height: 300px; overflow: auto; font: 12px/1.7 var(--mono); padding: 12px 16px; }
+.pom { border-top: 1px solid var(--line); padding: 11px 16px; gap: 6px; flex-wrap: wrap; font-size: 12px; }
+.pom code { font: 11px/1.6 var(--mono); padding: 2px 6px; border-radius: 5px; background: var(--soft); overflow-wrap: anywhere; }
+.file-status { justify-content: space-between; flex-wrap: wrap; border-top: 1px solid var(--line); font-size: 12px; padding: 9px 16px; color: var(--faint); }
 </style>

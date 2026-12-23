@@ -105,8 +105,7 @@ test('manual heading selection targets the second repeated heading; selected pra
 test('embed templates edit and save a connected canvas, preserve quiz results and support retry', async ({ page }) => {
   const { calls, docs } = await hosted(page, '# 观察记录')
   const insert = async name => {
-    await button(page, '更多操作').click()
-    await page.getByRole('menuitem', { name: '插入画布或练习' }).click()
+    await button(page, '插入笔记内容').click()
     await button(page.getByRole('dialog'), name).click()
   }
   await insert('画布')
@@ -297,8 +296,7 @@ test('inserting a canvas while editing a paragraph preserves all later paragraph
   await button(page, '编辑第 1 段').click()
   const textarea = page.getByLabel('笔记源码')
   await textarea.fill('首段已修改')
-  await button(page, '更多操作').click()
-  await page.getByRole('menuitem', { name: '插入画布或练习' }).click()
+  await button(page, '插入笔记内容').click()
   await button(page, '画布').click()
   await expect(textarea).toHaveCount(0)
   await button(page, '编辑第 1 段').click()

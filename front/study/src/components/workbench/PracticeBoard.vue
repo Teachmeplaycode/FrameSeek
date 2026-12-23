@@ -144,46 +144,59 @@ function change(i: number, cells: string[]) {
 </template>
 
 <style scoped>
-/* The task, then the tools it needs. Two columns with a line between them once both fit. */
-.practice-board, .prompt-col, .answer-col, .answer-blocks { display: grid; align-items: start; grid-template-columns: minmax(0, 1fr); gap: 16px; min-width: 0; }
-.practice-board--single { max-width: 960px; }
 .response { min-width: 0; }
-.response > :deep([role=tabpanel]) { padding-top: 12px; }
-.follow-actions { display: flex; align-items: center; gap: 14px; }
+.follow-actions { display: flex; align-items: center; gap: 8px; }
 .follow-field { min-width: 0; scroll-margin-top: 56px; }
 .follow-field:focus { outline: none; }
-.follow-field small { color: var(--faint); font-size: 13px; }
+.follow-field small { color: var(--faint); font-size: 12px; }
+.response > :deep([role=tabpanel]) { padding-top: 9px; }
+.response > :deep(.answer-tabs__bar) { padding-block: 5px; }
 .scratch-context { margin: 0 0 12px; font-size: 14px; }
-.scratch-context summary { text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
-.scratch-context pre { max-height: 30vh; overflow: auto; font: 13px/1.7 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
-.answer-col { container: answer-column / inline-size; gap: 12px; }
-.answer-blocks { row-gap: 28px; }
+.scratch-context summary { cursor: pointer; color: var(--blue); }
+.scratch-context pre { white-space: pre-wrap; overflow-wrap: anywhere; max-height: 30vh; overflow: auto; font: 13px/1.65 var(--mono); }
+.practice-board, .prompt-col, .answer-col, .answer-blocks {
+  display: grid;
+  align-items: start;
+  gap: 12px;
+  min-width: 0;
+  grid-template-columns: minmax(0, 1fr);
+}
+.practice-board {
+  padding: clamp(12px, 1.4vw, 20px);
+  background: var(--panel-solid);
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  gap: 8px;
+}
+.practice-board--single { max-width: 1040px; }
+.answer-col { container: answer-column / inline-size; gap: 8px; }
 .question { overflow-wrap: anywhere; }
 .question-heading, .done { display: flex; align-items: center; gap: 6px; }
-.question-heading { flex-wrap: wrap; gap: 2px 16px; }
-.kicker, .done { color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; }
-.done { margin-left: auto; }
-h2 { flex: 1 1 10em; font-size: 22px; line-height: 1.5; }
-.question-body { margin: 8px 0 0; font-size: 16px; line-height: 1.8; white-space: pre-wrap; }
+.question-heading { flex-wrap: wrap; gap: 6px 12px; }
+.kicker, .done { color: var(--muted); font-size: 12px; font-variant-numeric: tabular-nums; }
+.kicker { font-weight: 600; }
+.done { margin-left: auto; color: var(--faint); }
+h2 { flex: 1 1 10em; margin: 0; font-size: clamp(18px, 1.55vw, 22px); font-weight: 650; line-height: 1.4; }
+.question-body { color: var(--ink-soft); font-size: 15px; line-height: 1.75; margin: 6px 0 0; white-space: pre-wrap; }
 @container quiz-stage (min-width: 880px) {
-  .practice-board--side { grid-template-columns: minmax(285px, .86fr) minmax(0, 1.65fr); gap: clamp(20px, 2.4vw, 40px); }
-  .practice-board--side .response { padding-left: clamp(18px, 2.4vw, 40px); border-left: 1px solid var(--line); }
-  .practice-board--side h2 { order: 1; flex-basis: 100%; }
+  .practice-board--side { grid-template-columns: minmax(285px, .86fr) minmax(0, 1.65fr); gap: 20px; }
+  .practice-board--side .prompt-col { padding: 6px 0; }
+  .practice-board--side .response { padding-left: 18px; border-left: 1px solid var(--line); }
+  .practice-board--side h2 { flex-basis: 100%; order: 1; }
 }
 @container answer-column (min-width: 880px) {
-  .answer-blocks--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 32px 40px; }
+  .answer-blocks--pair { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; }
   .answer-blocks--linked { grid-template-columns: minmax(0, 1.42fr) minmax(0, 1fr); }
 }
 @container quiz-stage (max-width: 500px) {
-  .follow-actions :deep([role=status]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+  .follow-actions :deep([role=status]) { position: absolute; width: 1px; height: 1px; clip-path: inset(50%); overflow: hidden; }
+  .follow-actions button { padding-inline: 5px; }
 }
-@media (max-width: 640px) {
-  .practice-board, .prompt-col, .answer-col { gap: 12px; }
-  .answer-blocks { row-gap: 18px; }
-  h2 { flex-basis: 9em; font-size: 16px; line-height: 1.45; }
-  .kicker, .done { font-size: 12.5px; }
-  .question-heading { gap: 2px 10px; }
+@media (max-width: 560px) {
+  .practice-board { padding: 10px; border-radius: 10px; }
+  .question-heading { gap: 4px 8px; }
   .practice-board:has(.answer-tabs) .kicker { display: none; }
   .question-body { font-size: 14px; line-height: 1.65; }
+  h2 { flex-basis: 9em; }
 }
 </style>

@@ -20,7 +20,7 @@ function canSync(scope: string | undefined) {
 const CHANNEL = 'frameseek-study'
 const PUBLIC_COMMANDS = new Set([
   'preview-bank', 'restore-bank', 'discard-bank', 'set-bank-sync',
-  'navigate', 'open-set', 'open-library', 'open-import', 'open-composer', 'public-import', 'cancel-public-import', 'set-ai-import',
+  'navigate', 'open-set', 'open-library', 'open-import', 'public-import', 'cancel-public-import', 'set-ai-import',
 ])
 const MATERIAL_LIMIT = 12_000
 const UPLOAD_TEXT_LIMIT = 36_000
@@ -109,7 +109,7 @@ function restorePracticeSnapshot(store: ReviewStore, snapshot: PracticeSnapshot)
 }
 
 export type StudySourceMode = 'material_only' | 'prefer_authoritative'
-export type QuizPreferences = { sources: string[]; types: string[]; model: string; count: string; sourceMode?: StudySourceMode; dynamicUi?: boolean }
+export type QuizPreferences = { sources: string[]; types: string[]; model: string; count: string; sourceMode?: StudySourceMode }
 
 export type QuizSettings = {
   preferences: QuizPreferences
@@ -571,15 +571,6 @@ export function useFrameSeekBridge(store: ReviewStore) {
         inExternalView = false
         if (scope && message.type === 'open-import') store.importMode = 'questions'
         store.openStation(message.type === 'open-library' ? 'library' : 'import')
-        send({ type: 'open-result', requestId, ok: true })
-        return
-      }
-      if (message.type === 'open-composer') {
-        savedPractice = null
-        inExternalView = false
-        store.station = null
-        store.composerRequested = true
-        store.unlockTo(2)
         send({ type: 'open-result', requestId, ok: true })
         return
       }

@@ -23,6 +23,10 @@ test('设置是原生模态框，三个分类和浏览器历史都可用', async
   const settings = page.getByRole('dialog', { name: '设置', exact: true })
   await expect(settings).toBeVisible()
   expect(await settings.evaluate(node => node.matches(':modal'))).toBe(true)
+  await expect.poll(() => settings.locator('.settings-ascii').evaluate(canvas => {
+    const corner = canvas.getContext('2d').getImageData(canvas.width - 80, 0, 80, 90).data
+    return corner.some((value, index) => index % 4 === 3 && value > 0)
+  })).toBe(true)
   await expect(page).toHaveURL(/#\/settings\/model$/)
   const workspaceInput = page.locator('#import-question')
   await expect(workspaceInput).toBeVisible()

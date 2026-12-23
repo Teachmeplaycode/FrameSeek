@@ -1,0 +1,35 @@
+/* The twelve FrameSeek motif glyphs, cut from the same 1448 × 1086 sheet the homepage ornaments use.
+   Each one samples a 288px square window centred on its shape; the colour comes from currentColor. */
+.glyph,
+.glyph-mask {
+  --glyph-at: 35.43% 49.62%;
+  mask-image: url('../assets/home/frameseek-motifs.png');
+  mask-repeat: no-repeat;
+  mask-size: 502.78% 377.08%;
+  mask-position: var(--glyph-at);
+}
+.glyph {
+  display: inline-block;
+  flex: none;
+  width: 1em;
+  aspect-ratio: 1;
+  background: currentColor;
+}
+
+[data-glyph='flower'] { --glyph-at: 5.82% 9.21%; }
+[data-glyph='pinwheel'] { --glyph-at: 35.17% 9.9%; }
+[data-glyph='clover'] { --glyph-at: 65.39% 9.59%; }
+[data-glyph='twirl'] { --glyph-at: 94.96% 9.21%; }
+[data-glyph='lily'] { --glyph-at: 5.78% 49.62%; }
+[data-glyph='spark'] { --glyph-at: 35.43% 49.62%; }
+[data-glyph='compass'] { --glyph-at: 64.87% 49.62%; }
+[data-glyph='whirl'] { --glyph-at: 94.87% 49.75%; }
+[data-glyph='star'] { --glyph-at: 5.34% 90.41%; }
+[data-glyph='asterisk'] { --glyph-at: 35.17% 90.6%; }
+[data-glyph='burst'] { --glyph-at: 65.09% 90.16%; }
+[data-glyph='swirl'] { --glyph-at: 94.18% 90.23%; }
+
+@keyframes glyph-spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: no-preference) {
+  .glyph[data-spin] { animation: glyph-spin 2.4s linear infinite; }
+}

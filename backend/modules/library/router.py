@@ -122,20 +122,4 @@ def create_router(
         except (OSError, sqlite3.Error):
             raise HTTPException(503, "IO 笔记服务暂不可用，请稍后重试", headers=_NO_CACHE) from None
 
-    @router.post("/api/local-library/{method}")
-    async def local_library(method: str, request: Request):
-        """Local-only browser library backed by DATA_ROOT/library.sqlite3; disabled whenever PUBLIC_DEMO is on."""
-        try:
-            if visitors.enabled() or method not in OPERATIONS:
-                raise LibraryError(404, "MISSING 此笔记服务未开放")
-            async with capacity.reserve(0, method):
-                data = await _body(request, method)
-                return await asyncio.to_thread(dispatch, db_path(), "local", method, data)
-        except LibraryError as error:
-            raise HTTPException(error.status, str(error), headers=_NO_CACHE) from None
-        except TimeoutError:
-            raise HTTPException(408, "TIMEOUT 上传超时，请重试", headers=_NO_CACHE) from None
-        except (OSError, sqlite3.Error):
-            raise HTTPException(503, "IO 笔记服务暂不可用，请稍后重试", headers=_NO_CACHE) from None
-
     return router

@@ -30,7 +30,7 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   if (isCodeReferenceOnly(question)) {
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
   }
-  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) {
+  if (question.type === 'short' && question.workbench) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
       detail: hasAnyQuestionAnswer(question, userAnswer) ? (Array.isArray(userAnswer) ? '等待 AI 视觉评阅' : '等待 AI 静态评阅') : '未提交作答' }
   }
@@ -114,7 +114,7 @@ export function applyLanguageReview(result: GradedQuestion, review: LanguageRevi
 export function isScoreIncluded(result: GradedQuestion): boolean {
   const { question, codeResult } = result
   if (result.languageReview || result.correction?.scoreProtected || (result.correction && result.score > 0)) return true
-  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) return false
+  if (question.type === 'short' && question.workbench) return false
   if (isVisualOnlyQuestion(question)) return false
   if (isMathQuestionType(question.type)) return false
   if (question.type === 'code') return Boolean(codeResult?.total || result.codeReview)
@@ -175,18 +175,9 @@ function normalizeJudgment(answer: string): string {
   return normalizeAnswer(answer).replace(/^(true|正确|对|t)$/, '√').replace(/^(false|错误|错|f|x)$/, '×')
 }
 
-/** What a choice or a judgement is marked against: every right label, or one per slot of an ordered choice. */
-export function exactKey(question: QuizQuestion): string[] | undefined {
-  if (question.type === 'true_false') {
-    const answer = normalizeJudgment(question.answer)
-    return ['√', '×'].includes(answer) ? [answer] : undefined
-  }
-  if (!isChoiceQuestion(question) || !hasChoiceKey(question)) return
-  return orderedChoice(question)?.labels ?? [...normalizeAnswer(question.answer).toUpperCase()]
-}
-
 function hasExactKey(question: QuizQuestion): boolean {
-  return Boolean(exactKey(question))
+  return (isChoiceQuestion(question) && hasChoiceKey(question))
+    || (question.type === 'true_false' && ['√', '×'].includes(normalizeJudgment(question.answer)))
 }
 
 function hasBlankKey(question: QuizQuestion): boolean {

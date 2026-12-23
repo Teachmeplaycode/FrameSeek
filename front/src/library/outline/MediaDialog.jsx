@@ -61,19 +61,19 @@ export default function MediaDialog({ draft, api, file, sessions = [], video, on
       {existing.map(link => {
         const moment = noteMoment(link.target)
         return moment
-          ? <button type="button" className="term__choice" key={link.start} onClick={() => { onCancel(); onVideo(moment) }}>回看已关联视频 · {moment.time} 秒</button>
+          ? <button key={link.start} onClick={() => { onCancel(); onVideo(moment) }}>回看已关联视频 · {moment.time} 秒</button>
           : <NoteContent key={link.start} block={{ text: draft.text.slice(link.start, link.end) }} document={file} readAsset={api.readAsset}/>
       })}
-      <label className="term__field">视频来源<select value={job} onChange={e => setJob(e.target.value)}>
+      <label>视频来源<select value={job} onChange={e => setJob(e.target.value)}>
         {sources.map(s => <option key={s.id} value={s.id}>{s.title || s.id}</option>)}
         <option value="">目录内的附件</option>
       </select></label>
-      {!job && <label className="term__field">相对路径<input value={path} onChange={e => setPath(e.target.value)} placeholder="视频/示例.mp4"/></label>}
-      <label className="term__field">开始秒数<input type="number" min="0" step="0.1" value={start} onChange={e => setStart(e.target.value)}/></label>
-      {!job && <label className="term__field">结束秒数<input type="number" min="0" step="0.1" value={end} onChange={e => setEnd(e.target.value)} placeholder="可选"/></label>}
+      {!job && <label>相对路径<input value={path} onChange={e => setPath(e.target.value)} placeholder="视频/示例.mp4"/></label>}
+      <label>开始秒数<input type="number" min="0" step="0.1" value={start} onChange={e => setStart(e.target.value)}/></label>
+      {!job && <label>结束秒数<input type="number" min="0" step="0.1" value={end} onChange={e => setEnd(e.target.value)} placeholder="可选"/></label>}
     </div>
-    {error && <p className="material-error" role="alert">{error}</p>}
-    <footer className="term__foot"><span>从 {start || 0} 秒开始{!job && end && '，到 ' + end + ' 秒结束'}</span>
-      <button type="button" className="term__run" disabled={busy || !(path || job)} onClick={apply}><span>应用到草稿</span></button></footer>
+    {error && <p role="alert">{error}</p>}
+    <footer><span>从 {start || 0} 秒开始{!job && end && '，到 ' + end + ' 秒结束'}</span>
+      <button className="material-accept" disabled={busy || !(path || job)} onClick={apply}>应用到草稿</button></footer>
   </MaterialDialog>
 }

@@ -24,10 +24,11 @@ const reasons = computed(() => props.question.explanationSource === 'ai' && !pro
 </template>
 
 <style scoped>
-.choice-reasons { display: grid; margin: 12px 0 0; border-top: 1px solid var(--line); }
-.choice-reasons > div { display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: baseline; padding: 9px 0; border-bottom: 1px solid var(--line); }
-.choice-reasons dt { color: var(--faint); font-weight: 600; }
-.choice-reasons .selected dt { color: var(--ink); }
-.choice-reasons dd { margin: 0; line-height: 1.7; overflow-wrap: anywhere; }
-.original-explanation { margin-top: 12px; color: var(--muted); font-size: 14px; }
+.choice-reasons { display: grid; gap: 8px; margin: 10px 0 0; }
+.choice-reasons > div { display: grid; grid-template-columns: max-content minmax(0, 1fr); align-items: baseline; gap: 12px; }
+.choice-reasons dt { padding: 2px 7px; border-radius: 6px; background: var(--soft); font-size: 12px; font-weight: 600; }
+.choice-reasons .selected dt { color: var(--mint); background: var(--mint-wash); }
+.choice-reasons dd { margin: 0; overflow-wrap: anywhere; line-height: 1.65; }
+.original-explanation { margin-top: 10px; font-size: 13px; color: var(--muted); }
+.original-explanation summary { cursor: pointer; }
 </style>

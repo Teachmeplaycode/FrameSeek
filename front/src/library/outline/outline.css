@@ -1,44 +1,146 @@
-/* The chapters of a note as a tree on a grid of dots. The signal marks what has been picked. */
-.library-outline { --branch: 26px; --line: 1.5px solid var(--border-strong); display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
-.library-outline button { font: inherit; }
-.outline-toolbar { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-24); min-height: 44px; padding: var(--sp-4) var(--sp-24); border-bottom: var(--border-hairline); color: var(--text-tertiary); }
-.outline-scroll { flex: 1; min-height: 0; overflow: auto; background: radial-gradient(var(--border-default) 1.2px, transparent 1.3px) 0 0 / 20px 20px; }
-.outline-branches { display: flex; align-items: center; width: max-content; min-height: 100%; margin-inline: auto; padding: var(--sp-40); }
-.outline-branches :is(ul, li) { position: relative; margin: 0; padding: 0; list-style: none; }
+.library-outline {
+  --branch: var(--sp-20);
+  --line: 1px solid var(--border-strong);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  color: var(--text-primary);
+  font: var(--fs-body-sm)/1.5 var(--font-sans);
+}
+.library-outline :is(button, input, select) {
+  font: inherit;
+  color: inherit;
+}
+.library-outline button, .outline-root, .outline-toolbar span {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--sp-6);
+  flex-shrink: 0;
+}
+.library-outline button {
+  min-height: var(--sp-32);
+  padding: var(--sp-4) var(--sp-8);
+  border: 0;
+  background: transparent;
+  border-radius: var(--radius-md);
+  cursor: pointer;
+}
+.library-outline button:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
+.library-outline button:disabled { opacity: .45; cursor: default; }
+.library-outline button:focus-visible { outline: 2px solid var(--mark-replay); }
+.outline-toolbar, .outline-row {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-8);
+  justify-content: space-between;
+}
+.outline-toolbar {
+  flex-wrap: wrap;
+  justify-content: flex-start;
+  padding: var(--sp-8) var(--sp-16);
+  border-bottom: var(--border-hairline);
+  font-size: var(--fs-caption);
+  color: var(--text-secondary);
+}
+.outline-scroll {
+  flex: 1;
+  overflow: auto;
+  background: radial-gradient(var(--border-default) 1px, transparent 1px) 0 0 / var(--sp-20) var(--sp-20) var(--bg-canvas);
+}
+.outline-branches {
+  display: flex;
+  align-items: center;
+  width: max-content;
+  min-height: 100%;
+  padding: var(--sp-32);
+  margin-inline: auto;
+}
+.outline-branches :is(ul, li) { list-style: none; margin: 0; padding: 0; position: relative; }
 .outline-branches ul { padding-left: var(--branch); }
-.outline-branches li { display: flex; align-items: center; padding: var(--sp-6) 0 var(--sp-6) var(--branch); }
-.outline-branches ul::before, .outline-branches li::before, .outline-branches li::after { content: ''; position: absolute; top: 50%; left: 0; width: var(--branch); border-top: var(--line); }
-.outline-branches li::after { top: 0; bottom: 0; width: 0; border: 0; border-left: var(--line); }
+.outline-branches li {
+  display: flex;
+  align-items: center;
+  padding: var(--sp-6) 0 var(--sp-6) var(--branch);
+}
+.outline-branches ul::before, .outline-branches li::before, .outline-branches li::after {
+  position: absolute;
+  content: "";
+  left: 0;
+  top: 50%;
+  width: var(--branch);
+  border-top: var(--line);
+}
+.outline-branches li::after { top: 0; bottom: 0; border: 0; border-left: var(--line); width: 0; }
 .outline-branches li:first-child::after { top: 50%; }
 .outline-branches li:last-child::after { bottom: 50%; }
-.outline-root { flex: none; padding: var(--sp-8) var(--sp-18); border-radius: var(--radius-lg); background: var(--signal); color: var(--signal-on); }
-.outline-node { display: flex; align-items: center; min-height: 40px; padding: 0 var(--sp-6) 0 var(--sp-14); border-radius: var(--radius-lg); background: var(--bg-surface-alt); box-shadow: 0 0 0 1px var(--border-strong); }
-.outline-node[data-selected='true'] { box-shadow: 0 0 0 1.5px var(--signal-lit); }
-.outline-node[data-over='true'] { box-shadow: 0 0 0 3px var(--signal-2); }
-.outline-node button { display: inline-flex; align-items: center; min-height: 40px; padding: 0 var(--sp-6); border: 0; background: none; color: var(--text-tertiary); cursor: pointer; }
-.outline-node button:is(:hover, :focus-visible) { color: var(--signal-lit); outline: none; }
-.outline-node .outline-title { max-width: 16rem; padding-inline: var(--sp-4) var(--sp-8); color: var(--text-primary); overflow-wrap: anywhere; text-align: start; }
+.outline-root {
+  padding: var(--sp-10) var(--sp-16);
+  border-radius: var(--radius-pill);
+  background: var(--accent-active);
+  color: var(--text-on-accent);
+  font-weight: 600;
+}
+.outline-node {
+  display: flex;
+  align-items: center;
+  gap: var(--sp-2);
+  padding: var(--sp-4);
+  background: var(--bg-surface);
+  border: var(--border-hairline);
+  border-radius: var(--radius-composer);
+}
+.outline-node[data-selected="true"] { border-color: var(--mark-replay); }
+.outline-node[data-over="true"] { outline: 2px solid var(--mark-replay); }
+.outline-node input { width: var(--sp-14); height: var(--sp-14); margin-inline: var(--sp-6); accent-color: var(--mark-replay); cursor: pointer; }
+.outline-node button:not(.outline-title) { color: var(--text-secondary); padding-inline: var(--sp-6); }
+.outline-node .outline-title { max-width: 15rem; overflow-wrap: anywhere; text-align: left; }
 .outline-node .outline-handle { cursor: grab; }
-.outline-node button:is([title='修改标题'], .outline-handle) { opacity: 0; }
-.outline-node:is(:hover, :focus-within) button:is([title='修改标题'], .outline-handle) { opacity: 1; }
-@media (hover: none) { .outline-node button:is([title='修改标题'], .outline-handle) { opacity: 1; } }
-.outline-fold { width: 20px; justify-content: center; color: var(--signal-lit) !important; }
-/* The box to tick is drawn as in the terminal: a square, filled with the signal. */
-.outline-check { flex: none; width: 13px; height: 13px; margin: 0 var(--sp-6) 0 0; appearance: none; border: 1.5px solid var(--text-tertiary); background: none; cursor: pointer; }
-.outline-check:checked { border-color: transparent; background: var(--signal) border-box; }
-.outline-check:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-.outline-empty { align-items: center; justify-content: center; gap: var(--sp-10); padding: var(--sp-20); text-align: center; }
-.outline-empty strong { font: 900 24px/1.4 var(--font-display); }
-.outline-empty span { color: var(--text-secondary); }
-.outline-empty .term__run { flex: none; margin: var(--sp-14) 0 0; }
-
-.outline-edit { width: min(640px, 92vw); max-height: 90dvh; overflow: auto; overflow-wrap: anywhere; }
-.outline-row { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--sp-20); }
-.outline-row select { min-width: 0; min-height: 38px; padding: 0 24px 0 0; border: 0; border-bottom: 1px solid var(--border-strong); appearance: none; background: var(--select-arrow); color: var(--text-primary); font: inherit; }
-.outline-compare { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-16); }
-.outline-compare strong { color: var(--text-tertiary); font-weight: 400; }
-.outline-compare pre { max-height: 36dvh; margin: var(--sp-4) 0 0; padding: var(--sp-12); border-radius: var(--radius-md); background: var(--bg-surface-alt); font: inherit; overflow: auto; white-space: pre-wrap; }
-.outline-compare > div:last-child pre { background: var(--diff-added); }
-.outline-edit .term__foot { justify-content: flex-end; }
-.outline-edit .term__foot > .term__run { margin-left: 0; }
-@media (max-width: 640px) { .outline-compare { grid-template-columns: minmax(0, 1fr); } }
+.outline-branches > ul > li > .outline-node .outline-title { font-weight: 600; }
+.outline-empty { align-items: center; justify-content: center; gap: var(--sp-12); text-align: center; padding: var(--sp-20); }
+.outline-empty span, .outline-edit p { color: var(--text-secondary); overflow-wrap: anywhere; }
+.outline-edit {
+  width: min(38rem, 92vw);
+  max-height: 90dvh;
+  padding: var(--sp-20);
+  margin: auto;
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border: var(--border-hairline);
+  border-radius: var(--radius-composer);
+}
+.outline-edit::backdrop { background: color-mix(in srgb, var(--bg-inverse) 30%, transparent); }
+.outline-edit :is(input, select) {
+  min-width: 0;
+  width: 100%;
+  padding: var(--sp-8);
+  border: var(--line);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+}
+.outline-edit select:last-child { width: auto; flex-shrink: 0; }
+.outline-edit p { margin-block: var(--sp-10); }
+.outline-compare {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
+  align-items: start;
+  gap: var(--sp-10);
+  margin-top: var(--sp-16);
+  font-size: var(--fs-caption);
+}
+.outline-compare pre {
+  margin-top: var(--sp-6);
+  padding: var(--sp-12);
+  max-height: 36dvh;
+  overflow: auto;
+  border-radius: var(--radius-md);
+  background: var(--bg-surface-alt);
+  font: var(--fs-mono-sm)/1.6 var(--font-mono);
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+.outline-compare > div:last-child pre { background: color-mix(in srgb, var(--brand-accent) 14%, var(--bg-surface)); }
+.outline-actions { justify-content: flex-end; margin-top: var(--sp-16); }
+.outline-actions .outline-apply { background: var(--accent-active); color: var(--text-on-accent); padding-inline: var(--sp-14); }
+.outline-actions .outline-apply:hover { background: var(--accent-active-dim); }

@@ -1,21 +1,16 @@
-import React, { useEffect, useId, useRef, useState } from 'react'
+import React, { useId, useRef, useState } from 'react'
 import { IconChevron, IconScanEye } from './Icons'
 import { fmtTime } from '../lib/format'
 import '../styles/timeline-tray.css'
 
 const DRAG_THRESHOLD = 16
 
-// A time pointed at in an answer: { detail: seconds | null }. The strip shows the frame from that moment.
-export const PEEK_EVENT = 'timeline:peek'
-export const peekTimeline = (time) => window.dispatchEvent(new CustomEvent(PEEK_EVENT, { detail: time }))
-
 // The scrubber points at a video time. The arrow, upward drag or ArrowUp opens the frame tray.
-// cited: [{ time }] moments the answers point at, marked on the strip while it is folded too.
-export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time = 0, processing = false, busy = false, frames = [], selected = [], duration = 0, cited = [], children }) {
+export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time = 0, processing = false, busy = false, frames = [], selected = [], duration = 0, children }) {
   const panelId = useId()
   const press = useRef(null)
   const suppressClick = useRef(false)
-  const [peek, setPeek] = useState(null) // seconds under the pointer, or named in an answer
+  const [hoverPos, setHoverPos] = useState(null)
   const label = open ? '收起时间轴' : '展开时间轴'
   const span = duration || frames.at(-1)?.time || 0
   const position = Math.min(span, Math.max(0, time))
@@ -26,16 +21,6 @@ export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time 
   const meta = processing && !frames.length
     ? '正在读取画面…'
     : `${frameCount} · ${fmtTime(position)} / ${fmtTime(span)}${selected.length ? ` · 已选 ${selected.length}` : ''}`
-
-  useEffect(() => {
-    const onPeek = (event) => setPeek(event.detail)
-    window.addEventListener(PEEK_EVENT, onPeek)
-    return () => window.removeEventListener(PEEK_EVENT, onPeek)
-  }, [])
-  const peekAt = peek != null && span ? `${(Math.min(span, Math.max(0, peek)) / span) * 100}%` : null
-  const peekFrame = peekAt && !open
-    ? frames.reduce((best, f) => (f.src && (!best || Math.abs(f.time - peek) < Math.abs(best.time - peek)) ? f : best), null)
-    : null
 
   const onPointerDown = (event) => {
     if (event.button !== 0 || !event.isPrimary) return
@@ -72,13 +57,13 @@ export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time 
     const rect = event.currentTarget.getBoundingClientRect()
     if (!rect.width) return
     const ratio = Math.min(1, Math.max(0, (event.clientX - rect.left) / rect.width))
-    setPeek(ratio * span)
+    setHoverPos({ pct: ratio * 100, time: ratio * span })
   }
 
   return (
     <div className="timeline-tray" data-open={open || undefined} data-processing={processing || undefined} data-busy={busy || undefined}>
       <div id={panelId} className="timeline-tray__panel" hidden={!open}>{children}</div>
-      <div className="timeline-tray__bar">
+      <div className="composer__chrome timeline-tray__bar">
         <div className="timeline-tray__strip">
           <button type="button" className="timeline-tray__toggle-zone" onClick={() => onOpenChange(!open)} aria-expanded={open} aria-controls={panelId}>
             <span className="timeline-tray__label">时间轴</span>
@@ -88,22 +73,16 @@ export default function TimelineTray({ open, onOpenChange, onSeek, onFind, time 
             style={{ '--timeline-position': `${fill}%` }}
             title={status}
             onPointerMove={onScrubMove}
-            onPointerLeave={() => setPeek(null)}
+            onPointerLeave={() => setHoverPos(null)}
           >
-            {peekAt ? (
-              <>
-                <span className="timeline-tray__peek" data-frame={peekFrame ? '' : undefined} style={{ '--peek': peekAt }} aria-hidden="true">
-                  {peekFrame ? <img src={peekFrame.src} alt="" /> : null}
-                  <span>{fmtTime(peek)}</span>
-                </span>
-                <span className="timeline-tray__peek-at" style={{ left: peekAt }} aria-hidden="true" />
-              </>
+            {hoverPos ? (
+              <span className="timeline-tray__tooltip" style={{ left: `${hoverPos.pct}%` }} aria-hidden="true">
+                {fmtTime(hoverPos.time)}
+              </span>
             ) : null}
-            <span className="timeline-tray__progress-track" aria-hidden="true" />
-            <span className="timeline-tray__progress-fill" aria-hidden="true" />
-            {span ? cited.map((c) => (
-              <i key={c.time} className="timeline-tray__cite" style={{ left: `${Math.min(100, (c.time / span) * 100)}%` }} aria-hidden="true" />
-            )) : null}
+            <span className="timeline-tray__progress-track" aria-hidden="true">
+              <span className="timeline-tray__progress-fill" />
+            </span>
             <span className="timeline-tray__progress-thumb" aria-hidden="true" />
             <input type="range" min={0} max={span} step={0.1} value={position} disabled={!span || !frames.length}
               aria-label="定位到视频时间" aria-valuetext={fmtTime(position)} aria-controls={panelId}

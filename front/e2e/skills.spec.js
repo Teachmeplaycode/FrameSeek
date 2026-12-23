@@ -115,7 +115,7 @@ test('skills: a skill is its own block in the answer, and the answer may use tab
   const block = answer.locator('.skill-block')
   await expect(block).toContainText('技能')
   await expect(block).toContainText('科普核查')
-  await expect(block.locator('.skill-block__icon svg')).toBeVisible()
+  await expect(block.locator('.skill-block__icon [data-glyph="spark"]')).toBeVisible()
   await expect(block).toContainText('1 条说法')
   await expect(answer.locator('.step-group')).toHaveCount(0) // the skill was the only step: no empty fold
   await expect(answer.locator('.md-table tbody tr')).toHaveCount(2)

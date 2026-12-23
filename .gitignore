@@ -14,7 +14,6 @@ backend/.venv/
 
 # Runtime data: sampled frames and the sessions database
 backend/data/
-backend/modules/study/.runtime/
 
 # Frontend
 front/node_modules/

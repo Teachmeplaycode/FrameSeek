@@ -608,9 +608,6 @@ def verify_answer_claims(job, answer: str, *, path: str = "followup",
                 tag = "[推断]" if result["reason"] == "unmarked_inference" else ""
                 if re.fullmatch(r"答案\s*[:：]\s*[A-F]", fragment.strip()):
                     rendered = "以下选项未证实。\n" + rendered
-                elif re.fullmatch(r"\s*\|.*\|\s*", rendered) and not re.fullmatch(r"\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*", rendered):
-                    stripped = rendered.rstrip()
-                    rendered = stripped[:-1].rstrip() + "（未证实） |" + rendered[len(stripped):]
                 else:
                     rendered = tag + rendered.rstrip() + "（未证实）" + rendered[len(rendered.rstrip()):]
         claims.append(result)

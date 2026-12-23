@@ -1,5 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { GripHorizontal, Trash2 } from 'lucide-react'
+import { GripHorizontal, Plus, Trash2, Undo2 } from 'lucide-react'
 import { answerQuiz, fence, newCard, parseCanvas, parseQuiz, quizKey } from './blocks.mjs'
 import './embeds.css'
 
@@ -36,13 +36,12 @@ function Quiz({ quiz, api, document, offset, saved, onEdit }) {
     finally { setWriting(false) }
   }
   const updateOption = (i, value) => setDraft({ ...draft, options: draft.options.map((o, j) => i === j ? value : o) })
-  if (editing && onEdit) return <section className="note-embed term ink" aria-label="编辑随堂练习">
-    <div className="term__head"><strong className="term__name">编辑随堂练习</strong></div>
-    <div className="term__form">
+  if (editing && onEdit) return <section className="note-embed" aria-label="编辑随堂练习">
+    <strong>编辑随堂练习</strong>
     <textarea aria-label="题干" maxLength={3000} value={draft.question}
       onChange={e => setDraft({ ...draft, question: e.target.value })}/>
     <small>选中正确选项</small>
-    {draft.options.map((o, i) => <label key={i} className="ne-option">
+    {draft.options.map((o, i) => <label key={i}>
       <input type="radio" name={group} aria-label={'正确答案 ' + (i + 1)} checked={draft.answer === i}
         onChange={() => setDraft({ ...draft, answer: i })}/>
       <input type="text" aria-label={'选项 ' + (i + 1)} maxLength={1200} value={o}
@@ -53,50 +52,37 @@ function Quiz({ quiz, api, document, offset, saved, onEdit }) {
         <Trash2 size={14}/>
       </button>
     </label>)}
-    <button type="button" className="term__word" disabled={draft.options.length >= 8}
+    <button type="button" disabled={draft.options.length >= 8}
       onClick={() => setDraft({ ...draft, options: [...draft.options, ''] })}>新增选项</button>
     <textarea aria-label="解析" maxLength={4000} value={draft.explanation || ''}
       onChange={e => setDraft({ ...draft, explanation: e.target.value })}/>
-    </div>
-    <div className="term__foot">
-      <button type="button" className="term__word" onClick={() => { setDraft(quiz); setEditing(false) }}>取消</button>
-      <button type="button" className="term__run" disabled={!parseQuiz(JSON.stringify(draft))}
-        onClick={() => { onEdit(draft); setEditing(false) }}><span>应用到草稿</span></button>
+    <div className="ne-row">
+      <button type="button" onClick={() => { setDraft(quiz); setEditing(false) }}>取消</button>
+      <button type="button" className="ne-primary" disabled={!parseQuiz(JSON.stringify(draft))}
+        onClick={() => { onEdit(draft); setEditing(false) }}>应用到草稿</button>
     </div>
   </section>
-  return <section className="note-embed term ink" aria-label="随堂练习">
-    <div className="term__head">
-      <strong className="term__name">随堂练习</strong>
-      {onEdit && <button type="button" className="term__word" disabled={writing} onClick={() => setEditing(true)}>编辑题目</button>}
+  return <section className="note-embed" aria-label="随堂练习">
+    <div className="ne-row">
+      <strong>随堂练习</strong>
+      {onEdit && <button type="button" disabled={writing} onClick={() => setEditing(true)}>编辑题目</button>}
     </div>
-    <p className="ne-question">{quiz.question}</p>
-    <div className="ne-options">{quiz.options.map((o, i) => <label key={i} className="ne-choice"
-      data-state={!result ? undefined : i === quiz.answer ? 'right' : i === result.choice ? 'wrong' : 'other'}>
+    <div>{quiz.question}</div>
+    {quiz.options.map((o, i) => <label key={i}>
       <input type="radio" name={group} checked={choice === i} disabled={!key || writing || !!result}
-        onChange={() => setChoice(i)}/><i aria-hidden="true">{String.fromCharCode(65 + i)}</i><span>{o}</span>
-    </label>)}</div>
-    {result && <div className="ne-result" role="status" data-correct={result.correct || undefined}>
+        onChange={() => setChoice(i)}/>{o}
+    </label>)}
+    {result && <div role="status">
       <strong>{result.correct ? '回答正确' : '答错了，正确答案是 ' + quiz.options[quiz.answer]}</strong>
-      <p>{quiz.explanation}</p>
+      <div>{quiz.explanation}</div>
     </div>}
-    {error && <p className="term__problem" role="alert">{error}</p>}
-    <div className="term__foot">
-      <span>{key ? '本机本版本 · 已答 ' + history.length + ' 次' : '保存笔记后可以作答'}</span>
-      {result ? <button type="button" className="term__word ne-again" onClick={() => { setResult(null); setChoice(null) }}>再答一次</button>
-        : <button type="button" className="term__run" disabled={!key || writing || choice == null} onClick={submit}><span>提交答案</span></button>}
+    {error && <div role="alert">{error}</div>}
+    <div className="ne-row">
+      <small>{key ? '本机本版本 · 已答 ' + history.length + ' 次' : '保存笔记后可以作答'}</small>
+      {result ? <button type="button" onClick={() => { setResult(null); setChoice(null) }}>再答一次</button>
+        : <button type="button" className="ne-primary" disabled={!key || writing || choice == null} onClick={submit}>提交答案</button>}
     </div>
   </section>
-}
-
-// A line runs from the edge of one card to the edge of the other, not from middle to middle.
-function border(a, b) {
-  const mid = n => [n.x + n.width / 2, n.y + n.height / 2]
-  const [ax, ay] = mid(a), [bx, by] = mid(b)
-  const cut = (n, x, y, dx, dy) => {
-    const t = Math.min(dx ? n.width / 2 / Math.abs(dx) : Infinity, dy ? n.height / 2 / Math.abs(dy) : Infinity, .5)
-    return [x + dx * t, y + dy * t]
-  }
-  return [...cut(a, ax, ay, bx - ax, by - ay), ...cut(b, bx, by, ax - bx, ay - by)]
 }
 
 function Canvas({ data, onEdit }) {
@@ -123,24 +109,28 @@ function Canvas({ data, onEdit }) {
     setMoving({ id: d.node.id, x: Math.max(left, Math.round(d.node.x + e.clientX - d.x)),
       y: Math.max(top, Math.round(d.node.y + e.clientY - d.y)) })
   }
-  return <section className="note-embed term ink" aria-label="画布">
-    <div className="term__head"><strong className="term__name">{link ? '选择另一张卡片连线' : '画布'}</strong>
-      <span className="ne-tools">{onEdit ? <>
-        {link && <button type="button" className="term__word" onClick={() => setLink(null)}>取消连线</button>}
-        <button type="button" className="term__word" aria-label="撤销画布修改" disabled={!undo || JSON.stringify(data) !== undo.after}
-          onClick={() => { onEdit(undo.before); setUndo(null); setLink(null) }}>撤销</button>
-        <button type="button" className="term__word" aria-label="卡片" disabled={nodes.length >= 100} onClick={() => edit({ nodes: [...nodes, newCard(nodes.length)] })}>+ 卡片</button>
-      </> : <>{nodes.length} 张卡片</>}</span>
+  return <section className="note-embed" aria-label="画布">
+    <div className="ne-row"><strong>{link ? '选择另一张卡片连线' : '画布'}</strong>
+      {onEdit && <>
+        {link && <button type="button" onClick={() => setLink(null)}>取消连线</button>}
+        <button type="button" aria-label="撤销画布修改" disabled={!undo || JSON.stringify(data) !== undo.after}
+          onClick={() => { onEdit(undo.before); setUndo(null); setLink(null) }}><Undo2 size={15}/></button>
+        <button type="button" disabled={nodes.length >= 100} onClick={() => edit({ nodes: [...nodes, newCard(nodes.length)] })}>
+          <Plus size={15}/>卡片
+        </button>
+      </>}
     </div>
     <div className="ne-scroll">
       <div className="ne-board" style={{ width, height }}>
         <svg width={width} height={height} aria-label="连线">
           {edges.map(e => {
-            const [x1, y1, x2, y2] = border(display.find(n => n.id === e.fromNode), display.find(n => n.id === e.toNode)).map((v, i) => v - (i % 2 ? top : left))
+            const a = display.find(n => n.id === e.fromNode)
+            const b = display.find(n => n.id === e.toNode)
+            const x1 = a.x + a.width / 2 - left, y1 = a.y + a.height / 2 - top
+            const x2 = b.x + b.width / 2 - left, y2 = b.y + b.height / 2 - top
             return <g key={e.id}>
-              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeWidth="1.5"/>
-              <circle cx={x1} cy={y1} r="3.5"/><circle cx={x2} cy={y2} r="3.5"/>
-              {e.label && <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 7} textAnchor="middle" fill="currentColor">{e.label}</text>}
+              <line x1={x1} y1={y1} x2={x2} y2={y2} stroke="currentColor" strokeWidth="2"/>
+              {e.label && <text x={(x1 + x2) / 2} y={(y1 + y2) / 2 - 4} textAnchor="middle" fill="currentColor">{e.label}</text>}
             </g>
           })}
         </svg>
@@ -190,7 +180,7 @@ export default function NoteEmbed({ kind, code, offset, api, document, saved, on
   const value = kind === 'canvas' ? (standalone && !code.trim() ? { nodes: [], edges: [] } : parseCanvas(code)) : parseQuiz(code)
   if (!value) return <>
     <small>{kind === 'canvas' ? '暂不支持此画布，请检查文本卡片和连线格式。' : '练习格式有误，请在源码中核对。'}</small>
-    <pre className="md-pre ink">{code}</pre>
+    <pre className="md-pre">{code}</pre>
   </>
   const onEdit = onReplace && (data => onReplace(standalone ? JSON.stringify(data, null, 2) : fence(kind, data)))
   return kind === 'canvas' ? <Canvas data={value} onEdit={onEdit}/>

@@ -34,17 +34,17 @@ const chartLabel = computed(() => selected.value ? `${selected.value.title}的�
       </div>
     </header>
 
-    <section class="memory-panel plate ink">
+    <section class="memory-panel card">
       <div class="memory-panel__header">
         <div>
-          <h2 class="plate__title pixel">未来 30 天</h2>
+          <h2>未来 30 天</h2>
           <p class="muted small">根据已背诵的知识点估算记忆保持率。</p>
         </div>
         <StudyFilter v-model="pointId" label="知识点" :options="pointOptions"><ListFilter :size="16" aria-hidden="true" /></StudyFilter>
       </div>
       <LineChart v-if="forecast.series.length" :key="`${store.currentSet?.id}:${pointId}`"
         :series="forecast.series" :markers="selected ? forecast.markers : []" :label="chartLabel"
-        :threshold="{ y: 0.9, label: '复习线' }" :x-format="dayLabel" :height="300" :gutter="58" />
+        :threshold="{ y: 0.9, label: '复习线' }" :x-format="dayLabel" :height="250" />
       <div v-else class="memory-panel__empty">
         <ChartNoAxesCombined :size="24" aria-hidden="true" />
         <p>完成一次背诵后，这里会显示{{ selected ? '这个知识点的' : '题库的' }}记忆曲线。</p>

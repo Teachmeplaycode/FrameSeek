@@ -221,7 +221,6 @@ test('课程图谱通过现有学习工作台定位指定原题与错题，保�
   await button('错题').click()
   await expect(embed.locator('#mistake-q4')).toContainText('第 4 组页面')
   await openStudySection(page, 'knowledge')
-  await button('课程操作').click()
-  await page.getByRole('menuitem', { name: '题库图谱' }).click()
+  await button('题库图谱').click()
   await expect(embed.getByRole('button', { name: '知识图谱', exact: true })).toBeVisible()
 })

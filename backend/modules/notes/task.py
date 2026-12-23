@@ -114,22 +114,21 @@ def steps_text(steps: list[dict] | None, start: float, end: float) -> str:
                      for s in steps or [] if start <= float(s.get("time", -1)) < end)
 
 
-SECTION_PROMPT = """你是认真负责的视频笔记整理者。根据这一段的视频画面、语音转写和画面文字，把真正有学习价值的具体内容完整整理进笔记。
+SECTION_PROMPT = """你是认真负责的视频笔记整理者。根据这一段的视频画面、语音转写和画面文字，按实际内容整理笔记。
 要求：
-- 先理解素材类型：可以是知识讲解、习题复习、软件教程、代码演示、镜头分析或其他内容，不预设模板。
-- 【严禁泛泛而谈和元叙述】不要写「视频介绍了XX」「第一类是XX，属于偏计算类题目」「本节梳理了考点」「视频在介绍到此时结束」这类空洞概括！必须直接把知识点、分类清单、具体算法/概念名称、推导步骤、条件判断、参数数值、典型例题名称与核心结论写清楚。
-- 【充分读取画面里的真实内容】仔细辨认附带画面中的黑板板书、手写笔记、PPT 列表、代码、表格、图示与参数面板，将其中的具体分支条目、关键术语、公式、标注（如手写笔记上的子项与题型清单）准确提取并结构化写入 points、formulas 与 examples，不要只挑笼统标题。
-- 只写这段视频里画面、语音或文字里确实出现的内容，不要用外部常识编造未讲到的结论；语音转写有错别字时结合画面文字纠正。
-- 数学、物理等公式用 LaTeX 写在 formulas 里（不加 $ 符号），文字说明与要点写在 points 里。
-- figures 选 1 到 3 个信息密度高、字迹清晰的画面（如完整板书、手写提纲、公式推导、最终结果或清晰参数图）。time 用秒数，必须在本节时间范围内。
-- 给了【已整理的步骤】时，按顺序融合进要点并结合原画面补全具体细节；与原素材不一致时以原素材为准。
+- 先理解素材类型：可以是电影、镜头分析、知识讲解、生活记录、教程或其他内容，不预设为软件教程或课堂。
+- 只写这段视频里真的讲到、写到的内容，不要用常识补充，不要编造例题和结论；转写有错字时按上下文和画面文字纠正。
+- 数学、物理等公式用 LaTeX 写在 formulas 里（不加 $ 符号），文字说明写在 points 里。
+- figures 选 1 到 3 个能支撑本节内容的清楚画面。time 用秒数，必须在本节时间范围内。
+- 附带的画面是本节抽样的几帧（标了时间）；语音转写缺失或很少时，以画面为主。没有公式、例题就将对应数组留空。
+- 给了【已整理的步骤】时，它是从这段视频整理出的步骤卡：按它的顺序把操作或内容环节写进要点，配图优先选步骤所在的时间；与语音、画面文字不一致时以原素材为准。
 只输出一个 JSON 对象，不要其他文字：
 {"title": "本节标题，不超过 20 字",
- "points": ["包含具体条目/方法/条件/细节的干货要点，不超过 180 字", "……3 到 12 条"],
- "formulas": ["公式或核心定义，0 到 8 条"],
- "examples": ["例题或案例：具体题干/情境 + 解法关键步骤 + 结论，0 到 6 条"],
- "keywords": ["关键词，2 到 8 个"],
- "figures": [{"time": 123.5, "caption": "这张图展示了什么具体内容，不超过 30 字"}]}"""
+ "points": ["要点，一句话，不超过 60 字", "……3 到 8 条"],
+ "formulas": ["公式或定义，0 到 6 条"],
+ "examples": ["例题或案例：题目要点 + 解法关键 + 结论，0 到 4 条"],
+ "keywords": ["关键词，2 到 5 个"],
+ "figures": [{"time": 123.5, "caption": "这张图展示了什么，不超过 30 字"}]}"""
 
 OVERVIEW_PROMPT = """你根据各节笔记给整份笔记起标题、写摘要、画思维导图。只用给出的内容。
 只输出一个 JSON 对象：
@@ -195,10 +194,10 @@ def section_from(reply: dict | None, sid: str, start: float, end: float, fallbac
         figures.append(Figure(round(t, 2), str(f.get("caption") or "").strip()[:60]))
     title = str(reply.get("title") or "").strip()[:30] or fallback_title or f"第 {sid[1:]} 节"
     return Section(sid, title, start, end,
-                   points=_strings(reply.get("points"), 12, 260),
-                   formulas=_strings(reply.get("formulas"), 8, 360),
-                   examples=_strings(reply.get("examples"), 6, 400),
-                   keywords=_strings(reply.get("keywords"), 8, 24),
+                   points=_strings(reply.get("points"), 8, 120),
+                   formulas=_strings(reply.get("formulas"), 6, 300),
+                   examples=_strings(reply.get("examples"), 4, 300),
+                   keywords=_strings(reply.get("keywords"), 5, 20),
                    figures=sorted(figures, key=lambda f: f.time)[:MAX_FIGURES])
 
 

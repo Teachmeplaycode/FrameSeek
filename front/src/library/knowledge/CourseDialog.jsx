@@ -1,6 +1,5 @@
 import React, { useEffect, useRef, useState } from 'react'
-import { X } from 'lucide-react'
-import LiquidIndicator from '../../components/LiquidIndicator'
+import { ArrowUp, Folder, X } from 'lucide-react'
 import { getLinkJob } from '../../api/client'
 import { reviewPlayback } from '../../study/reviewVideo'
 import { enumerateNotes, resolvePaths } from './index.mjs'
@@ -27,17 +26,19 @@ function FolderPicker({ api, roots, folder, selection, onChange }) {
   if (!roots.length) return <p>请先在「笔记」中添加一个目录。</p>
   const navigate = path => onChange({ rootId, path, paths: [] })
   return <>
-    <label className="term__field">笔记目录
+    <label>笔记目录
       <select value={rootId} onChange={e => onChange({ rootId: e.target.value, path: '', paths: [] })}>
         {roots.map((r, i) => <option key={r.id} value={r.id}>{i + 1}. {r.name}</option>)}
       </select>
     </label>
-    {path && <button type="button" className="term__word kw-up" onClick={() => navigate(path.split('/').slice(0, -1).join('/'))}>.. / {path}</button>}
+    {path && <button type="button" onClick={() => navigate(path.split('/').slice(0, -1).join('/'))}>
+      <ArrowUp size={15} />{path}
+    </button>}
     <div className="kw-pick">
       {error || (!entries ? '正在读取…' : entries.length ? entries.map(f => f.kind === 'directory'
-        ? <button key={f.path} type="button" className="term__choice" onClick={() => navigate(f.path)}>{f.name}</button>
+        ? <button key={f.path} type="button" onClick={() => navigate(f.path)}><Folder size={16} />{f.name}</button>
         : folder ? <p key={f.path}>{f.name}</p>
-        : <label key={f.path} className="term__check"><input type="checkbox" checked={paths.includes(f.path)}
+        : <label key={f.path}><input type="checkbox" checked={paths.includes(f.path)}
           onChange={e => onChange({ rootId, path, paths: target(paths, f.path, e.target.checked) })} />{f.name}</label>)
         : '当前目录没有笔记。')}
     </div>
@@ -120,43 +121,43 @@ export default function CourseDialog({ action, course, api, roots, banks, sessio
     id: i, title: (roots.findIndex(r => r.id === doc.rootId) + 1) + '. ' + roots.find(r => r.id === doc.rootId)?.name + ' / ' + doc.path,
   }] : [])
     : banks.filter(b => !course?.banks.some(item => item.id === b.id))
-  return <dialog ref={dialog} className="kw-dialog term ink" aria-label={labels[action]} onCancel={cancel}>
+  return <dialog ref={dialog} className="kw-dialog" aria-label={labels[action]} onCancel={cancel}>
     <form onSubmit={submit}>
-      <header className="term__head"><strong className="term__name">{labels[action]}</strong><button type="button" className="icon-btn" aria-label="关闭" onClick={cancel}><X size={16}/></button></header>
-      <fieldset className="term__form" disabled={busy}>
-        {['create', 'rename', 'folder'].includes(action) && <label className="term__field">课程名称
+      <header><strong>{labels[action]}</strong><button type="button" aria-label="关闭" onClick={cancel}><X size={16}/></button></header>
+      <fieldset disabled={busy}>
+        {['create', 'rename', 'folder'].includes(action) && <label>课程名称
           <input autoFocus required maxLength={80} value={name} onChange={e => setName(e.target.value)} />
         </label>}
         {action === 'remove' && <p>确认删除「{course.name}」和课程内的关联？所有原件、题库和学习记录都会保留。</p>}
         {action === 'link' && <>
-          <label className="term__field">「{node.title}」的关系<select name="kind">
+          <label>「{node.title}」的关系<select name="kind">
             <option value="prerequisite">前置知识</option><option value="related">双向关联</option>
           </select></label>
-          <label className="term__field">目标概念<select name="to" required>
+          <label>目标概念<select name="to" required>
             {[...graph.nodes.values()].filter(n => n.id !== node.id).map(n =>
               <option key={n.id} value={n.id}>{n.title} · {n.origin}</option>)}
           </select></label>
         </>}
-        {action === 'add' && <div className="kw-switch"><LiquidIndicator activeKey={kind} selector='[aria-pressed="true"]' axis="horizontal" />{['文档', '目录', '视频', '题库'].map(k =>
+        {action === 'add' && <div className="kw-switch">{['文档', '目录', '视频', '题库'].map(k =>
           <button key={k} type="button" aria-pressed={kind === k} onClick={() => { setError(''); setKind(k) }}>{k}</button>)}</div>}
         {(action === 'folder' || action === 'add' && (kind === '文档' || folder)) &&
           <FolderPicker api={api} roots={roots} folder={folder} selection={selection} onChange={setSelection} />}
         {kind === '视频' && (videos.length ? <>
-          <label className="term__field">视频<select value={jobId} onChange={e => setJob(e.target.value)}>
+          <label>视频<select value={jobId} onChange={e => setJob(e.target.value)}>
             {videos.map(v => <option key={v.id} value={v.id}>{v.title}</option>)}
           </select></label>
-          <label className="term__field">定位时间（秒）<input type="number" required min="0" step="0.001" value={time} onChange={e => setTime(e.target.value)} /></label>
+          <label>定位时间（秒）<input type="number" required min="0" step="0.001" value={time} onChange={e => setTime(e.target.value)} /></label>
         </> : <p>请先在对话中添加视频。</p>)}
         {(kind === '题库' || action === 'practice') && <div className="kw-pick">
-          {list.length ? list.map(({ id, title }) => <label key={id} className="term__check">
+          {list.length ? list.map(({ id, title }) => <label key={id}>
             <input type="checkbox" checked={picked.includes(id)} onChange={e => setPicked(target(picked, id, e.target.checked))} />{title}
           </label>) : <p>暂无可添加的资料。</p>}
         </div>}
         {action === 'practice' && <small>仅使用所选笔记的已保存版本，发送前可以在练习页核对。</small>}
       </fieldset>
-      {error && <p className="term__problem" role="alert">{error}</p>}
-      <footer className="term__foot"><button type="button" className="term__word" onClick={cancel}>取消</button>
-        <button className="term__run" disabled={busy}><span>{busy ? '处理中…' : action === 'remove' ? '确认删除' : action === 'practice' ? '前往练习' : '确定'}</span></button>
+      {error && <p role="alert">{error}</p>}
+      <footer><button type="button" onClick={cancel}>取消</button>
+        <button className="kw-primary" disabled={busy}>{busy ? '处理中…' : action === 'remove' ? '确认删除' : action === 'practice' ? '前往练习' : '确定'}</button>
       </footer>
     </form>
   </dialog>

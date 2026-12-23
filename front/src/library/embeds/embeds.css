@@ -1,65 +1,33 @@
-/* What stands inside a note and is used there: a question, a board of cards. On ink, as any tool. */
-.note-embed, .note-code { margin: var(--sp-4) 0 var(--sp-20); overflow: hidden; }
-.note-embed .term__head .term__word, .note-code .note-excerpt { font-size: 11px; line-height: 20px; }
-.note-embed small { color: var(--text-tertiary); }
-.note-embed .term__foot > span { color: var(--text-tertiary); }
-.note-code > .md-pre { margin: 0; padding: var(--sp-16) var(--term-pad) var(--sp-18); border-radius: 0; }
-
-/* The question is for reading, the answers are keys. */
-.ne-question { margin: 0; padding: var(--sp-18) var(--term-pad) var(--sp-12); font: 500 16px/1.7 var(--font-sans); }
-.ne-options { display: grid; padding: 0 0 var(--sp-12); }
-.ne-choice { position: relative; display: grid; grid-template-columns: 26px minmax(0, 1fr); align-items: start; gap: var(--sp-14); padding: var(--sp-6) var(--term-pad); font: 400 15px/26px var(--font-sans); cursor: pointer; }
-.ne-choice > i { display: grid; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-sm); background: var(--bg-surface-alt); color: var(--text-secondary); font: 400 13.75px/1 var(--font-pixel); }
-.ne-choice input { position: absolute; width: 26px; height: 26px; margin: 0; opacity: 0; cursor: inherit; }
-.ne-choice:hover:not(:has(:disabled)) { background: var(--bg-surface-alt); }
-.ne-choice:hover:not(:has(:disabled)) > i { background: var(--border-strong); color: var(--text-primary); }
-.ne-choice:has(:checked) > i { background: var(--text-primary); color: var(--bg-canvas); }
-.ne-choice:has(:disabled) { cursor: default; }
-.ne-choice:has(:focus-visible) > i { outline: 2px solid var(--border-focus); outline-offset: 2px; }
-.ne-choice[data-state='right'] > i { background: var(--signal); color: var(--signal-on); }
-.ne-choice[data-state='wrong'] > i { background: var(--accent-error); color: #0F1311; }
-.ne-choice[data-state='other'] { color: var(--text-tertiary); }
-.ne-result { padding: var(--sp-12) var(--term-pad) var(--sp-16); border-top: var(--border-hairline); }
-.ne-result strong { color: var(--accent-error); font-weight: 400; }
-.ne-result[data-correct] strong { color: var(--signal-lit); }
-.ne-result p { margin: var(--sp-2) 0 0; color: var(--text-secondary); font: 400 14.5px/1.75 var(--font-sans); }
-.ne-again { margin: 0 var(--sp-12) 0 auto; }
-.note-embed > .term__problem { padding: 0 var(--term-pad) var(--sp-14); }
-.ne-option { display: flex; align-items: center; gap: var(--sp-10); }
-.ne-option input[type='radio'] { width: 16px; height: 16px; margin: 0; accent-color: var(--signal-lit); }
-.ne-option input[type='text'] { flex: 1; min-width: 0; min-height: 36px; padding: 0; border: 0; border-bottom: 1px solid var(--border-strong); outline: none; background: none; color: inherit; }
-.ne-option input[type='text']:focus { border-bottom-color: var(--signal-lit); }
-.ne-option button { display: inline-flex; padding: var(--sp-6); border: 0; background: none; color: var(--text-tertiary); cursor: pointer; }
-.ne-option button:hover { color: var(--text-primary); }
-.note-embed .term__form > .term__word { justify-self: start; }
-.note-embed .term__foot:has(> .term__word:first-child) > .term__run { margin-left: auto; }
-
-/* The board: cards on a grid of dots, lines from edge to edge. */
-.ne-tools { display: inline-flex; gap: var(--sp-16); }
-.ne-scroll { max-height: 460px; overflow: auto; }
-.ne-board { position: relative; min-width: 100%; background: radial-gradient(var(--border-default) 1.2px, transparent 1.3px) 0 0 / 18px 18px; }
-.ne-board > svg { display: block; color: var(--signal-2); }
-.ne-board > svg circle { fill: var(--signal-2); }
-.ne-board > svg text { paint-order: stroke; stroke: var(--bg-canvas); stroke-width: 6px; font: 400 11px/1 var(--font-pixel); }
-.ne-card { position: absolute; display: flex; flex-direction: column; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-surface-alt); box-shadow: 0 0 0 1px var(--border-strong); }
-.ne-card:focus-within { box-shadow: 0 0 0 1px var(--signal-lit); }
-.ne-row { display: flex; align-items: center; gap: var(--sp-2); padding: var(--sp-2) var(--sp-6) 0; }
-.ne-row > :first-child { margin-right: auto; }
-.ne-card button { padding: var(--sp-4); border: 0; background: none; color: var(--text-tertiary); font-size: 11px; line-height: 16px; cursor: pointer; }
-.ne-card button:hover:not(:disabled) { color: var(--signal-lit); }
-.ne-card button:disabled { opacity: 0.45; cursor: default; }
+.note-embed {
+  display: grid; gap: 10px; padding: 14px; border-radius: var(--radius-lg); color: var(--text-primary);
+  border: var(--border-hairline); font: var(--fs-body-sm)/1.6 var(--font-sans); background: var(--bg-surface);
+  grid-template-columns: minmax(0, 1fr); cursor: default; overflow-wrap: anywhere;
+}
+.note-embed .ne-row, .note-embed label { display: flex; align-items: center; gap: 6px; }
+.note-embed .ne-row > :first-child { margin-right: auto; }
+.note-embed small { color: var(--text-secondary); }
+.note-embed label { background: var(--bg-canvas); padding: 8px; border-radius: var(--radius-md); }
+.note-embed :is(button,textarea,input[type=text]), .note-excerpt {
+  background: var(--bg-canvas); color: inherit; border: var(--border-hairline); padding: 5px 10px;
+  font: inherit; border-radius: var(--radius-md); min-width: 0;
+}
+.note-embed input[type=text] { flex: 1; }
+.note-embed button, .note-excerpt { display: inline-flex; align-items: center; gap: 4px; cursor: pointer; justify-self: start; }
+.note-embed button:disabled { cursor: default; opacity: .45; }
+.note-embed button.ne-primary { background: var(--accent-active); color: var(--text-on-accent); }
+.note-embed .ne-scroll { overflow: auto; max-height: 460px; }
+.ne-board {
+  position: relative; min-width: 100%; background-color: var(--bg-canvas);
+  background-image: radial-gradient(color-mix(in srgb, currentColor 14%, transparent) 1px, transparent 1px);
+  background-size: 16px 16px;
+}
+.ne-board svg { color: var(--accent-active); }
+.ne-card {
+  position: absolute; background: var(--bg-surface); border: var(--border-hairline); border-radius: var(--radius-md);
+  display: flex; flex-direction: column; overflow: auto;
+}
+.ne-card .ne-row { padding: 4px; }
+.ne-card button { padding: 4px; background: transparent; border: 0; font-size: var(--fs-caption); }
 .ne-card button.ne-drag { touch-action: none; cursor: grab; }
-.ne-card textarea { flex: 1; min-height: 0; padding: var(--sp-10) var(--sp-12); border: 0; outline: none; background: none; color: var(--text-primary); font: 400 14px/1.6 var(--font-sans); resize: none; }
-.ne-row + textarea { padding-top: var(--sp-2); }
-
-/* A file that is nothing but a board fills the page. */
-.note-editor[data-mode] .lib-reader:has(> .note-embed) { display: flex; padding: 0; }
-.lib-reader > .note-embed { flex: 1; margin: 0; border-radius: 0; }
-.lib-reader > .note-embed .ne-scroll { display: flex; flex: 1; max-height: none; }
-.lib-reader > .note-embed .ne-board { flex: none; min-height: 100%; }
-
-/* Under a picture or in the head of a listing: make questions of it. */
-.note-excerpt { margin: 0; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
-:not(.term__head) > .note-excerpt { display: block; margin: var(--sp-4) 0 0; border-bottom: 1px solid var(--border-strong); font: 400 13px/1.7 var(--font-sans); }
-:not(.term__head) > .note-excerpt:hover { border-bottom-color: var(--text-primary); color: var(--text-primary); }
-.term__head > .note-excerpt:is(:hover, :focus-visible) { color: var(--signal-lit); }
+.ne-card textarea { flex: 1; resize: none; background: transparent; border: 0; }
+.note-excerpt { margin-top: 6px; font-size: var(--fs-caption); }

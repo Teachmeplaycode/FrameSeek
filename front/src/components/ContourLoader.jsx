@@ -159,7 +159,7 @@ export default function ContourLoader({ className = '' }) {
     }
     const colors = {
       top: token('--bg-surface-alt'),
-      wall: token('--border-default'),
+      wall: token('--sculpture-shadow'),
       line: token('--text-tertiary'),
       ink: token('--text-primary'),
       accent: token('--accent-processing'),

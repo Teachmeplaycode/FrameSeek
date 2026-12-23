@@ -412,9 +412,19 @@ test('five video jobs stay with the current conversation through switching and r
     expect(api.runsSent()).toEqual([])
     expect(api.requests.some(({ path }) => path.startsWith('/api/compare'))).toBe(false)
 
-    // Switch to 教程1 via the source picker inside the same conversation and verify original history stays intact.
-    await page.locator('.source-picker__trigger').click()
-    await page.locator('.source-picker__row button', { hasText: '教程1' }).click()
+    await openBench(page, '对照')
+    const compare = page.locator('.compare-tab')
+    const build = compare.getByRole('button', { name: /对照这|先选/ })
+    await expect(build).toBeDisabled()
+    await compare.getByRole('checkbox', { name: PRIMARY }).uncheck()
+    for (let i = 1; i <= 5; i += 1) {
+      await compare.getByRole('checkbox', { name: `教程${i}`, exact: true }).check()
+    }
+    await expect(build).toHaveText('对照这 5 个教程')
+    await build.click()
+    await expect(compare.locator('.compare-row')).toHaveCount(2)
+    expect(api.compared.ids).toEqual(['multi1', 'multi2', 'multi3', 'multi4', 'multi5'])
+    await compare.locator('.compare-row').first().locator('.compare-cell').first().click()
     await expect(page.getByRole('heading', { name: '教程1', exact: true })).toBeVisible()
     await expect(sidebar(page).locator('[data-current]')).toContainText(PRIMARY)
     await expect(page.locator('.msg--assistant .streaming-text').first()).toHaveText('原有回答')

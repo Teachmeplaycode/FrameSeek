@@ -70,17 +70,19 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
 
   return createPortal(
     <div className="overlay member-overlay" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <form ref={panel} className="sheet member-dialog" role="dialog" aria-modal="true" aria-label={TITLE[mode]} onSubmit={submit}>
-        <header className="sheet__head">
-          <h2 className="sheet__name">{TITLE[mode]}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose /></button>
+      <form ref={panel} className="member-dialog" role="dialog" aria-modal="true" aria-label={TITLE[mode]} onSubmit={submit}>
+        <header className="member-dialog__head">
+          <strong>{TITLE[mode]}</strong>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
-        <div className="sheet__body">
         <div ref={tabsRef} className="member-dialog__tabs" role="tablist" aria-label="账号操作">
           <LiquidIndicator
             containerRef={tabsRef}
             activeKey={mode}
             axis="horizontal"
+            blur={4}
+            radius="calc(var(--radius-md) - 2px)"
+            className="member-dialog__liquid"
           />
           <button type="button" role="tab" aria-selected={mode === 'login'}
             className={`member-dialog__tab${mode === 'login' ? ' member-dialog__tab--active' : ''}`}
@@ -93,7 +95,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
             注册新账号
           </button>
         </div>
-        <p className="sheet__note">
+        <p className="member-dialog__hint">
           {reason || (mode === 'register'
             ? '注册正式账号后，会话历史、学习题库与云端备份按账号严格隔离，换电脑或手机登录均可访问。'
             : '使用用户名和密码登录，仅展示当前账号的视频会话、学习记录与云端备份。')}
@@ -141,7 +143,6 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
           <strong>游客体验（免注册）</strong>
           <span>仅保存在当前浏览器中，不支持云端 RDS/OBS 跨设备同步。</span>
         </button>
-        </div>
       </form>
     </div>,
     document.body,

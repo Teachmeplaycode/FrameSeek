@@ -279,7 +279,7 @@ def create_app(service):
         return {**result, "model": "帧寻 AI"}
 
     @app.post("/api/workbench")
-    async def build_workbench(data: workbench.WorkbenchRequest | workbench.AdaptRequest | workbench.ReviewRequest):
+    async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
         return await service.complete(workbench.messages(data), 4200, lambda raw: workbench.parse_workbench(raw, data))
 
     @app.post("/api/judge/review")

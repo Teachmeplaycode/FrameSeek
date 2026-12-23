@@ -22,14 +22,15 @@ async function openImport(page, { pictures = false } = {}) {
     window.observeImportHandoff = () => {
       const app = document.querySelector('.app')
       const wipe = app.querySelector('.wipe')
+      const pixel = wipe.querySelector('.wipe__pixel:nth-child(81)')
       const destination = pictures ? '.app--pictures .composer__input' : '.app--chat .composer__input'
       // Observe the browser's actual layout changes so Node-side polling cannot miss the swap.
       const observer = new MutationObserver(() => {
         const isHome = app.classList.contains('app--idle')
         const inDestination = Boolean(document.querySelector(destination)?.getClientRects().length)
-        const wipeVisible = Boolean(wipe.getClientRects().length) && parseFloat(getComputedStyle(wipe).opacity) > 0.5
-        if (isHome && wipeVisible) trace.coveredHome = true
-        if (inDestination && wipeVisible) trace.coveredDestination = true
+        const pixelsVisible = pixel.getBoundingClientRect().width > 10
+        if (isHome && pixelsVisible) trace.coveredHome = true
+        if (inDestination && pixelsVisible) trace.coveredDestination = true
         if (trace.coveredDestination && inDestination && !wipe.getClientRects().length) {
           trace.sameWipeRevealed = wipe.isConnected && wipe === app.querySelector('.wipe')
           observer.disconnect()
