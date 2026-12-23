@@ -6,7 +6,6 @@ import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSetting
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
-import SettingsAsciiBackground from './SettingsAsciiBackground'
 import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
@@ -782,7 +781,6 @@ export default function SettingsPage({
         if (event.target === event.currentTarget && startedOnBackdrop.current) close()
         startedOnBackdrop.current = false
       }}>
-      <SettingsAsciiBackground />
       <div ref={frame} className="settings-frame">
         <aside className="settings-rail">
           <h1 id="settings-title">设置</h1>
@@ -798,8 +796,6 @@ export default function SettingsPage({
               containerRef={tabsRef}
               activeKey={effectiveTab}
               axis="auto"
-              blur={5}
-              radius="12px"
               className="settings-tabs__liquid"
             />
             {TABS.map((t) => {
