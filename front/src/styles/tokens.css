@@ -123,6 +123,11 @@
   --stroke: 3px; /* the stretch of ink on a line */
   --border-strong-line: 1px solid var(--border-strong);
 
+  /* The arrow of a list to choose from, drawn at the end of its line. */
+  --select-arrow:
+    linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%) calc(100% - 7px) 52% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%) calc(100% - 2px) 52% / 5px 5px no-repeat;
+
   /* Floating layers only; everything on the page sits flat. */
   --shadow-float: 0 24px 60px -24px rgb(15 19 17 / 32%);
   --scrim: rgb(15 19 17 / 42%);

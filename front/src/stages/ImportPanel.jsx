@@ -335,7 +335,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
           </div>
         </div>
         {samplingOpen ? (
-          <dialog ref={samplingDialogRef} id="import-sampling-dialog" className="sampling-dialog" aria-labelledby="import-sampling-title"
+          <dialog ref={samplingDialogRef} id="import-sampling-dialog" className="sheet sampling-dialog" aria-labelledby="import-sampling-title"
             onCancel={(event) => { event.preventDefault(); closeSampling() }}
             onClick={(event) => { if (event.target === event.currentTarget) closeSampling() }}>
             <SamplingOptions value={sampling} onChange={setSampling} onClose={closeSampling} />

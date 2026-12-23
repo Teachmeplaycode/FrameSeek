@@ -39,7 +39,7 @@ import EvidenceBadge from './components/EvidenceBadge'
 import { syncDefaultSwarm } from './components/Composer'
 import { EvidenceContext } from './lib/evidence'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
-import { DUR, EASE, prefersReducedMotion } from './lib/motion'
+import { EASE, prefersReducedMotion } from './lib/motion'
 import { captureWindowOrigin } from './lib/window-motion'
 import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
@@ -84,17 +84,6 @@ const HOME_LINKS = [
   { label: 'GitHub', href: 'https://github.com/Teachmeplaycode/MyTargetProject', title: 'GitHub 仓库' },
   { label: 'B 站主页', href: 'https://space.bilibili.com/252073737', title: 'B 站主页' },
 ]
-const WIPE_PIXEL_COUNT = 160
-const WIPE_PIXELS = Array.from({ length: WIPE_PIXEL_COUNT }, (_, index) => index)
-
-function pixelDelay(index, reverse = false) {
-  const columns = window.innerWidth <= 860 ? 10 : 16
-  const rows = Math.ceil(WIPE_PIXEL_COUNT / columns)
-  const x = index % columns
-  const y = Math.floor(index / columns)
-  return (reverse ? (columns - 1 - x) + (rows - 1 - y) : x + y) * 0.009
-}
-
 export default function App() {
   const mobile = useMobileViewport()
   const [stage, setStage] = useState('idle')
@@ -295,19 +284,15 @@ export default function App() {
     setPictureFocus(null)
   }, [])
 
-  // Container refresh: pixel cells cover the workspace, `apply` swaps the content behind them at the
-  // peak, then the cells release diagonally like extracted video frames. The snake mark either flies
-  // to `snakeTo` (an {x, y} offset from the centre) or fades where it is.
-  const wipeThrough = useCallback((apply, snakeTo = null) => {
+  // Between two pages a clean sheet is laid over the old one; `apply` swaps the content behind it.
+  const wipeThrough = useCallback((apply) => {
     loadChatStage().catch(() => {})
     navigationRef.current?.kill()
-    const wipe = wipeRef.current
-    if (prefersReducedMotion() || !wipe) {
+    const sheet = wipeRef.current
+    if (prefersReducedMotion() || !sheet) {
       apply()
       return Promise.resolve(true)
     }
-    const wipeSnake = wipe.querySelector('.wipe__snake')
-    const pixels = [...wipe.querySelectorAll('.wipe__pixel')]
     return new Promise((resolve) => {
       let releaseTimer
       const finish = (completed) => {
@@ -316,12 +301,9 @@ export default function App() {
         resolve(completed)
       }
       navigationRef.current = gsap.timeline({ onComplete: () => finish(true), onInterrupt: () => finish(false) })
-        .set(wipe, { display: 'block' })
-        .set(pixels, { scale: 0, transformOrigin: '50% 50%' })
-        .set(wipeSnake, { opacity: 0, scale: 0.84, x: 0, y: 6, rotation: 0 })
-        .to(pixels, { scale: 1.035, duration: 0.2, ease: EASE.enter, stagger: (index) => pixelDelay(index) }, 0)
-        .to(wipeSnake, { opacity: 1, scale: 1, x: 0, y: 0, rotation: 0, duration: 0.28, ease: EASE.enter }, 0.24)
-        .addPause(0.44, () => {
+        .set(sheet, { display: 'block', opacity: 0 })
+        .to(sheet, { opacity: 1, duration: 0.16, ease: EASE.enter })
+        .addPause('>', () => {
           // Commit the swap under full cover. A cold lazy chunk can outlast the
           // entire animation; Suspense detaches the fallback when chat commits.
           const timeline = navigationRef.current
@@ -330,13 +312,8 @@ export default function App() {
           if (!chatFallback.current) timeline.resume()
           else releaseTimer = setTimeout(() => timeline.resume(), 5000)
         })
-        .to(wipeSnake, snakeTo
-          ? { ...snakeTo, scale: 0.32, opacity: 0, duration: 0.42, ease: EASE.enter }
-          : { opacity: 0, scale: 0.7, duration: 0.24, ease: EASE.exit }, 0.56)
-        .to(pixels, { scale: 0, duration: 0.2, ease: EASE.exit, stagger: (index) => pixelDelay(index, true) }, 0.58)
-        .set(wipe, { display: 'none' })
-        .set(pixels, { clearProps: 'transform' })
-        .set(wipeSnake, { clearProps: 'all' })
+        .to(sheet, { opacity: 0, duration: 0.26, ease: EASE.move })
+        .set(sheet, { clearProps: 'all' })
     })
   }, [])
 
@@ -494,23 +471,10 @@ export default function App() {
   }, [stage, chatLobby, historyOpen, paletteOpen, desktopLayout, sourceJob, refreshSessions])
 
   const enterChat = () => {
-    // The snake lands on the brand mark: the conversation is "inside" the workbench.
-    const brandBox = document.querySelector('.brand__mark')?.getBoundingClientRect()
-    const shellStyle = getComputedStyle(document.querySelector('.workspace-shell') || document.documentElement)
-    const railWidth = parseFloat(shellStyle.getPropertyValue('--workspace-rail-width')) || 0
-    const railBottom = parseFloat(shellStyle.getPropertyValue('--workspace-rail-bottom')) || 0
-    const wipeCenterX = railWidth + (window.innerWidth - railWidth) / 2
-    const wipeCenterY = (window.innerHeight - railBottom) / 2
-    const target = brandBox
-      ? {
-          x: brandBox.left + brandBox.width / 2 - wipeCenterX,
-          y: brandBox.top + brandBox.height / 2 - wipeCenterY,
-        }
-      : { x: -window.innerWidth * 0.44, y: -window.innerHeight * 0.46 }
     wipeThrough(() => {
       setAnalysis((a) => ({ ...a, index: true }))
       setStage('chat')
-    }, target)
+    })
   }
 
   // A source has its own timeline, while the conversation keeps its messages and attachments.
@@ -680,8 +644,7 @@ export default function App() {
     abortRef.current?.abort()
     if (!midWipe) {
       navigationRef.current?.kill()
-      gsap.set(wipeRef.current, { display: 'none', clearProps: 'transform' })
-      gsap.set(wipeRef.current?.querySelectorAll('.wipe__pixel'), { clearProps: 'transform' })
+      if (wipeRef.current) gsap.set(wipeRef.current, { clearProps: 'all' })
     }
     if (sculptureLayerRef.current) gsap.set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
     restoreImport()
@@ -697,7 +660,7 @@ export default function App() {
     onResetExtras()
   }
 
-  // Back one level behind the same pixel wipe as going forward: chat → timeline, anything else → import.
+  // Back one level under the same sheet as going forward: chat → timeline, anything else → import.
   const goBack = () => {
     sessionRequestRef.current?.abort()
     return wipeThrough(() => reset({ midWipe: true }))
@@ -1169,13 +1132,7 @@ export default function App() {
 
       </main>
 
-        <div ref={wipeRef} className="wipe" aria-hidden="true">
-          <div className="wipe__pixels">
-            {WIPE_PIXELS.map((index) => <i key={index} className="wipe__pixel" data-accent={index % 47 === 18 || undefined} />)}
-          </div>
-          <SnakeMark className="wipe__snake" state="confirmed" framed />
-        </div>
-
+        <div ref={wipeRef} className="wipe" aria-hidden="true" />
 
       {picker && stage === 'chat' ? (
         <Suspense fallback={null}>

@@ -2,7 +2,7 @@ import React from 'react'
 import { useEscape } from '../lib/useEscape'
 import { useWindowMotion } from '../lib/window-motion'
 import { createPortal } from 'react-dom'
-import { IconBook, IconClose } from './Icons'
+import { IconClose } from './Icons'
 import { BRAND } from '../config/workspace'
 import '../styles/guide.css'
 
@@ -77,15 +77,15 @@ export default function DocsDialog({ entranceOrigin, onClose, onGuide }) {
   const panel = useWindowMotion(entranceOrigin)
   return createPortal(
     <div className="overlay guide-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section ref={panel} className="docs" role="dialog" aria-modal="true" aria-label="使用与 API 文档">
-        <header className="docs__head">
-          <strong><IconBook size={14} /> 使用与 API 文档</strong>
+      <section ref={panel} className="sheet docs" role="dialog" aria-modal="true" aria-label="使用与 API 文档">
+        <header className="sheet__head">
+          <h1 className="sheet__name">使用与 API 文档</h1>
           <div className="docs__actions">
             {onGuide ? <button type="button" className="btn btn--ghost" onClick={onGuide}>看图文上手教程</button> : null}
-            <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
+            <button type="button" className="icon-btn sheet__close" onClick={onClose} aria-label="关闭"><IconClose /></button>
           </div>
         </header>
-        <div className="docs__body">
+        <div className="sheet__body docs__body">
           {SECTIONS.map((s) => (
             <section key={s.title} className="docs__section">
               <h2>{s.title}</h2>

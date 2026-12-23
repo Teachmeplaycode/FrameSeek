@@ -1,122 +1,32 @@
+/* How a sheet, a panel or a menu arrives. Short, and the same for all of one kind. */
 @media (prefers-reduced-motion: no-preference) {
   :is(
-    .sampling-dialog[open],
-    .study-sources-dialog[open],
-    .command-palette[open],
+    dialog.sheet[open],
     .settings-page[open] .settings-frame,
-    .overlay > .docs,
-    .overlay > .guide,
-    .overlay > .member-dialog,
-    .overlay > .export-dialog,
-    .overlay > .preview-dialog,
-    .overlay > .browser--expanded,
+    .study-sources-dialog[open],
+    .overlay > :is(.sheet, .browser--expanded),
     .turn-directory--compact
-  ):not([data-window-origin]) {
-    animation: dialog-open 240ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
+  ):not([data-window-origin]) { animation: dialog-open 220ms var(--ease-arrive); }
 
-  .sampling-dialog[open]::backdrop,
-  .study-sources-dialog[open]::backdrop,
-  .command-palette[open]::backdrop,
-  .settings-page[open]::backdrop,
-  .overlay:has(> :is(.docs, .guide, .member-dialog, .export-dialog, .preview-dialog, .browser--expanded)),
-  .lightbox {
-    animation: dialog-scrim-in var(--dur-micro) var(--ease-enter);
-  }
+  :is(dialog.sheet, .settings-page, .study-sources-dialog)[open]::backdrop,
+  .overlay:has(> :is(.sheet, .browser--expanded)),
+  .lightbox { animation: dialog-scrim-in var(--dur-micro) var(--ease-enter); }
 
-  /* Gentle workspace & panel entrances so switching tabs/views never flashes abruptly. */
-  :is(.study-chat, .kw, .lib-shell) {
-    animation: workspace-view-in 210ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
+  :is(.study-chat, .kw, .bench__panel:not([hidden]), .settings-body > :not([hidden])) { animation: dialog-fade-in 180ms var(--ease-enter); }
 
-  .bench__panel:not([hidden]) {
-    animation: panel-content-in 190ms cubic-bezier(0.22, 1, 0.36, 1);
-  }
-
-  .settings-body > :not([hidden]) {
-    animation: dialog-fade-in 170ms var(--ease-enter);
-  }
-
-  /* The existing lightbox and history-family drawer motions still control their panels. */
-  :is(.fc-shell__backdrop, .turn-directory__backdrop, .bench__backdrop, .desktop-sidebar-backdrop) {
-    animation: dialog-fade-in var(--dur-micro) var(--ease-enter);
-  }
-
-  .fc-shell__panel {
-    animation: dialog-side-open var(--dur-micro) var(--ease-enter);
-  }
-
+  /* The lightbox and the drawers move their own panels. */
+  :is(.fc-shell__backdrop, .turn-directory__backdrop, .bench__backdrop, .desktop-sidebar-backdrop) { animation: dialog-fade-in var(--dur-micro) var(--ease-enter); }
+  .fc-shell__panel { animation: dialog-side-open var(--dur-micro) var(--ease-enter); }
   .picker[role='dialog']:not([data-window-origin]) > :is(.picker__head, .picker__hint, .picker__grid-wrap, .picker__foot),
-  .skill-report[open] > .skill-report__body,
-  .settings-provider details[open] > .settings-provider__options {
-    animation: dialog-fade-in var(--dur-micro) var(--ease-enter);
-  }
+  .skill-report[open] > .skill-report__body { animation: dialog-fade-in var(--dur-micro) var(--ease-enter); }
 
-  :is(.more-menu__panel, .slash-menu, .tl-range__menu, .turn-directory:not(.turn-directory--compact), .turn-rail__preview):not([data-window-origin]) {
-    animation: popover-open 160ms var(--ease-enter);
-  }
-
-  :is(.more-menu__panel, .turn-directory, .turn-rail__preview) {
-    transform-origin: top right;
-  }
-
-  :is(.slash-menu, .tl-range__menu) {
-    --popover-open-offset: 4px;
-    transform-origin: bottom center;
-  }
+  :is(.more-menu__panel, .slash-menu, .source-picker__panel, .tl-range__menu, .turn-directory:not(.turn-directory--compact), .turn-rail__preview):not([data-window-origin]) { animation: popover-open 150ms var(--ease-enter); }
+  :is(.slash-menu, .source-picker__panel, .tl-range__menu) { --popover-open-offset: 4px; }
 }
+@media (prefers-reduced-motion: reduce) { .sheet-preview { animation: none; } }
 
-/* Timeline frame previews already have their own entry animation. */
-@media (prefers-reduced-motion: reduce) {
-  .sheet-preview { animation: none; }
-}
-
-@keyframes dialog-open {
-  from {
-    opacity: 0;
-    scale: 0.955;
-    translate: 0 5px;
-  }
-  to {
-    opacity: 1;
-    scale: 1;
-    translate: 0 0;
-  }
-}
-
-@keyframes dialog-fade-in {
-  from { opacity: 0; }
-}
-
-@keyframes dialog-scrim-in {
-  from { background-color: transparent; }
-}
-
-@keyframes dialog-side-open {
-  from {
-    opacity: 0;
-    translate: 12px 0;
-  }
-}
-
-@keyframes popover-open {
-  from {
-    opacity: 0;
-    scale: 0.98;
-    translate: 0 var(--popover-open-offset, -4px);
-  }
-}
-
-@keyframes workspace-view-in {
-  from {
-    opacity: 0;
-    translate: 0 6px;
-  }
-}
-
-@keyframes panel-content-in {
-  from {
-    opacity: 0;
-    translate: 5px 0;
-  }
-}
+@keyframes dialog-open { from { opacity: 0; translate: 0 10px; } }
+@keyframes dialog-fade-in { from { opacity: 0; } }
+@keyframes dialog-scrim-in { from { background-color: transparent; } }
+@keyframes dialog-side-open { from { opacity: 0; translate: 12px 0; } }
+@keyframes popover-open { from { opacity: 0; translate: 0 var(--popover-open-offset, -4px); } }

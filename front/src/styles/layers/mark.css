@@ -4,3 +4,8 @@
   & .step-card__mark { border-color: var(--brand-accent); }
   & .step-card__mark-label::before { background: var(--brand-accent); }
 }
+:root[data-layers~='mark'] {
+  /* The thing outlined in a frame, and where it was found again (components/ObjectFrame.jsx). */
+  & .object-outline { outline-color: var(--brand-accent); }
+  & .object-frame__anchor { background: var(--brand-accent); }
+}

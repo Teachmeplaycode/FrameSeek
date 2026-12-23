@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { apiUrl, findObject } from '../api/client'
 import { storageClient } from '../storage/sync.mjs'
 import { fmtBytes, fmtTime } from '../lib/format'
-import { IconArrowLeft, IconArrowRight, IconClose, IconScanEye, IconSearch } from './Icons'
+import { IconArrowLeft, IconArrowRight, IconClose, IconSearch } from './Icons'
 import ObjectFrame, { Detail, Outline } from './ObjectFrame'
 import '../styles/object-finder.css'
 
@@ -131,13 +131,13 @@ export default function ObjectFinder({ jobId, frames, time, scope, original, onC
   const leave = action => { onClose(); action() }
 
   return createPortal(
-    <dialog className="object-finder" ref={dialog} aria-labelledby="object-finder-title"
+    <dialog className="sheet object-finder" ref={dialog} aria-labelledby="object-finder-title"
       onCancel={e => { e.preventDefault(); onClose() }} onKeyDown={e => e.stopPropagation()}>
-      <header className="object-finder__head">
-        <IconScanEye size={20} /><h2 id="object-finder-title">框选寻物</h2>
-        <button type="button" aria-label="关闭寻物" className="icon-btn" onClick={onClose}><IconClose size={18} /></button>
+      <header className="sheet__head">
+        <h2 id="object-finder-title" className="sheet__name">框选寻物</h2>
+        <button type="button" aria-label="关闭寻物" className="icon-btn" onClick={onClose}><IconClose /></button>
       </header>
-      {frame && at >= 0 ? <div className="object-finder__body">
+      {frame && at >= 0 ? <div className="sheet__body object-finder__body">
         <section className="object-view">
           <div className="object-view__title">
             <strong>{reviewing ? active ? '相似画面' : '相邻采样画面' : '参考画面'}</strong>

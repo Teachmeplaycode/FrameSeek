@@ -565,7 +565,7 @@ export default function SettingsPage({
     }
     return (
       <section id="settings-role-text" className="settings-stack" aria-label="文本模型" tabIndex={-1}>
-        <SettingsProvider service={service} title="文本模型" disabled={disabled} layout="chips"
+        <SettingsProvider service={service} title="文本模型" disabled={disabled}
           onChoose={(id) => chooseProvider('LLM', service, id)} />
         {isQwen ? (
           <div className="qwen-suite-card" role="region" aria-label="千问一站式组合">
@@ -714,7 +714,7 @@ export default function SettingsPage({
             {drawStackedField(visionModeField, { formValue: visionMode, label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
             {hasConnection ? (
               <>
-                <SettingsProvider service={service} title="视觉模型" disabled={disabled} layout="chips"
+                <SettingsProvider service={service} title="视觉模型" disabled={disabled}
                   onChoose={(id) => chooseProvider('VISION', service, id)} />
                 {drawStackedField(field('BASE_URL'), { label: 'API 地址', placeholder: service.profile?.url || 'https://…/v1', hintOverride: '' })}
                 {drawStackedField(field('API_KEY'), {

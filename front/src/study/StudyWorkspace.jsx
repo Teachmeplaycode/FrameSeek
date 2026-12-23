@@ -3,7 +3,6 @@ import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, up
 import { IconArrowLeft, IconBook, IconChevron, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSend, IconSettings, IconStop, IconUpload } from '../components/Icons'
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
-import { Icon } from '../components/Icons'
 import { STUDY_LABELS as LABELS } from '../lib/workspaceNav'
 import { samplingSpec } from '../components/SamplingOptions'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
@@ -1180,7 +1179,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         <div className="study-chat" data-empty={!turns.length || undefined}>
           <header className="study-chat__header">
             <div className="study-chat__heading">
-              <h1><Icon name="teach" size={24} /> {LABELS.practice}</h1>
+              <h1>{LABELS.practice}</h1>
               <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} />
             </div>
             <div className="study-chat__actions">
@@ -1208,7 +1207,6 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             <div className="study-chat__messages">
               {!turns.length ? (
                 <div className="study-chat__empty">
-                  <Icon name="teach" size={36} />
                   <h2>今天练什么？</h2>
                   {publicDemo ? (
                     <>
@@ -1316,11 +1314,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 </>
               )}
               {busy ? (
-                <button type="button" className="btn btn--dark study-chat__send" aria-label="停止" title="停止"
-                  onClick={(event) => { event.preventDefault(); request.current?.abort() }}><IconStop size={19} /></button>
+                <button type="button" className="study-chat__send" aria-label="停止" title="停止"
+                  onClick={(event) => { event.preventDefault(); request.current?.abort() }}><span>停止</span><i><IconStop size={18} /></i></button>
               ) : (
-                <button type="submit" className="btn btn--dark study-chat__send" aria-label="发送" title={!publicDemo && watchVideo ? '开始解析视频' : '发送'} disabled={!canSubmit}>
-                  <IconSend size={19} />
+                <button type="submit" className="study-chat__send" aria-label="发送" title={!publicDemo && watchVideo ? '开始解析视频' : '发送'} disabled={!canSubmit}>
+                  <span>发送</span><i><IconSend size={18} /></i>
                 </button>
               )}
             </div>

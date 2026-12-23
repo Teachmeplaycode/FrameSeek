@@ -1,7 +1,7 @@
-import React, { useRef } from 'react'
+import React from 'react'
 import { useEscape } from '../lib/useEscape'
-import { IconClose, IconCloud, IconHistory, IconLink } from './Icons'
-import { useStaggeredDrawer } from './SessionList'
+import { IconClose } from './Icons'
+import '../styles/history-drawer.css'
 import '../styles/members.css'
 
 // The web demo's 我的: who is signed in, what today's allowance has left, and the ways out — the
@@ -55,19 +55,15 @@ function Meter({ label, quota }) {
 
 export default function ProfileDrawer({ open, user, onClose, onAccounts, onHistory, onBackup, onRegister, onSignOut }) {
   useEscape(onClose, open)
-  const rootRef = useRef(null)
-  useStaggeredDrawer(rootRef, open)
   const guest = user?.plan === 'guest'
   const capped = KINDS.some(([kind]) => user?.[kind]?.limit != null)
   return (
-    <div ref={rootRef} className="history" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
+    <div className="history" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
       <div className="history__backdrop" onClick={onClose} />
-      <span className="history__layer history__layer--accent" aria-hidden="true" />
-      <span className="history__layer history__layer--ink" aria-hidden="true" />
       <aside className="history__panel profile" role="dialog" aria-label="我的">
-        <header className="history__head">
-          <span className="eyebrow">我的</span>
-          <button type="button" className="icon-btn history__close" aria-label="关闭" onClick={onClose}><IconClose /></button>
+        <header className="sheet__head">
+          <h2 className="sheet__name">我的</h2>
+          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}><IconClose /></button>
         </header>
         {open && user ? (
           <div className="profile__body">
@@ -93,11 +89,11 @@ export default function ProfileDrawer({ open, user, onClose, onAccounts, onHisto
               </section>
             ) : null}
             <nav className="profile__links">
-              <button type="button" className="profile__link" onClick={onAccounts}><IconLink size={14} /> 平台账号（B 站、腾讯元宝）</button>
-              <button type="button" className="profile__link" onClick={onHistory}><IconHistory size={14} /> 历史会话</button>
+              <button type="button" className="profile__link" onClick={onAccounts}>平台账号（B 站、腾讯元宝）</button>
+              <button type="button" className="profile__link" onClick={onHistory}>历史会话</button>
               {onBackup ? (
                 <button type="button" className="profile__link" onClick={onBackup}>
-                  <IconCloud size={14} /> {guest ? '云端备份与迁移（需注册正式账号）' : '云端备份与迁移'}
+                  {guest ? '云端备份与迁移（需注册正式账号）' : '云端备份与迁移'}
                 </button>
               ) : null}
             </nav>

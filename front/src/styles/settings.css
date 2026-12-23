@@ -60,7 +60,8 @@
 .settings-body { display: flex; flex: 1; flex-direction: column; gap: var(--sp-28); min-height: 0; padding: var(--sp-8) var(--settings-gutter) var(--sp-32); overflow-y: auto; overscroll-behavior: contain; scrollbar-width: thin; }
 .settings-body > p { margin: 0; line-height: 1.7; }
 .settings-body > .btn { align-self: flex-start; }
-.settings-page :is(input, select, button, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; border-radius: var(--radius-xs); }
+.settings-page :is(input, select, button, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+.settings-page :is(button, summary):not(.btn):focus-visible { border-radius: var(--radius-xs); }
 .settings-page :is(button, summary):focus:not(:focus-visible) { outline: none; }
 
 /* A line to write on. */
@@ -88,11 +89,7 @@
 .settings-page :is(.settings-stack-input input, .settings-stack-select, .settings-field input:not([type='checkbox']), .settings-field select, .routing-local-field > input, .env-custom-pull input):focus { outline: none; border-bottom-color: var(--text-primary); border-radius: 0; box-shadow: 0 1px 0 var(--text-primary); }
 .settings-page :is(input, select)::placeholder { color: var(--text-tertiary); opacity: 1; }
 .settings-page :is(input, select):disabled { color: var(--text-secondary); cursor: default; }
-:is(.settings-stack-select, .settings-field select) {
-  appearance: none;
-  padding-right: 24px;
-  background: linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%) calc(100% - 7px) 55% / 5px 5px no-repeat, linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%) calc(100% - 2px) 55% / 5px 5px no-repeat;
-}
+.settings-page :is(.settings-stack-select, .settings-field select) { appearance: none; padding-right: 24px; background: var(--select-arrow); }
 .settings-page option { background: var(--bg-float); color: var(--text-primary); }
 :is(.settings-stack-field__hint, .settings-field__hint, .settings-field__source, .settings-model__note, .settings-models__hint, .env-subnote, .study-pref-note, .routing-summary, .routing-warn, .qwen-suite-card__desc) { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); font-weight: 400; line-height: 1.65; overflow-wrap: anywhere; }
 .settings-field__hint, .settings-field__source { margin-top: var(--sp-6); }
@@ -192,13 +189,23 @@
 .account-card__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--sp-8); }
 .account-card__name { font-size: 17px; font-weight: 600; }
 .account-card__purpose { color: var(--text-secondary); font-size: var(--fs-body-sm); }
-.account-card .viz-stamp { display: inline-flex; align-items: center; gap: var(--sp-6); padding: 0; border: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
-.account-card .viz-stamp::before { content: ''; box-sizing: border-box; width: 8px; height: 8px; border: 1.5px solid currentColor; border-radius: 50%; }
-.account-card .viz-stamp--ok { color: var(--text-primary); }
-.account-card .viz-stamp--ok::before { background: currentColor; }
 .account-card__actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-20); margin-top: var(--sp-8); }
 .account-card__go { height: 36px; padding: 0 var(--sp-18); font-size: var(--fs-body-sm); }
-.account-list__note { padding: var(--sp-16) 0 0; }
+.account-card .mono-sm { font-family: var(--font-sans); font-variant-numeric: tabular-nums; }
+/* Signing in with the phone: the code is always black on white. */
+.qr-login { display: flex; align-items: flex-start; gap: var(--sp-24); padding: var(--sp-12) 0; }
+.qr-login__code { position: relative; flex: none; width: 164px; height: 164px; padding: var(--sp-10); border-radius: var(--radius-sm); outline: 1px solid var(--border-default); background: #fff; }
+.qr-login__code img { width: 100%; height: 100%; image-rendering: pixelated; }
+.qr-login__code.is-loading { background: var(--bg-surface-alt); }
+.qr-login__veil { position: absolute; inset: 0; display: grid; place-items: center; border-radius: inherit; background: rgb(255 255 255 / 90%); color: #0F1311; font-size: var(--fs-body-sm); font-weight: 600; }
+.qr-login__side { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-10); min-width: 0; }
+.qr-login__hint { font-size: 15px; font-weight: 600; }
+.qr-login__app { text-decoration: none; }
+.qr-login__phone { color: var(--text-secondary); font-size: var(--fs-caption); line-height: 1.7; }
+:is(.qr-login, .paste-cookie, .account-card__actions) .btn--ghost { padding: 0; }
+.paste-cookie { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-8); }
+.paste-cookie textarea { width: 100%; padding: var(--sp-8) 0; border: 0; border-bottom: 1px solid var(--border-strong); background: none; color: var(--text-primary); font-family: var(--font-mono); font-size: 12.5px; line-height: 1.6; resize: vertical; }
+.paste-cookie textarea:focus { outline: none; border-bottom-color: var(--text-primary); box-shadow: 0 1px 0 var(--text-primary); }
 
 /* ---------- which model does what ---------- */
 .study-settings, .env-panel { display: flex; flex-direction: column; gap: var(--sp-32); }
@@ -289,6 +296,7 @@
   .settings-field__control--action { flex-wrap: wrap; }
   .settings-field__control--action input { flex-basis: 100%; }
   .settings-models__choices, .study-pref-models { grid-template-columns: minmax(0, 1fr); }
+  .qr-login { flex-direction: column; }
   .study-role { flex-direction: column; align-items: stretch; gap: var(--sp-4); }
   :is(.settings-chip, .study-presets button, .study-pref-type, .study-role-toggle button, .settings-inline-btn, .settings-page .settings-control-button) { min-height: 44px; }
 }

@@ -1,2 +1,16 @@
 /* Layer 4, the motion: how things arrive (lib/layers.js). Nothing here takes longer than 350 ms where
    someone waits for it, and nothing moves while the page is at rest. */
+
+@media (prefers-reduced-motion: no-preference) {
+  :root[data-layers~='motion'] {
+    /* A control gives a little under the hand. */
+    & :where(.btn, .icon-btn, .home-composer__send, .composer__go):active { scale: 0.96; }
+    & :where(.btn, .icon-btn, .home-composer__send, .composer__go) { transition: var(--control-feedback-transition), scale 120ms var(--ease-enter); }
+
+    /* The mark of the brand breathes while a video is being read (components/SnakeMark.jsx). */
+    & .snake-mark:is(.snake-mark--uploading, .snake-mark--analyzing, .snake-mark--verifying) .snake-mark__body { animation: mark-flow 1.6s var(--ease-move) infinite alternate; }
+    & .snake-mark--confirmed .snake-mark__body { animation: mark-confirm var(--dur-short) var(--ease-enter) both; }
+  }
+}
+@keyframes mark-flow { from { transform: scale(0.97) rotate(-1.5deg); } to { transform: scale(1.03) rotate(1.5deg); } }
+@keyframes mark-confirm { 0% { transform: scale(0.9); } 68% { transform: scale(1.08); } 100% { transform: scale(1); } }

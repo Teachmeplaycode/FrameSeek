@@ -1,13 +1,12 @@
 import React, { useRef } from 'react'
-import { Icon } from '../components/Icons'
 import LiquidIndicator from '../components/LiquidIndicator'
 import './study-mode-switch.css'
 
 const MODES = [
-  { id: 'practice', label: '出题', icon: 'edit' },
-  { id: 'quiz', label: '做题', icon: 'list-box' },
-  { id: 'knowledge', label: '知识库', icon: 'library' },
-  { id: 'mistakes', label: '错题本', icon: 'bookmark' },
+  { id: 'practice', label: '出题' },
+  { id: 'quiz', label: '做题' },
+  { id: 'knowledge', label: '知识库' },
+  { id: 'mistakes', label: '错题本' },
 ]
 
 export default function StudyModeSwitch({ active, onChange, disabled = false }) {
@@ -21,7 +20,6 @@ export default function StudyModeSwitch({ active, onChange, disabled = false }) 
         group="study-mode-switch"
         activeKey={active}
         axis="horizontal"
-        className="study-mode-switch__liquid"
       />
       {MODES.map((item) => {
         const current = active === item.id
@@ -35,8 +33,7 @@ export default function StudyModeSwitch({ active, onChange, disabled = false }) 
             disabled={disabled}
             onClick={() => onChange(item.id)}
           >
-            <Icon className="study-mode-switch__glyph" name={item.icon} />
-            <span>{item.label}</span>
+            {item.label}
           </button>
         )
       })}
