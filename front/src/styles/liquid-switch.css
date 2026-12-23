@@ -1,4 +1,4 @@
-/* Where you are: a stretch of ink on the line that runs along the tabs or the rail. It slides to a new
+/* Where you are: a stretch of signal on the line that runs along the tabs or the rail. It slides to a new
    selection (components/LiquidIndicator.jsx measures the selected item). */
 .liquid-goo__layer {
   position: absolute;
@@ -10,7 +10,7 @@
   position: absolute;
   top: 0;
   left: 0;
-  background: var(--liquid-bg, var(--accent-active));
+  background: var(--signal-ink);
 }
 /* A row of tabs has its line below, a column of items beside it. */
 .liquid-goo__layer[data-axis='horizontal'] .liquid-goo__blob {
@@ -20,6 +20,7 @@
 }
 .liquid-goo__layer[data-axis='vertical'] .liquid-goo__blob {
   width: var(--stroke);
+  background: linear-gradient(var(--signal-deep-1), var(--signal-deep-2) 55%, var(--signal-deep-3));
   height: calc(var(--liq-h, 0px) - 2 * var(--liquid-inset, 0px));
   transform: translate3d(calc(var(--liq-x, 0px) + var(--liq-w, 0px) - var(--stroke)), calc(var(--liq-y, 0px) + var(--liquid-inset, 0px)), 0);
 }

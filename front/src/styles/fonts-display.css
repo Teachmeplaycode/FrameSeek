@@ -1,7 +1,7 @@
-/* Display serif for fixed headings, cut by scripts/subset-display-font.py. Licence: THIRD_PARTY_NOTICES.md. */
+/* Heavy sans for fixed headings and the main action, cut by scripts/subset-display-font.py. Licence: THIRD_PARTY_NOTICES.md. */
 @font-face {
-  font-family: 'FrameSeek Serif SC';
-  src: url('../assets/fonts/display/frameseek-serif-sc.woff2') format('woff2');
+  font-family: 'FrameSeek Sans SC';
+  src: url('../assets/fonts/display/frameseek-sans-sc.woff2') format('woff2');
   font-weight: 900;
   font-display: swap;
 }

@@ -1,6 +1,6 @@
 /* The drawer at the right edge: saved conversations (components/SessionList.jsx) and, in the web demo,
    whose account this is (components/ProfileDrawer.jsx). */
-.history { position: fixed; inset: 0; z-index: 100; pointer-events: none; }
+.history { position: fixed; inset: 0; z-index: 100; overflow: clip; pointer-events: none; } /* clipped: a closed drawer must not widen the page */
 .history[data-open] { pointer-events: auto; }
 .history__backdrop { position: absolute; inset: 0; background: var(--scrim); opacity: 0; transition: opacity var(--dur-micro) var(--ease-enter); }
 .history[data-open] .history__backdrop { opacity: 1; }

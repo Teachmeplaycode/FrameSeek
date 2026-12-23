@@ -27,6 +27,8 @@ import { collectCited, collectExtras } from '../lib/extraFrames'
 import { QUIZ_COMMAND, quizCommandInput, quizQuestionCount } from '../lib/commands'
 import { clipIntent, rangeIn } from '../lib/clipIntent'
 import ClipStudio from '../components/ClipStudio'
+import Monitor from '../components/Monitor'
+import { useMedia } from '../lib/useMobileViewport'
 import Workbench, { workbenchOverlayQuery } from '../components/Workbench'
 import TranscriptPanel from '../components/TranscriptPanel'
 import NotesTab from '../components/bench/NotesTab'
@@ -57,6 +59,7 @@ const fineClock = (t) => {
 // onCited the times the answers point at; onBusy whether an answer (or a replay) is in progress.
 // replayRequest { start, end, key, jobId }: a stretch framed on the timeline to replay now, without the model.
 // clip { start, end }: a stretch framed on the timeline to ask about; the question asks to replay it first.
+// time: the moment of the timeline, moved with onScrub; playable: the original video can still be watched.
 export default function ChatStage({
   active, video, frames, duration = null, onSeek = null, coverage = null, transcript = null, screentext = null,
   chapters = null, pictures = false, visionEnabled = true, activeChapter = null, onChapterSelect = null,
@@ -65,6 +68,7 @@ export default function ChatStage({
   onBusy = null, replayRequest = null, clip = null, onClearClip = null, framesPanel = null, onOpenSession = null,
   desktopLayout = false, directorySlot = null, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
   workbenchEvidence = null, onWorkbenchBusyChange = null, agentSessions, conversationKey,
+  time = 0, onScrub = null, onToggleFrame = null, playable = false,
   onImportLinks = null, onUploadVideo = null, onInitialQuestionSent, onOpenStudyQuiz = null, picturePanel = null, pictureFocusKey = null,
 }) {
   const desktop = desktopLayout
@@ -424,10 +428,13 @@ export default function ChatStage({
     <ImportActivity sources={sources} primaryId={jobId} onOpen={navigation.open}
       onShowAccounts={onShowAccounts} onRetry={onRetryImport} />
   ) : null
+  // Beside the conversation stands the workbench or, while it is closed, the film.
+  const wide = useMedia('(min-width: 1180px)')
+  const monitor = Boolean(desktop && wide && !benchIsOpen && !pictures && video && frames.some((frame) => frame.src))
   const directory = <TurnNavigation conversation={conversation} activeKey={activeTurnKey} compact={desktop || compactDirectory} onJump={jumpToTurn} />
 
   return (
-    <div className="chat-shell" data-desktop={desktop || undefined} data-running={running || undefined}>
+    <div className="chat-shell" data-desktop={desktop || undefined} data-monitor={monitor || undefined} data-running={running || undefined}>
     <div ref={chatRef} className="chat" data-turn-rail={!desktop && !compactDirectory && conversation.turns.length > 0 || undefined}>
       {!desktop ? directory : directorySlot ? createPortal(directory, directorySlot) : null}
       <div className="chat__reading">
@@ -535,6 +542,11 @@ export default function ChatStage({
         timeline={desktop ? timelineTray : null}
       />
     </div>
+    {monitor ? (
+      <Monitor jobId={jobId} frames={frames} duration={duration} time={time} cited={cited} chapters={chapterList}
+        transcript={transcript} message={messages.at(-1)} selected={selected} playable={playable}
+        onSeek={onScrub} onPlay={onSeek} onToggle={onToggleFrame} onChapterSelect={onChapterSelect} />
+    ) : null}
     <Workbench open={benchIsOpen} onOpenChange={setBenchOpen} tab={bench.tab} onTab={setBenchTab} panels={panels}
       desktopLayout={desktop} evidence={workbenchEvidence}
       hide={[...(pictures ? ['chapters', 'steps', 'compare', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}

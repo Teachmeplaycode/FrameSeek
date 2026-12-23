@@ -49,7 +49,7 @@ if (process.argv.includes('--install-only')) {
 }
 
 const sourceHash = createHash('sha256').update(lock)
-for (const shared of ['../src/lib/math.js', '../src/styles/fonts-pixel.css', '../src/assets/fonts/display/frameseek-serif-sc.woff2']) {
+for (const shared of ['../src/lib/math.js', '../src/styles/fonts-pixel.css', '../src/assets/fonts/display/frameseek-sans-sc.woff2']) {
   sourceHash.update(readFileSync(join(source, shared)))
 }
 for (const file of ['index.html', 'package.json', 'tsconfig.json', 'tsconfig.app.json', 'tsconfig.node.json', 'vite.config.ts']) {

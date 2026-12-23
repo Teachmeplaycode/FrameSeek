@@ -219,7 +219,7 @@ export function renderMarkdown(text, { onTime = null, onVideo = null, duration =
       return <p key={key} className={`md-h md-h--${Math.min(b.level, 3)}`}>{inline(b.text, ctx, key)}{end}</p>
     }
     if (b.kind === 'code') {
-      return <pre key={key} className="md-pre" data-lang={b.lang || undefined}><code>{b.lines.join('\n')}</code>{end}</pre>
+      return <pre key={key} className="md-pre ink" data-lang={b.lang || undefined}><code>{b.lines.join('\n')}</code>{end}</pre>
     }
     if (b.kind === 'hr') return <hr key={key} className="md-hr" />
     if (b.kind === 'quote') {

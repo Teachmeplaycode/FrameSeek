@@ -43,6 +43,7 @@ import {
   PanelLeft,
   PanelRight,
   Pencil,
+  Play,
   Plus,
   QrCode,
   Rewind,
@@ -99,6 +100,7 @@ export const IconLink = wrap(Link2)
 export const IconHistory = wrap(History)
 export const IconCopy = wrap(Copy)
 export const IconPlus = wrap(Plus)
+export const IconPlay = wrap(Play)
 export const IconGlobe = wrap(Globe)
 export const IconBook = wrap(BookOpen)
 export const IconArrowDown = wrap(ArrowDown)

@@ -2,7 +2,7 @@
    (../../../src/styles/tokens.css): one paper, one ink, lines instead of boxes, a stretch
    of ink says where you are, one block of ink for what is running. The values are the host's.
    This file: tokens, type, controls, page frame. The pages are in pages.css and quiz.css. */
-@font-face { font-family: 'FrameSeek Serif SC'; src: url('../../../src/assets/fonts/display/frameseek-serif-sc.woff2') format('woff2'); font-weight: 900; font-display: swap; }
+@font-face { font-family: 'FrameSeek Sans SC'; src: url('../../../src/assets/fonts/display/frameseek-sans-sc.woff2') format('woff2'); font-weight: 900; font-display: swap; }
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; }
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; }
@@ -28,7 +28,7 @@
   --sans: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, monospace;
   /* Fixed headings of 24px and more, always weight 900. */
-  --display: 'FrameSeek Serif SC', 'Noto Serif SC', 'Songti SC', STSong, 'Source Han Serif SC', SimSun, serif;
+  --display: 'FrameSeek Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   /* What a machine displays. Sizes go in steps of 5.5px: 16.5, 22, 33, 44 … (fonts-pixel.css). */
   --pixel: 'FrameSeek Pixel', 'PingFang SC', 'Microsoft YaHei', monospace;
 

@@ -1,4 +1,4 @@
-// Edit this file to tune copy, quick tasks and the two background animations.
+// Edit this file to tune copy and quick tasks. The film on the homepage is tuned in lib/homeFilm.js.
 // Project name: 帧寻 (finding the answer in the frames).
 // URLs and file names use the plain slug.
 const ENGLISH_NAME = 'FrameSeek'
@@ -31,68 +31,6 @@ export const WORKSPACE_CONTENT = {
     { title: '核查说法', description: '图里的说法有没有依据、是否夸大', question: '核查图片里的说法是否属实' },
     { title: '整理要点', description: '提炼成可以直接保存的清单', question: '把这组图片的要点整理成清单' },
   ],
-}
-
-export const SCULPTURE_SETTINGS = {
-  count: 250,
-  lowCount: 200,
-  frame: { w: 22, h: 12 },
-  sideOffset: 6, // the SVG fallback's shift to the right
-  loops: { w: 29.6, h: 21.4 }, // full size of the two loops, rocking included
-  // The picture is printed as a raster of --cell sized dots (lib/rasterPass.js).
-  raster: {
-    scanEvery: 9, // seconds between two passes of the scan head
-    scanFor: 3.4, // seconds one pass takes
-    lens: {
-      cells: [48, 27], // the viewfinder is a 16:9 frame on the raster
-      halo: 11, // cells around it that are being read, as characters
-      haloSmall: 4,
-      stride: [0.09, 0.3], // how far along the ribbon it looks next
-      travel: 1500, // ms, longer for longer strides
-      dwell: 2100, // ms spent on a found frame
-    },
-  },
-  // An occasional PV-style signal distortion on the model only (no inversion), homepage only.
-  // Frame looks and burst rhythm live in lib/useModelGlitch.js, the shader in lib/rasterPass.js.
-  glitch: {
-    enabled: true,
-    firstDelay: 2.8,
-    minInterval: 9,
-    maxInterval: 15,
-    tempo: 1, // >1 slows every burst down, <1 speeds it up
-  },
-  // Slow expansion plus waves travelling around the Möbius ribbon.
-  mobiusMotion: {
-    period: 6.4,
-    radiusBreath: 0.075,
-    radialWave: 0.55,
-    ridge: 0.7,
-    lift: 0.65,
-    twist: 0.26,
-    widthBreath: 0.14,
-    flowSpeed: 0.9,
-  },
-  ribbonMotion: { period: 7.2, breath: 0.05, wave: 0.4, twist: 0.22, widthBreath: 0.12 },
-  // Maximum dispersal in each cycle; full dispersal joins the shapes smoothly.
-  scatter: { amount: 1, width: 23, height: 11, depth: 8, scale: 0.2 },
-  scatterText: {
-    words: ['Loading...', 'Hello!', 'Waiting...', '率厚', '定xiu哇', '加载中...'],
-    height: 10,
-    padding: 48,
-    mobilePadding: 24,
-    footerSpace: 128,
-    depth: 0.08,
-    plateSize: 0.9,
-    drift: 0.025,
-    inkMix: 0.48,
-  },
-  morph: {
-    shapes: ['infinity', 'mobius', 'trefoil', 'waveRing'],
-    scatterDuration: 1.8,
-    scatterHold: 3,
-    assembleDuration: 2,
-    shapeHold: 5,
-  },
 }
 
 export const CONTOUR_SETTINGS = {

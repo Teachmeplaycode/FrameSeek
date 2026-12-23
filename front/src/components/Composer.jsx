@@ -1,10 +1,11 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSlashCommand, IconStop, IconSwarm } from './Icons'
 import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
+import '../styles/terminal.css'
 import '../styles/chat-composer.css'
 
 // Input bar in the manner of React Bits' PromptBar, trimmed to what this app uses: a growing text
@@ -297,7 +298,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           <button type="button" className="link-btn" onClick={onClearSelection}>清除</button>
         </div>
       ) : null}
-      <div className="composer__box">
+      <div className="composer__box term ink">
         {timeline}
         {sourceControl}
         {linksToImport > 0 ? (
@@ -322,7 +323,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           </ul>
         ) : null}
         {selectedCommand ? <SelectedCommand key={selectedCommand.key} command={selectedCommand} onRemove={removeCommand} /> : null}
-        <div className="composer__field">
+        <div className="composer__field term__line">
+          <span className="term__mark" aria-hidden="true">&gt;</span>
           {ghost && !selectedCommand ? (
             <div className="composer__ghost" aria-hidden="true">
               <span className="composer__ghost-typed">{draft}</span><span className="composer__ghost-rest">{ghost}</span><kbd>Tab</kbd>
@@ -330,7 +332,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           ) : null}
           <textarea
             ref={inputRef}
-            className="composer__input"
+            className="composer__input term__input"
             rows={1}
             value={draft}
             placeholder={placeholder}
@@ -339,7 +341,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
             onPaste={onPaste}
           />
         </div>
-        <div className="composer__bar">
+        <div className="composer__bar term__foot">
           <div className="composer__tools">
             {onPickFrames && !quiz ? (
               <button type="button" className="chip-btn" onClick={onPickFrames}
@@ -379,13 +381,13 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
             </button>
           </div>
           {running ? (
-            <button type="button" className="composer__action composer__stop" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}>
-              <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={12} fill="currentColor" /></span>
+            <button type="button" className="composer__action composer__stop term__run" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}>
+              <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={11} fill="currentColor" /></span>
             </button>
           ) : (
-            <button type="button" className="composer__action composer__send" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
+            <button type="button" className="composer__action composer__send term__run" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
               aria-label="发送" title={uploading ? '图片还在上传' : '发送'}>
-              <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true"><IconSend size={17} /><IconSend size={17} /></span>
+              <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true">↵</span>
             </button>
           )}
         </div>

@@ -5,14 +5,14 @@ import { useSyncExternalStore } from 'react'
 // The base is always there: paper, ink, type and hairlines. It has to work alone, and everything on
 // it stays where it is when a layer is switched on. A layer only repeats, in its own way, something
 // the base already says:
-//   picture  the sculpture on the homepage, the cited frames beside an answer
+//   picture  the film on the homepage, the cited frames beside an answer
 //   raster   dots for what has not been looked at yet
 //   mark     the one light colour, for what has been found
 //   motion   how things arrive
 //
 // The stylesheet of a layer is styles/layers/<id>.css, with every rule under :root[data-layers~='<id>'].
 export const LAYERS = ['picture', 'raster', 'mark', 'motion']
-const DEFAULT_LAYERS = []
+const DEFAULT_LAYERS = LAYERS
 const KEY = 'frameseek.layers'
 const CHANGED = 'frameseek:layers'
 

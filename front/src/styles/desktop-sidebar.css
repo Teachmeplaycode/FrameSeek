@@ -88,7 +88,7 @@
 .desktop-sidebar__list { display: grid; grid-template-columns: minmax(0, 1fr); margin: 0; padding: 0; list-style: none; }
 
 .desktop-sidebar .session-item { position: relative; border: 0; border-radius: 0; background: none; box-shadow: none; }
-.desktop-sidebar .session-item[data-current]::after { content: ''; position: absolute; top: 7px; right: 0; bottom: 7px; width: var(--stroke); background: var(--text-primary); }
+.desktop-sidebar .session-item[data-current]::after { content: ''; position: absolute; top: 7px; right: 0; bottom: 7px; width: var(--stroke); background: linear-gradient(var(--signal-deep-1), var(--signal-deep-2) 55%, var(--signal-deep-3)); }
 .desktop-sidebar .session-item__open,
 .desktop-sidebar__pending { align-items: center; min-height: 36px; padding: var(--sp-4) var(--sp-8) var(--sp-4) var(--side-pad); }
 .desktop-sidebar .session-item__title { color: var(--text-secondary); font-size: 14px; font-weight: 400; }

@@ -6,6 +6,7 @@ import DotSpinner from './DotSpinner'
 import ReadMap from './ReadMap'
 import { IconAlert, IconBook, IconChat, IconCheck, IconChevron, IconClock, IconCompass, IconEye, IconGlobe, IconSparkle, IconStop, IconText, IconWave, Icon } from './Icons'
 import { describeStep, isVisibleStep, SKILL_GLYPHS, SKILL_NAMES, stepKind } from '../lib/steps'
+import { fetchedFrames } from '../lib/monitor'
 import { prefersReducedMotion } from '../lib/motion'
 
 const KIND_ICON = { look: IconEye, speech: IconWave, text: IconText, web: IconGlobe, paper: IconBook, audience: IconChat, skill: IconSparkle, wait: IconClock, think: IconCompass }
@@ -56,15 +57,7 @@ const LATEST_FRAMES = 5
 
 // The frames the agent has just fetched, newest last, each with its time.
 function latestFrames(calls) {
-  const frames = new Map()
-  for (const { data } of calls) {
-    const times = data?.secs || data?.times
-    data?.frames?.forEach((src, i) => {
-      const time = Number(times?.[i] ?? data.timestamp ?? data.start)
-      if (Number.isFinite(time)) frames.set(src, time)
-    })
-  }
-  const latest = [...frames].slice(-LATEST_FRAMES)
+  const latest = fetchedFrames(calls).slice(-LATEST_FRAMES)
   return latest.length ? { frames: latest.map(([src]) => src), secs: latest.map(([, time]) => time) } : null
 }
 
@@ -84,7 +77,7 @@ export default function StepGroup({ part, working, progress, onSeek, duration = 
   const latest = working ? latestFrames(calls) : null
   return (
     <ThoughtLine
-      className="step-group"
+      className="step-group ink"
       working={working}
       label={live}
       doneLabel={`${calls.length ? `执行了 ${calls.length} 步` : '思考'}${failed ? ` · ${failed} 步失败` : ''}`}
@@ -96,7 +89,7 @@ export default function StepGroup({ part, working, progress, onSeek, duration = 
       ]}
       elapsed={working ? undefined : elapsed}
       showTimer={working || elapsed != null}
-      fontSize={14}
+      fontSize={13.75}
       color="var(--text-secondary)"
       defaultOpen={working}
     />
@@ -109,7 +102,7 @@ export function SkillBlock({ call, progress }) {
   const { target, meta } = describeStep(call)
   const running = call.status === 'running'
   return (
-    <div className="skill-block" data-status={call.status}>
+    <div className="skill-block ink" data-status={call.status}>
       <span className="skill-block__icon" aria-hidden="true"><Icon name={SKILL_GLYPHS[call.tool] || 'sparkle'} /></span>
       <span className="skill-block__body">
         <span className="skill-block__head">

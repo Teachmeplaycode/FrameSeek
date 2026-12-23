@@ -16,11 +16,9 @@
   margin: 0 0 var(--sp-16);
   padding: var(--sp-14) var(--sp-16);
   overflow-x: auto;
-  border-radius: var(--radius-md);
-  background: var(--bg-surface-alt);
-  font-family: var(--font-mono);
-  font-size: 13.5px;
-  line-height: 1.65;
+  border-radius: var(--radius-term);
+  font: 400 13.75px/24px var(--font-pixel);
+  font-synthesis: none;
   white-space: pre;
 }
 .md-quote { margin: 0 0 var(--sp-16); padding: var(--sp-2) 0 var(--sp-2) var(--sp-16); border-left: 2px solid var(--text-primary); color: var(--text-secondary); }

@@ -105,4 +105,3 @@
   transition: none;
 }
 .app--desktop-chat > .wireframe > .layer--chat { padding: 0; }
-.app--desktop-chat .chat-lobby { overflow: auto; }

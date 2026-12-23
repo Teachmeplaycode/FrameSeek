@@ -27,20 +27,26 @@
   --text-inverse: #F5F7F2;
   --text-inverse-dim: color-mix(in srgb, var(--text-inverse) 68%, transparent);
 
-  --brand-accent: #C8F04A;
-  --brand-accent-dim: #A8CC3A;
-  --brand-accent-ink: #496A06;
-  --brand-accent-on: #0F1311;
-  --brand-accent-hover: #D9FA6C;
-
-  /* Lime to mint: 「帧」, found frames, the scan head. */
-  --signal-1: #C8F04A;
-  --signal-2: #6CE08A;
+  /* The signal: lime to mint, as in the project's slides. It marks the main action, where you are and
+     what has been found, always as a shape and never as text on paper. */
+  --signal-1: #CCF43F;
+  --signal-2: #6CE880;
   --signal-3: #2ED9A6;
-  --signal: linear-gradient(100deg, var(--signal-1), var(--signal-2) 55%, var(--signal-3));
-  /* The same three on paper, deep enough to read as large type. */
-  --signal-ink: linear-gradient(120deg, #7FC41A, #22B573 58%, #0E9C86);
+  --signal: linear-gradient(99deg, var(--signal-1), var(--signal-2) 55%, var(--signal-3));
+  --signal-on: #0F1311;      /* words on it */
+  --signal-lit: #63FFA7;     /* words and figures on ink */
+  /* The same three on paper, deep enough for thin strokes and large type. */
+  --signal-deep-1: #93CC1A;
+  --signal-deep-2: #30C463;
+  --signal-deep-3: #10AE8A;
+  --signal-ink: linear-gradient(99deg, var(--signal-deep-1), var(--signal-deep-2) 55%, var(--signal-deep-3));
   --signal-text: #0A7558;
+
+  --brand-accent: var(--signal-2);
+  --brand-accent-dim: #4FCB77;
+  --brand-accent-ink: #0A7558;
+  --brand-accent-on: #0F1311;
+  --brand-accent-hover: #8CF29B;
 
   /* The ink stage, dark in both themes. */
   --panel-bg: #0D110F;
@@ -63,10 +69,6 @@
   --text-on-accent: #FFF;
   --bg-inverse-hover: #2A312D;   /* hover on dark (inverse) buttons */
 
-  --sculpture-light: #EAE7E1;
-  --sculpture-dark: #3A3936;
-  --sculpture-shadow: #D8D4CE;
-
   /* §9.2 diff colors */
   --diff-added: #DDF3D3;
   --diff-removed: #FBE0E0;
@@ -75,7 +77,8 @@
   --font-sans: Inter, -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Segoe UI Variable', 'Segoe UI', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   --font-mono: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', 'Roboto Mono', Menlo, Consolas, monospace;
   /* Fixed headings of 24px and more, always weight 900 (scripts/subset-display-font.py). */
-  --font-display: 'FrameSeek Serif SC', 'Noto Serif SC', 'Songti SC', STSong, 'Source Han Serif SC', SimSun, serif;
+  --font-pixel: 'FrameSeek Pixel', 'JetBrains Mono', 'SF Mono', Menlo, Consolas, 'PingFang SC', 'Microsoft YaHei', monospace;
+  --font-display: 'FrameSeek Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
 
   --fs-display: 40px;
   --fs-h1: 28px;
@@ -108,15 +111,15 @@
   --sp-80: 80px;
   --sp-96: 96px;
 
-  /* One family of round corners: chips and buttons are pills, a card is rounder than what it holds. */
+  /* Tight corners, as on a tool. Only what is a circle is round. */
   --radius-none: 0;
-  --radius-xs: 6px;
-  --radius-sm: 8px;
-  --radius-md: 12px;
-  --radius-lg: 16px;
-  --radius-composer: 22px;
-  --radius-stage: 28px;
-  --radius-bar: 26px;  /* the ink bar */
+  --radius-xs: 3px;
+  --radius-sm: 4px;
+  --radius-md: 6px;
+  --radius-lg: 8px;
+  --radius-composer: 8px;
+  --radius-stage: 10px;
+  --radius-term: 14px; /* a terminal */
   --radius-pill: 999px;
 
   --border-hairline: 1px solid var(--border-default);
@@ -146,6 +149,7 @@
   --ease-exit: cubic-bezier(0.55, 0.055, 0.675, 0.19);  /* power2.in */
   --ease-move: cubic-bezier(0.645, 0.045, 0.355, 1);    /* power2.inOut */
   --ease-arrive: cubic-bezier(0.19, 1, 0.22, 1);        /* expo.out: large things coming to rest */
+  --ease-step: cubic-bezier(0.16, 0.84, 0.24, 1);      /* a machine: off at once, to a stop without a bounce */
 }
 
 /* Dark theme. main.jsx sets data-theme before first paint (the stored choice, else the system setting). */
@@ -162,9 +166,9 @@
   --text-secondary: #B4BCB6;
   --text-tertiary: #8C958F;
   --text-inverse: #0F1311;
-  --brand-accent-ink: #C8F04A;
+  --brand-accent-ink: var(--signal-lit);
   --signal-ink: var(--signal);
-  --signal-text: #4FDDB0;
+  --signal-text: var(--signal-lit);
 
   --panel-bg: #121714;
   --panel-bg-alt: #1F2623;
@@ -182,7 +186,6 @@
   --border-focus: #EDF1EA;
   --bg-inverse-hover: #CBD3CD;
 
-  --sculpture-shadow: #050505;
   --shadow-float: 0 24px 60px -16px rgb(0 0 0 / 72%);
   --scrim: rgb(0 0 0 / 62%);
 
@@ -190,6 +193,46 @@
   --diff-removed: #3F2021;
 }
 :root[data-theme='light'] { color-scheme: light; }
+
+/* Ink: the ground of what a machine shows (terminals, code, running work), dark in both themes. What is
+   built from other tokens at :root has to be built again here. */
+.ink {
+  color-scheme: dark;
+  --bg-canvas: #0F1311;
+  --bg-surface: #0F1311;
+  --bg-surface-alt: #1E2421;
+  --bg-float: #1A201D;
+  --bg-inverse: #F5F7F2;
+  --bg-inverse-hover: #D2D9D3;
+  --grid-line: #232A26;
+
+  --text-primary: #F5F7F2;
+  --text-secondary: #B4BCB6;
+  --text-tertiary: #8C958F;
+  --text-inverse: #0F1311;
+  --text-on-accent: #0F1311;
+  --signal-ink: var(--signal);
+  --signal-text: var(--signal-lit);
+  --brand-accent-ink: var(--signal-lit);
+
+  --accent-active: #F5F7F2;
+  --accent-active-dim: #C4CCC6;
+  --accent-processing: #F2B24C;
+  --accent-error: #FF7A78;
+  --accent-success: #B4BCB6;
+
+  --border-default: #2A312D;
+  --border-strong: #4B554F;
+  --border-focus: #63FFA7;
+  --border-hairline: 1px solid var(--border-default);
+  --border-strong-line: 1px solid var(--border-strong);
+  --diff-added: #1F3320;
+  --diff-removed: #3F2021;
+
+  background: var(--bg-canvas);
+  color: var(--text-primary);
+}
+:root[data-theme='dark'] .ink { --bg-canvas: #141917; --bg-surface: #141917; --bg-surface-alt: #232A26; --bg-float: #1E2421; --border-default: #2C3430; }
 
 /* Larger screens get a larger raster. */
 @media (min-width: 1680px) { :root { --cell: 7px; } }

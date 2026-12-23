@@ -1,0 +1,144 @@
+/* A terminal: the window in which the program listens and reports. Round corners, one small size of
+   pixel type, a prompt and a block for the caret. It is the same window on the homepage, on the page of a
+   new conversation and under a conversation.
+   The pixel type has 11 dots to the em: 11px, 13.75px, 16.5px and 22px fall on whole dots of a dense screen. */
+@import './fonts-pixel.css';
+
+.term {
+  --term-pad: 20px;
+  --term-indent: 22px; /* from the prompt to the words */
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border-radius: var(--radius-term);
+  font: 400 13.75px/24px var(--font-pixel);
+  font-synthesis: none;
+  letter-spacing: 0;
+  text-align: start;
+}
+:root[data-theme='dark'] .term { box-shadow: 0 0 0 1px var(--border-default); }
+.term :is(button, textarea, input) { font: inherit; letter-spacing: inherit; }
+
+/* The bar on top: whose window it is, and what it understands. */
+.term__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--sp-16);
+  height: 36px;
+  padding: 0 var(--term-pad);
+  border-bottom: var(--border-hairline);
+  color: var(--text-tertiary);
+  font-size: 11px;
+  line-height: 1;
+  white-space: nowrap;
+}
+.term__name { display: inline-flex; align-items: center; gap: var(--sp-10); color: var(--text-secondary); }
+.term__name::before { content: ''; width: 7px; height: 7px; background: var(--signal); }
+.term__tags { display: flex; gap: var(--sp-14); min-width: 0; overflow: hidden; }
+.term__tags > * { transition: color 0.18s; }
+.term__tags > [data-on] { color: var(--signal-lit); }
+
+/* The line that is written on. While it is empty a block stands where the first letter will be. */
+.term__line { position: relative; }
+.term__mark { position: absolute; top: var(--term-line-pad, 20px); left: var(--term-pad); color: var(--signal-lit); pointer-events: none; }
+.term__input {
+  display: block;
+  width: 100%;
+  min-height: calc(1lh + 2 * var(--term-line-pad, 20px));
+  max-height: calc(6lh + 2 * var(--term-line-pad, 20px));
+  padding: var(--term-line-pad, 20px) var(--term-pad) var(--term-line-pad, 20px) calc(var(--term-pad) + var(--term-indent));
+  border: 0;
+  outline: none;
+  background: none;
+  color: inherit;
+  caret-color: var(--signal-lit);
+  caret-shape: block;
+  resize: none;
+  scrollbar-width: none;
+}
+@supports (field-sizing: content) { .term__input { field-sizing: content; } }
+.term__input::placeholder { color: var(--text-tertiary); opacity: 1; }
+.term__input::selection { background: var(--signal-2); color: var(--signal-on); }
+.term__input:placeholder-shown { padding-left: calc(var(--term-pad) + var(--term-indent) + 15px); caret-color: transparent; }
+.term__line:has(> .term__input:placeholder-shown)::after {
+  content: '';
+  position: absolute;
+  top: calc(var(--term-line-pad, 20px) + 3px);
+  left: calc(var(--term-pad) + var(--term-indent));
+  width: 8px;
+  height: calc(1lh - 6px);
+  background: var(--signal-lit);
+  pointer-events: none;
+}
+@media (prefers-reduced-motion: no-preference) {
+  .term__line:has(> .term__input:placeholder-shown)::after { animation: term-caret 1.1s steps(1) infinite; }
+}
+@keyframes term-caret { 55% { opacity: 0; } }
+
+/* What it says back, and what it offers to complete. */
+.term__out { margin: 0; padding: 0 var(--term-pad) 0 calc(var(--term-pad) + var(--term-indent)); color: var(--text-tertiary); }
+.term__notice { padding-top: var(--sp-16); color: var(--accent-processing); }
+.term__notice::before { content: '! '; }
+.term__notice ~ .term__line { --term-line-pad: 12px; }
+.term__offer { display: flex; flex-wrap: wrap; gap: 0 var(--sp-20); margin-top: calc(-1 * var(--sp-8)); padding-bottom: var(--sp-16); }
+.term__word { padding: 0; border: 0; background: none; color: var(--text-secondary); white-space: nowrap; cursor: pointer; }
+.term__word:is(:hover, :focus-visible) { background: var(--signal-lit); color: var(--signal-on); outline: none; box-shadow: -5px 0 0 var(--signal-lit), 5px 0 0 var(--signal-lit); }
+
+/* A second pane on a wide window, beside the line that is written on. */
+.term__pane { display: none; }
+@container home (min-width: 1041px) {
+  .term:has(> .term__pane) { display: grid; grid-template-columns: var(--anchor) minmax(0, 1fr); }
+  .term:has(> .term__pane) > :is(.term__head, .term__foot) { grid-column: 1 / -1; }
+  .term__pane { display: flex; flex-direction: column; min-width: 0; padding: var(--term-line-pad, 20px) var(--term-pad); border-left: var(--border-hairline); }
+}
+.term__pane > p { margin: 0; color: var(--text-tertiary); }
+.term__pane > ul { margin: 0; padding: 0; list-style: none; }
+.term__pane .term__word { display: flex; justify-content: space-between; gap: var(--sp-16); width: 100%; text-align: start; }
+.term__pane .term__word > span { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.term__pane .term__word > i { flex: none; color: var(--text-tertiary); font-style: normal; }
+.term__pane .term__word:is(:hover, :focus-visible) > i { color: inherit; }
+
+/* The bar at the foot: switches on the left, the one action on the right. */
+.term__foot { display: flex; align-items: center; gap: var(--sp-24); min-height: 56px; padding: 0 9px 0 var(--term-pad); border-top: var(--border-hairline); }
+.term__run {
+  position: relative;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: var(--sp-10);
+  height: 38px;
+  margin-left: auto;
+  padding: 0 var(--sp-14) 0 var(--sp-16);
+  overflow: clip;
+  border: 0;
+  border-radius: calc(var(--radius-term) - 6px);
+  background: var(--signal);
+  color: var(--signal-on);
+  white-space: nowrap;
+  cursor: pointer;
+}
+.term__run > * { position: relative; }
+/* Slashes run through it while it is pointed at. */
+.term__run::before {
+  content: '';
+  position: absolute;
+  inset: 0 -28px 0 0;
+  background: repeating-linear-gradient(-60deg, rgb(15 19 17 / 16%) 0 2px, transparent 2px 14px);
+  opacity: 0;
+  transition: opacity 0.18s;
+}
+.term__run:not(:disabled):is(:hover, :focus-visible)::before { opacity: 1; animation: slashes 0.9s steps(6) infinite; }
+.term__run:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+@keyframes slashes { to { transform: translateX(28px); } }
+
+/* Phones: the switches in one row, the action under them over the whole width. */
+@media (max-width: 640px) {
+  .term { --term-pad: 16px; --term-indent: 20px; }
+  .term__line { font-size: 16.5px; line-height: 27px; } /* below 16px a phone zooms into the field */
+  .term__lead { display: none; }
+  .term__foot { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-12); padding: var(--sp-4) var(--sp-8) var(--sp-8) var(--term-pad); }
+  .term__foot > :nth-last-child(2) { margin-right: var(--sp-8); }
+  .term__run { flex: 1 0 100%; height: 46px; margin: var(--sp-4) 0 0 calc(var(--sp-8) - var(--term-pad)); }
+}

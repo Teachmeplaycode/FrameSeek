@@ -28,5 +28,6 @@
 /* Where in the video it has looked (components/ReadMap.jsx). */
 :root[data-layers~='raster'] {
   & .read-map__dot--rest { fill: var(--text-tertiary); opacity: 0.55; }
-  & .read-map__dot--seen, & .read-map__dot--now { fill: var(--text-primary); }
+  & .read-map__dot--seen { fill: var(--signal-lit); }
+  & .read-map__dot--now { fill: var(--signal-1); }
 }

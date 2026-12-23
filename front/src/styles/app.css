@@ -112,28 +112,15 @@ input[type='file']:not(:disabled):hover::file-selector-button { border-bottom-co
 .wireframe { position: relative; flex: 1; min-height: 0; overflow: hidden; }
 .layer { position: absolute; inset: 0; }
 .layer[hidden] { display: none; }
-.layer--sculpture { z-index: 0; }
 .layer--ui { z-index: 1; padding: var(--sp-24); pointer-events: none; }
 .layer--ui > * { pointer-events: auto; }
 .layer--chat { padding: var(--sp-4) 0; }
-.sculpture { position: relative; }
-.sculpture, .sculpture canvas, .contour, .contour canvas { display: block; width: 100%; height: 100%; }
-.app:is(.app--analyzing, .app--ready) .sculpture canvas { transition: opacity var(--dur-short) var(--ease-move); }
-.app:is(.app--analyzing, .app--ready) .sculpture[data-phase='word'] canvas { opacity: 0.5; }
-.sculpture--fallback svg { width: 100%; height: 100%; }
-.sculpture--fallback polygon { fill: var(--sculpture-light); stroke: var(--text-tertiary); }
+.contour, .contour canvas { display: block; width: 100%; height: 100%; }
+
+.sr-only { position: absolute; width: 1px; height: 1px; margin: -1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
 
 /* Between two pages a clean sheet is laid over the old one (App.jsx, wipeThrough). */
 .wipe { position: fixed; inset: 0 0 0 var(--workspace-rail-width, 0px); z-index: 80; display: none; background: var(--bg-canvas); }
-
-/* ---------- a new conversation ---------- */
-.chat-lobby { display: flex; flex-direction: column; align-items: center; justify-content: center; gap: var(--sp-16); height: 100%; padding: var(--sp-24); text-align: center; }
-.chat-lobby > p { margin: 0; color: var(--text-secondary); }
-.chat-lobby__import { width: min(100%, 720px); text-align: start; }
-.chat-lobby__import .import-entry { width: 100%; margin: 0; }
-.chat-lobby__hero { display: flex; flex-direction: column; align-items: center; gap: var(--sp-10); margin-bottom: var(--sp-32); text-align: center; }
-.chat-lobby__title { margin: 0; font-family: var(--font-display); font-size: clamp(28px, 3vw, 42px); font-weight: 900; letter-spacing: -0.015em; line-height: 1.3; }
-.chat-lobby__subtitle { max-width: 34em; margin: 0; color: var(--text-secondary); font-size: 15px; line-height: 1.7; }
 
 /* ---------- what floats above the page is one kind of sheet ---------- */
 .overlay { position: fixed; inset: 0; z-index: 100; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--sp-48); background: var(--scrim); }
@@ -218,7 +205,6 @@ dialog.sheet:not([open]) { display: none; }
 @keyframes upload-scan { from { transform: translateX(-100%); } to { transform: translateX(360%); } }
 
 .btn--back { min-height: 36px; white-space: nowrap; }
-.flat-sculpture { position: absolute; inset: 0; display: block; width: 100%; height: 100%; }
 
 /* The theme changes through a growing circle (lib/theme.js), without a crossfade. */
 ::view-transition-old(root), ::view-transition-new(root) { animation: none; mix-blend-mode: normal; }
@@ -232,7 +218,6 @@ dialog.sheet:not([open]) { display: none; }
   .brand { flex: 1; }
   .stepper { order: 3; justify-content: center; width: 100%; }
   .app--analyzing .wireframe, .app--ready .wireframe { min-height: 720px; }
-  .app--analyzing .layer--sculpture, .app--ready .layer--sculpture { top: 230px; bottom: 72px; }
 }
 
 /* Phones: one slim bar on top, answers over the full width, sheets nearly as wide as the screen. */

@@ -8,8 +8,6 @@ import WorkspaceRail from './components/WorkspaceRail'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
-import { useLayer } from './lib/layers'
-import { useStageClip } from './lib/useStageClip'
 import Wordmark from './components/Wordmark'
 import SnakeMark from './components/SnakeMark'
 import useMobileViewport from './lib/useMobileViewport'
@@ -45,7 +43,6 @@ import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
 import './styles/desktop-workspace.css'
 
-const SculptureCanvas = lazy(() => import('./components/SculptureCanvas'))
 const loadChatStage = () => import('./stages/ChatStage')
 const ChatStage = lazy(loadChatStage)
 const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
@@ -245,13 +242,15 @@ export default function App() {
   const [timelineTime, setTimelineTime] = useState(0)
   const [timelinePulse, setTimelinePulse] = useState(0)
   const [studyTarget, setStudyTarget] = useState(null)
-  const seekTimeline = (time) => {
-    setTimelineOpen(true)
+  const scrubTimeline = (time) => {
     setTimelineTime(time)
     setSeek({ time, key: Date.now() })
   }
+  const seekTimeline = (time) => {
+    setTimelineOpen(true)
+    scrubTimeline(time)
+  }
 
-  const sculptureLayerRef = useRef(null)
   const uiLayerRef = useRef(null)
   const slideRef = useRef(null)
   const maskRef = useRef(null)
@@ -372,7 +371,6 @@ export default function App() {
     setChapterRevision,
     onResetExtras,
     wipeThrough,
-    sculptureLayerRef,
     uiLayerRef,
     slideRef,
     maskRef,
@@ -646,7 +644,6 @@ export default function App() {
       navigationRef.current?.kill()
       if (wipeRef.current) gsap.set(wipeRef.current, { clearProps: 'all' })
     }
-    if (sculptureLayerRef.current) gsap.set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
     restoreImport()
     setStage('idle')
     setConversationId(null)
@@ -716,11 +713,6 @@ export default function App() {
 
   // Kept uploads can retry OCR too; the backend checks that the original source still exists.
   const canRetry = Boolean(video?.jobId)
-  const homeScene = stage === 'idle' || stage === 'uploading'
-  const picture = useLayer('picture')
-  const showSculpture = !inConversation && !chatLobby && (picture || !homeScene)
-  useStageClip(sculptureLayerRef, homeScene)
-  const sculptureMode = stage === 'analyzing' || stage === 'ready' ? 'analyzing' : 'idle'
   const settledFrames = analysis.frames + (analysis.missing || 0)
   const isVerifying = stage === 'analyzing' && Boolean(analysis.total) && settledFrames >= analysis.total && !analysis.index
   const brandMarkState = importError
@@ -840,6 +832,10 @@ export default function App() {
       screentext={analysis.screentext}
       duration={meta?.duration}
       onSeek={pictures ? focusPicture : viewMoment}
+      time={timelineTime}
+      onScrub={scrubTimeline}
+      onToggleFrame={toggleFrame}
+      playable={source.state === 'original'}
       onPickFrames={() => { setTimelineOpen(true); setTimelinePulse(Date.now()) }}
       pictureFocusKey={pictureFocus?.key}
       picturePanel={pictures && video?.jobId ? (
@@ -1007,7 +1003,7 @@ export default function App() {
           <p className="topbar__title" title={video.title}>{video.title}</p>
         ) : null}
         <div className="topbar__right">
-          {homeScene ? (
+          {stage === 'idle' || stage === 'uploading' ? (
             <nav className="home-links" aria-label="项目链接">
               {HOME_LINKS.map(({ label, href, title }) => (
                 <a key={label} href={href} title={title} target="_blank" rel="noopener noreferrer">{label}</a>
@@ -1064,25 +1060,18 @@ export default function App() {
       </header>
 
       <main className="wireframe" hidden={Boolean(mobileProcessing)}>
-        {showSculpture ? (
-          <div ref={sculptureLayerRef} className="layer layer--sculpture">
-            {!mobile ? (
-              <Suspense fallback={null}>
-                <SculptureCanvas mode={sculptureMode} complete={stage === 'ready'} align={homeScene ? 'side' : 'center'} />
-              </Suspense>
-            ) : null}
-          </div>
-        ) : null}
-
         {/* Kept visible while uploading so the slide can open into the upload screen. */}
         <div ref={uiLayerRef} className={chatLobby ? 'layer layer--chat chat-lobby' : 'layer layer--ui'}
           hidden={!chatLobby && stage !== 'idle' && stage !== 'uploading'}>
-          {chatLobby && sessionsError && (!desktopLayout || !sidebarOpen) ? <p role="status">{sessionsError}</p> : null}
           <ImportPanel
             key={importPanelKey}
             compact={chatLobby}
             showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
+            sessions={sessions}
+            notice={sessionsError}
+            onOpenSession={openSession}
+            onShowSessions={() => setHistoryOpen(true)}
             onStart={start}
             slideRef={slideRef}
             externalError={importError}
