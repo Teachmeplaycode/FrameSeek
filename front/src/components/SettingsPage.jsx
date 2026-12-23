@@ -6,7 +6,7 @@ import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSetting
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
-import SettingsAsciiBackground from './SettingsAsciiBackground'
+import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
 import '../styles/settings.css'
@@ -249,10 +249,11 @@ function ModelChoices({ models, model, disabled, onChoose }) {
 
 export default function SettingsPage({
   tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
-  themeChoice = 'system', onCycleTheme, onOpenDocs,
+  themeChoice = 'system', onCycleTheme, studyNavEnabled = false, onToggleStudyNav, onOpenDocs,
 }) {
   const effectiveTab = tab === 'quiz' ? 'routing' : tab
   const dialogRef = useRef(null)
+  const tabsRef = useRef(null)
   const closeButtonRef = useRef(null)
   const bodyRef = useRef(null)
   const quizPanelRef = useRef(null)
@@ -564,7 +565,7 @@ export default function SettingsPage({
     }
     return (
       <section id="settings-role-text" className="settings-stack" aria-label="文本模型" tabIndex={-1}>
-        <SettingsProvider service={service} title="文本模型" disabled={disabled} layout="chips"
+        <SettingsProvider service={service} title="文本模型" disabled={disabled}
           onChoose={(id) => chooseProvider('LLM', service, id)} />
         {isQwen ? (
           <div className="qwen-suite-card" role="region" aria-label="千问一站式组合">
@@ -713,7 +714,7 @@ export default function SettingsPage({
             {drawStackedField(visionModeField, { formValue: visionMode, label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
             {hasConnection ? (
               <>
-                <SettingsProvider service={service} title="视觉模型" disabled={disabled} layout="chips"
+                <SettingsProvider service={service} title="视觉模型" disabled={disabled}
                   onChoose={(id) => chooseProvider('VISION', service, id)} />
                 {drawStackedField(field('BASE_URL'), { label: 'API 地址', placeholder: service.profile?.url || 'https://…/v1', hintOverride: '' })}
                 {drawStackedField(field('API_KEY'), {
@@ -780,18 +781,23 @@ export default function SettingsPage({
         if (event.target === event.currentTarget && startedOnBackdrop.current) close()
         startedOnBackdrop.current = false
       }}>
-      <SettingsAsciiBackground />
       <div ref={frame} className="settings-frame">
-        <aside className="settings-rail">
+        <aside className="settings-rail ink">
           <h1 id="settings-title">设置</h1>
-          <nav className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
+          <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
             const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
             if (!delta && !['Home', 'End'].includes(e.key)) return
             e.preventDefault()
             const index = e.key === 'Home' ? 0 : e.key === 'End' ? TABS.length - 1 : (TABS.findIndex((t) => t.id === effectiveTab) + delta + TABS.length) % TABS.length
             onTabChange(TABS[index].id)
-            e.currentTarget.children[index].focus()
+            e.currentTarget.querySelectorAll('[role="tab"]')[index]?.focus()
           }}>
+            <LiquidIndicator
+              containerRef={tabsRef}
+              activeKey={effectiveTab}
+              axis="auto"
+              className="settings-tabs__liquid"
+            />
             {TABS.map((t) => {
               const isActive = effectiveTab === t.id
               const dotClass = t.id === 'model'
@@ -813,6 +819,18 @@ export default function SettingsPage({
             })}
           </nav>
           <div className="settings-rail__footer">
+            {onToggleStudyNav ? (
+              <button
+                type="button"
+                className="settings-rail__tool"
+                aria-pressed={studyNavEnabled}
+                onClick={onToggleStudyNav}
+                title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
+              >
+                <IconListChecks size={14} />
+                <span>学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+              </button>
+            ) : null}
             {onCycleTheme ? (
               <button type="button" className="settings-rail__tool btn--theme" onClick={(e) => onCycleTheme(e.currentTarget)}
                 title={`主题：${THEME_LABEL[themeChoice] || '跟随系统'}（点击切换）`}
@@ -859,7 +877,9 @@ export default function SettingsPage({
               </p>
             ) : null}
             {effectiveTab === 'storage' && <>
-              <p>{publicDemo ? '站点管理员配置存储，登录后可查看自己的备份。' : '默认保存在本机。要使用华为云 OBS，请配置私有桶并保存。'}</p>
+              <p>{publicDemo
+                ? '网页端云存储由站点按配置统一托管，各正式账号数据严格隔离；登录后可随时上传、拉取与分享自己的备份。'
+                : '本地端存储由你自行管理，默认保存在本机。如需同步到云端，可按需配置对象存储并保存。'}</p>
               <button type="button" className="btn btn--dark" disabled={isDirty || busy} onClick={() => onBackup()}>
                 打开备份与迁移
               </button>

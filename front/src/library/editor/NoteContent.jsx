@@ -112,7 +112,7 @@ function SourceFile({ path, rootId, label, readDocument }) {
       <FileCode2 size={16}/>{busy ? '读取中' : text !== null ? '收起源码' : '查看源码'} · {label}
     </button>
     {error && <span role="status">{error}</span>}
-    {text !== null && (text ? <code className="md-pre">{text}</code> : <span>源文件为空</span>)}
+    {text !== null && (text ? <code className="md-pre ink">{text}</code> : <span>源文件为空</span>)}
   </span>
 }
 
@@ -157,10 +157,12 @@ export default function NoteContent({ block, ...callbacks }) {
     if (block.lang === 'frameseek-canvas' || block.lang === 'frameseek-quiz') {
       return <NoteEmbed {...callbacks} code={block.code} kind={block.lang.slice(10)} offset={block.start}/>
     }
-    return <><pre className="md-pre" data-lang={block.lang || undefined}><code>{block.code}</code></pre>
-      {block.code.trim() && excerpt('按代码出题')}</>
+    return <div className="note-code term ink">
+      <div className="term__head"><span className="term__name">{block.lang || '代码'}</span>{block.code.trim() && excerpt('按代码出题')}</div>
+      <pre className="md-pre" data-lang={block.lang || undefined}><code>{block.code}</code></pre>
+    </div>
   }
-  if (block.literal) return <pre className="md-pre">{block.text}</pre>
+  if (block.literal) return <pre className="md-pre ink">{block.text}</pre>
   const text = block.heading ? '#'.repeat(block.heading.level) + ' ' + block.heading.title : block.text
   const links = block.formula ? [] : inlineLinks(text)
   if (!links.length) return renderMarkdown(text, callbacks)

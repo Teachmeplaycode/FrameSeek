@@ -1,14 +1,15 @@
 <script setup lang="ts">
-import { outcome } from '../services/quiz/rounds'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
+import { materialText, validWorkbench } from '../services/workbench/spec'
 import { computed, ref } from 'vue'
-import { CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, Sparkles, XCircle } from 'lucide-vue-next'
+import { AlertTriangle, CheckCircle2, Eye, MessageCircleQuestion, PencilLine, RotateCcw, ShieldCheck, Sparkles, XCircle } from 'lucide-vue-next'
 import type { GradeStatus, GradedQuestion } from '../types'
 import { isReadingWritingQuestionType } from '../services/questions/questionTypes'
 import { isChoiceQuestion, isVisualOnlyQuestion } from '../services/questions/visualQuestion'
+import { isAnswerUnverified, trustBadgeMeta } from '../services/questions/verificationState'
 import { orderedChoice, orderedAnswerText } from '../services/questions/orderedChoice'
 import { isMathQuestionType } from '../services/questions/mathResponse'
-import { canSelfAssessResult, isScoreIncluded, usesRuleBasedScore } from '../services/grading/grader'
+import { canSelfAssessResult, isScoreIncluded, isUnansweredResult, usesRuleBasedScore } from '../services/grading/grader'
 import { canRequestLanguageReview } from '../services/judge/languageReview'
 import QuestionVisualImage from './QuestionVisualImage.vue'
 import QuestionFigures from './QuestionFigures.vue'
@@ -17,6 +18,7 @@ import ExplanationText from './ExplanationText.vue'
 import { canGenerateQuestionExplanation } from '../services/importers/questionExplanation'
 import MathText from './MathText.vue'
 import MathAnswerView from './MathAnswerView.vue'
+import PracticeAnswerView from './workbench/PracticeAnswerView.vue'
 import NoteSourceLink from './NoteSourceLink.vue'
 import ReviewLearning from './ReviewLearning.vue'
 import { buildLearningAttempt } from '../services/learning/trace'
@@ -25,6 +27,7 @@ import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
 import QuestionTutor from './QuestionTutor.vue'
+import QuestionActionMenu from './QuestionActionMenu.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 
 const props = defineProps<{
@@ -35,11 +38,13 @@ const props = defineProps<{
   aiReviewBusy?: boolean
   assetUrl?: string
   figureUrls?: Record<string, string>
+  knowledgeTags?: { id: string; title: string }[]
 }>()
 
 const emit = defineEmits<{
   selfAssess: [questionId: string, status: 'correct' | 'review' | 'wrong']
   requestAiReview: [questionId: string]
+  openKnowledge: [knowledgeId: string]
 }>()
 
 const needsBankExplanation = computed(() => ruleBasedScore.value && canGenerateQuestionExplanation(props.result.question))
@@ -60,7 +65,14 @@ const mergedAssetUrls = computed(() => {
 })
 
 const canSelfAssess = computed(() => canSelfAssessResult(props.result))
+const unanswered = computed(() => isUnansweredResult(props.result))
+const unverifiedAnswer = computed(() => isAnswerUnverified(props.result.question))
+const trustBadge = computed(() => trustBadgeMeta(props.result.question))
 const type = computed(() => props.result.question.type)
+const practiceMaterials = computed(() => {
+  const sheet = props.result.question.workbench
+  return validWorkbench(sheet) ? materialText(sheet) : ''
+})
 const sourceOriginLabel = computed(() => {
   const q = props.result.question
   if (q.sourceTag) return q.sourceTag
@@ -72,8 +84,7 @@ const sourceOriginLabel = computed(() => {
 const mathType = computed(() => isMathQuestionType(type.value) ? type.value : null)
 const visualOnly = computed(() => isVisualOnlyQuestion(props.result.question))
 const languageReview = computed(() => props.result.languageReview)
-const unanswered = computed(() => outcome(props.result) === 'unanswered')
-const gradePending = computed(() => !unanswered.value && props.assessmentPending && props.result.status === 'review' && !languageReview.value)
+const gradePending = computed(() => props.assessmentPending && props.result.status === 'review' && !languageReview.value)
 const ruleBasedScore = computed(() => usesRuleBasedScore(props.result))
 const modelReference = computed(() => languageReview.value?.referenceAnswer.trim() ?? '')
 const expectedAnswer = computed(() => props.result.expectedAnswer.trim() ? props.result.expectedAnswer : modelReference.value)
@@ -95,6 +106,7 @@ const referenceLabel = computed(() => {
 })
 const alternateLabel = computed(() => type.value === 'translation' ? 'AI 建议译文' : type.value === 'writing' ? 'AI 建议范文' : 'AI 建议答案')
 const selfAssessmentText = computed(() => {
+  if (props.result.question.workbench) return '对照题目材料核对作答并标记掌握情况。AI 静态评阅不会运行代码。'
   if (visualOnly.value) return '可以对照题图和作答，标记实际掌握情况。'
   if (type.value === 'translation') return expectedAnswer.value
     ? '对照参考译文，核对原意、措辞和语法后标记掌握情况。'
@@ -125,6 +137,7 @@ function answerText(value: string | string[]): string {
 }
 
 function statusLabel(status: GradeStatus): string {
+  if (unanswered.value) return '未答'
   if (status === 'review' && gradePending.value) return '待判题'
   if (canSelfAssess.value && (mathType.value || readingWritingType.value || visualOnly.value || type.value === 'code' || !props.result.question.answer.trim())) {
     const visualLabels = {
@@ -139,7 +152,7 @@ function statusLabel(status: GradeStatus): string {
   const labels = {
     correct: '正确',
     partial: '部分正确',
-    review: '待复核',
+    review: '待评分',
     wrong: '错误',
   }
   return labels[status]
@@ -166,12 +179,12 @@ function isExpectedOption(label: string): boolean {
 </script>
 
 <template>
-  <article class="result-review" :class="outcome(props.result)">
+  <article class="result-review" :class="[props.result.status, { 'result-review--unanswered': unanswered, 'result-review--practice': practiceMaterials }]">
     <header>
-      <span class="mono">{{ String(props.index + 1).padStart(2, '0') }}</span>
-      <strong>{{ unanswered ? '未答' : statusLabel(props.result.status) }}</strong>
-      <span v-if="unanswered">可单独补做</span>
-      <span v-else-if="gradePending" role="status">AI 判题中…</span>
+      <span class="mono">{{ props.index + 1 }}</span>
+      <strong>{{ statusLabel(props.result.status) }}</strong>
+      <span v-if="gradePending" role="status">AI 判题中…</span>
+      <span v-else-if="unanswered">{{ isScoreIncluded(props.result) ? '未作答 · 0 分' : '未作答' }}</span>
       <span v-else-if="languageReview">{{ ruleBasedScore ? '规则计分 · AI 点评' : 'AI 评分' }} · {{ Math.round(props.result.score * 100) }} 分</span>
       <span v-else-if="canSelfAssess && !isScoreIncluded(props.result)">自评</span>
       <span v-else>{{ Math.round(props.result.score * 100) }} 分</span>
@@ -181,15 +194,38 @@ function isExpectedOption(label: string): boolean {
         :class="props.result.question.originKind ? `source-origin-pill--${props.result.question.originKind}` : ''"
         :title="props.result.question.sourceLicense ? `许可协议：${props.result.question.sourceLicense}` : sourceOriginLabel"
       >{{ sourceOriginLabel }}</span>
+      <span
+        v-if="trustBadge"
+        class="trust-badge"
+        :class="`trust-badge--${trustBadge.kind}`"
+        :title="trustBadge.title"
+      >
+        <ShieldCheck v-if="trustBadge.kind === 'verified'" :size="13" aria-hidden="true" />
+        <AlertTriangle v-else :size="13" aria-hidden="true" />
+        {{ trustBadge.label }}
+      </span>
+      <span v-if="unverifiedAnswer" class="trust-reference-note">仅供参考 · 不计入错题本</span>
+      <span v-if="props.result.correction" class="trust-badge trust-badge--verified" :title="`原答案：${props.result.correction.previousAnswer || '空'} → 已更正为：${props.result.correction.correctedAnswer}`">
+        {{ props.result.correction.scoreProtected ? '答案已更正 · 成绩不扣分' : '答案已更正' }}
+      </span>
     </header>
 
     <ReadingPassage v-if="type === 'reading' && props.result.question.passage?.trim()" :passage="props.result.question.passage" />
     <div class="question-stem-block">
       <h3 :class="{ 'reading-stem': type === 'reading' }">
-        <template v-if="type === 'code'">{{ props.result.question.stem }}</template>
+        <template v-if="props.result.question.dynamicAdapted && props.result.question.workbench">{{ props.result.question.workbench.title }} · {{ props.result.question.workbench.task }}</template>
+        <template v-else-if="type === 'code' || props.result.question.workbench">{{ props.result.question.stem }}</template>
         <MathText v-else :text="props.result.question.stem" :infer="Boolean(mathType)" />
       </h3>
+      <details v-if="props.result.question.dynamicAdapted" class="dynamic-origin">
+        <summary>查看题库原题</summary>
+        <p>{{ props.result.question.stem }}</p>
+      </details>
       <QuestionFigures :asset-ids="result.question.figureAssetIds" :asset-urls="figureUrls" />
+      <details v-if="practiceMaterials">
+        <summary>查看原题材料与模板</summary>
+        <pre class="code-answer">{{ practiceMaterials }}</pre>
+      </details>
     </div>
 
     <QuestionVisualImage
@@ -197,7 +233,7 @@ function isExpectedOption(label: string): boolean {
       :visual="props.result.question.visual"
       :asset-url="props.assetUrl"
     />
-    <div v-if="!unanswered && canSelfAssess && !gradePending" class="self-assess-panel">
+    <div v-if="canSelfAssess && !gradePending" class="self-assess-panel">
       <p>{{ selfAssessmentText }}</p>
       <div class="self-assess-actions">
         <button type="button" :class="{ active: props.result.status === 'correct' }" :disabled="props.assessmentPending" @click="emit('selfAssess', props.result.question.id, 'correct')">
@@ -235,15 +271,16 @@ function isExpectedOption(label: string): boolean {
     <div class="compare-grid">
       <section>
         <span><PencilLine :size="14" /> 你的答案</span>
-        <MathAnswerView v-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
-        <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <PracticeAnswerView v-if="props.result.question.workbench" :sheet="props.result.question.workbench" :value="props.result.userAnswer" />
+        <MathAnswerView v-else-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
+        <pre v-else-if="props.result.question.type === 'code'" class="code-answer ink pixel">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>
         <span><Eye :size="14" /> {{ referenceLabel }}</span>
-        <template v-if="props.showAnswer && props.result.question.type === 'code' && !visualOnly && codeParts.length">
-          <template v-for="(part, partIndex) in codeParts" :key="partIndex"><pre v-if="part.code" class="code-answer">{{ part.text }}</pre><p v-else>{{ part.text }}</p></template>
+        <template v-if="props.showAnswer && (props.result.question.type === 'code' || props.result.question.workbench) && !visualOnly && codeParts.length">
+          <template v-for="(part, partIndex) in codeParts" :key="partIndex"><pre v-if="part.code" class="code-answer ink pixel">{{ part.text }}</pre><p v-else>{{ part.text }}</p></template>
         </template>
         <p v-else-if="props.showAnswer"><MathText :text="expectedAnswer || '未确定参考答案，请自行复核'" :infer="Boolean(mathType)" :math-only="type === 'calculation'" /></p>
         <p v-else class="answer-hidden">答案已隐藏，点击上方「显示答案」后查看。</p>
@@ -251,7 +288,7 @@ function isExpectedOption(label: string): boolean {
     </div>
     <section v-if="showAnswer && (result.question.explanation || result.question.explanationFigureAssetIds?.length)" class="answer-explanation">
       <strong>{{ result.question.explanationSource === 'ai' ? 'AI 解析' : '解析' }}</strong>
-      <ExplanationText :question="result.question" :chosen="result.userAnswer" :infer="Boolean(mathType)" />
+      <ExplanationText :question="result.question" :infer="Boolean(mathType)" />
       <QuestionFigures :asset-ids="result.question.explanationFigureAssetIds" :asset-urls="figureUrls" label="解析图" />
     </section>
     <section v-if="props.showAnswer && readingEvidence" class="answer-explanation"><strong>原文依据</strong><p lang="en">{{ readingEvidence }}</p></section>
@@ -282,11 +319,21 @@ function isExpectedOption(label: string): boolean {
       </ol>
     </section>
     <NoteSourceLink v-if="props.showAnswer" :source="props.result.question.noteSource" :question-id="props.result.question.id" />
+    <div v-if="props.showAnswer && props.knowledgeTags?.length" class="result-review__knowledge" aria-label="关联知识点">
+      <button
+        v-for="tag in props.knowledgeTags"
+        :key="tag.id"
+        type="button"
+        class="chip"
+        @click="emit('openKnowledge', tag.id)"
+      >{{ tag.title }}</button>
+    </div>
     <ReviewLearning v-if="learning" :key="JSON.stringify(learning)" :question="result.question" :attempt="learning" />
     <QuestionReferenceLink v-if="props.showAnswer && props.result.question.reference" :source="props.result.question.reference" />
     <p v-if="props.showAnswer && props.result.question.answerSource === 'ai' && !usesModelReference" class="setup-hint">参考答案由 AI 生成</p>
     <footer class="result-review__foot">
-      <span v-if="!unanswered && !languageReview && !gradePending">{{ props.result.detail }}</span>
+      <span v-if="unanswered">未作答（不计入错题本）</span>
+      <span v-else-if="!languageReview && !gradePending">{{ props.result.detail }}</span>
       <span v-else />
       <div class="result-review__foot-actions">
         <button
@@ -306,6 +353,7 @@ function isExpectedOption(label: string): boolean {
         >
           <Sparkles :size="14" /> {{ props.aiReviewBusy ? (needsBankExplanation ? '生成解析中…' : 'AI 点评中…') : (needsBankExplanation ? '生成解析' : 'AI 点评') }}
         </button>
+        <QuestionActionMenu :question="props.result.question" allow-rewrite compact />
       </div>
     </footer>
     <QuestionTutor
@@ -327,74 +375,18 @@ function isExpectedOption(label: string): boolean {
 </template>
 
 <style scoped>
-.reading-stem {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.language-review {
-  overflow-wrap: anywhere;
-}
-
-.language-review__heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
-.language-review__alternate {
-  margin-top: 12px;
-}
-
-.language-review__issues {
-  display: grid;
-  gap: 8px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.language-review__issues li {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--soft);
-}
-
-.language-review__issues dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 12px;
-  margin: 0;
-}
-
-.language-review__issues dt {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.language-review__issues dd {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.result-review__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.result-review__foot-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.result-review__tutor {
-  margin-top: 10px;
-}
+.result-review--practice .code-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
+.language-review { overflow-wrap: anywhere; }
+.language-review__heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-bottom: 4px; }
+.language-review :is(.language-review__heading, .language-review__alternate) strong { font-size: 14px; font-weight: 600; }
+.language-review__alternate { margin-top: 12px; }
+.language-review__issues { margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.language-review__issues li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.language-review__issues dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 18px; margin: 0; }
+.language-review__issues dt { color: var(--faint); font-size: 14px; line-height: 1.8; }
+.language-review__issues dd { margin: 0; line-height: 1.7; white-space: pre-wrap; }
+.language-review__issues p { font-size: 14px; }
+.result-review__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; margin-top: 14px; color: var(--muted); font-size: 14px; }
+.result-review__foot-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 22px; }
+.result-review__foot-actions > button > svg { display: none; }
 </style>

@@ -1,12 +1,13 @@
 import { QUESTION_TYPES, type QuestionType, type StudySet } from '../../types'
 import { frameSeekBase } from '../recallApi'
 import { accountBanksEnabled, getStudyScope, studyRequestHeaders } from '../studyIdentity'
-import { MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
+import { MAX_BANK_ARCHIVE_BYTES, blobToDataUrl, parseStudyBankArchive, serializeStudyBankArchive } from './bankArchive'
 import { getDb, listStudyAssets } from './indexedDb'
 
 export type BankEntry = {
   id: string
   title: string
+  group?: string
   sourceFile: string
   questionCount: number
   practiceCount: number
@@ -29,11 +30,13 @@ export function checkAccount(scope: string | undefined) {
 
 function entry(value: BankEntry) {
   if (!value || !bankId.test(value.id) || !digest.test(value.revision) || typeof value.title !== 'string' ||
+      (value.group !== undefined && (typeof value.group !== 'string' || value.group.length > 40)) ||
       typeof value.sourceFile !== 'string' || !Array.isArray(value.types) ||
       ![value.updatedAt, value.size, value.questionCount, value.practiceCount, value.knowledgeCount, value.imageCount]
         .every(n => Number.isSafeInteger(n) && n >= 0) || value.practiceCount > value.questionCount ||
         value.size > MAX_BANK_ARCHIVE_BYTES) throw new Error(invalid)
-  return { ...value, types: value.types.filter(type => QUESTION_TYPES.includes(type)) }
+  const group = typeof value.group === 'string' && value.group.trim() ? value.group.trim() : undefined
+  return { ...value, ...(group ? { group } : {}), types: value.types.filter(type => QUESTION_TYPES.includes(type)) }
 }
 
 async function request(method: string, signal: AbortSignal, id = '', revision = '', body?: string) {
@@ -92,7 +95,7 @@ export async function updateLink(original: StudySet, revision: string | null, si
 
 export async function publishBank(set: StudySet, base: string, signal: AbortSignal) {
   const scope = getStudyScope()
-  const [{ serializeStudyBankArchive }, assets] = await Promise.all([import('./bankArchive'), listStudyAssets(set.id)])
+  const assets = await listStudyAssets(set.id)
   const body = await serializeStudyBankArchive(set, assets, true)
   const hash = await checksum(new TextEncoder().encode(body).buffer)
   checkAccount(scope)
@@ -109,9 +112,7 @@ export async function removeAccountBank(item: BankEntry, signal: AbortSignal) {
 
 export async function downloadBank(item: BankEntry, local: StudySet | undefined, signal: AbortSignal) {
   const scope = getStudyScope()
-  const [{ parseStudyBankArchive, blobToDataUrl }, res] = await Promise.all([
-    import('./bankArchive'), request('GET', signal, item.id, item.revision),
-  ])
+  const res = await request('GET', signal, item.id, item.revision)
   const bytes = await res.arrayBuffer()
   if (bytes.byteLength !== item.size || await checksum(bytes) !== item.revision) {
     throw new Error('题库下载不完整，请重试。本机内容已保留。')
@@ -143,7 +144,8 @@ export async function downloadBank(item: BankEntry, local: StudySet | undefined,
     }
     studySet.createdAt = local.createdAt
     for (const key of ['sourceAssetId', 'ocr', 'docxFigureRecovery', 'docxSectionsRecovered', 'docxChoicesRecovered',
-      'aiOrganization', 'inspectedDocument', 'unassignedFigureAssetIds', 'importWarnings', 'typeReview'] as const) {
+      'aiOrganization', 'inspectedDocument', 'unassignedFigureAssetIds', 'importWarnings', 'typeReview',
+      'revisionHistory', 'archivedQuestions', 'lastRevisionSummary', 'appliedRevisionJobs'] as const) {
       if (local[key] !== undefined) Object.assign(studySet, { [key]: local[key] })
     }
   }

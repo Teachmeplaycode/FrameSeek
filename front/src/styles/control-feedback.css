@@ -1,51 +1,22 @@
+/* What a control answers to the hand: ink, not movement (movement is a layer, layers/motion.css). */
 :root {
-  --control-inverse-bg: var(--bg-inverse);
-  --control-inverse-fg: var(--text-inverse);
   --control-feedback-transition:
-    translate 150ms var(--ease-enter),
-    scale 120ms var(--ease-enter),
-    transform 140ms var(--ease-enter),
     background-color 150ms var(--ease-enter),
     border-color 150ms var(--ease-enter),
     color 150ms var(--ease-enter),
     opacity 150ms var(--ease-enter),
     box-shadow 150ms var(--ease-enter),
-    filter 150ms var(--ease-enter);
+    text-decoration-color 150ms var(--ease-enter);
 }
-
-/* Keep control motion separate from transforms used for layout, docking, and SVG playback. */
-:where(
-  button, summary, a.btn, a.link-btn, a[role='menuitem'], a.source-card,
-  .home-ticker__nav > a, .import-entry__ref
-):not(:disabled, [aria-disabled='true'], [role='slider'], .tl-sheet, .tl-cite, .clip-studio__grip, .clip-studio__sel) {
+:where(button, summary, a.btn, a.link-btn, a[role='menuitem'], a.source-card):not(:disabled, [aria-disabled='true'], [role='slider'], .tl-sheet, .tl-cite, .clip-studio__sel) {
   transition: var(--control-feedback-transition);
-
-  @media (prefers-reduced-motion: no-preference) {
-    @media (hover: hover) {
-      &:hover { translate: 0 -1px; }
-    }
-    &:active {
-      translate: 0 1px;
-      scale: 0.975;
-    }
-  }
 }
 
-:where(
-  .btn--ghost, .icon-btn, .chip-btn, .home-composer__tool, .home-composer__attachment > button,
-  .home-ticker__nav > a, .more-menu__item, .desktop-sidebar__close, .desktop-sidebar__action,
-  .settings-control-button, .settings-tab, .composer__instruction-toggle, .command-chip__remove,
-  .import-control__pick, .import-control__clear, .timeline-tray__handle
-):is(:hover, :focus-visible):not(:disabled, [aria-disabled='true'], [aria-selected='true'], [aria-pressed='true'], [data-on]) {
-  background-color: var(--control-inverse-bg);
-  border-color: var(--control-inverse-bg);
-  color: var(--control-inverse-fg);
+/* A word gets darker; only an icon without a word, or a row of a menu, gets a ground. */
+:where(.chip-btn, .home-composer__tool, .settings-tab, .timeline-tray__handle):hover:not(:disabled, [aria-disabled='true']) { color: var(--text-primary); }
+:where(.icon-btn, .btn--icon, .home-composer__attachment > button, .more-menu__item, .session-item__move-menu button):hover:not(:disabled, [aria-disabled='true'], [aria-pressed='true'], [data-on], .btn--dark) {
+  background-color: color-mix(in srgb, var(--text-primary) 7%, transparent);
+  color: var(--text-primary);
 }
 
-.home-ticker__nav img { transition: var(--control-feedback-transition); }
-.home-ticker__nav > a:is(:hover, :focus-visible) img { filter: invert(1); }
-:root[data-theme='dark'] .home-ticker__nav > a:is(:hover, :focus-visible) img { filter: none; }
-
-@media (prefers-reduced-motion: reduce) {
-  :root { --control-feedback-transition: none; }
-}
+@media (prefers-reduced-motion: reduce) { :root { --control-feedback-transition: none; } }

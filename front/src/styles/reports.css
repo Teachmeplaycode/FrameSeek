@@ -1,0 +1,68 @@
+/* Reports a skill leaves under an answer: 科普核查 (FactCheckReport.jsx) and 反诈识别 (AntifraudPanel.jsx).
+   A report is read, so it lies on paper: figures, then one entry after another between hairlines. What was
+   decided stands in front of each as a mark, the only thing with a colour. */
+.report { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-20); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+.report :is(p, h3, h4, blockquote, ol, ul, dl, dd) { margin: 0; padding: 0; }
+.report :is(ol, ul) { list-style: none; }
+.report__head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-16); }
+.report__head h2 { margin: 0; font-size: 18px; font-weight: 650; }
+.report__head p { color: var(--text-secondary); font-size: var(--fs-caption); }
+
+/* One cell for each thing that was said, in the order it was said. */
+.report__cells { display: flex; gap: 3px; }
+.report__cells button { flex: 1; max-width: 72px; height: 22px; padding: 0; border: 0; border-radius: 2px; background: var(--tone); cursor: pointer; }
+.report__cells button:is(:hover, :focus-visible) { box-shadow: 0 0 0 2px var(--bg-canvas), 0 0 0 4px var(--border-focus); outline: none; }
+.report [data-tone='ok'] { --tone: var(--signal-ink); --mark: var(--signal-text); }
+.report [data-tone='warn'] { --tone: repeating-linear-gradient(135deg, var(--accent-processing) 0 3px, transparent 3px 6px); --mark: var(--accent-processing); }
+.report [data-tone='bad'] { --tone: var(--accent-error); --mark: var(--accent-error); }
+.report [data-tone='off'] { --tone: linear-gradient(var(--border-strong), var(--border-strong)) content-box; --mark: var(--text-secondary); }
+.report__cells button[data-tone='off'] { padding: 10px 0; }
+
+.report__figures { display: flex; flex-wrap: wrap; gap: var(--sp-12) var(--sp-40); }
+.report__figures > div { display: grid; }
+.report__figures dt { order: 2; color: var(--text-secondary); font-size: var(--fs-caption); line-height: 20px; }
+.report__figures dd { font: 400 33px/40px var(--font-pixel); font-synthesis: none; }
+.report__figures dd[data-zero] { color: var(--text-tertiary); }
+.report__figures dd[data-tone] { color: var(--mark); }
+
+.report__entries > li { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); padding: var(--sp-16) 0 var(--sp-18); border-top: var(--border-hairline); scroll-margin-top: var(--sp-24); }
+.report__entries > li:first-child { border-top: 1px solid var(--text-primary); }
+.report__entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-16); color: var(--text-secondary); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
+.report__mark { color: var(--mark); }
+.report__mark::before { content: '[ ] '; content: '[ ] ' / ''; }
+[data-tone='ok'] > .report__mark::before { content: '[x] '; content: '[x] ' / ''; }
+[data-tone='warn'] > .report__mark::before { content: '[~] '; content: '[~] ' / ''; }
+[data-tone='bad'] > .report__mark::before { content: '[!] '; content: '[!] ' / ''; }
+[data-tone='off'] > .report__mark::before { content: '[?] '; content: '[?] ' / ''; }
+.report__time { margin-left: auto; padding: 0; border: 0; background: none; color: inherit; font: inherit; }
+button.report__time { text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 5px; cursor: pointer; }
+button.report__time:hover { color: var(--text-primary); text-decoration-color: currentColor; }
+.report__said { font-size: 16.5px; font-weight: 600; line-height: 1.6; }
+.report__said mark { background: none; color: inherit; text-decoration: underline wavy var(--accent-processing) 1.5px; text-underline-offset: 5px; }
+.report__aside { color: var(--text-secondary); font-size: 14px; }
+.report__aside > b { margin-right: var(--sp-10); color: var(--text-primary); font-weight: 500; }
+
+.report__sources summary { width: fit-content; color: var(--text-secondary); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; list-style: none; cursor: pointer; }
+.report__sources summary::-webkit-details-marker { display: none; }
+.report__sources summary::before { content: '+ '; content: '+ ' / ''; }
+.report__sources[open] > summary::before { content: '- '; content: '- ' / ''; }
+.report__sources summary:hover { color: var(--text-primary); }
+.report__sources :is(ol, ul) { display: grid; gap: var(--sp-12); margin-top: var(--sp-8); padding-left: 16px; }
+.report__source { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 0 var(--sp-16); font-size: 14px; line-height: 1.65; }
+.report__source a { display: inline-flex; align-items: center; gap: var(--sp-4); justify-self: start; color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; }
+.report__source a:hover { text-decoration-color: currentColor; }
+.report__source > span { color: var(--text-secondary); font-size: var(--fs-caption); }
+.report__source > span[data-trusted]::before { content: ''; display: inline-block; width: 7px; height: 7px; margin-right: 7px; background: var(--signal-ink); vertical-align: 1px; }
+.report__source blockquote { grid-column: 1 / -1; display: -webkit-box; color: var(--text-secondary); font-size: var(--fs-caption); -webkit-box-orient: vertical; -webkit-line-clamp: 3; overflow: hidden; }
+
+.report__signals { display: flex; flex-wrap: wrap; gap: var(--sp-6) var(--sp-20); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
+.report__signals span { display: inline-flex; align-items: center; gap: var(--sp-6); }
+.report__part { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-6); }
+.report__part h3 { font-size: 15px; font-weight: 650; }
+.report__part > ul { margin-top: var(--sp-8); }
+.report__foot { padding-top: var(--sp-12); border-top: var(--border-hairline); color: var(--text-tertiary); font-size: var(--fs-caption); }
+@media (max-width: 640px) {
+  .report__head { flex-wrap: wrap; gap: 0 var(--sp-16); }
+  .report__figures { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--sp-12) var(--sp-16); }
+  .report__source { grid-template-columns: minmax(0, 1fr); }
+}

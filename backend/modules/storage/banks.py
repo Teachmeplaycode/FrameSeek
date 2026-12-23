@@ -24,7 +24,7 @@ from .formats import study_package
 _MAX_BANK = 50 << 20
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff"}
 _CONFLICT = "题库已在其他设备更新或移除，请刷新题库列表。本机内容已保留。"
-_FIELDS = {"title", "sourceFile", "origin", "questions", "knowledge", "createdAt", "updatedAt", "practiceCount"}
+_FIELDS = {"title", "group", "sourceFile", "origin", "questions", "knowledge", "createdAt", "updatedAt", "practiceCount", "bankVersion"}
 
 
 def _metadata(data: bytes) -> dict:
@@ -34,8 +34,10 @@ def _metadata(data: bytes) -> dict:
             raise ValueError
         bank = package["studySet"]
         title, source = bank["title"], bank["sourceFile"]
+        group = bank.get("group")
         questions, knowledge, assets = bank["questions"], bank.get("knowledge", []), package["assets"]
         if (not isinstance(title, str) or not title.strip() or len(title) > 120
+                or (group is not None and (not isinstance(group, str) or len(group) > 40))
                 or not isinstance(source, str) or len(source) > 512
                 or not isinstance(knowledge, list) or not (questions or knowledge)
                 or not bank.keys() <= _FIELDS):
@@ -65,9 +67,14 @@ def _metadata(data: bytes) -> dict:
         practice = bank.get("practiceCount", len(questions))
         if type(practice) is not int or not 0 <= practice <= len(questions):
             raise ValueError
+        bank_version = bank.get("bankVersion", 1)
+        if type(bank_version) is not int or bank_version < 1:
+            raise ValueError
         meta = {"title": title, "sourceFile": source, "questionCount": len(questions),
                 "practiceCount": practice, "types": [k for k, _ in kinds.most_common()],
                 "knowledgeCount": len(knowledge), "imageCount": len(images)}
+        if isinstance(group, str) and group.strip():
+            meta["group"] = group.strip()
         json.dumps(meta, ensure_ascii=False).encode()
         return meta
     except (KeyError, TypeError, ValueError, RecursionError, AttributeError):

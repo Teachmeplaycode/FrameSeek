@@ -1,7 +1,9 @@
 import { expect, test } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 const VIDEO = 'https://www.bilibili.com/video/BV1TEST00001'
+const SIGNAL = /linear-gradient\(.*rgb\(204, 244, 63\)/ // lime to mint, on the main action only
 
 async function expectNeutral(control, properties) {
   const paints = await control.evaluate((node, names) => {
@@ -38,8 +40,7 @@ for (const theme of ['light', 'dark']) {
     } }))
     await page.goto('/')
     await expect(page.locator('html')).toHaveAttribute('data-theme', theme)
-    await expect(page.locator('.magazine-hero__brand .wordmark__en')).toHaveText('FrameSeek')
-    await expect(page.locator('.magazine-hero__brand .wordmark__frame')).toHaveCSS('background-image', /wordmark-grain.*rgb\(164, 201, 54\)/)
+    await expect(page.locator('.topbar .wordmark__en')).toHaveText('FrameSeek')
     await expect(page.locator('.topbar .brand__mark')).toBeVisible()
 
     const rail = page.getByRole('navigation', { name: '工作区导航' })
@@ -47,7 +48,7 @@ for (const theme of ['light', 'dark']) {
     await page.locator('.import-control__link').fill(VIDEO)
     const importButton = page.getByRole('button', { name: '解析链接', exact: true })
     await expect(importButton).toBeEnabled()
-    await expect(importButton).toHaveCSS('background-color', 'rgb(200, 240, 74)')
+    await expect(importButton).toHaveCSS('background-image', SIGNAL)
     await expectNeutral(importButton, ['color'])
     await page.screenshot({ path: test.info().outputPath(`monochrome-home-${theme}.png`), animations: 'disabled' })
 
@@ -62,7 +63,7 @@ for (const theme of ['light', 'dark']) {
     await page.mouse.move(0, 0)
     await page.screenshot({ path: test.info().outputPath(`monochrome-chat-${theme}.png`), animations: 'disabled' })
 
-    await rail.getByRole('button', { name: '个人知识库', exact: true }).click()
+    await openStudySection(page, 'knowledge')
     const embed = page.frameLocator('iframe[title="学习工作台"]')
     await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', theme)
     await expect(embed.getByRole('heading', { name: '我的题库' })).toBeVisible()
@@ -82,7 +83,7 @@ for (const theme of ['light', 'dark']) {
     const assistButton = embed.getByRole('button', { name: '辅助已开', exact: true })
     await expectNeutral(assistButton, ['background-color', 'color', 'border-color'])
     await expectNeutral(assistButton.locator('.dot'), ['background-color', 'box-shadow'])
-    await expectNeutral(assist.locator('.assist-toggle__track'), ['background-color'])
+    await expect(assist.locator('.assist-toggle__track')).toHaveCSS('background-image', SIGNAL)
     await expectNeutral(assist.getByRole('status'), ['color'])
     await page.screenshot({ path: test.info().outputPath(`monochrome-assist-${theme}.png`), animations: 'disabled' })
   })
@@ -94,14 +95,14 @@ test('mobile keeps monochrome navigation and library controls inside the viewpor
   const mock = new MockApi(page)
   await mock.install()
   await page.goto('/')
-  await expect(page.locator('.magazine-hero__brand .wordmark__en')).toBeVisible()
-  await expect(page.locator('.import-control__submit')).toHaveCSS('background-color', 'rgb(200, 240, 74)')
+  await expect(page.locator('.topbar .brand__mark')).toBeVisible()
+  await expect(page.locator('.import-control__submit')).toHaveCSS('background-image', SIGNAL)
   await expectNeutral(page.locator('.import-control__submit'), ['color'])
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  const knowledge = rail.getByRole('button', { name: '个人知识库', exact: true })
-  await knowledge.click()
-  await expect(knowledge).toHaveAttribute('aria-current', 'page')
-  await expectNeutral(knowledge, ['background-color', 'color', 'border-color'])
+  const studyEntry = rail.getByRole('button', { name: '学习巩固', exact: true })
+  await openStudySection(page, 'knowledge')
+  await expect(studyEntry).toHaveAttribute('aria-current', 'page')
+  await expectNeutral(studyEntry, ['background-color', 'color', 'border-color'])
 
   const embed = page.frameLocator('iframe[title="学习工作台"]')
   await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')

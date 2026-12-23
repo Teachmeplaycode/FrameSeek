@@ -1,111 +1,61 @@
+/* A quiet line under the stage: what the product does, running past, and where to find it. */
 .home-ticker {
+  position: relative;
+  z-index: 2;
   display: flex;
   flex: none;
-  align-items: stretch;
-  border-top: 1px solid var(--border-strong);
-  border-bottom: 1px solid var(--border-default);
+  align-items: center;
+  height: 56px;
+  margin-top: calc(var(--sp-8) * -1);
+  padding-inline: var(--home-gutter, var(--sp-24));
   color: var(--text-secondary);
-  font-size: var(--fs-body-sm);
 }
-
 .home-ticker__window {
   display: flex;
   flex: 1;
   align-items: center;
   min-width: 0;
   overflow: hidden;
+  mask: linear-gradient(90deg, transparent, #000 48px calc(100% - 96px), transparent);
 }
-
 .home-ticker__flow {
   display: flex;
   flex: none;
   width: max-content;
   min-width: 200%;
-  animation: home-ticker-scroll 42s linear infinite;
+  animation: home-ticker-scroll 64s linear infinite;
 }
-
-.home-ticker:focus-within .home-ticker__flow {
-  animation-play-state: paused;
-}
-
+.home-ticker:focus-within .home-ticker__flow { animation-play-state: paused; }
 @media (hover: hover) {
   .home-ticker:hover .home-ticker__flow { animation-play-state: paused; }
 }
-
-@keyframes home-ticker-scroll {
-  to { transform: translateX(-50%); }
-}
+@keyframes home-ticker-scroll { to { transform: translateX(-50%); } }
 
 .home-ticker__group {
   display: flex;
   flex: 1 0 auto;
   align-items: center;
   justify-content: space-around;
-  gap: var(--sp-40);
+  gap: var(--sp-48);
   margin: 0;
-  padding: var(--sp-12) var(--sp-20);
+  padding: 0 var(--sp-24);
   list-style: none;
+  font-size: var(--fs-body-sm);
   white-space: nowrap;
 }
+.home-ticker__group > li { display: flex; align-items: center; gap: var(--sp-12); }
+.home-ticker__group > li::before { content: ''; flex: none; width: 6px; height: 6px; border-radius: 50%; background: var(--signal-ink); }
 
-.home-ticker__group > li {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-}
-
-.home-ticker__group > li::before {
-  content: '';
-  flex: none;
-  width: var(--sp-6);
-  height: var(--sp-6);
-  border: 1px solid currentColor;
-  transform: rotate(45deg);
-}
-
-.home-ticker__nav {
-  display: flex;
-  flex: none;
-  align-items: stretch;
-  border-inline-start: 1px solid var(--border-default);
-}
-
-.home-ticker__nav > a {
-  display: grid;
-  place-items: center;
-  width: var(--sp-64);
-  min-height: 56px;
-  color: var(--text-primary);
-}
-
-.home-ticker__nav > a + a { border-inline-start: var(--border-hairline); }
-.home-ticker__nav img { display: block; }
+.home-ticker__nav { display: flex; flex: none; gap: var(--sp-4); margin-inline-end: calc(var(--sp-8) * -1); }
+.home-ticker__nav > a { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 50%; }
+.home-ticker__nav img { display: block; width: 20px; height: 20px; opacity: 0.82; }
 :root[data-theme='dark'] .home-ticker__nav img { filter: invert(1); }
+.home-ticker__nav > a:is(:hover, :focus-visible) { background: var(--bg-surface-alt); }
+.home-ticker__nav > a:is(:hover, :focus-visible) img { opacity: 1; }
+.home-ticker__nav > a:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }
 
-.home-ticker__nav > a:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: -3px;
-}
-
-@media (max-width: 600px) {
-  .home-ticker__nav > a { width: 52px; min-height: 52px; }
-  .home-ticker__nav img { width: 22px; height: 22px; }
-}
-
+@media (max-width: 760px) { .home-ticker { display: none; } }
 @media (prefers-reduced-motion: reduce) {
   .home-ticker__flow { width: 100%; min-width: 0; animation: none; }
-  .home-ticker__group { flex: 1; flex-wrap: wrap; gap: var(--sp-8) var(--sp-16); }
   .home-ticker__group--repeat { display: none; }
-}
-
-@media (prefers-reduced-motion: reduce) and (max-width: 600px) {
-  .home-ticker { flex-wrap: wrap; }
-  .home-ticker__window { flex-basis: 100%; }
-  .home-ticker__group { justify-content: flex-start; }
-  .home-ticker__nav {
-    flex: 1 0 100%;
-    justify-content: flex-end;
-    border-top: 1px solid var(--border-default);
-    border-inline-start: 0;
-  }
 }

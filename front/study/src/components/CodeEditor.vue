@@ -1,8 +1,8 @@
 <script setup lang="ts">
 import { Compartment, EditorState } from '@codemirror/state'
-import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
-import { bracketMatching, defaultHighlightStyle, HighlightStyle, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
-import { closeBrackets, closeBracketsKeymap } from '@codemirror/autocomplete'
+import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { bracketMatching, indentOnInput, indentUnit, syntaxHighlighting } from '@codemirror/language'
+import { closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { python } from '@codemirror/lang-python'
 import { cpp } from '@codemirror/lang-cpp'
@@ -10,6 +10,8 @@ import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import type { CodeLanguage } from '../types'
 import { createInlineCodeCompletion, type AssistStatus } from '../services/judge/inlineCodeCompletion'
 import { formatCode, INDENT } from '../services/judge/formatCode'
+import { localCompletions } from '../services/editor/codeCompletion'
+import { inkHighlightStyle } from '../services/editor/inkHighlight'
 
 const model = defineModel<string>({ required: true })
 const props = defineProps<{ language: CodeLanguage; disabled: boolean; assistEnabled: boolean; problem: string }>()
@@ -17,7 +19,6 @@ const emit = defineEmits<{ assistStatus: [status: AssistStatus]; formatted: [cha
 const host = ref<HTMLElement>()
 const languageExtension = new Compartment()
 const editingExtension = new Compartment()
-const embedded = window.parent !== window
 let view: EditorView | undefined
 const completion = createInlineCodeCompletion({
   enabled: () => props.assistEnabled && !props.disabled,
@@ -26,19 +27,8 @@ const completion = createInlineCodeCompletion({
   onStatus: (status) => emit('assistStatus', status),
 })
 
-const syntax = () => props.language === 'cpp' ? cpp() : python()
+const syntax = () => [localCompletions(props.language), props.language === 'cpp' ? cpp() : python()]
 const editing = () => [EditorState.readOnly.of(props.disabled), EditorView.editable.of(!props.disabled)]
-const embeddedSyntaxColors: Record<string, string> = {
-  '#404740': '#514c46', // metadata
-  '#164': '#724f37', // literals
-  '#085': '#674573', // type names and namespaces
-  '#167': '#4f5362', // class names
-  '#256': '#5d5145', // macros and special variables
-}
-const highlightStyle = embedded ? HighlightStyle.define(defaultHighlightStyle.specs.map((style) => {
-  const color = typeof style.color === 'string' ? embeddedSyntaxColors[style.color] : undefined
-  return color ? { ...style, color } : style
-})) : defaultHighlightStyle
 
 /** Reformat the whole document in one undoable step, keeping the cursor on its line. */
 function formatDocument(target: EditorView): boolean {
@@ -67,9 +57,9 @@ onMounted(() => {
       doc: model.value,
       extensions: [
         completion.extension,
-        lineNumbers(), history(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
+        lineNumbers(), history(), drawSelection(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
         indentUnit.of(INDENT), EditorState.tabSize.of(4),
-        syntaxHighlighting(highlightStyle),
+        syntaxHighlighting(inkHighlightStyle),
         keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
         // Shift+Alt/Option+F by physical key: on macOS Option turns F into "Ï", which keymaps never match.
         EditorView.domEventHandlers({
@@ -97,7 +87,10 @@ watch(model, (value) => {
 watch(() => props.language, () => view?.dispatch({ effects: languageExtension.reconfigure(syntax()) }))
 watch(() => props.disabled, () => view?.dispatch({ effects: editingExtension.reconfigure(editing()) }))
 watch([() => props.assistEnabled, () => props.disabled, () => props.language, () => props.problem], () => {
-  if (view) completion.dismiss(view)
+  if (view) {
+    closeCompletion(view)
+    completion.dismiss(view)
+  }
 })
 onBeforeUnmount(() => {
   completion.cancelPending()
@@ -105,6 +98,11 @@ onBeforeUnmount(() => {
 })
 
 defineExpose({
+  suggest: () => {
+    if (!view || props.disabled) return
+    view.focus()
+    startCompletion(view)
+  },
   gotoLine: (number: number) => {
     if (!view) return
     const line = view.state.doc.line(Math.min(Math.max(1, number), view.state.doc.lines))

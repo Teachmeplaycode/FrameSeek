@@ -72,3 +72,45 @@ def test_layout_cannot_refer_to_an_explanation_or_missing_word_figure(tmp_path):
     docx["explanationFigureAssetIds"] = ["F1"]
     apply_answer_layout(docx, docx["answerLayout"])
     assert "answerLayout" not in docx
+
+
+def test_ordinary_quiz_carries_tools_alongside_regular_questions():
+    for prompt in (router.SYSTEM, SYSTEM_PROMPT, QUESTION_PROMPT):
+        assert '"workbench"' in prompt and '"terminal"' in prompt and '"files"' in prompt
+    sheet = {"title": "日志筛选", "layout": "side", "blocks": [
+        {"kind": "terminal", "label": "查看日志", "files": [
+            {"name": "app.log", "content": "ERROR 1", "editable": False}]}]}
+    task = row(type="short", stem="从 app.log 中筛选 ERROR 行。", answer="grep ERROR app.log", workbench=sheet)
+    data = json.loads(bank(task))
+    data["questions"].append(row())
+    raw = json.dumps(data)
+    imported = normalize_batch(raw)["questions"]
+    generated, skipped = parse_generated_questions(raw, {"k1": "point"}, {"short", "calculation"})
+    questions, _, _ = router.parse_answer(raw, {"E1": Evidence("来源", "调度")}, 2, {"short", "calculation"})
+    assert skipped == 0
+    for first, second in (imported, generated, questions):
+        assert first["workbench"] == {**sheet, "task": task["stem"]}
+        assert first["answer"] == task["answer"] and first["type"] == "short"
+        assert "workbench" not in second and second["answerLayout"] == row()["answerLayout"]
+
+
+def test_original_stem_wins_and_invalid_tools_never_replace_native_answers():
+    from modules.study.workbench import attach_to_question
+
+    hint = {"title": "构树", "task": "另一个题干", "layout": "top",
+            "blocks": [{"kind": "tree", "label": "插入", "values": [8, 2, 9]}]}
+    question = row(type="short", stem="插入 8、2、9。")
+    accepted = dict(question)
+    attach_to_question(accepted, hint)
+    assert accepted["workbench"]["task"] == question["stem"]
+    for other in ({"type": "choice"}, {"type": "code"}, {"type": "proof"}, {"cloze": {"text": "..."}},
+                  {"visual": {"assetId": "a"}}, {"figureAssetIds": ["a"]}, {"figureRefs": ["F1"]},
+                  {"options": ["A"]}, {"programming": {"tests": [1]}}, {"passage": "材料"}):
+        item = {**question, **other}
+        attach_to_question(item, hint)
+        assert item == {**question, **other}
+    for bad in (None, [], {"blocks": []}, {**hint, "answer": "泄露"}, {**hint, "blocks": [{"kind": "html"}]},
+                {**hint, "blocks": [{"kind": "text", "label": "答案", "placeholder": "回答"}]}):
+        item = dict(question)
+        attach_to_question(item, bad)
+        assert item == question

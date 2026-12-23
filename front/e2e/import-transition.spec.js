@@ -22,15 +22,14 @@ async function openImport(page, { pictures = false } = {}) {
     window.observeImportHandoff = () => {
       const app = document.querySelector('.app')
       const wipe = app.querySelector('.wipe')
-      const pixel = wipe.querySelector('.wipe__pixel:nth-child(81)')
       const destination = pictures ? '.app--pictures .composer__input' : '.app--chat .composer__input'
       // Observe the browser's actual layout changes so Node-side polling cannot miss the swap.
       const observer = new MutationObserver(() => {
         const isHome = app.classList.contains('app--idle')
         const inDestination = Boolean(document.querySelector(destination)?.getClientRects().length)
-        const pixelsVisible = pixel.getBoundingClientRect().width > 10
-        if (isHome && pixelsVisible) trace.coveredHome = true
-        if (inDestination && pixelsVisible) trace.coveredDestination = true
+        const wipeVisible = Boolean(wipe.getClientRects().length) && parseFloat(getComputedStyle(wipe).opacity) > 0.5
+        if (isHome && wipeVisible) trace.coveredHome = true
+        if (inDestination && wipeVisible) trace.coveredDestination = true
         if (trace.coveredDestination && inDestination && !wipe.getClientRects().length) {
           trace.sameWipeRevealed = wipe.isConnected && wipe === app.querySelector('.wipe')
           observer.disconnect()
@@ -95,6 +94,21 @@ test('a background import keeps the swarm preference when starting its overview'
   expect(await page.evaluate(() => window.importAnswers[0])).toMatchObject({
     video_id: 'job1', swarm: true, papers: false, web: false,
   })
+})
+
+test('a slow chat module stays behind the same wipe until the composer mounts', async ({ page }) => {
+  let delayed = false
+  await page.route(/\/stages\/ChatStage\.jsx(?:\?|$)/, async route => {
+    delayed = true
+    // Simulate module delivery taking longer than the entire normal wipe.
+    await new Promise(resolve => setTimeout(resolve, 1300))
+    await route.continue()
+  })
+  const { input } = await openImport(page)
+  await input.press('Enter')
+  await expectHandoff(page)
+  expect(delayed).toBe(true)
+  await page.evaluate(() => window.releaseImport())
 })
 
 test('real import starts under the homepage, crosses the pixel wipe, and keeps streaming in chat', async ({ page }) => {

@@ -3,7 +3,7 @@ import BackupExport from '../storage/BackupExport'
 import { useEscape } from '../lib/useEscape'
 import PreviewDialog from './PreviewDialog'
 import { createPortal } from 'react-dom'
-import { IconBook, IconClose } from './Icons'
+import { IconClose } from './Icons'
 import { exportSessionUrl, getSession } from '../api/client'
 import { exportItems, withSavedIds } from '../lib/conversationTurns'
 import { captureWindowOrigin, useWindowMotion } from '../lib/window-motion'
@@ -104,16 +104,17 @@ export default function ExportDialog({ sessionId, messages, onClose, entranceOri
 
   return createPortal(
     <div className="overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panelRef} className="export-dialog" role="dialog" aria-label="导出笔记">
-        <header className="export-dialog__head">
-          <strong><IconBook size={14} /> 导出笔记</strong>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
+      <div ref={panelRef} className="sheet export-dialog" role="dialog" aria-label="导出笔记">
+        <header className="sheet__head">
+          <h2 className="sheet__name">导出笔记</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose /></button>
         </header>
-        <p className="export-dialog__hint">
+        <div className="sheet__body">
+        <p className="sheet__note">
           选择要保留的问答（含回答引用的关键帧、慢放与补看画面及来源链接）。Markdown 打包为 zip（笔记 + 图片）；
           PDF 会打开一个打印页，用浏览器的「打印 → 另存为 PDF」保存。
         </p>
-        {loading ? <p role="status" className="export-dialog__hint">正在读取已保存的消息…</p> : null}
+        {loading ? <p role="status" className="sheet__note">正在读取已保存的消息…</p> : null}
         {error ? <p role="alert">{error}</p> : null}
         {!loading && (error || items.some((it) => it.pending)) ? (
           <button type="button" className="btn btn--ghost" onClick={() => setRefresh((n) => n + 1)}>重新读取保存状态</button>
@@ -137,9 +138,10 @@ export default function ExportDialog({ sessionId, messages, onClose, entranceOri
               <span className="export-item__meta">{it.pending ? '尚未保存' : it.kind === 'manual' ? '画面' : '问答'}</span>
             </label>
           ))}
-          {!items.length ? <p className="export-dialog__empty">这个会话还没有可以导出的内容。</p> : null}
+          {!items.length ? <p className="sheet__note">这个会话还没有可以导出的内容。</p> : null}
         </div>
-        <footer className="export-dialog__actions">
+        </div>
+        <footer className="sheet__foot export-dialog__actions">
           <button type="button" className="btn btn--ghost" onClick={onClose}>取消</button>
           <button type="button" className="btn btn--ghost" disabled={!canExport}
             onClick={(event) => setPreview({ src: exportUrl('pdf'), entranceOrigin: captureWindowOrigin(event.currentTarget) })}>预览</button>

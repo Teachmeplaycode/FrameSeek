@@ -209,11 +209,25 @@ describe('QuestionEditor math formula preview', () => {
         canMergeNext: false,
       },
     })
-    expect(flagged.find('.verification-badge--needs_review').text()).toBe('待复核')
+    expect(flagged.find('.verification-badge--needs_review').text()).toBe('待确认')
     const callout = flagged.find('.verification-callout')
     expect(callout.exists()).toBe(true)
     expect(callout.text()).toContain('连续/可导')
     expect(callout.text()).toContain('独立盲解答案不一致')
+
+    const basicOnly = mount(QuestionEditor, {
+      props: {
+        question: makeQuestion({
+          type: 'choice',
+          stem: '基础检查题干',
+          answer: 'A',
+          verification: { status: 'basic_checked', blindSolved: false },
+        }),
+        index: 3,
+        canMergeNext: false,
+      },
+    })
+    expect(basicOnly.find('.verification-badge').exists()).toBe(false)
 
     await callout.find('.verification-callout__action').trigger('click')
     expect(flagged.emitted('aiRegenerate')).toEqual([[true]])

@@ -6,7 +6,6 @@ import { watch, computed, defineAsyncComponent, h, onUnmounted, type AsyncCompon
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
-import AsciiField from './components/AsciiField.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { useReviewStore } from './stores/review'
@@ -51,19 +50,12 @@ if (publicStudyMode()) {
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
-// The ASCII field is the home page's texture; on work screens it recedes behind the content.
-const fieldIntensity = computed(() => ({ home: 1, graph: 0.35, quiz: 0.25 } as Record<string, number>)[view.value] ?? 0.45)
 
-const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
 </script>
 
 <template>
-  <template v-if="!embedded">
-    <AsciiField :intensity="fieldIntensity" />
-    <div class="paper-wash" aria-hidden="true" />
-  </template>
-
-  <AppHeader v-show="!quizExpanded" :embedded="embedded" />
+  <AppHeader v-if="!quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" />
 
   <SlideDeck :active-index="viewIndex">
     <div class="view" :data-view="view">
@@ -76,7 +68,7 @@ const { quizExpanded, requestPractice, quizSettings, applyQuizSettings, closeQui
       <ImportSlide v-else-if="view === 'home' || view === 'import'" :embedded="embedded" />
       <PreviewSlide v-else-if="store.slideIndex === 1" />
       <SetupSlide v-else-if="store.slideIndex === 2" />
-      <QuizSlide v-else-if="store.slideIndex === 3" v-model:expanded="quizExpanded" />
+      <QuizSlide v-else-if="store.slideIndex === 3" v-model:expanded="quizExpanded" v-model:compact="quizCompact" />
       <ResultSlide v-else-if="store.slideIndex === 4" />
     </div>
   </SlideDeck>

@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openStudySection } from './study-nav.js'
 import { createRequire } from 'node:module'
 import { mkdtemp, mkdir, readFile, rm, writeFile } from 'node:fs/promises'
 import path from 'node:path'
@@ -27,7 +28,7 @@ for (const [action, change] of [['关联概念', '撤权'], ['关联概念', '�
     await new MockApi(page).install()
     await page.goto('/')
     const button = name => page.getByRole('button', { name, exact: true })
-    await button('个人知识库').click()
+    await openStudySection(page, 'knowledge')
     await button(action).click()
     const dialog = page.getByRole('dialog', { name: action })
     await expect(dialog).toBeVisible()
@@ -79,7 +80,7 @@ test('从目录建课、跨课引用、视频定位、笔记回跳与撤权', as
     await page.goto('/')
     const button = name => page.getByRole('button', { name, exact: true })
     const dialog = page.getByRole('dialog')
-    await button('个人知识库').click()
+    await openStudySection(page, 'knowledge')
     await button('从目录建立').click()
     await dialog.getByLabel('课程名称').fill('操作系统')
     await button('确定').click()
@@ -121,7 +122,7 @@ test('从目录建课、跨课引用、视频定位、笔记回跳与撤权', as
     await expect.poll(() => page.locator('.lib-source').evaluate(el => el.value.slice(el.selectionStart, el.selectionEnd)))
       .toBe('📖 每个进程都有独立的页表。')
     await library.forgetRoot(roots[0].id)
-    await button('个人知识库').click()
+    await openStudySection(page, 'knowledge')
     await expect(page.getByText(/部分笔记已移除或未授权/)).toBeVisible()
     await expect(page.locator('.kw')).not.toContainText('页表')
   } finally {
@@ -204,7 +205,7 @@ test('课程图谱通过现有学习工作台定位指定原题与错题，保�
   }))
   const button = name => page.getByRole('button', { name, exact: true })
   const embed = page.frameLocator('iframe[title="学习工作台"]')
-  await button('个人知识库').click()
+  await openStudySection(page, 'knowledge')
   await button('新建课程').click()
   await page.getByRole('dialog').getByLabel('课程名称').fill('操作系统')
   await button('确定').click()
@@ -216,10 +217,11 @@ test('课程图谱通过现有学习工作台定位指定原题与错题，保�
   await expect(page.locator('.kw-detail progress')).toHaveAttribute('value', '0.25')
   await button('原题').click()
   await expect(embed.locator('[data-jump-id="q4"]')).toHaveClass(/active/)
-  await button('个人知识库').click()
+  await openStudySection(page, 'knowledge')
   await button('错题').click()
   await expect(embed.locator('#mistake-q4')).toContainText('第 4 组页面')
-  await button('个人知识库').click()
-  await button('题库图谱').click()
+  await openStudySection(page, 'knowledge')
+  await button('课程操作').click()
+  await page.getByRole('menuitem', { name: '题库图谱' }).click()
   await expect(embed.getByRole('button', { name: '知识图谱', exact: true })).toBeVisible()
 })

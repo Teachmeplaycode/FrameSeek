@@ -126,3 +126,123 @@ def test_invalid_counts_are_rejected_before_import(tmp_path, value):
     write_manifest(tmp_path, [{"type": "short", "review": False}], missingFigures=value)
     with pytest.raises(ValueError, match="manifest.json"):
         bank_eval.evaluate(tmp_path)
+
+
+def test_generation_regression_report_tracks_lineage_evidence_latency_cost_and_index_leaks(tmp_path):
+    runs = [
+        {
+            "expectedTypes": ["choice", "calculation"],
+            "latencyMs": 300.0,
+            "llmCalls": 2,
+            "tokens": 1000,
+            "estimatedUsd": 0.001,
+            "questions": [
+                {
+                    "type": "choice",
+                    "answer": "A",
+                    "enabled": True,
+                    "originKind": "authoritative",
+                    "sourceTag": "真题 · A",
+                    "sourceLicense": "CC-BY-4.0",
+                    "sourceQuestionId": "src_1111111111111111",
+                    "verification": {"status": "verified"},
+                },
+                {
+                    "type": "calculation",
+                    "answer": "42",
+                    "enabled": True,
+                    "originKind": "source_variant",
+                    "sourceTag": "真题变式 · A",
+                    "sourceLicense": "CC-BY-4.0",
+                    "derivedFrom": "src_1111111111111111",
+                    "evidenceId": "E1",
+                    "verification": {"status": "verified"},
+                },
+            ],
+        },
+        {
+            "expectedTypes": ["short"],
+            "latencyMs": 900.0,
+            "llmCalls": 1,
+            "tokens": 500,
+            "estimatedUsd": 0.0005,
+            "questions": [
+                {
+                    "type": "short",
+                    "answer": "解析要点",
+                    "enabled": True,
+                    "originKind": "ai_generated",
+                    "sourceTag": "AI 生成",
+                    "evidenceId": "E2",
+                    "verification": {"status": "auto_fixed"},
+                },
+            ],
+        },
+    ]
+
+    report = bank_eval.evaluate_generation_runs(
+        runs,
+        thresholds={
+            "practiceEligibility": 1.0,
+            "typeAccuracy": 1.0,
+            "answerAccuracy": 1.0,
+            "evidenceCoverage": 1.0,
+            "lineageCompleteness": 1.0,
+            "maxP95LatencyMs": 1000.0,
+            "maxCallsPerQuestion": 1.5,
+        },
+    )
+    assert report["passed"] is True
+    assert report["questionCount"] == 3
+    assert report["indexOnlyLeaks"] == 0
+    assert report["metrics"]["typeAccuracy"]["rate"] == 1.0
+    assert report["metrics"]["evidenceCoverage"]["rate"] == 1.0
+    assert report["metrics"]["lineageCompleteness"]["rate"] == 1.0
+    assert report["latencyMs"]["p95"] == 900.0
+    assert report["cost"]["callsPerQuestion"] == 1.0
+
+    # Any indexOnly question leaking into practice fails the report unconditionally
+    leaked = bank_eval.evaluate_generation_runs([{
+        "latencyMs": 100.0,
+        "llmCalls": 0,
+        "questions": [{
+            "type": "code",
+            "enabled": True,
+            "indexOnly": True,
+            "originKind": "authoritative",
+            "sourceTag": "Codeforces",
+            "sourceLicense": "CF",
+            "sourceQuestionId": "src_2222222222222222",
+        }],
+    }])
+    assert leaked["passed"] is False
+    assert leaked["indexOnlyLeaks"] == 1
+    assert any(f["metric"] == "indexOnlyLeaks" for f in leaked["thresholdFailures"])
+
+    # basic_checked / unverified answers must NOT be counted as verified answerAccuracy=1.0
+    unverified_report = bank_eval.evaluate_generation_runs(
+        [{
+            "latencyMs": 120.0,
+            "llmCalls": 1,
+            "questions": [{
+                "type": "short",
+                "answer": "5",
+                "enabled": True,
+                "originKind": "ai_generated",
+                "sourceTag": "AI 生成",
+                "evidenceId": "E1",
+                "verification": {"status": "basic_checked"},
+            }],
+        }],
+        thresholds={"answerAccuracy": 0.9},
+    )
+    assert unverified_report["unverifiedAnswers"] == 1
+    assert unverified_report["metrics"]["answerAccuracy"]["rate"] is None
+    assert unverified_report["passed"] is False
+
+    # CLI --self-check writes structured JSON report cleanly
+    out = tmp_path / "baseline_report.json"
+    assert bank_eval.main(["--self-check", "--output", str(out)]) == 0
+    written = json.loads(out.read_text("utf-8"))
+    assert written["passed"] is True and written["schemaVersion"] == 2
+    assert written["generation"]["metrics"]["lineageCompleteness"]["rate"] == 1.0

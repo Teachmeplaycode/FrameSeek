@@ -12,8 +12,9 @@ import math
 import re
 import time
 
-from modules.chapters import load, split
+from modules.chapters import load, semantic, split
 from . import commands, response_plan
+from .claim_verifier import verify_answer_claims
 from .state import clock
 
 WAIT_SECONDS = 30
@@ -37,14 +38,12 @@ def applies(duration, question, command):
 
 
 @dataclass(frozen=True)
-class Excerpt:
-    start: float
-    end: float
-    text: str
-    kind: str
-
+class Excerpt(semantic.Excerpt):
     def quote(self):
-        return f"[{self.kind} {clock(self.start)}] 「{self.text}」"
+        span = clock(self.start)
+        if self.merged:
+            span += "-" + clock(self.end)
+        return f"[{self.kind} {span}] 「{self.text}」"
 
 
 def _plain(text, limit):
@@ -90,36 +89,6 @@ def _chapters(record, duration):
     return chapters
 
 
-def _grams(text):
-    return {text[i:i+2] for i in range(len(text)-1)}
-
-
-def _representative(rows, title, hint):
-    # Rank actual quotes by topic overlap. Never let a chapter summary turn
-    # into a direct quote, or a sentence from an adjacent period move here.
-    topics, context = _grams(title), _grams(hint)
-    def score(row):
-        terms = _grams(row.text)
-        return (3 * len(terms & topics) + len(terms & context), min(50, len(row.text)))
-    best = max(rows, key=score)
-    if best.kind != "原声":
-        return best
-    # ASR often splits a sentence across several short, adjacent segments.
-    # Keep the original words in order, never bridge a pause or chapter boundary.
-    first = last = rows.index(best)
-    if first and rows[first-1].kind == best.kind and best.start - rows[first-1].end <= 1:
-        if len(rows[first-1].text) + len(best.text) < 75:
-            first -= 1
-    while last + 1 < len(rows) and last - first < 3:
-        following = rows[last+1]
-        if following.kind != best.kind or following.start - rows[last].end > 1:
-            break
-        if sum(len(r.text) for r in rows[first:last+2]) > 80:
-            break
-        last += 1
-    return Excerpt(rows[first].start, rows[last].end, " ".join(r.text for r in rows[first:last+1]), best.kind)
-
-
 def _preview(job, shard, rows, chapters, missing, last):
     a, b = shard.core_start, job.video.duration if last else shard.core_end
     local = [r for r in rows if a <= r.start < b]
@@ -137,9 +106,14 @@ def _preview(job, shard, rows, chapters, missing, last):
         choices = [r for r in local if start <= r.start < end]
         if not choices:
             continue
-        quote = _representative(choices, title, hint)
-        heading = f"目录「{title}」 " if title else ""
-        lines.append(f"- {heading}{quote.quote()}")
+        # Chosen among this chapter's own rows only. If none is about the title, say so and show
+        # what the chapter does contain, never a neighbour's words or a look-alike quote.
+        chosen = semantic.select_quote(title, choices, hint)
+        if chosen.excerpt is None:
+            continue
+        supported = chosen.status == semantic.VERIFIED or chosen.alignment.level == "unknown"
+        heading = f"目录「{title}」{'' if supported else '待补证据，本章原文'} " if title else ""
+        lines.append(f"- {heading}{chosen.excerpt.quote()}")
     if last and local and local[-1].quote() not in (lines[-1] if lines else ""):
         lines.append(f"- 最后一条可用记录 {local[-1].quote()}")
     if not local and pictures:
@@ -202,8 +176,10 @@ async def overview(job, duration):
         heading += " 当前材料不完整，未推断缺失内容。"
         if missing_material(job):
             heading += " 请在材料就绪后重试总结。"
-    yield {"type": "assistant.message.delta", "delta": "\n\n".join([heading, *answer])}
-    yield {"type": "run.completed", "model": "local-extractive", "tool_calls": 0,
+    report = await asyncio.to_thread(verify_answer_claims, job, "\n\n".join([heading, *answer]),
+                                     path="auto_overview", extractive=True)
+    yield {"type": "assistant.message.delta", "delta": report.pop("answer")}
+    yield {"type": "run.completed", "claim_verification": report, "model": "local-extractive", "tool_calls": 0,
            "steps": len(shards), "elapsed_ms": round((time.perf_counter()-started) * 1000),
            "usage": {"known_prompt": 0, "known_completion": 0, "prompt": 0, "completion": 0,
                      "cached": 0, "complete": True},

@@ -1,35 +1,118 @@
 <script setup lang="ts">
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { requestStudyLogin } from '../frameSeekBridge'
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { requestStudyLogin, type HostSection } from '../frameSeekBridge'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
 import { ChevronDown, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
-import AssistSwitch from './AssistSwitch.vue'
 
-const props = defineProps<{ embedded?: boolean }>()
+const AssistSwitch = defineAsyncComponent(() => import('./AssistSwitch.vue'))
+const LiquidPill = defineAsyncComponent(() => import('./LiquidPill.vue'))
+
+const props = defineProps<{ embedded?: boolean; hostSection?: HostSection }>()
 const store = useReviewStore()
 const assistOpen = ref(false)
 const assistRoot = ref<HTMLElement | null>(null)
 
 type Tab = { id: string; label: string; enabled: boolean; active: boolean; badge?: number; go: () => void }
 
+const effectiveSection = computed<HostSection>(() => {
+  if (store.station === 'mistakes' || store.station === 'recite' || store.station === 'memory') return 'mistakes'
+  if (store.station === 'graph' || store.station === 'tutorial') return 'knowledge'
+  if ((!store.station && store.slideIndex >= 1) || store.station === 'import') return 'practice'
+  return props.hostSection ?? 'practice'
+})
+
 const tabs = computed<Tab[]>(() => {
   const set = store.currentSet
   const flow = !store.station
-  const library: Tab = { id: 'library', label: '题库', enabled: true, active: store.station === 'library' || Boolean(props.embedded && flow && store.slideIndex === 0), go: () => store.openLibrary() }
-  const graph: Tab = { id: 'graph', label: props.embedded ? '知识图谱' : '图谱', enabled: store.hasKnowledge, active: store.station === 'graph', go: () => store.openStation('graph') }
-  const memory: Tab = { id: 'memory', label: '记忆曲线', enabled: store.hasKnowledge, active: store.station === 'memory', go: () => store.openStation('memory') }
-  const knowledgeTabs = props.embedded ? [library, graph, memory] : [library, graph]
-  if (!set) return props.embedded ? knowledgeTabs : [library]
-  return [
-    ...knowledgeTabs,
-    { id: 'tutorial', label: '图文教程', enabled: Boolean(set), active: store.station === 'tutorial', go: () => store.openStation('tutorial') },
-    { id: 'recite', label: '背诵', enabled: store.hasKnowledge, active: store.station === 'recite', badge: store.hasKnowledge ? store.graphMetrics.due : 0, go: () => store.openStation('recite') },
-    { id: 'bank', label: '核对题目', enabled: true, active: flow && store.slideIndex === 1, go: () => store.goTo(1) },
-    { id: 'practice', label: '练习', enabled: Boolean(set?.questions.length), active: flow && (store.slideIndex === 2 || store.slideIndex === 3), go: () => store.openPractice() },
-    { id: 'result', label: '复盘', enabled: Boolean(store.results.length || (store.latestAttempt && !store.quizQuestions.length)), active: flow && store.slideIndex === 4, go: () => { void store.openReview() } },
-    { id: 'mistakes', label: '错题本', enabled: Boolean(set), active: store.station === 'mistakes', badge: store.mistakes.filter((entry) => !entry.resolved && !entry.correctStreak).length, go: () => store.openStation('mistakes') },
-  ]
+  const library: Tab = {
+    id: 'library',
+    label: '题库',
+    enabled: true,
+    active: store.station === 'library' || Boolean(props.embedded && flow && store.slideIndex === 0),
+    go: () => store.openLibrary(),
+  }
+  const graph: Tab = {
+    id: 'graph',
+    label: props.embedded ? '知识图谱' : '图谱',
+    enabled: store.hasKnowledge,
+    active: store.station === 'graph',
+    go: () => store.openStation('graph'),
+  }
+  const memory: Tab = {
+    id: 'memory',
+    label: '记忆曲线',
+    enabled: store.hasKnowledge,
+    active: store.station === 'memory',
+    go: () => store.openStation('memory'),
+  }
+  const tutorial: Tab = {
+    id: 'tutorial',
+    label: '图文教程',
+    enabled: Boolean(set),
+    active: store.station === 'tutorial',
+    go: () => store.openStation('tutorial'),
+  }
+  const recite: Tab = {
+    id: 'recite',
+    label: '背诵',
+    enabled: store.hasKnowledge,
+    active: store.station === 'recite',
+    badge: store.hasKnowledge ? store.graphMetrics.due : 0,
+    go: () => store.openStation('recite'),
+  }
+  const bank: Tab = {
+    id: 'bank',
+    label: '核对题目',
+    enabled: true,
+    active: flow && store.slideIndex === 1,
+    go: () => store.goTo(1),
+  }
+  const practice: Tab = {
+    id: 'practice',
+    label: props.embedded ? '做题' : '练习',
+    enabled: true,
+    active: flow && (store.slideIndex === 2 || store.slideIndex === 3),
+    go: () => store.openPractice(),
+  }
+  const result: Tab = {
+    id: 'result',
+    label: '复盘',
+    enabled: Boolean(store.results.length || (store.latestAttempt && !store.quizQuestions.length)),
+    active: flow && store.slideIndex === 4,
+    go: () => { void store.openReview() },
+  }
+  const mistakes: Tab = {
+    id: 'mistakes',
+    label: props.embedded ? '错题' : '错题本',
+    enabled: Boolean(set),
+    active: store.station === 'mistakes',
+    badge: store.mistakes.filter((entry) => !entry.resolved).length,
+    go: () => store.openStation('mistakes'),
+  }
+
+  if (props.embedded) {
+    if (!set) return [library, practice]
+    if (effectiveSection.value === 'knowledge') return [graph, tutorial, library]
+    if (effectiveSection.value === 'mistakes') return [mistakes, recite, memory]
+    return [library, bank, practice, result]
+  }
+
+  if (!set) return [library, practice]
+  return [library, graph, tutorial, recite, bank, practice, result, mistakes]
+})
+
+const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${tabs.value.length}`)
+
+const tabList = ref<HTMLElement>()
+watchPostEffect(() => {
+  const nav = tabList.value
+  if (!activeTabKey.value || !nav || nav.scrollWidth <= nav.clientWidth) return
+  const tab = nav.querySelector<HTMLElement>('[aria-current="page"]')
+  if (!tab) return
+  const item = tab.getBoundingClientRect()
+  const box = nav.getBoundingClientRect()
+  if (item.left < box.left || item.right > box.right) nav.scrollLeft += (item.left + item.right - box.left - box.right) / 2
 })
 
 const assistLabel = computed(() => {
@@ -54,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
   <header class="app-header" :data-embedded="embedded || undefined">
     <a class="skip-link" href="#review-content">跳到正文</a>
     <button v-if="!embedded" type="button" class="brand" aria-label="返回首页" @click="store.goTo(0)">
-      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="var(--blue)" /></svg>
+      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="currentColor" /></svg>
       <span>Recall</span>
     </button>
 
@@ -62,7 +145,8 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <span>{{ store.currentSet.title }}</span>
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
-    <nav class="app-tabs" aria-label="工作区">
+    <nav ref="tabList" class="app-tabs" aria-label="工作区">
+      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' />
       <button
         v-for="tab in tabs"
         :key="tab.id"

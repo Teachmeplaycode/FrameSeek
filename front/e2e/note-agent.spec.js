@@ -1,4 +1,5 @@
 import { expect, test } from '@playwright/test'
+import { openStudySection } from './study-nav.js'
 import { mkdtemp, mkdir, writeFile, readFile, rm } from 'node:fs/promises'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
@@ -104,7 +105,8 @@ test('manual heading selection targets the second repeated heading; selected pra
 test('embed templates edit and save a connected canvas, preserve quiz results and support retry', async ({ page }) => {
   const { calls, docs } = await hosted(page, '# 观察记录')
   const insert = async name => {
-    await button(page, '插入笔记内容').click()
+    await button(page, '更多操作').click()
+    await page.getByRole('menuitem', { name: '插入画布或练习' }).click()
     await button(page.getByRole('dialog'), name).click()
   }
   await insert('画布')
@@ -147,7 +149,7 @@ test('a fenced code block offers only its exact source as practice material', as
 
 test('single-question retry opens the real scoped Recall quiz without exposing the answer to AI', async ({ page }) => {
   const { calls } = await hosted(page)
-  await button(page, '学习练习').click()
+  await openStudySection(page, 'practice')
   const dbName = 'study::observer:review-slide-tool'
   await expect.poll(() => page.evaluate(async name => (await indexedDB.databases()).some(item => item.name === name), dbName)).toBe(true)
   await page.evaluate(async name => {
@@ -295,7 +297,8 @@ test('inserting a canvas while editing a paragraph preserves all later paragraph
   await button(page, '编辑第 1 段').click()
   const textarea = page.getByLabel('笔记源码')
   await textarea.fill('首段已修改')
-  await button(page, '插入笔记内容').click()
+  await button(page, '更多操作').click()
+  await page.getByRole('menuitem', { name: '插入画布或练习' }).click()
   await button(page, '画布').click()
   await expect(textarea).toHaveCount(0)
   await button(page, '编辑第 1 段').click()

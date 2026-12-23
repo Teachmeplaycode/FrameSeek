@@ -1,10 +1,36 @@
-.sync-panel { display: grid; gap: 14px; padding: 0; border: 0; min-width: 0; overflow-wrap: anywhere; }
-.sync-panel section { min-width: 0; }
-.sync-panel label { display: grid; gap: 6px; }
-.sync-panel div { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; }
-.sync-panel div > :is(span,input,strong) { flex: 1; min-width: 10ch; }
-.sync-panel small { display: block; color: var(--text-secondary); }
-.sync-items { overflow: auto; max-height: 28dvh; }
-.sync-items div { padding: 8px 0; border-top: var(--border-hairline); }
-.sync-panel :is(input,select) { max-width: 100%; }
-.sync-panel input[type=file] { width: 100%; }
+/* 备份与迁移: a file goes out, a file comes back. Lines in the window of library/materials.css. */
+.sync-panel { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-18); min-width: 0; margin: 0; padding: var(--sp-16) var(--term-pad) var(--sp-20); border: 0; overflow-wrap: anywhere; }
+.sync-panel:disabled { opacity: 0.55; }
+.sync-panel strong { font-weight: 400; }
+.sync-panel small { color: var(--text-tertiary); font-size: 11px; }
+.sync-words { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6) var(--sp-20); }
+.sync-words > .term__run { margin-left: auto; }
+.sync-notice::before { content: '[x] '; content: '[x] ' / ''; color: var(--signal-lit); font-family: var(--font-pixel); }
+
+/* The file in hand: what it is, what goes along with it. */
+.sync-pick { position: relative; width: calc(100% + 2 * var(--sp-8)); margin-inline: calc(-1 * var(--sp-8)); padding-block: var(--sp-10); box-sizing: border-box; }
+.sync-pick input { position: absolute; inset: 0; width: 100%; opacity: 0; cursor: pointer; }
+.sync-pick:is(:hover, :focus-within) { background: var(--signal-lit); color: var(--signal-on); }
+.sync-pick:is(:hover, :focus-within) small,
+.sync-pick:is(:hover, :focus-within)::before { color: inherit; }
+.sync-file { display: grid; gap: var(--sp-8); padding-left: var(--sp-14); background: linear-gradient(var(--signal-lit), var(--signal-lit)) 0 0 / 3px 100% no-repeat; }
+.sync-file > strong { display: flex; justify-content: space-between; gap: var(--sp-16); }
+.sync-file > strong > small { flex: none; }
+.sync-file > p { margin: 0; }
+
+/* What is kept already. */
+.sync-items { display: grid; grid-template-columns: minmax(0, 1fr); border-top: var(--border-hairline); }
+.sync-items > header { display: flex; justify-content: space-between; gap: var(--sp-16); padding: var(--sp-10) 0 var(--sp-6); color: var(--text-tertiary); }
+.sync-items > p { margin: 0; color: var(--text-secondary); }
+.sync-items > ul { max-height: 28dvh; margin: 0; padding: 0; list-style: none; overflow: auto; }
+.sync-items li { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-4) var(--sp-20); padding: var(--sp-8) var(--sp-6) var(--sp-8) 0; }
+.sync-items li + li { border-top: var(--border-hairline); }
+.sync-items li > span { flex: 1 1 24ch; min-width: 0; }
+.sync-items li small { display: block; }
+
+/* A field with its one word beside it. */
+.sync-line { display: flex; align-items: flex-end; gap: var(--sp-16); min-width: 0; }
+.sync-line > .term__field { flex: 1; }
+.sync-line > .term__word { margin-bottom: var(--sp-6); }
+.sync-pair { display: grid; grid-template-columns: 9rem minmax(0, 1fr); gap: var(--sp-16) var(--sp-24); }
+@media (max-width: 640px) { .sync-pair { grid-template-columns: minmax(0, 1fr); } }

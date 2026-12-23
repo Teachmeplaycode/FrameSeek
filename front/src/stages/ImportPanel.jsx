@@ -1,20 +1,21 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSettings, IconSwarm } from '../components/Icons'
-import { SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSliders, IconSwarm } from '../components/Icons'
+import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
-import { listSamples, resolveLink } from '../api/client'
-import { fmtBytes, fmtClock } from '../lib/format'
+import { linkFrameUrl, resolveLink } from '../api/client'
+import { fmtAgo, fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
-import { linkPlatform } from '../lib/platforms'
-import { BRAND, WORKSPACE_CONTENT } from '../config/workspace'
-import Wordmark from '../components/Wordmark'
-import SnakeMark from '../components/SnakeMark'
-import HomeMotifs from '../components/HomeMotifs'
-import HomePointerScan from '../components/HomePointerScan'
+import { PLATFORM_NAMES, linkPlatform, platformName } from '../lib/platforms'
+import { WORKSPACE_CONTENT } from '../config/workspace'
+import StartTiles from '../components/StartTiles'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
+import '../styles/terminal.css'
 
+const HomeBackdrop = lazy(() => import('../components/HomeBackdrop'))
 const MAX_PICTURES = 60
+const KNOWN_SOURCES = ['bilibili', 'douyin', 'redbook', 'kuaishou', 'wechat_channels'] // named in the terminal's bar
+const RECENT = 4
 const SAMPLING_KEY = 'import.sampling'
 export function loadSampling() {
   try {
@@ -29,13 +30,55 @@ function isImage(file) {
   return file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)
 }
 
-export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, onOpenSample = null, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+function isVideo(file) {
+  return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
+}
+
+// A picture for each of the first questions (components/StartTiles.jsx).
+const STARTS = [
+  ['· · · · · · · · · · · ·', '· · · · · {┌    ┐}· · · ·', '· · · · ·   {██}  · · · ·', '· · · · · {└    ┘}· · · ·', '· · · · · · · · · · · ·'],
+  ['[1]──┐', '     ├──{[2]}──┐', '     │       ├──[3]', '     │       │', '═════╧═══════╧══════▶'],
+  ['        {█}', '  ▂     {█}  ▄', '  █ ▄ ▂ {█}  █   ▂ ▆', '▂ █ █ █ {█}▆ █ ▄ █ █ ▂', '────────{▲}───────────'],
+  ['┌───────────────────┐', '│ {██}  ━━━━━━━━━━━━  │', '│     ━━━━━━━       │', '│ {██}  ━━━━━━━━━━    │', '└───────────────────┘'],
+]
+
+/** Under the terminal of a new conversation: what was looked at last, or what to begin with. */
+function Recent({ sessions, onOpen, onAll, onAsk }) {
+  if (!sessions.length) {
+    return <StartTiles title="可以这样开始" items={WORKSPACE_CONTENT.suggestions.map(({ title, description, question }, i) => (
+      { name: title, description, drawing: STARTS[i], title: question, onClick: () => onAsk(question) }))} />
+  }
+  return (
+    <section className="recent" aria-labelledby="recent-title">
+      <header className="recent__head">
+        <h3 id="recent-title">接着看</h3>
+        {onAll && sessions.length > RECENT ? <button type="button" className="link-btn" onClick={onAll}>全部 {sessions.length} 个</button> : null}
+      </header>
+      <ul>
+        {sessions.slice(0, RECENT).map((s) => (
+          <li key={s.id}>
+            <button type="button" onClick={() => onOpen(s.id)} title={s.title}>
+              <span className="recent__frame">
+                {s.cover_index != null ? <img src={linkFrameUrl(s.id, s.cover_index)} alt="" loading="lazy" /> : null}
+                <b>{s.kind === 'images' ? `${s.image_count || s.frames_total} 张` : fmtClock(s.duration)}</b>
+              </span>
+              <span className="recent__title">{s.title || s.video_id}</span>
+              <span className="recent__meta">{[platformName(s.platform), s.questions ? `${s.questions} 问` : '未提问', fmtAgo(s.updated)].filter(Boolean).join(' · ')}</span>
+            </button>
+          </li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
+export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
+  const [picPreviews, setPicPreviews] = useState([])
   const [draft, setDraft] = useState('')
   const [attachedLinks, setAttachedLinks] = useState([])
   const [resolvedMeta, setResolvedMeta] = useState({})
-  const [samples, setSamples] = useState([])
   const resolvedRef = useRef(new Set())
   const [sampling, setSamplingState] = useState(loadSampling)
   const [swarm, setSwarmState] = useState(() => Boolean(loadSwitches().swarm))
@@ -62,15 +105,18 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
 
   const links = [...new Set([...attachedLinks, ...extractLinks(draft)])]
   const task = withoutLinks(draft)
+  const hasVideoSource = Boolean(file || links.length)
+  const questionAttachments = hasVideoSource ? pics : []
 
   useEffect(() => {
-    if (compact || !onOpenSample) return undefined
-    let alive = true
-    listSamples().then((list) => {
-      if (alive && Array.isArray(list)) setSamples(list)
-    })
-    return () => { alive = false }
-  }, [compact, onOpenSample])
+    if (!hasVideoSource || !pics.length) {
+      setPicPreviews([])
+      return undefined
+    }
+    const urls = pics.map((item) => URL.createObjectURL(item))
+    setPicPreviews(urls)
+    return () => urls.forEach((url) => URL.revokeObjectURL(url))
+  }, [hasVideoSource, pics])
 
   useEffect(() => {
     const pending = links.filter((url) => !resolvedRef.current.has(url))
@@ -88,12 +134,14 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     }
     return () => ctrl.abort()
   }, [links.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
-  const mode = pics.length ? 'images' : file ? 'file' : links.length > 1 ? 'links' : links.length ? 'link' : 'empty'
+  const mode = file ? 'file' : links.length > 1 ? 'links' : links.length ? 'link' : pics.length ? 'images' : 'empty'
   const shownError = error || externalError
   const sendLabel = mode === 'images' ? '读取图片' : mode === 'link' ? '解析链接'
     : mode === 'links' ? `解析 ${links.length} 个链接` : '开始解析'
   const hint = links.length > MAX_IMPORT_LINKS ? `一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`
-    : publicDemo && mode === 'empty' ? '支持 B 站、抖音、小红书、快手、视频号等平台的分享链接' : ''
+    : hasVideoSource && pics.length > MAX_QUESTION_IMAGES ? `配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`
+    : hasVideoSource && pics.length && !task ? '已附带提问截图；不写问题就默认问「我卡在哪一步、下一步怎么做」'
+    : mode === 'empty' ? WORKSPACE_CONTENT.sources : ''
 
   useLayoutEffect(() => {
     if (!samplingOpen) return
@@ -115,6 +163,11 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setFile(null)
     setPics([])
   }
+  const removeQuestionImage = (index) => {
+    clearError()
+    setPics((list) => list.filter((_, i) => i !== index))
+    draftRef.current?.focus({ preventScroll: true })
+  }
   const setSampling = (next) => {
     setSamplingState(next)
     try {
@@ -128,41 +181,72 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setSamplingOpen(false)
     samplingButtonRef.current?.focus({ preventScroll: true })
   }
-  const accept = (picked) => {
+  const accept = (picked, { appendImages = false } = {}) => {
     const files = [...(picked || [])]
     if (!files.length) return
-    const images = files.every(isImage)
-    if (!images && files.some(isImage)) {
-      setError('视频和图片请分开导入，一次选择一个视频或一组图片')
+    const imageFiles = files.filter(isImage)
+    const videoFiles = files.filter(isVideo)
+    if (imageFiles.length + videoFiles.length !== files.length) {
+      setError('请选择 MP4、MOV、WEBM 等视频文件，或者图片')
       return
     }
-    if (images && files.length > MAX_PICTURES) {
-      setError(`一次最多 ${MAX_PICTURES} 张图片`)
-      return
-    }
-    if (!images && files.length > 1) {
+    if (videoFiles.length > 1) {
       setError('一次只能导入一个视频，请重新选择')
       return
     }
-    if (!images && !files[0].type.startsWith('video/') && !/\.(mp4|mov|webm|mkv|m4v)$/i.test(files[0].name)) {
-      setError('请选择 MP4、MOV、WEBM 等视频文件，或者几张图片')
+    if (videoFiles.length === 1) {
+      const nextPics = imageFiles.length ? imageFiles : pics
+      if (nextPics.length > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图`)
+        return
+      }
+      clearError()
+      setAttachedLinks([])
+      setDraft(task)
+      setFile(videoFiles[0])
+      setPics(nextPics)
+      draftRef.current?.focus({ preventScroll: true })
+      return
+    }
+    if (hasVideoSource) {
+      if (pics.length + imageFiles.length > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图`)
+        return
+      }
+      clearError()
+      setPics((list) => [...list, ...imageFiles])
+      draftRef.current?.focus({ preventScroll: true })
+      return
+    }
+    const nextPics = appendImages ? [...pics, ...imageFiles] : imageFiles
+    if (nextPics.length > MAX_PICTURES) {
+      setError(`一次最多 ${MAX_PICTURES} 张图片`)
       return
     }
     clearError()
-    setAttachedLinks([])
-    setDraft(task)
-    setFile(images ? null : files[0])
-    setPics(images ? files : [])
+    setFile(null)
+    setPics(nextPics)
     draftRef.current?.focus({ preventScroll: true })
   }
   const paste = (event) => {
-    const pastedLinks = extractLinks(event.clipboardData.getData('text/plain'))
-    if (!pastedLinks.length) return
+    const pastedImages = [...(event.clipboardData?.files || [])].filter(isImage)
+    const pastedLinks = extractLinks(event.clipboardData?.getData('text/plain') || '')
+    if (!pastedImages.length && !pastedLinks.length) return
     event.preventDefault()
-    clearError()
-    clearMedia()
-    setAttachedLinks([...new Set([...links, ...pastedLinks])])
-    setDraft(task)
+    if (pastedLinks.length) {
+      const totalImages = pics.length + pastedImages.length
+      if (totalImages > MAX_QUESTION_IMAGES) {
+        setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请先移除多余图片`)
+        return
+      }
+      clearError()
+      setFile(null)
+      setAttachedLinks([...new Set([...links, ...pastedLinks])])
+      if (pastedImages.length) setPics((list) => [...list, ...pastedImages])
+      setDraft(task)
+      return
+    }
+    accept(pastedImages, { appendImages: true })
   }
   const removeLink = (url) => {
     clearError()
@@ -173,79 +257,46 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const changeDraft = (text) => {
     setDraft(text)
     clearError()
-    if ((file || pics.length) && extractLinks(text).length) clearMedia()
+    if (file && extractLinks(text).length) setFile(null)
   }
   const submit = (event) => {
     if (links.length > MAX_IMPORT_LINKS) {
       setError(`一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`)
       return
     }
+    if (hasVideoSource && pics.length > MAX_QUESTION_IMAGES) {
+      setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`)
+      return
+    }
     const trigger = event?.currentTarget
     if (mode === 'images') onStart({ images: pics, task, trigger })
-    else if (mode === 'file') onStart({ file, task, sampling: samplingSpec(sampling, { swarm }), trigger })
-    else if (links.length) onStart({ links, task, sampling: samplingSpec(sampling, { swarm }), trigger })
+    else if (mode === 'file') onStart({ file, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
+    else if (links.length) onStart({ links, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
     else {
       setError('请先粘贴视频链接，或用「＋」上传视频或图片')
       draftRef.current?.focus()
     }
   }
 
-  const accent = WORKSPACE_CONTENT.descriptionAccent
-  const descIndex = accent ? WORKSPACE_CONTENT.description.indexOf(accent) : -1
-
-  return (
-    <section className={compact ? 'chat-lobby__import' : 'magazine-hero'} aria-label={compact ? '新会话素材' : undefined}>
-      {!compact ? <>
-      {showDesktopDetails ? <><HomeMotifs active={active} /><HomePointerScan active={active} /></> : null}
-      <div className="magazine-hero__brand" data-exit>
-        <div className="magazine-hero__brand-layout">
-          <div className="magazine-hero__imprint">
-            {BRAND.product ? <strong>{BRAND.product}</strong> : null}
-            <p>{WORKSPACE_CONTENT.evidence.map(line => <span key={line}>{line}</span>)}</p>
-          </div>
-          <div className="magazine-hero__lettering" aria-hidden="true"><Wordmark /></div>
-        </div>
-      </div>
-      <div className="home-intro" data-exit>
-        <div>
-          <h1 className="magazine-hero__title">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</h1>
-          <p className="magazine-hero__description">
-            {descIndex >= 0 ? (
-              <>
-                {WORKSPACE_CONTENT.description.slice(0, descIndex)}
-                <em className="magazine-hero__accent">{accent}</em>
-                {WORKSPACE_CONTENT.description.slice(descIndex + accent.length)}
-              </>
-            ) : WORKSPACE_CONTENT.description}
-            <span className="magazine-hero__evidence-inline">{WORKSPACE_CONTENT.evidence.join('')}</span>
-          </p>
-        </div>
-      </div>
-      </> : null}
-      {compact ? (
-        <div className="chat-lobby__hero">
-          <SnakeMark className="chat-lobby__mark" />
-          <h2 className="chat-lobby__title">开始新的视频分析</h2>
-          <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
-        </div>
-      ) : null}
+  const entry = (
       <div className="import-entry">
         <div
           ref={slideRef}
-          className={`import-slide home-composer__box${dragging ? ' is-dragging' : ''}${mode !== 'empty' ? ' has-file' : ''}`}
+          className={`import-slide home-composer__box term ink${dragging ? ' is-dragging' : ''}${mode !== 'empty' ? ' has-file' : ''}`}
           onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
           onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
           onDrop={(event) => { event.preventDefault(); setDragging(false); accept(event.dataTransfer.files) }}
         >
-          {!compact ? (
-            <div className="home-composer__header" data-exit>
-              <span className="home-composer__window-marks" aria-hidden="true"><i /><i /><i /></span>
-              <span>导入素材</span>
-            </div>
-          ) : null}
           <input ref={inputRef} type="file" accept="video/*,.mkv,.m4v,image/*" multiple hidden
             onChange={(event) => { accept(event.target.files); event.target.value = '' }} />
+          <div className="term__head" aria-hidden="true">
+            <span className="term__name">frameseek</span>
+            <span className="term__tags">
+              {KNOWN_SOURCES.map((id) => <span key={id} data-on={links.some((url) => linkPlatform(url)?.id === id) || undefined}>{PLATFORM_NAMES[id].replace(' ', '')}</span>)}
+            </span>
+          </div>
           <div className="import-slide__body home-composer__body">
+            {notice ? <p className="term__out term__notice" role="status">{notice}</p> : null}
             {links.length || file || pics.length ? (
               <ul className="home-composer__attachments" aria-label="已添加内容">
                 {links.map((url, i) => {
@@ -264,20 +315,34 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     </li>
                   )
                 })}
-                {file || pics.length ? (
+                {file ? (
                   <li className="home-composer__attachment">
-                    {file ? <IconFilm size={15} /> : <IconImage size={15} />}
-                    <span>{file ? `${file.name} · ${fmtBytes(file.size)}` : `${pics.length} 张图片`}</span>
-                    <button type="button" aria-label={file ? '移除视频' : '移除图片'} onClick={() => { clearMedia(); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
+                    <IconFilm size={15} />
+                    <span>{file.name} · {fmtBytes(file.size)}</span>
+                    <button type="button" aria-label="移除视频" onClick={() => { setFile(null); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
+                  </li>
+                ) : null}
+                {hasVideoSource && pics.length ? pics.map((pic, index) => (
+                  <li key={`${pic.name}-${pic.size}-${pic.lastModified}-${index}`} className="home-composer__attachment" title={pic.name}>
+                    {picPreviews[index] ? <img className="home-composer__attachment-thumb" src={picPreviews[index]} alt="" /> : <IconImage size={15} />}
+                    <span>提问截图 {index + 1}</span>
+                    <button type="button" aria-label={`移除提问截图 ${index + 1}`} onClick={() => removeQuestionImage(index)}><IconClose size={14} /></button>
+                  </li>
+                )) : null}
+                {!hasVideoSource && pics.length ? (
+                  <li className="home-composer__attachment">
+                    <IconImage size={15} />
+                    <span>{pics.length} 张图片</span>
+                    <button type="button" aria-label="移除图片" onClick={() => { clearMedia(); clearError(); draftRef.current?.focus() }}><IconClose size={14} /></button>
                   </li>
                 ) : null}
               </ul>
             ) : null}
-            <div className="home-composer__prompt">
-              {!compact ? <span aria-hidden="true">›</span> : null}
-              <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input" rows={2}
+            <div className="home-composer__prompt term__line">
+              <span className="term__mark" aria-hidden="true">&gt;</span>
+              <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
-                placeholder={mode !== 'empty' ? '写下你想整理或提问的内容' : '粘贴任意视频链接，或写下你的问题'}
+                placeholder={hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : showDesktopDetails ? '粘贴任意视频链接，或写下你的问题' : '粘贴视频链接，或写下问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
                 onKeyDown={(event) => {
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
@@ -286,11 +351,32 @@ ${url}` : url} data-platform={source?.id || undefined}>
                   }
                 }} />
             </div>
-            <small id="import-link-hint" aria-live="polite" hidden={!hint}>{hint}</small>
+            {!task ? (
+              <p className="term__out term__offer">
+                <span className="term__lead">试试</span>
+                {WORKSPACE_CONTENT.tasks.map(({ label, task: words }) => (
+                  <button key={label} type="button" className="term__word" title={words}
+                    onClick={() => { changeDraft(words); draftRef.current?.focus() }}>{label}</button>
+                ))}
+              </p>
+            ) : null}
+            <p id="import-link-hint" className={mode === 'empty' ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}</p>
           </div>
-          <div className="home-composer__toolbar" data-exit>
+          {!compact && sessions.length ? (
+            <div className="term__pane" data-exit>
+              <p>上次看到</p>
+              <ul>
+                {sessions.slice(0, 2).map((s) => (
+                  <li key={s.id}><button type="button" className="term__word" title={s.title} onClick={() => onOpenSession(s.id)}>
+                    <span>{s.title || s.video_id}</span><i>{fmtAgo(s.updated)}</i>
+                  </button></li>
+                ))}
+              </ul>
+            </div>
+          ) : null}
+          <div className="home-composer__toolbar term__foot" data-exit>
             <button type="button" className="home-composer__tool home-composer__upload" aria-label="上传文件" title="上传视频或图片" onClick={() => inputRef.current?.click()}>
-              <IconPlus size={18} /><span>上传</span>
+              <IconPlus size={16} /><span>上传</span>
             </button>
             {mode !== 'images' ? (
               <>
@@ -299,7 +385,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     samplingOrigin.current = captureWindowOrigin(event.currentTarget)
                     setSamplingOpen(true)
                   }} aria-haspopup="dialog" aria-expanded={samplingOpen} aria-controls="import-sampling-dialog">
-                  <IconSettings size={16} /> <span>解析设置 <span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
+                  <IconSliders size={16} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
                 </button>
                 <button type="button" className="home-composer__tool import-entry__swarm"
                   data-on={swarm || undefined} aria-pressed={swarm}
@@ -309,14 +395,14 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 </button>
               </>
             ) : null}
-            <button type="button" className="import-control__submit home-composer__send" data-idle={mode === 'empty' || undefined}
+            <button type="button" className="import-control__submit home-composer__send term__run" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
-              <span>{sendLabel}</span><IconArrowRight size={16} />
+              <span>{sendLabel}</span><span className="home-composer__go" aria-hidden="true">↵</span>
             </button>
           </div>
         </div>
         {samplingOpen ? (
-          <dialog ref={samplingDialogRef} id="import-sampling-dialog" className="sampling-dialog" aria-labelledby="import-sampling-title"
+          <dialog ref={samplingDialogRef} id="import-sampling-dialog" className="sheet sampling-dialog" aria-labelledby="import-sampling-title"
             onCancel={(event) => { event.preventDefault(); closeSampling() }}
             onClick={(event) => { if (event.target === event.currentTarget) closeSampling() }}>
             <SamplingOptions value={sampling} onChange={setSampling} onClose={closeSampling} />
@@ -330,21 +416,35 @@ ${url}` : url} data-platform={source?.id || undefined}>
             ) : null}
           </p>
         ) : null}
-        {!compact && samples.length && onOpenSample ? (
-          <div className="import-entry__samples" data-exit style={{ display: 'flex', flexWrap: 'wrap', gap: '0.45rem', alignItems: 'center', marginTop: '0.75rem' }}>
-            <span className="caption muted">示例教程：</span>
-            {samples.slice(0, 4).map((item) => (
-              <button key={item.id} type="button" className="btn btn--ghost btn--sm" onClick={() => onOpenSample(item.id)} title={item.title}>
-                {(item.title || item.id).slice(0, 22)}{(item.title || '').length > 22 ? '…' : ''}
-              </button>
-            ))}
-          </div>
-        ) : null}
-        {!compact ? <div className="import-entry__footer" data-exit>
-          <a className="import-entry__ref" href="https://ynvan.com/?ref=zhenxun" target="_blank" rel="noopener noreferrer"
-            title="「求原图」：免登录下载无水印视频、原图，转 GIF 和实况照片">只想下载视频、原图或做 GIF？去「求原图」↗</a>
-        </div> : null}
       </div>
+  )
+
+  if (compact) {
+    return (
+      <div className="chat-lobby__scroll">
+        <section className="chat-lobby__import" aria-label="新会话素材">
+          <div className="chat-lobby__hero">
+            <h2 className="chat-lobby__title">开始新的视频分析</h2>
+            <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
+          </div>
+          {entry}
+          <Recent sessions={sessions} onOpen={onOpenSession} onAll={onShowSessions}
+            onAsk={(question) => { changeDraft(question); draftRef.current?.focus() }} />
+        </section>
+      </div>
+    )
+  }
+  return (
+    <section className="magazine-hero">
+      <Suspense fallback={null}><HomeBackdrop active={active} quiet={Boolean(draft)} /></Suspense>
+      <div className="home-intro" data-exit>
+        <h1 className="magazine-hero__title">
+          {WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}
+          <span className="magazine-hero__lit" data-backdrop="" aria-hidden="true">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
+        </h1>
+        <p className="magazine-hero__description">{WORKSPACE_CONTENT.description}</p>
+      </div>
+      {entry}
     </section>
   )
 }

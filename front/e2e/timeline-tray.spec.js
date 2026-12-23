@@ -25,11 +25,10 @@ test('desktop: pull the filmstrip above the composer and track overflow at both 
 
   await expect(handle).toHaveAccessibleName('收起时间轴')
   await expect(tray).toBeVisible()
-  // On the light panel the head's text links (输入区间 …) use the page ink, not the dark dock's cream.
-  const ink = await page.evaluate(() => getComputedStyle(document.body).color)
+  // The timeline is part of the terminal: its links (输入区间 …) are light on ink in the light theme too.
   const link = tray.locator('.timeline__head .link-btn').first()
   await expect(link).toBeVisible()
-  expect(await link.evaluate((el) => getComputedStyle(el).color)).toBe(ink)
+  await expect(link).toHaveCSS('color', 'rgb(245, 247, 242)')
   const composerAfter = await composer.boundingBox()
   expect(Math.abs(composerAfter.y + composerAfter.height - composerBefore.y - composerBefore.height)).toBeLessThan(1)
 

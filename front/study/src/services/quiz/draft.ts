@@ -52,32 +52,19 @@ function readLocalDraft(): QuizDraft | null {
   }
 }
 
-// Keep an unfinished bank available when the learner pauses, changes banks,
-// or submits just one section. The startup key remains backward compatible.
-const parkedKey = (id: string) => 'paused:' + id
-
-export function pausedDrafts(draft: QuizDraft | null): QuizDraft['paused'] {
-  if (!draft) return
-  const { paused = [], ...current } = draft
-  return [current, ...paused]
-}
-
-export function readQuizDraft(studySetId?: string): Promise<QuizDraft | null> {
+export function readQuizDraft(): Promise<QuizDraft | null> {
   return queue(async () => {
     const legacy = readLocalDraft()
-    if (legacy && (!studySetId || legacy.studySetId === studySetId)) return legacy
+    if (legacy) return legacy
     try {
-      const db = await draftDb()
-      const active = validate(await db.get('drafts', ACTIVE_DRAFT))
-      if (!studySetId || active?.studySetId === studySetId) return active
-      return validate(await db.get('drafts', parkedKey(studySetId)))
+      return validate(await (await draftDb()).get('drafts', ACTIVE_DRAFT))
     } catch {
       return null
     }
   })
 }
 
-export function writeQuizDraft(draft: QuizDraft, park = false): Promise<boolean> {
+export function writeQuizDraft(draft: QuizDraft): Promise<boolean> {
   let serialized: string
   try {
     serialized = JSON.stringify(draft)
@@ -86,16 +73,8 @@ export function writeQuizDraft(draft: QuizDraft, park = false): Promise<boolean>
   }
   return queue(async () => {
     try {
-      const tx = (await draftDb()).transaction('drafts', 'readwrite')
-      const target = park ? parkedKey(draft.studySetId) : ACTIVE_DRAFT
-      const active = readLocalDraft() ?? await tx.store.get(ACTIVE_DRAFT)
-      if (!park && active && active.studySetId !== draft.studySetId) {
-        await tx.store.put(active, parkedKey(active.studySetId))
-      }
-      await tx.store.put(JSON.parse(serialized), target)
-      if (park && active?.studySetId === draft.studySetId) await tx.store.delete(ACTIVE_DRAFT)
-      await tx.done
-      if (!park || active?.studySetId === draft.studySetId) removeLocal(DRAFT_KEY)
+      await (await draftDb()).put('drafts', JSON.parse(serialized), ACTIVE_DRAFT)
+      removeLocal(DRAFT_KEY)
       return true
     } catch {
       return writeLocal(DRAFT_KEY, serialized)
@@ -108,10 +87,8 @@ export function clearQuizDraft(studySetId?: string): Promise<void> {
     if (!studySetId || readLocalDraft()?.studySetId === studySetId) removeLocal(DRAFT_KEY)
     try {
       const tx = (await draftDb()).transaction('drafts', 'readwrite')
-      if (!studySetId) await tx.store.clear()
-      else {
-        if ((await tx.store.get(ACTIVE_DRAFT))?.studySetId === studySetId) await tx.store.delete(ACTIVE_DRAFT)
-        await tx.store.delete(parkedKey(studySetId))
+      if (!studySetId || (await tx.store.get(ACTIVE_DRAFT))?.studySetId === studySetId) {
+        await tx.store.delete(ACTIVE_DRAFT)
       }
       await tx.done
     } catch {

@@ -62,6 +62,7 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/frameseek-dev ./dev.sh
 | --- | --- |
 | `uv run python -m scripts check_links` | 用样例链接检查解析器 |
 | `uv run python -m scripts eval --judge` | 根据[评测题](../../backend/evals/cases.json)核对工具调用、时间引用和回答。独立实例将结果保存在 `backend/data/evals/results/` |
+| `uv run python -m evals.long_video_regression --output <仓库外目录>` | [长视频离线回归](../evals/long-video-regression.md)，使用合成样例，不联网、不调用模型 |
 | `uv run python -m scripts log_stats` | 汇总本地日志的耗时、用量、工具调用和失败原因。加 `--errors` 可查看异常 |
 
 还可以按[步骤卡核对指南](../evals/step-eval.md)逐张检查操作与画面是否一致。相关记录包括 [MotionBench 视频问答](../experiments/2026-10-17-motionbench.md)、[软件教程步骤评测](../evals/vg-gui-bench.md)和[语音、画面文字识别基线](../evals/recognition-baseline.md)。

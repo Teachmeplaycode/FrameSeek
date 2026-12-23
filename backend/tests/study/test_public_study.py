@@ -137,6 +137,26 @@ def test_tutor_hides_unrevealed_answers_and_respects_question_quota(api, monkeyp
     assert len(model.calls) == 1
 
 
+def test_workbench_uses_scoped_public_model_and_question_quota(api, monkeypatch):
+    client, model = api
+    monkeypatch.setenv("PLAN_LIMITS", '{"free":{"questions":2}}')
+    data = {"prompt": "构造二叉搜索树"}
+    assert client.post(BASE + "/workbench", headers=_scope(client), json=data).status_code == 401
+    _register(client)
+    assert client.post("/api/study/workbench", json=data).status_code == 403
+    assert client.post(BASE + "/workbench", headers={"X-Study-Scope": "expired"}, json=data).status_code == 409
+    assert not model.calls
+    model.reply = {"title": "二叉树", "task": "插入", "layout": "top",
+                   "blocks": [{"kind": "tree", "label": "插入", "values": [8, 3]}]}
+    sheet = client.post(BASE + "/workbench", json=data)
+    assert sheet.status_code == 200 and sheet.json() == model.reply
+    model.reply = SCORE
+    review = client.post(BASE + "/workbench", json={"sheet": sheet.json(), "answer": "8 的左子节点为 3"})
+    assert review.status_code == 200 and review.json()["model"] == "AI 静态评阅"
+    assert client.post(BASE + "/workbench", json=data).status_code == 429
+    assert len(model.calls) == 2
+
+
 def test_static_review_does_not_start_a_code_runner(api, monkeypatch):
     from modules.study.recall import code_judge, code_review
 
@@ -302,6 +322,30 @@ def test_vision_grader_gets_the_original_image_without_frame_descriptions(api, m
     assert response.status_code == 200
     assert not text.calls and not router.cache
     assert model.calls[0][-1]["content"][-1]["image_url"]["url"] == image
+
+
+def test_public_workbench_image_uses_vision_grader_and_large_photo_body_limit(api, monkeypatch):
+    import app
+    from modules.llm.vision import VisionRouter
+
+    client, model = api
+    _register(client)
+    text = StudyModel()
+    router = VisionRouter(text, model)
+    monkeypatch.setattr(app, "get_task_llm", lambda task: router)
+    model.reply = {"parts": [{"block": 1, "expected": "5", "observed": "5", "maxScore": 100,
+                              "score": 100, "verdict": "correct", "reason": "计算正确"}], "referenceAnswer": "2+3=5"}
+    image = io.BytesIO()
+    Image.new("RGB", (380, 300), color="white").save(image, "PNG", compress_level=0)
+    url = "data:image/png;base64," + base64.b64encode(image.getvalue()).decode()
+    assert len(url) > 256 * 1024
+    data = {"sheet": {"title": "运算", "task": "计算 2 + 3", "layout": "top",
+                      "blocks": [{"kind": "text", "label": "解答", "placeholder": "过程"}]},
+            "images": [{"block": 0, "image": url}]}
+    response = client.post(BASE + "/workbench", json=data)
+    assert response.status_code == 200 and response.json()["model"] == "AI 视觉评阅"
+    assert not text.calls and not router.cache
+    assert model.calls[0][-1]["content"][-1]["image_url"]["url"] == url
 
 
 def test_material_chat_passes_bounded_instruction_as_user_data_only(api):
@@ -693,3 +737,39 @@ def test_choice_explanation_does_not_assign_another_distractor_to_an_integer_opt
     comparison = correct.replace("39 比实际人数", "39 比实际人数 35 ").replace("40 是报名人数，未扣除缺席。", "40 比实际到场 35 多了 5 人。")
     model.reply = {"explanation": comparison}
     assert client.post(path, json=row).json() == {"explanation": comparison}
+
+
+def test_public_study_reserves_second_slot_for_grading_during_generation(api, monkeypatch):
+    import app
+
+    client, model = api
+    _register(client)
+    public_study = app.public_study
+    assert public_study is not None
+    real_owner = app.visitors.owner
+    captured = {}
+
+    def spy_owner():
+        value = real_owner()
+        captured["owner"] = value
+        return value
+
+    monkeypatch.setattr(app.visitors, "owner", spy_owner)
+    model.reply = {"questions": [{"type": "short", "stem": "测试？", "options": [], "answer": "答"}], "hasMore": False}
+    assert client.post(BASE + "/ai/organize", json={"text": "素材", "mode": "material"}).status_code == 200
+    owner = captured["owner"]
+
+    # Hold 1 heavy slot in flight -> a 2nd heavy organize is rejected with 429, while grading succeeds
+    public_study.requests[owner] = 1
+    public_study.heavy_requests[owner] = 1
+    try:
+        blocked = client.post(BASE + "/ai/organize", json={"text": "第二份素材", "mode": "material"})
+        assert blocked.status_code == 429
+        assert "仍可继续作答和判题" in blocked.json()["detail"]
+
+        model.reply = SCORE
+        graded = client.post(BASE + "/language/review", json=REVIEW)
+        assert graded.status_code == 200
+    finally:
+        public_study.requests.pop(owner, None)
+        public_study.heavy_requests.pop(owner, None)

@@ -1,10 +1,8 @@
+/* Workspace navigation: icons and words on the page. The current page is ink, and a stretch of ink on
+   the line beside it. */
 .workspace-shell {
-  --workspace-rail-width: 74px;
+  --workspace-rail-width: 76px;
   --workspace-rail-bottom: 0px;
-  --workspace-rail-surface: var(--bg-canvas);
-  --workspace-rail-muted: var(--text-secondary);
-  --workspace-rail-active: var(--accent-active);
-  --workspace-rail-on-active: var(--text-on-accent);
   min-width: 0;
   height: 100%;
   padding-inline-start: var(--workspace-rail-width);
@@ -22,10 +20,11 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--sp-4);
-  padding: var(--sp-16) var(--sp-6);
+  padding: var(--sp-10) 0;
   overflow-y: auto;
-  scrollbar-width: thin;
-  background: var(--workspace-rail-surface);
+  scrollbar-width: none;
+  background: var(--bg-canvas);
+  border-inline-end: var(--border-hairline);
 }
 
 .workspace-rail__button {
@@ -35,129 +34,34 @@
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: var(--sp-4);
-  min-height: 50px;
-  padding: var(--sp-4) 2px;
-  color: var(--workspace-rail-muted);
+  gap: var(--sp-6);
+  min-height: 60px;
+  padding: var(--sp-4) 0;
+  color: var(--text-tertiary);
   background: transparent;
-  border: 1px solid transparent;
-  border-radius: var(--radius-lg);
+  border: 0;
   cursor: pointer;
-  transition: color var(--dur-micro) var(--ease-enter), background-color var(--dur-micro) var(--ease-enter);
 }
-
-.workspace-rail__button:is(:hover, :focus-visible, [aria-current='page']) {
-  color: var(--workspace-rail-on-active);
-  background: var(--workspace-rail-active);
-  border-color: color-mix(in srgb, var(--workspace-rail-active) 68%, var(--text-primary));
-}
-
+.workspace-rail__button:is(:hover, :focus-visible, [aria-current='page']) { color: var(--text-primary); }
+.workspace-rail__button[aria-current='page'] .workspace-rail__label { font-weight: 600; }
 .workspace-rail__button:focus-visible {
   outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
+  outline-offset: -4px;
+  border-radius: var(--radius-md);
 }
 
-.workspace-rail__nav {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-4);
-}
-
-.workspace-rail__goo-defs {
-  position: absolute;
-  width: 0;
-  height: 0;
-  pointer-events: none;
-  overflow: hidden;
-}
-
-.workspace-rail__liquid {
-  position: absolute;
-  inset: 0;
-  z-index: 0;
-  pointer-events: none;
-  filter: url(#workspace-rail-goo);
-}
-
-.workspace-rail__blob {
-  position: absolute;
-  inset-inline: 0;
-  top: 0;
-  height: var(--pill-h, 50px);
-  border-radius: var(--radius-lg);
-  background: var(--workspace-rail-active);
-  transform: translate3d(0, var(--pill-y, 0px), 0);
-  will-change: transform;
-}
-
-.workspace-rail__blob--mid {
-  inset-inline: 2px;
-}
-
-.workspace-rail__blob--trail {
-  inset-inline: 4px;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--lead {
-  transition: transform 380ms cubic-bezier(0.22, 1.24, 0.36, 1), height 260ms ease;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--mid {
-  transition: transform 460ms cubic-bezier(0.28, 1.08, 0.4, 1), height 260ms ease;
-}
-
-.workspace-rail__liquid[data-ready] .workspace-rail__blob--trail {
-  transition: transform 560ms cubic-bezier(0.36, 0.96, 0.44, 1), height 260ms ease;
-}
-
-.workspace-rail__nav .workspace-rail__button {
-  z-index: 1;
-}
-
-.workspace-rail__nav .workspace-rail__button:hover:not([aria-current='page']),
-.workspace-rail__nav .workspace-rail__button:focus-visible:not([aria-current='page']) {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 8%, transparent);
-  border-color: transparent;
-}
-
-.workspace-rail__nav .workspace-rail__button[aria-current='page'] {
-  color: var(--workspace-rail-on-active);
-  background: transparent;
-  border-color: transparent;
-}
-
-.workspace-rail__nav .workspace-rail__button[aria-current='page'] .workspace-rail__glyph {
-  transform: scale(1.06);
-}
+.workspace-rail__nav { position: relative; display: flex; flex-direction: column; gap: var(--sp-6); }
+.workspace-rail__liquid { --liquid-inset: 14px; }
 
 .workspace-rail__footer {
   margin-top: auto;
-  padding-top: var(--sp-8);
-  border-top: var(--border-hairline);
   display: flex;
   flex-direction: column;
-  gap: var(--sp-4);
+  gap: var(--sp-2);
 }
-
-.workspace-rail__glyph {
-  font-size: 22px;
-  transition: transform 280ms cubic-bezier(0.22, 1.24, 0.36, 1);
-}
-
-.workspace-rail__icon {
-  width: 20px;
-  height: 20px;
-  flex: none;
-}
-
-.workspace-rail__label {
-  font-size: var(--fs-caption);
-  font-weight: 500;
-  line-height: 1.3;
-  white-space: nowrap;
-}
+.workspace-rail__footer .workspace-rail__button { min-height: 54px; }
+.workspace-rail__glyph, .workspace-rail__icon { flex: none; width: 21px; height: 21px; }
+.workspace-rail__label { font-size: 12px; line-height: 1.2; }
 
 .workspace-shell :is(.wipe, .upload-mask) {
   inset-inline-start: var(--workspace-rail-width);
@@ -177,35 +81,21 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-    padding: var(--sp-4) var(--sp-8) env(safe-area-inset-bottom, 0px);
+    gap: 0;
+    padding: 0 var(--sp-8) env(safe-area-inset-bottom, 0px);
     overflow: visible;
+    border-inline-end: 0;
+    border-top: var(--border-hairline);
   }
 
   .workspace-rail__nav,
   .workspace-rail__footer { display: contents; }
-  .workspace-rail__search,
-  .workspace-rail__docs,
-  .workspace-rail__theme { display: none; }
-  .workspace-rail__liquid { display: none; }
-  .workspace-rail__nav .workspace-rail__button[aria-current='page'] {
-    background: var(--workspace-rail-active);
-    border-color: color-mix(in srgb, var(--workspace-rail-active) 68%, var(--text-primary));
-  }
-  .workspace-rail__button { min-height: 46px; }
-  .workspace-rail__glyph { font-size: 20px; }
+  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 55px; gap: 5px; padding: 0; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {
     height: calc(100dvh - var(--workspace-rail-bottom));
     min-height: 0;
   }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .workspace-rail__button,
-  .workspace-rail__glyph,
-  .workspace-rail__blob { transition: none !important; }
-  .workspace-rail__liquid { filter: none; }
 }
 
 /* Seamless custom titlebar adjustments when running inside Electron desktop app */
@@ -215,7 +105,7 @@ html[data-desktop='darwin'] .workspace-rail {
 
 html[data-desktop] .workspace-rail,
 html[data-desktop] .topbar,
-html[data-desktop] .desktop-sidebar__head,
+html[data-desktop] .desktop-sidebar__header,
 html[data-desktop] .nb-bar,
 html[data-desktop] .rc-bar {
   -webkit-app-region: drag;
@@ -223,7 +113,7 @@ html[data-desktop] .rc-bar {
 
 html[data-desktop] .workspace-rail :is(button, a, input, [role='button']),
 html[data-desktop] .topbar :is(button, a, input, textarea, select, [role='button'], [role='tab']),
-html[data-desktop] .desktop-sidebar__head :is(button, a, input, [role='button']),
+html[data-desktop] .desktop-sidebar__header :is(button, a, input, [role='button']),
 html[data-desktop] .nb-bar :is(button, a, input, select, [role='button']),
 html[data-desktop] .rc-bar :is(button, a, input, select, [role='button']) {
   -webkit-app-region: no-drag;

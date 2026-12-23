@@ -1,0 +1,96 @@
+/* The clip studio (components/ClipStudio.jsx): a stretch of the video made into a GIF or an MP4.
+   One window on ink. On the left the picture and the strip it is cut from, on the right how it
+   should come out; the finished clip is shown where the picture was. */
+.msg--studio .bubble { width: 100%; max-width: min(980px, 100%); }
+.clip-studio { container: clip / inline-size; display: grid; gap: var(--sp-12); }
+.clip-studio > .term { overflow: clip; }
+
+.clip-studio__head.term__head { height: 44px; }
+.clip-studio__title.term__name { min-width: 0; margin: 0; font: inherit; }
+.clip-studio__title small { overflow: hidden; color: var(--text-tertiary); font-size: inherit; line-height: 2; text-overflow: ellipsis; }
+.clip-studio__formats { display: flex; flex: none; align-self: stretch; gap: var(--sp-20); font-size: 13.75px; }
+.clip-studio__formats button { position: relative; padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.clip-studio__formats button:is(:hover, [aria-selected='true']) { color: var(--text-primary); }
+.clip-studio__formats button[aria-selected='true']::after { content: ''; position: absolute; right: 0; bottom: -1px; left: 0; height: var(--stroke); background: var(--signal); }
+
+/* The picture, uncropped and unfiltered. */
+.clip-studio__player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; background: #000; }
+.clip-studio__player :is(video, img) { display: block; width: 100%; height: 100%; object-fit: contain; }
+.clip-studio__play { position: absolute; inset: 0; z-index: 2; display: grid; place-items: center; width: 60px; height: 60px; margin: auto; border: 0; border-radius: var(--radius-term); background: rgb(15 19 17 / 78%); color: var(--signal-lit); font-size: 22px; cursor: pointer; }
+.clip-studio__play:hover { background: var(--signal); color: var(--signal-on); }
+
+/* The frame around what is kept: four corners to pull, the rest dimmed. */
+.clip-studio__crop-area { position: absolute; overflow: hidden; touch-action: none; }
+.clip-studio__crop { position: absolute; border: 1px solid var(--signal-lit); box-shadow: 0 0 0 9999px rgb(0 0 0 / 58%); cursor: move; }
+.clip-studio__crop::before, .clip-studio__crop::after { content: ''; position: absolute; border: 0 dashed rgb(255 255 255 / 40%); pointer-events: none; }
+.clip-studio__crop::before { inset: 0 33.33%; border-width: 0 1px; }
+.clip-studio__crop::after { inset: 33.33% 0; border-width: 1px 0; }
+.clip-studio__crop-handle { position: absolute; z-index: 1; width: 22px; height: 22px; border: solid var(--signal-lit); border-width: 4px 0 0 4px; }
+.clip-studio__crop-handle--nw { top: -1px; left: -1px; cursor: nwse-resize; }
+.clip-studio__crop-handle--ne { top: -1px; right: -1px; rotate: 90deg; cursor: nesw-resize; }
+.clip-studio__crop-handle--se { right: -1px; bottom: -1px; rotate: 180deg; cursor: nwse-resize; }
+.clip-studio__crop-handle--sw { bottom: -1px; left: -1px; rotate: -90deg; cursor: nesw-resize; }
+
+/* The strip. What is kept keeps its light and stands between two blocks to pull. */
+.clip-studio__strip { position: relative; display: grid; grid-template-columns: repeat(12, 1fr); height: 60px; margin: var(--sp-16) calc(var(--term-pad) + 12px) 0; background: var(--bg-surface-alt); clip-path: inset(0 -14px); touch-action: none; user-select: none; }
+.clip-studio__thumb { background: center / cover no-repeat; }
+.clip-studio__sel { position: absolute; inset-block: 0; border: solid; border-width: 3px 0; border-image: var(--signal) 1; box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg-canvas) 74%, transparent); cursor: grab; }
+.clip-studio__sel:active { cursor: grabbing; }
+.clip-studio__handle { position: absolute; inset-block: -3px; width: 12px; background: linear-gradient(var(--signal-on), var(--signal-on)) center / 2px 14px no-repeat, var(--edge); cursor: ew-resize; }
+.clip-studio__handle::before { content: ''; position: absolute; inset: 0 -9px; } /* a finger is wider */
+.clip-studio__handle--start { --edge: var(--signal-1); left: -12px; border-radius: var(--radius-sm) 0 0 var(--radius-sm); }
+.clip-studio__handle--end { --edge: var(--signal-3); right: -12px; border-radius: 0 var(--radius-sm) var(--radius-sm) 0; }
+.clip-studio__readout { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-16); padding: var(--sp-10) var(--term-pad) var(--sp-12); color: var(--text-tertiary); }
+.clip-studio__readout b { color: var(--text-primary); font-weight: 400; }
+.clip-studio__aspects { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-14); min-height: 48px; padding: var(--sp-10) var(--term-pad); border-top: var(--border-hairline); color: var(--text-tertiary); }
+.clip-studio__aspects button { padding: 0; border: 0; background: none; color: var(--text-secondary); cursor: pointer; }
+.clip-studio__aspects button:hover { color: var(--text-primary); }
+.clip-studio__aspects button[aria-checked='true'] { color: var(--signal-lit); }
+.clip-studio__aspects-size { margin-left: auto; }
+
+/* How it should come out: one line to a setting. */
+.clip-studio__right { display: grid; align-content: start; border-top: var(--border-hairline); }
+.clip-studio__right > * { margin: 0; padding: var(--sp-14) var(--term-pad); border-bottom: var(--border-hairline); }
+.clip-studio__right > :last-child { border-bottom: 0; }
+.clip-studio__slider { display: grid; gap: var(--sp-6); color: var(--text-secondary); }
+.clip-studio__slider-head { display: flex; justify-content: space-between; }
+.clip-studio__slider-head b { color: var(--text-primary); font-weight: 400; }
+.clip-studio__field { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-16); color: var(--text-secondary); white-space: nowrap; }
+.clip-studio__field select { min-width: 0; padding: 0 20px 0 0; appearance: none; border: 0; border-radius: 0; background: var(--select-arrow); color: var(--text-primary); font: inherit; text-align: end; text-overflow: ellipsis; cursor: pointer; }
+.clip-studio__right > .term__check { padding-left: calc(var(--term-pad) + 32px); grid-template-columns: none; }
+.clip-studio__right > .term__check::before { position: absolute; top: var(--sp-14); left: var(--term-pad); }
+.clip-studio__right > .term__check small { display: block; }
+
+/* The finished clip, in the place of the picture. */
+.clip-studio__result { position: absolute; inset: 0; z-index: 3; display: grid; grid-template-rows: minmax(0, 1fr) auto; background: repeating-linear-gradient(-60deg, var(--border-default) 0 1px, transparent 1px 8px) var(--bg-canvas); }
+.clip-studio__result > div { padding: var(--sp-8) var(--term-pad); border-top: var(--border-hairline); background: var(--bg-canvas); overflow-wrap: anywhere; }
+.clip-studio__result p { margin: 0; color: var(--text-tertiary); font-size: 11px; line-height: 18px; }
+.clip-studio__result p:first-child { display: flex; justify-content: space-between; gap: var(--sp-16); color: var(--signal-lit); font-size: 13.75px; line-height: 24px; }
+@media (prefers-reduced-motion: no-preference) {
+  .clip-studio__result { animation: clip-done 0.34s var(--ease-step); }
+}
+@keyframes clip-done { from { clip-path: inset(0 100% 0 0); } to { clip-path: inset(0); } }
+
+.clip-studio__foot p { min-width: 0; margin: 0; color: var(--text-tertiary); }
+.clip-studio__foot .clip-studio__error { padding-block: var(--sp-8); color: var(--accent-error); }
+.clip-studio__foot .term__word { margin-left: auto; }
+.clip-studio__foot .term__word + .term__run { margin-left: 0; }
+.clip-studio__ref { justify-self: start; color: var(--text-secondary); font-size: var(--fs-caption); text-decoration: none; }
+.clip-studio__ref:hover { color: var(--text-primary); text-decoration: underline; text-underline-offset: 4px; }
+
+/* Wide enough, the settings stand beside the picture, so the whole window is seen at once. */
+@container clip (max-width: 599px) {
+  .clip-studio__right { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .clip-studio__right:has(.term__check) > :nth-child(n + 3) { grid-column: 1 / -1; }
+}
+@container clip (max-width: 400px) { .clip-studio__aspects-size { display: none; } }
+@container clip (min-width: 600px) {
+  .clip-studio__body { display: grid; grid-template-columns: minmax(0, 1fr) clamp(240px, 36%, 300px); }
+  .clip-studio__right { border-top: 0; border-left: var(--border-hairline); }
+}
+@media (max-width: 640px) {
+  .clip-studio__formats button { min-height: 44px; }
+  .clip-studio__aspects { gap: 0 var(--sp-20); }
+  .clip-studio__aspects button { min-height: 40px; }
+  .clip-studio__title small { display: none; }
+}

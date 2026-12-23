@@ -16,10 +16,10 @@ export function defaultCodeLanguage(question: ParsedQuestion): CodeLanguage {
   return question.programming?.language ?? (/C\+\+|\bcpp\b/i.test(question.stem) ? 'cpp' : 'python')
 }
 
-export async function runCode(language: CodeLanguage, source: string, cases: (Omit<CodeTest, 'expected'> & { expected?: string })[]): Promise<CodeRunResult> {
+export async function runCode(language: CodeLanguage, source: string, cases: (Omit<CodeTest, 'expected'> & { expected?: string })[], signal?: AbortSignal): Promise<CodeRunResult> {
   if (publicStudyMode()) throw new Error('网页版不运行代码。')
   const response = await fetch(recallApiUrl('/api/judge/runs'), {
-    method: 'POST',
+    method: 'POST', signal,
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ language, source, cases }),
   })

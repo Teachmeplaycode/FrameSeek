@@ -54,8 +54,5 @@ const batchProgress = computed(() => {
 </template>
 
 <style scoped>
-.organization-status small {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
+.organization-status small { min-width: 0; font-size: 13px; overflow-wrap: anywhere; }
 </style>

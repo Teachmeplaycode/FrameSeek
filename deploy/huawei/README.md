@@ -65,7 +65,7 @@ curl --fail http://127.0.0.1:17080/api/health   # 另开一个终端检查
 
 打包脚本保留文件权限位，将归档内的 UID 和 GID 统一设为 0，并清空用户名和组名。解压时使用 `--no-same-owner`，让文件归当前用户所有。旧包若在华为沙箱中报 `Cannot change ownership`，也可用上述命令解压到新的空目录。
 
-`prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。安装学习组件不改变本机访问限制，公开演示模式仍禁用学习接口。
+`prepare.sh` 先检查所需命令，再安装视频处理和学习练习依赖。主站的 `prebuild` 会按学习工作台自己的锁文件安装依赖并构建。脚本检查 `front/dist/index.html` 和 `front/dist/study/index.html` 两个入口。公开演示模式（`PUBLIC_DEMO=1`）已开放学习页与带 `X-Study-Scope` 隔离的学习接口（文档导入/上传仍需登录正式账号，匿名写入返回 401）。
 
 **进程守护**：不要用 `nohup … &` 长期运行，进程异常退出后不会被拉起。平台卡片使用 `platform-start.sh`，由平台负责启动与重启；普通云主机使用 `deploy/huawei/zhenxun.service`（systemd，`Restart=on-failure`，停止时给进行中的回答 45 秒收尾），用法写在文件开头。
 
@@ -153,3 +153,34 @@ backend/.venv/bin/python deploy/huawei/smoke.py --notes
 命令在回环地址启动临时实例，用两个临时账号分别创建同名笔记，验证匿名访问限制、跨账号拒绝、过期保存与删除、历史回看、附件隔离。重启进程后重新登录并核对正文和附件字节。成功时打印三行 PASS。临时目录随后清理。该命令不读取现有服务的会话，不连接外部模型或对象存储，也不修改正在运行的服务。它只验证当前环境的后端，不能证明重建云环境后挂载卷仍保留。
 
 实际 WebUI 要提供网页笔记，需要独立的应用账号和持久化的数据目录。部署前确认平台访问控制、注册策略与容量，使用独立的 `GONGJING_DATA_DIR`，以 `PUBLIC_DEMO=1` 启动账号模式。登录正式账号后才会出现笔记入口。保留原单用户卡片的默认运行方式，不要在共用旧数据目录上直接切换模式。管理员需另行安排备份和恢复演练。
+
+## 公开模式独立自检（`--public`）与部署/升级/回退流程
+
+新版 `PUBLIC_DEMO=1` 对 `/api/videos` 与 `/api/study/recall/api/ocr/import` 要求登录后访问，不能再用旧单人模式的匿名 `smoke.py <video>` 去测运行中的公开实例。请在隔离临时实例中运行：
+
+```bash
+# 1. 公开模式完整自检（匿名拦截、双账号隔离、合成视频上传抽帧/SSE、PDF 原生文本与学习域隔离）
+#    注意：--public 禁止传入 --base，避免触碰线上站点与真实数据；日志不输出 study_scope/密码/Cookie
+backend/.venv/bin/python deploy/huawei/smoke.py --public /tmp/synthetic.mp4
+
+# 2. 托管笔记双账号与重启持久化自检（保留原有 --notes）
+backend/.venv/bin/python deploy/huawei/smoke.py --notes
+```
+
+- **自检范围明示**：`--public` 仅使用无音轨合成视频与合成 PDF，在临时回环进程中验证页面资源、匿名 401、账号与学习域隔离、抽帧、JPEG、SSE 与会话保存；明确打印 `ASR=none, OCR=disabled` 及 `No external models tested`，不代表外部大模型、OCR 或真实口播 ASR 已验证。
+- **可复用部署 / 升级 / 回退步骤**：
+  1. **打包（本机）**：`python3 deploy/huawei/bundle.py`（仅打包 git 跟踪代码，密钥、Cookie、账号配置与运行数据库一律不入包）。
+  2. **备份与升级（目标机）**：解压到带版本号的新目录（`tar --no-same-owner -xzf ...`），保留旧版本目录与持久化 `GONGJING_DATA_DIR`/`GONGJING_CONFIG_DIR` 不覆盖；在新目录执行 `prepare.sh`、运行 `--public` 与 `--notes` 自检通过后，再切换软链/启动脚本指向新目录并重启守护进程。
+  3. **验收（在线）**：先核对 `curl --fail http://127.0.0.1:17080/api/health`（仅检查 `ok`、`public`、`version`，勿把账号、学习域 `study_scope` 或响应中的敏感字段落盘到公共日志），再用独立测试账号核验真实口播视频转写与主模型问答。
+  4. **回退**：若新版验收失败，停止服务并将启动指向切回保留的旧版本目录重启即可；升级前如涉及数据库或对象存储目录变更，先确认快照可用再回切。
+
+## 框选寻物与索引复用
+
+`POST /api/link-jobs/{job_id}/object-search` 沿用视频查看权限。请求只含参考帧编号、归一化选框、时间方向和保存选择。默认在当前站点检索，桌面离线可用。这个步骤无需模型密钥。后续将候选附加到提问时，沿用原有的模型设置。
+
+1. 在已有采样帧上建立缩略图索引，指纹绑定格式版本、按时间排序的时间点和各帧文件内容。默认每个会话缓存一份。重试换帧会使旧索引失效。
+2. 跳过参考画面及邻近时刻，先匹配缩略图的纹理与颜色，再对最多 12 个候选帧做局部复核，最多展示 5 个结果。检索详情显示当前请求实际筛查与复核的帧数。外观相似和坐标变化无法证明物品身份或移动事件。
+3. 配置华为云 OBS 和 PostgreSQL 清单的站点，正式账号可为自己的视频勾选云端复用。鲲鹏应用用 RDS 按账号和指纹定位清单。首次保存由 EVS 留副本，私有 OBS 保存压缩的全片采样缩略图，RDS 登记大小、摘要和同步状态。复查时先核对清单与会话缓存，缓存未命中再从 OBS 取回并校验内容。断网、配额不足或校验异常时，仍可根据会话画面检索。页面会显示本次实际采用的路径。
+4. 索引含可辨认的画面，按备份配额独立保存。删除源视频后如需一并清除索引，请在「备份与迁移」里移除对应的「寻物索引」图片。未勾选时不会为本次查找读写 RDS 或 OBS。不同站点之间不会传输视频或索引。
+
+测试可在 backend 目录运行 `python -m pytest -q tests/frames/test_find_object.py tests/frames/test_cuts.py tests/agent/test_resume.py`，在 front 目录运行 `npm run test:e2e -- e2e/object-finder.spec.js`。自动化测试使用合成素材和存储替身。真实云验收另在隔离应用中进行，核对账号隔离、热缓存、清缓存后从 OBS 恢复，以及清理后的对象与数据库状态。

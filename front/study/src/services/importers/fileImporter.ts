@@ -1,5 +1,6 @@
 import { studyFetch } from '../studyFetch'
 import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../studyIdentity'
+import { isDynamicModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } from '../moduleLoadError'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { parseImportedQuestions } from './importedQuestions'
 
@@ -7,6 +8,19 @@ const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
 const OCR_EXTENSIONS = new Set(['pdf', ...IMAGE_EXTENSIONS])
 const PPT_EXTENSIONS = new Set(['ppt', 'pptx'])
+
+export { isDynamicModuleLoadError }
+
+async function loadImporterModule<T>(loader: () => Promise<T>): Promise<T> {
+  try {
+    return await loader()
+  } catch (error) {
+    if (isDynamicModuleLoadError(error)) {
+      throw new Error(MODULE_LOAD_ERROR_MESSAGE)
+    }
+    throw error
+  }
+}
 
 export async function importStudyFile(file: File, options: ImportOptions = { textOcrEnabled: false }, signal?: AbortSignal): Promise<ImportedText> {
   const extension = getExtension(file.name)
@@ -20,9 +34,11 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (extension === 'docx') {
-    const { convertDocxMath, extractDocxRawTextPreservingBlanks, applyDocumentTextEdits } = await import('./docxText')
+    const { convertDocxMath, extractDocxRawTextPreservingBlanks, applyDocumentTextEdits } = await loadImporterModule(
+      () => import('./docxText'),
+    )
     const arrayBuffer = await convertDocxMath(await file.arrayBuffer())
-    const rawText = await extractDocxRawTextPreservingBlanks(arrayBuffer)
+    const rawText = await loadImporterModule(() => extractDocxRawTextPreservingBlanks(arrayBuffer))
     const original = normalizeText(rawText)
     const { text, unmatched } = options.documentEdits?.length
       ? applyDocumentTextEdits(original, options.documentEdits)
@@ -59,7 +75,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
 
   if (extension === 'doc' || TEXT_EXTENSIONS.has(extension)) {
     const content = extension === 'doc'
-      ? await (await import('./legacyDoc')).readLegacyDoc(file, signal)
+      ? await (await loadImporterModule(() => import('./legacyDoc'))).readLegacyDoc(file, signal)
       : { text: await readTextFile(file) }
     const text = normalizeText(content.text)
     return {

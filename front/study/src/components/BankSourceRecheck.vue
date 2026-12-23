@@ -63,7 +63,7 @@ async function run(mode: 'check' | 'apply' | 'undo') {
       </button>
       <span v-if="busy" role="status"><Loader2 :size="14" class="spin" /> {{ busy }}</span>
       <span v-else-if="!store.currentSet?.sourceAssetId">未保存 Word 原件，无法复查。</span>
-      <span v-else-if="!report">在本地比对题型、空位、标答、选项和图表，复查后再选择是否修复。</span>
+      <span v-else-if="!report">在本地比对空位、标答、选项和图表，复查后再选择是否修复。</span>
       <span v-else role="status">
         已查 {{ report.total - report.skipped }} 题
         <template v-if="report.skipped"> · 跳过 {{ report.skipped }} 题</template>
@@ -98,19 +98,12 @@ async function run(mode: 'check' | 'apply' | 'undo') {
 </template>
 
 <style scoped>
-.source-check {
-  font-size: 14px;
-  margin-bottom: 14px;
-  color: var(--ink-soft);
-  border-bottom: 1px solid var(--line);
-  padding-bottom: 12px;
-}
-.source-check__actions, li { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; }
-.source-check__actions span { display: inline-flex; align-items: center; gap: 6px; }
-summary { cursor: pointer; font-weight: 600; }
-details, p { margin: 8px 0 0; }
+.source-check { margin-bottom: 20px; padding-bottom: 12px; border-bottom: 1px solid var(--line); font-size: 14px; }
+.source-check__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; }
+.source-check__actions span { display: inline-flex; align-items: center; gap: 6px; color: var(--muted); }
+summary { font-weight: 600; }
+:is(details, p) { margin-top: 8px; }
 [role='alert'] { color: var(--alert); }
-ul { list-style: none; margin: 8px 0 0; padding: 0; max-height: min(34vh, 300px); overflow: auto; }
-li { border-top: 1px solid var(--line); padding: 6px 0; overflow-wrap: anywhere; }
-li button { text-decoration: underline; text-underline-offset: 3px; }
+ul { max-height: min(34vh, 300px); margin: 8px 0 0; padding: 0; overflow: auto; list-style: none; }
+li { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 14px; padding: 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
 </style>

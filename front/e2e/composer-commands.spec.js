@@ -272,3 +272,17 @@ for (const [width, theme] of [[360, 'light'], [390, 'dark'], [430, 'light']]) {
     await page.screenshot({ path: `/tmp/zhenxun-command-qa/settings-${width}-${theme}.png`, fullPage: false })
   })
 }
+
+test('commands: GIF with a link keeps the current clip studio and time range', async ({ page }) => {
+  const mock = await chat(page)
+  await pick(page, 'GIF')
+  const input = page.locator('.composer__input')
+  await input.fill(`00:10 到 00:14 ${LINK}`)
+  await input.press('Enter')
+  await expect(page.locator('.clip-studio')).toBeVisible()
+  await expect.poll(() => mock.studios).toMatchObject([{
+    job: 'job1', command: 'GIF', start: 10, end: 14, format: 'gif',
+  }])
+  expect(mock.explicitRunsSent()).toEqual([])
+  expect(mock.requests.filter(({ method, path }) => method === 'POST' && path === '/api/link-jobs')).toHaveLength(1)
+})

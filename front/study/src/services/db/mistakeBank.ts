@@ -2,6 +2,7 @@ import type { OcrBox, ParsedQuestion, StudyAsset, StudySet } from '../../types'
 import { createId } from '../../stores/reviewHelpers'
 import { isPracticeQuestion } from '../questions/questionTypes'
 import { validLayout } from '../quiz/answerLayout'
+import { validWorkbench } from '../workbench/schema'
 
 const cropError = '无法只截取该题，请检查是否框选了整页、与其他题重叠或图片缺失。'
 const imageError = '题图缺失或无法安全处理，请检查图片后再备份。'
@@ -98,6 +99,9 @@ export async function mistakeBank(set: StudySet, ids: string[], allAssets: Study
     }
     copy.answerLayout = validLayout({ ...copy, sourceType: copy.type, answerLayout: q.answerLayout },
       Object.fromEntries((copy.figureAssetIds ?? []).map(id => [id, id])))
+    if (q.type === 'short' && validWorkbench(q.workbench)) {
+      copy.workbench = JSON.parse(JSON.stringify(q.workbench))
+    }
     bank.questions.push(copy)
   }
   return { bank, assets }

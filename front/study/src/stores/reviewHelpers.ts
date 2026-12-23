@@ -1,3 +1,4 @@
+import { submittedAnswer } from '../services/editor/answerBlocks'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import type { OcrBox, OcrPage, ParsedQuestion, QuestionOption, StudySet } from '../types'
 import { hasMathAnswer, isMathQuestionType } from '../services/questions/mathResponse'
@@ -33,10 +34,24 @@ export function hasAnswer(value: string | string[] | undefined): boolean {
   return Boolean(value?.trim())
 }
 
-export function hasQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual'>, value: string | string[] | undefined): boolean {
+export function hasAnyAnswer(value: string | string[] | undefined): boolean {
+  if (Array.isArray(value)) return value.some((item) => item.trim().length > 0)
+  return Boolean(value?.trim())
+}
+
+export function hasQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual' | 'workbench'>, value: string | string[] | undefined): boolean {
+  if (question.workbench) return hasAnyAnswer(value)
+  if (value !== undefined) value = submittedAnswer(question.type, value)
   if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, value)
   if (isVisualOnlyQuestion(question) || hasShortDrawing(question, value)) return hasMathAnswer('proof', value)
   return hasAnswer(value)
+}
+
+export function hasAnyQuestionAnswer(question: Pick<ParsedQuestion, 'type' | 'visual'>, value: string | string[] | undefined): boolean {
+  if (value !== undefined) value = submittedAnswer(question.type, value)
+  if (isMathQuestionType(question.type)) return hasMathAnswer(question.type, value)
+  if (isVisualOnlyQuestion(question) || hasShortDrawing(question, value)) return hasMathAnswer('proof', value)
+  return hasAnyAnswer(value)
 }
 
 export function createId(prefix: string): string {

@@ -2,6 +2,7 @@ import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { apiUrl } from '../api/client'
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { IconDownload, IconRefresh, IconSearch } from './Icons'
+import '../styles/terminal.css'
 
 const ROLE_LABELS = {
   generator: '整理与出题',
@@ -38,6 +39,19 @@ async function fetchJson(path, options) {
     throw error
   }
   return payload
+}
+
+/** One line of what the machine has: [x] there, [ ] optional, [!] missing. */
+function Dependency({ label, purpose, state, status, command, action }) {
+  return (
+    <li data-state={state}>
+      <div className="env-dep">
+        <p><strong>{label}</strong><span>{status}</span>{action}</p>
+        <p className="term__help">{purpose}</p>
+        {command ? <code>{command}</code> : null}
+      </div>
+    </li>
+  )
 }
 
 export default function EnvironmentModelsPanel({ publicDemo }) {
@@ -504,12 +518,6 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
         <div className="env-section-head">
           <div>
             <h3 className="settings-model__title">运行环境与依赖</h3>
-            {envStatus ? (
-              <p className="env-subnote">
-                当前系统 {PLATFORM_LABELS[envStatus.platform] || envStatus.platform} {envStatus.arch}
-                {envStatus.uvAvailable ? ' · uv 可用' : ' · 未检测到 uv'}
-              </p>
-            ) : null}
           </div>
           <button
             type="button"
@@ -528,71 +536,43 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
             <p className="env-subnote" role="status">正在检测运行环境…</p>
           ) : (
             <>
-              <ul className="env-model-list">
-                {envStatus.items.map((item) => (
-                  <li key={item.id} className="env-model-item">
-                    <div className="env-model-item__info">
-                      <div className="env-item-title">
-                        <strong>{item.label}</strong>
-                        <span className={`env-badge ${item.installed ? 'is-ok' : item.optional ? 'is-muted' : 'is-warn'}`}>
-                          {item.installed ? '已就绪' : item.optional ? '可选 · 未安装' : '未安装'}
-                        </span>
-                      </div>
-                      <span>{item.purpose}</span>
-                      {!item.installed && item.manualHint && !item.installable ? (
-                        <code className="env-manual-cmd">{item.manualHint}</code>
-                      ) : null}
-                    </div>
-                    {!item.installed && item.installable ? (
-                      <button
-                        type="button"
-                        className="settings-control-button env-compact-btn"
-                        disabled={envActionBusy || envJobRunning}
-                        onClick={() => runEnvInstall(item.id)}
-                      >
-                        安装
-                      </button>
-                    ) : null}
-                  </li>
-                ))}
-                {judgeEnv ? (
-                  <li className="env-model-item">
-                    <div className="env-model-item__info">
-                      <div className="env-item-title">
-                        <strong>编程题沙箱（Docker）</strong>
-                        <span className={`env-badge ${judgeEnv.docker?.imageReady ? 'is-ok' : 'is-muted'}`}>
-                          {judgeEnv.docker?.imageReady ? '镜像已就绪' : judgeEnv.docker?.available ? '未构建镜像' : '可选 · 未启用 Docker'}
-                        </span>
-                      </div>
-                      <span>在隔离容器中安全运行编程练习代码并核对输出</span>
-                    </div>
-                    {judgeEnv.docker?.available && !judgeEnv.docker?.imageReady ? (
-                      <button
-                        type="button"
-                        className="settings-control-button env-compact-btn"
-                        disabled={judgeBusy || judgeBuilding}
-                        onClick={buildJudgeSandbox}
-                      >
-                        {judgeBuilding ? '构建中…' : '构建镜像'}
-                      </button>
-                    ) : null}
-                  </li>
+              <div className="env-deps term ink">
+                <div className="term__head">
+                  <span className="term__name">{PLATFORM_LABELS[envStatus.platform] || envStatus.platform} {envStatus.arch}</span>
+                  <span className="term__tags"><span data-on={envStatus.uvAvailable || undefined}>{envStatus.uvAvailable ? 'uv 可用' : '未检测到 uv'}</span></span>
+                </div>
+                <ul className="term__log">
+                  {envStatus.items.map((item) => (
+                    <Dependency key={item.id} label={item.label} purpose={item.purpose}
+                      state={item.installed ? 'done' : item.optional ? undefined : 'failed'}
+                      status={item.installed ? '已就绪' : item.optional ? '可选 · 未安装' : '未安装'}
+                      command={!item.installed && !item.installable ? item.manualHint : ''}
+                      action={!item.installed && item.installable ? (
+                        <button type="button" className="term__word" disabled={envActionBusy || envJobRunning}
+                          aria-label={`安装 ${item.label}`} onClick={() => runEnvInstall(item.id)}>安装</button>
+                      ) : null} />
+                  ))}
+                  {judgeEnv ? (
+                    <Dependency label="编程题沙箱（Docker）" purpose="在隔离容器中安全运行编程练习代码并核对输出"
+                      state={judgeEnv.docker?.imageReady ? 'done' : judgeBuilding ? 'now' : undefined}
+                      status={judgeEnv.docker?.imageReady ? '镜像已就绪' : judgeEnv.docker?.available ? '未构建镜像' : '可选 · 未启用 Docker'}
+                      action={judgeEnv.docker?.available && !judgeEnv.docker?.imageReady ? (
+                        <button type="button" className="term__word" disabled={judgeBusy || judgeBuilding}
+                          onClick={buildJudgeSandbox}>{judgeBuilding ? '构建中…' : '构建镜像'}</button>
+                      ) : null} />
+                  ) : null}
+                </ul>
+                {envJob ? (
+                  <div className="env-deps__job" data-status={envJob.status} role="status">
+                    <p>{envJob.message}</p>
+                    {envJob.log?.length ? <pre>{envJob.log.slice(-4).join('\n')}</pre> : null}
+                    {envJobRunning ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
+                  </div>
                 ) : null}
-              </ul>
+              </div>
 
               {envActionError ? <p className="field-error" role="alert">{envActionError}</p> : null}
               {judgeError ? <p className="field-error" role="alert">{judgeError}</p> : null}
-
-              {envJob ? (
-                <div className="env-job" data-status={envJob.status}>
-                  <div className="env-job__head">
-                    <span>{envJob.message}</span>
-                  </div>
-                  {envJob.log?.length ? (
-                    <pre className="env-log">{envJob.log.slice(-4).join('\n')}</pre>
-                  ) : null}
-                </div>
-              ) : null}
             </>
           )}
         </div>

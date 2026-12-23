@@ -8,10 +8,11 @@ from fastapi.testclient import TestClient
 def test_cloud_app_serves_custom_front_dist_and_subapp_index(tmp_path, monkeypatch):
     dist = tmp_path / "dist"
     (dist / "assets").mkdir(parents=True)
-    (dist / "study").mkdir(parents=True)
+    (dist / "study" / "assets").mkdir(parents=True)
     (dist / "index.html").write_text("<html><body>root-spa</body></html>", encoding="utf-8")
     (dist / "study" / "index.html").write_text("<html><body>study-app</body></html>", encoding="utf-8")
     (dist / "assets" / "app.js").write_text("console.log('ok')", encoding="utf-8")
+    (dist / "study" / "assets" / "docxText.js").write_text("export const ok = true", encoding="utf-8")
 
     monkeypatch.setenv("FRAMESEEK_FRONT_DIST", str(dist))
     import app as app_mod
@@ -26,6 +27,10 @@ def test_cloud_app_serves_custom_front_dist_and_subapp_index(tmp_path, monkeypat
         assert client.get("/").text == "<html><body>root-spa</body></html>"
         assert client.get("/study/").text == "<html><body>study-app</body></html>"
         assert client.get("/assets/app.js").text == "console.log('ok')"
+        assert client.get("/study/assets/docxText.js").text == "export const ok = true"
+        assert client.get("/assets/stale-chunk.js").status_code == 404
+        assert client.get("/study/assets/stale-chunk.js").status_code == 404
+        assert client.get("/study/missing-chunk.js").status_code == 404
         assert client.get("/api/nonexistent-desktop-check").status_code == 404
     finally:
         app_mod.app.router.routes[:] = orig_routes

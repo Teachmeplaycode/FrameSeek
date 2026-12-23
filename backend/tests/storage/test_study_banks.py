@@ -155,9 +155,28 @@ def test_rejects_incomplete_or_private_data_and_unconditional_writes(site, monke
     bad = archive()
     bad["studySet"]["practiceCount"] = 2
     check(a.put(BANK, json=bad, headers=NEW), 422)
+    for invalid_version in (0, -1, True, "2"):
+        bad = archive()
+        bad["studySet"]["bankVersion"] = invalid_version
+        check(a.put(BANK, json=bad, headers=NEW), 422)
     monkeypatch.setattr(banks, "_MAX_BANK", 100)
     check(a.put(BANK, json=archive(), headers=NEW), 413)
     assert check(a.get(ROOT))["items"] == []
+
+
+def test_accepts_valid_bank_version_in_account_bank_upload(site):
+    a = TestClient(site)
+    sign_in(a)
+    payload = archive("版本化题库")
+    payload["studySet"]["bankVersion"] = 2
+    payload["studySet"]["group"] = "高等数学"
+    saved = check(a.put(BANK, json=payload, headers=NEW))
+    assert saved["title"] == "版本化题库"
+    assert saved["group"] == "高等数学"
+
+    bad_group = archive("分组超长题库")
+    bad_group["studySet"]["group"] = "数" * 41
+    check(a.put(ROOT + "/set_bad_group", json=bad_group, headers=NEW), 422)
 
 
 def test_one_concurrent_writer_wins_and_quota_counts_replacements_once(site, monkeypatch, tmp_path):

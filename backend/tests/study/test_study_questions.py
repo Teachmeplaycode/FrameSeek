@@ -601,6 +601,10 @@ def test_agent_revises_only_selected_question_and_keeps_graph_and_figures(setup,
     assert kind == "result" and result["questions"][0] == original
     assert len(result["questions"]) == 2 and result["questions"][1]["id"] != "second"
     assert result["revisionSummary"] == "已修订第 2 题，沿用 1 道原题。本版共 2 题。"
+    assert result["revisionOps"] == [
+        {"op": "keep", "sourceIndex": 1, "sourceId": "first", "targetIndex": 1},
+        {"op": "revise", "sourceIndex": 2, "sourceId": "second", "targetIndex": 2},
+    ]
     assert not result.get("figureAssets")
     assert {row["id"] for row in result["knowledge"]} >= {"old-k", "graph-neighbor"}
     new_prompt = json.loads(prompts[1][-1]["content"][0]["text"])["本轮工作单"]

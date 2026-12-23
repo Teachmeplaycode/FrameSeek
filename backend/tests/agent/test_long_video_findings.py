@@ -170,7 +170,7 @@ def test_failed_visual_checkpoint_allows_later_findings_and_final_answer_in_sse(
     assert {"transcript.search", "transcript.read_range"}.isdisjoint(tools.values())
     assert "temporary fixture vision failure" not in response.text
     assert saved["status"] == "done"
-    assert saved["content"] == "以上画面共同说明编码与解码的关系。"
+    assert saved["content"] == "以上画面共同说明编码与解码的关系（未证实）。"
     live = [event["delta"] for event in events if event["type"] == "assistant.observation.delta"]
     stored = [event["delta"] for event in saved["events"] if event["type"] == "assistant.observation.delta"]
     assert stored == live and len(live) >= 2

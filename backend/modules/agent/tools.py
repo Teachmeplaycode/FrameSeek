@@ -266,7 +266,9 @@ class ToolResult:
 
 
 class AgentTools:
-    def __init__(self, job: FrameJob, grab=None, decider=None, llm=None):
+    def __init__(self, job: FrameJob, grab=None, decider=None, llm=None, *,
+                 enable_multimodal_embedding: bool | None = None):
+        self.enable_multimodal_embedding = enable_multimodal_embedding
         self.job = job
         self.llm = llm  # drives browse; None: browse is unavailable
         self._custom_grab = grab is not None
@@ -552,43 +554,41 @@ class AgentTools:
 
     async def search_transcript(self, query: str = "", expanded_keywords: str = "") -> ToolResult:
         from . import text_search
-        from .search_engine import SearchHit, SparseKeyframeIndex, rrf_fuse
+        from .multimodal_embedding import vector_candidates
+        from .search_engine import SparseKeyframeIndex, fuse_candidates
 
         texts = self._texts()
         kf_index = SparseKeyframeIndex.from_job(self.job)
-        if not texts and len(kf_index) == 0:
-            return ToolResult("这个视频没有语音转写，也没有识别到画面文字。", "没有转写")
         q_clean = str(query or "").strip()
+        vectors = await vector_candidates(
+            self.job, q_clean, texts, enable_multimodal_embedding=self.enable_multimodal_embedding,
+        ) if text_search.has_query_terms(q_clean) else []
+        if not texts and len(kf_index) == 0 and not vectors:
+            return ToolResult("这个视频没有语音转写，也没有识别到画面文字。", "没有转写")
         if not text_search.has_query_terms(q_clean):
             return ToolResult("请给出要搜索的关键词。", "没有关键词", error=True)
         q_full = f"{q_clean} {expanded_keywords}".strip() if expanded_keywords else q_clean
         text_ranked = text_search.rank_timed_texts(
             texts, q_full, top_k=MAX_HITS * 2 if len(kf_index) > 0 else MAX_HITS, apart=text_search.DEFAULT_APART
         ) if texts else []
-        if len(kf_index) > 0:
-            asr_hits = [
-                SearchHit(
-                    start=h.start,
-                    end=h.end,
-                    text=h.text,
-                    source=h.source,
-                    score=h.score,
-                    raw_score=h.score,
-                    channels=("asr",),
-                )
-                for h in text_ranked
-            ]
+        if len(kf_index) > 0 or vectors:
             kf_hits = kf_index.search(q_clean, expanded_keywords=expanded_keywords, top_k=MAX_HITS * 2)
-            ranked = rrf_fuse([("asr", asr_hits), ("keyframe", kf_hits)], top_k=MAX_HITS)
+            ranked = fuse_candidates(text_ranked, kf_hits, vectors, top_k=MAX_HITS)
         else:
             ranked = text_ranked
         if not ranked:
             terms = [t for t in re.split(r"[\s,，、。;；]+", q_clean) if t] or [q_clean]
             return ToolResult(f"语音转写和画面文字里都没有找到「{' '.join(terms)}」。注意识别可能有错字，可以换个说法再搜。", "0 处")
         ranked.sort(key=lambda h: h.start)
-        lines = [f"[{clock(h.start)}] {self._label(h.source)}{h.text}" for h in ranked]
+        lines = [
+            f"[{fine_clock(h.start)}–{fine_clock(h.end)}] 〔向量候选〕须用 view_frames 核验原画面，不能作为结论。"
+            if h.source == "vector_candidate" else f"[{clock(h.start)}] {self._label(h.source)}{h.text}"
+            for h in ranked
+        ]
         legend = ""
-        if any(h.source == "screen" for h in ranked):
+        if any(h.source == "vector_candidate" for h in ranked):
+            legend = "\n（向量候选仅用于定位，未核验原画面）"
+        elif any(h.source == "screen" for h in ranked):
             legend = "\n（〔字幕〕表示画面上的字，其余是语音转写）"
         elif any(h.source == "keyframe" for h in ranked):
             legend = "\n（〔画面〕表示已抽关键帧索引，其余是语音转写）"
@@ -596,7 +596,12 @@ class AgentTools:
             "\n".join(lines) + legend,
             f"{len(ranked)} 处",
             len(ranked),
-            data={"query": query, "hits": [{"t": h.start, "text": h.text, "source": h.source, "score": h.score} for h in ranked]},
+            data={"query": query, "hits": [
+                {"t": h.start, "text": h.text, "source": h.source, "score": h.score,
+                 **({"end": h.end, "requires_raw_verification": True, "channels": list(h.channels)}
+                    if h.source == "vector_candidate" else {})}
+                for h in ranked
+            ]},
         )
 
     async def read_transcript(self, start=0, end=None) -> ToolResult:
@@ -657,6 +662,8 @@ class AgentTools:
             return ToolResult("这个视频没有生成章节。", "无章节")
         lines = [f"{i + 1}. [{clock(c['start'])}–{clock(c['end'])}] {c['title']}（{c['summary']}）"
                  for i, c in enumerate(chs)]
+        # Sub-segments stay in the chapters endpoint; a long video's would swell every stored tool event.
+        chs = [{k: v for k, v in c.items() if k != "subsegments"} for c in chs]
         return ToolResult("\n".join(lines), f"{len(chs)} 章", len(chs), data={"chapters": chs})
 
     # ---- frames ---------------------------------------------------------------------------

@@ -16,12 +16,13 @@ from fastapi.responses import HTMLResponse, JSONResponse, Response
 
 from modules.accounts import members, visitors
 from modules.config import local_config, settings
+from modules.routes.object_routes import add_object_routes
 
 from .base import MAX_BYTES, Item, StorageError, valid_id
+from .config import resolve_catalog_store, resolve_storage
 from .banks import add_bank_routes
+from .learning_events import add_learning_event_routes
 from .formats import validate_export
-from .local import LocalStorage
-from .obs import HuaweiOBSStorage
 
 _HEADERS = {"Cache-Control": "private, no-store", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer"}
 _ARGUMENTS = {
@@ -41,9 +42,10 @@ def _binary(item: Item, data: bytes, mode: str):
 
 
 def _dispatch(directory: Path, owner: str, method: str, args: dict):
-    cloud, reason = HuaweiOBSStorage.configure(settings.settings())
-    local = LocalStorage(directory)
-    result = {"mode": "obs" if cloud else "local", "reason": reason}
+    resolved = resolve_storage(settings.settings(), public_mode=visitors.enabled())
+    cloud = resolved.cloud
+    local = resolve_catalog_store(directory)
+    result = resolved.metadata()
     if method == "status":
         return result
     if method == "list":
@@ -52,10 +54,11 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
         if args["mode"] not in ("local", "obs"):
             raise StorageError(422, "请选择备份位置。")
         if args["mode"] == "local" and cloud:
-            # Enabling OBS in a second tab does not authorize an upload
+            # Enabling cloud storage in a second tab does not authorize an upload
             # approved against a local-only confirmation in the first tab.
             cloud = None
-            result = {"mode": "local", "reason": "disabled"}
+            fallback_label = "站点存储" if visitors.enabled() else "本机存储"
+            result = {**result, "mode": "local", "reason": "disabled", "provider": "local", "provider_label": fallback_label}
         try:
             data = b64decode(args["base64"], validate=True)
         except (ValueError, TypeError):
@@ -66,9 +69,10 @@ def _dispatch(directory: Path, owner: str, method: str, args: dict):
         if cloud:
             try:
                 synced = cloud.upload(owner, item, data)
-                item = local.mark_synced(owner, synced)
             except StorageError:
-                result = {"mode": "local", "reason": "unavailable"}
+                result = {**result, "mode": "local", "reason": "unavailable"}
+            else:
+                item = local.mark_synced(owner, synced)
         return {**result, "item": item.public()}
     if "token" in args:
         if not cloud:
@@ -140,11 +144,16 @@ def _owner(request, method, get_members, study_scope):
 
 
 def create_router(root: Callable[[], Path], get_members: Callable[[], members.Members],
-                  study_scope: Callable[[], str]) -> APIRouter:
+                  study_scope: Callable[[], str], *, get_job=None, own_job=None, searches=None) -> APIRouter:
     router = APIRouter()
     add_bank_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
+    add_learning_event_routes(router, root, lambda request: _owner(request, "banks", get_members, study_scope))
     slots = asyncio.Semaphore(3)
     writing: set[str] = set()
+    if get_job and own_job:
+        add_object_routes(router, root, get_job, own_job,
+                          lambda request: _owner(request, "objects", get_members, study_scope), writing,
+                          searches if searches is not None else set())
 
     @router.get("/api/storage/shared")
     def shared_page(request: Request):

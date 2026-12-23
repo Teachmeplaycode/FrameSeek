@@ -14,6 +14,7 @@ from pydantic import BaseModel, Field, model_validator
 
 from modules.llm import LLMError, Usage
 
+from . import question_verifier
 from .question_types import matches_allowed_types
 
 
@@ -229,8 +230,8 @@ def composition(layout, request):
     return plan
 
 
-def step(key, tool, status, text):
-    return "step", {"id": key, "tool": tool, "status": status, "text": text}
+def step(key, tool, status, text, **extra):
+    return "step", {"id": key, "tool": tool, "status": status, "text": text, **extra}
 
 
 def question_key(row):
@@ -375,9 +376,11 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
     while batches:
         batch = batches.pop(0)
         positions = [i for i, _ in batch]
-        adjustment = {"本轮要求": focus, "对话历史": context["对话历史"],
+        is_localized_revision = len(batch) <= 2 and all(row is not None for _, row in batch)
+        history_slice = context["对话历史"][-4:] if is_localized_revision else context["对话历史"]
+        adjustment = {"本轮要求": focus, "对话历史": history_slice,
                       "题位": [{"slot": i, **({"待修订原题": short_question(row)} if row else {})} for i, row in batch]}
-        if not (len(batch) == 1 and batch[0][1] is not None):
+        if not is_localized_revision:
             adjustment["已完成题干（避免重复）"] = [r["stem"][:240] for r in result_rows.values()]
         for attempt in range(2):
             key = f"draft-{positions[0]}-{len(batch)}-{attempt}"
@@ -408,12 +411,14 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
             assets.extend(files)
             stems.update(question_key(row) for row in new)
             topics = list(dict.fromkeys(point["title"][:45] for point in links if point.get("title")))[:2]
-            observation = f"{len(new)} 道题已通过题型、答案格式和素材引用校验"
+            checked_total = len(result_rows)
+            target_total = len(plan)
+            observation = f"已初检 {checked_total}/{target_total} 题（本批 {len(new)} 道已通过题型、答案格式和素材引用校验）"
             if topics:
                 observation += "，涉及" + "、".join(f"「{title}」" for title in topics)
-            yield step(check_id, "check_questions", "done", observation)
+            yield step(check_id, "check_questions", "done", observation, progress={"checked": checked_total, "total": target_total})
             if new:
-                yield "observation", {"id": check_id, "text": f"第 {positions[0]} 题已通过校验 · {new[0]['stem'][:180]}"}
+                yield "observation", {"id": check_id, "text": f"已初检 {checked_total}/{target_total} 题 · 第 {positions[0]} 题已通过校验 · {new[0]['stem'][:180]}"}
             break
     changed_positions = [i for i, _ in changed if i in result_rows]
     if verify is not None and changed_positions:
@@ -424,29 +429,34 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
         async def repair_failed(failed_items):
             if not failed_items:
                 return {}
-            repair_positions = [changed_positions[idx] for idx, _, _ in failed_items]
+            normalized_failed = [
+                (item[0], item[1], item[2], item[3] if len(item) > 3 else [])
+                for item in failed_items
+            ]
+            repair_positions = [changed_positions[idx] for idx, _, _, _ in normalized_failed]
             repair_adjustment = {
                 "本轮要求": focus or request.instruction,
-                "对话历史": context["对话历史"],
+                "对话历史": context["对话历史"][-2:],
                 "题位": [
                     {
                         "slot": changed_positions[idx],
                         "待修订原题": short_question(q),
                         "校验发现问题（必须逐条修正）": issues,
+                        **({"关联证据": refs_list} if refs_list else {}),
                     }
-                    for idx, q, issues in failed_items
+                    for idx, q, issues, refs_list in normalized_failed
                 ],
                 "修复说明": "以下题目未通过独立盲解、公式验算或素材溯源核查。请补全缺失前提条件、纠正错误答案/选项或替换为严谨无歧义的新题，原样按 slot 返回。",
             }
-            raw_repair = await draft(client, request, sources, len(failed_items), repair_adjustment)
+            raw_repair = await draft(client, request, sources, len(normalized_failed), repair_adjustment)
             repaired_qs, repaired_links, repaired_files = await asyncio.to_thread(
-                check, raw_repair, sources.refs, len(failed_items), set(request.question_types),
-                repair_positions, stems - {question_key(q) for _, q, _ in failed_items},
+                check, raw_repair, sources.refs, len(normalized_failed), set(request.question_types),
+                repair_positions, stems - {question_key(q) for _, q, _, _ in normalized_failed},
             )
             merge_knowledge(points, repaired_links, repaired_qs, overwrite=True)
             assets.extend(repaired_files)
             stems.update(question_key(row) for row in repaired_qs)
-            return {idx: new_q for (idx, _, _), new_q in zip(failed_items, repaired_qs)}
+            return {idx: new_q for (idx, _, _, _), new_q in zip(normalized_failed, repaired_qs)}
 
         verified_questions, summary = await verify(sources, target_questions, assets, repair_failed)
         for pos, verified_q in zip(changed_positions, verified_questions):
@@ -457,7 +467,7 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
         if summary.get("autoFixed"):
             parts.append(f"{summary['autoFixed']} 题已自动修正")
         if summary.get("needsReview"):
-            parts.append(f"{summary['needsReview']} 题待复核")
+            parts.append(f"{summary['needsReview']} 题待确认")
         summary_text = "校验完成：" + ("，".join(parts) if parts else f"{len(verified_questions)} 题已复核")
         yield step("verify", "verify_questions", "done", summary_text)
         if summary.get("autoFixed") or summary.get("needsReview"):
@@ -468,10 +478,22 @@ async def run(request, client, read_sources, draft, check, finish, verify=None):
                 if (result_rows[pos].get("verification") or {}).get("status") in {"auto_fixed", "needs_review"}
             ]
             yield "observation", {"id": "verify-summary", "text": f"{summary_text} · " + " | ".join(flagged[:3])[:260]}
+    elif changed_positions:
+        question_verifier.apply_basic_verification([result_rows[i] for i in changed_positions])
 
     questions = [result_rows[i] for i in sorted(result_rows)]
     result = finish(sources, questions, points, assets)
     if previous:
+        source_indices = {id(row): idx for idx, row in enumerate(previous.questions, 1)}
+        result["revisionOps"] = [
+            {
+                "op": op,
+                "sourceIndex": source_indices.get(id(src)) if src is not None else None,
+                "sourceId": src.get("id") if isinstance(src, dict) and isinstance(src.get("id"), str) else None,
+                "targetIndex": target_idx,
+            }
+            for target_idx, (op, src) in enumerate(plan, 1)
+        ]
         changed_positions = [str(i) for i, (op, _) in enumerate(plan, 1) if op == "revise"]
         added = sum(op == "new" for op, _ in plan)
         kept = sum(op == "keep" for op, _ in plan)

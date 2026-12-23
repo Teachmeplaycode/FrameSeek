@@ -12,6 +12,7 @@ from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
+from . import question_verifier, workbench
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
 from .recall import ai_import as banks, answer_assist as assist, code_review, language_review as grading, tutor_evidence
@@ -173,8 +174,14 @@ def create_app(service):
 
         def parse(raw):
             if document:
-                return document_questions(raw, sources.refs, data.table_sections)
+                result = document_questions(raw, sources.refs, data.table_sections)
+                question_verifier.apply_basic_verification(
+                    result.get("questions") or [],
+                    bound_table_sections=set(data.table_sections),
+                )
+                return result
             questions, knowledge, assets = parse_answer(raw, sources.refs, 10, set())
+            question_verifier.apply_basic_verification(questions)
             return {"questions": questions, "knowledge": knowledge, "figureAssets": assets}
 
         return await service.complete(prompt, 6144, parse)
@@ -204,6 +211,7 @@ def create_app(service):
                 if not row["answer"]:
                     raise HTTPException(422, "生成的练习缺少答案，请更换材料或重试")
                 row["answerSource"] = "ai"
+            question_verifier.apply_basic_verification(batch["questions"])
         return batch
 
     @app.post("/api/ai/answers/suggest")
@@ -269,6 +277,10 @@ def create_app(service):
         except grading.IncompleteMaterial:
             raise HTTPException(422, "题目或作答信息不足，请补充原文或清晰图片后重试") from None
         return {**result, "model": "帧寻 AI"}
+
+    @app.post("/api/workbench")
+    async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
+        return await service.complete(workbench.messages(data), 4200, lambda raw: workbench.parse_workbench(raw, data))
 
     @app.post("/api/judge/review")
     async def static_review(data: code_review.ReviewInput):

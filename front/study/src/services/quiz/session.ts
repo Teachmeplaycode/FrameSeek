@@ -7,9 +7,9 @@ export function buildQuizSession(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
-  marked: string[] = [],
+  openMistakeIds?: ReadonlySet<string>,
 ): QuizQuestion[] {
-  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats, marked), config, reviewStats)
+  const pool = orderQuestionPool(filterQuestionPool(questions, config, reviewStats, openMistakeIds), config, reviewStats, openMistakeIds)
   const picked = pool.slice(0, Math.max(1, Math.min(config.count, pool.length)))
 
   return picked.map((rawQuestion, index) => {
@@ -38,7 +38,7 @@ export function filterQuestionPool(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[] = [],
-  marked: string[] = [],
+  openMistakeIds?: ReadonlySet<string>,
 ): ParsedQuestion[] {
   const allowedTypes = new Set<QuestionType>(config.types)
   const allowedSections = config.sourceSections && new Set(config.sourceSections)
@@ -49,51 +49,51 @@ export function filterQuestionPool(
       : isVisualOnlyQuestion(question) || allowedTypes.has(question.type))
   ))
 
-  if (config.reviewMode === 'marked') {
-    const wanted = new Set(marked)
-    return pool.filter(q => wanted.has(q.id))
-  }
-  if (config.reviewMode === 'unseen') {
-    const seen = createStatsMap(reviewStats)
-    return pool.filter(q => !seen.has(q.id))
-  }
-  if (config.reviewMode !== 'mistakes_only') return pool
+  if ((config.reviewMode ?? 'random') !== 'mistakes_only') return pool
 
   const statsByQuestion = createStatsMap(reviewStats)
-  return pool.filter((question) => needsReview(statsByQuestion.get(question.id)))
+  return pool.filter((question) => needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
 }
 
-export function countReviewQueue(questions: ParsedQuestion[], reviewStats: QuestionReviewStat[]): number {
+export function countReviewQueue(
+  questions: ParsedQuestion[],
+  reviewStats: QuestionReviewStat[],
+  openMistakeIds?: ReadonlySet<string>,
+): number {
   const statsByQuestion = createStatsMap(reviewStats)
-  return questions.filter((question) => isPracticeQuestion(question) && needsReview(statsByQuestion.get(question.id))).length
+  return questions.filter((question) => isPracticeQuestion(question) && needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds)).length
 }
 
 function orderQuestionPool(
   questions: ParsedQuestion[],
   config: QuizConfig,
   reviewStats: QuestionReviewStat[],
+  openMistakeIds?: ReadonlySet<string>,
 ): ParsedQuestion[] {
-  const order = (rows: ParsedQuestion[]) => config.order === 'original' ? rows : shuffle(rows)
-  if (config.reviewMode !== 'mistakes_first') return order(questions)
+  if ((config.reviewMode ?? 'random') !== 'mistakes_first') return shuffle(questions)
 
   const statsByQuestion = createStatsMap(reviewStats)
-  const reviewPool = questions.filter((question) => needsReview(statsByQuestion.get(question.id)))
-  const regularPool = questions.filter((question) => !needsReview(statsByQuestion.get(question.id)))
-  return [...order(reviewPool), ...order(regularPool)]
+  const reviewPool = questions.filter((question) => needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
+  const regularPool = questions.filter((question) => !needsReview(statsByQuestion.get(question.id), question.id, openMistakeIds))
+  return [...shuffle(reviewPool), ...shuffle(regularPool)]
 }
 
 function createStatsMap(reviewStats: QuestionReviewStat[]): Map<string, QuestionReviewStat> {
   return new Map(reviewStats.map((stat) => [stat.questionId, stat]))
 }
 
-function needsReview(stat: QuestionReviewStat | undefined): boolean {
-  return stat?.lastStatus === 'wrong' || stat?.lastStatus === 'partial'
+function needsReview(stat: QuestionReviewStat | undefined, questionId?: string, openMistakeIds?: ReadonlySet<string>): boolean {
+  if (openMistakeIds !== undefined) {
+    if (questionId && openMistakeIds.has(questionId)) return true
+    return Boolean(stat && (stat.deferred || stat.lastStatus === 'wrong' || stat.lastStatus === 'partial'))
+  }
+  return Boolean(stat && stat.lastStatus !== 'correct')
 }
 
 function shouldConvertToCloze(question: ParsedQuestion, config: QuizConfig, index: number): boolean {
-  if (!config.enableCloze) return false
+  if (!config.enableCloze || config.enableDynamicUi) return false
   if (isVisualOnlyQuestion(question)) return false
-  if (question.type !== 'short') return false
+  if (question.type !== 'short' || question.workbench) return false
   if (question.answer.replace(/\s+/g, '').length < 18) return false
   return index % 2 === 0
 }

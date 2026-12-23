@@ -5,7 +5,8 @@ const SyncDialog = lazy(() => import('./SyncDialog'))
 
 // The standalone video-note editor has no App context. Resolve the current
 // account first and keep its scope fixed for this export and all later sends.
-export default function BackupExport({ url, name = '笔记.zip', beforeRead, disabled, children }) {
+// The page shows `dialog` itself, so the control that opens it may live in a menu.
+export function useBackupExport({ url, name = '笔记.zip', beforeRead }) {
   const [backup, setBackup] = useState(null)
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState('')
@@ -24,9 +25,15 @@ export default function BackupExport({ url, name = '笔记.zip', beforeRead, dis
     } catch (err) { setError(err.message || '笔记导出失败，请稍后重试。') }
     finally { setBusy(false) }
   }
+  const dialog = backup && <Suspense fallback={null}><SyncDialog {...backup} onClose={() => setBackup(null)}/></Suspense>
+  return { open, busy, error, dialog }
+}
+
+export default function BackupExport({ disabled, children, ...source }) {
+  const { open, busy, error, dialog } = useBackupExport(source)
   return <>
     <button type="button" className="btn btn--ghost" onClick={open} disabled={disabled || busy}>{children}</button>
-    {error && <span role="alert">{error}</span>}
-    {backup && <Suspense fallback={null}><SyncDialog {...backup} onClose={() => setBackup(null)}/></Suspense>}
+    {error && <span role="alert" className="field-error backup-error">{error}</span>}
+    {dialog}
   </>
 }

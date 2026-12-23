@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import { Check, CheckCircle2, Circle, LayoutGrid, List, Search, X } from 'lucide-vue-next'
-import { practiceSectionLabel } from '../services/quiz/session'
+import { visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { matchesQuestionSearch } from '../services/quiz/questionSearch'
 import type { QuizQuestion } from '../types'
 
@@ -10,8 +10,6 @@ const props = defineProps<{
   questions: QuizQuestion[]
   active: number
   done: (index: number) => boolean
-  partial?: (index: number) => boolean
-  marked?: string[]
   disabled: boolean
   view: View
 }>()
@@ -31,24 +29,14 @@ function switchView(view: View) {
 }
 watch(searching, () => { searchView.value = undefined })
 
-const markedIds = computed(() => new Set(props.marked))
 const rows = computed(() => props.questions.map((question, index) => ({
-  index, type: practiceSectionLabel(question), done: props.done(index),
-  marked: markedIds.value.has(question.id), partial: props.partial?.(index),
+  index, type: visualQuestionTypeLabel(question), done: props.done(index),
   stem: question.stem.trim() || question.passage?.trim() || '图片题',
 })))
 const answered = computed(() => rows.value.filter(row => row.done).length)
-const partialCount = computed(() => rows.value.filter(row => row.partial).length)
-const filters = computed(() => [
-  '', '未答', ...(partialCount.value ? ['部分填写'] : []), ...(rows.value.some(row => row.marked) ? ['没把握'] : []),
-  ...new Set(rows.value.map(row => row.type)),
-])
+const types = computed(() => [...new Set(rows.value.map(row => row.type))])
 const visible = computed(() => rows.value.filter(row => {
-  const tab = filter.value
-  if (tab === '未答' && (row.done || row.partial)) return false
-  if (tab === '没把握' && !row.marked) return false
-  if (tab === '部分填写' && !row.partial) return false
-  if (tab && !['未答', '没把握', '部分填写'].includes(tab) && row.type !== tab) return false
+  if (filter.value === '未答' ? row.done : filter.value && row.type !== filter.value) return false
   return matchesQuestionSearch(query.value, row.index + 1, row.stem, row.type)
 }))
 
@@ -100,8 +88,7 @@ function selectOnly(event: KeyboardEvent) {
       </header>
       <div class="progress">
         <span>已答 {{ answered }} / {{ rows.length }}</span>
-        <span v-if="partialCount">部分填写 {{ partialCount }}</span>
-        <span>未答 {{ rows.length - answered - partialCount }}</span>
+        <span>未答 {{ rows.length - answered }}</span>
         <progress aria-label="作答进度" :max="rows.length || 1" :value="answered" />
       </div>
       <label>
@@ -110,17 +97,17 @@ function selectOnly(event: KeyboardEvent) {
           :autofocus="focusSearch" @keydown.enter="selectOnly" />
       </label>
       <div class="filters" role="group" aria-label="筛选题目">
-        <button v-for="item in filters" :key="item" type="button" class="mini-command"
+        <button v-for="item in ['', '未答', ...types]" :key="item" type="button" class="chip"
           :aria-pressed="filter === item" @click="filter = item">{{ item || '全部' }}</button>
       </div>
       <div ref="results" class="rows" :class="activeView">
         <button v-for="row in visible" :key="row.index" type="button" :disabled="disabled"
-          :class="{ done: row.done, marked: row.marked, partial: row.partial }" :aria-current="row.index === active ? 'true' : undefined"
-          :aria-label="`第 ${row.index + 1} 题，${row.done ? '已作答' : row.partial ? '部分填写' : '未答'}，${row.marked ? '没把握，' : ''}${row.type}，${row.stem.slice(0, 70)}`"
+          :class="{ done: row.done }" :aria-current="row.index === active ? 'true' : undefined"
+          :aria-label="`第 ${row.index + 1} 题，${row.done ? '已作答' : '未答'}，${row.type}，${row.stem.slice(0, 70)}`"
           :title="activeView === 'numbers' ? row.stem.slice(0, 100) : undefined" @click="select(row.index)">
           <span class="num">{{ row.index + 1 }}</span>
           <template v-if="activeView === 'list'">
-            <span class="summary"><small>{{ row.type }}{{ row.partial ? ' · 部分填写' : '' }}{{ row.marked ? ' · 没把握' : '' }}</small><span>{{ row.stem }}</span></span>
+            <span class="summary"><small>{{ row.type }}</small><span>{{ row.stem }}</span></span>
             <CheckCircle2 v-if="row.done" aria-hidden="true" :size="16" />
             <Circle v-else aria-hidden="true" :size="14" />
           </template>
@@ -134,56 +121,44 @@ function selectOnly(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.question-browser {
-  margin: 0; padding: 0; width: min(24rem, 94vw); max-width: none; height: 100dvh; max-height: none;
-  border: 0; border-inline-end: 1px solid var(--line); background: var(--panel-solid); color: var(--ink);
-}
-.question-browser::backdrop { background: rgb(15 15 15 / 30%); }
-.navigator-panel {
-  display: flex; flex-direction: column; height: 100%; gap: .85rem;
-  padding: 1rem max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-bottom));
-}
+/* A sheet that slides out at the left edge and stays the height of the window. */
+.question-browser { width: min(24rem, 94vw); height: 100dvh; max-height: none; margin: 0; padding: 0; border-radius: 0 var(--radius-sheet) var(--radius-sheet) 0; }
+.navigator-panel { display: flex; flex-direction: column; gap: 14px; height: 100%; padding: 22px max(24px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-bottom)); }
 .navigator-panel > :not(.rows) { flex-shrink: 0; }
-header, label, .filters, .views { display: flex; align-items: center; gap: .6rem; }
-header strong { font-size: 1.1rem; }
-.views { margin-left: auto; gap: 2px; padding-right: .6rem; border-right: 1px solid var(--line); }
-.progress { display: flex; flex-wrap: wrap; gap: .45rem; font-size: .85rem; font-variant-numeric: tabular-nums; }
-.progress span + span { margin-left: auto; color: var(--muted); }
-progress { width: 100%; height: 5px; border: 0; accent-color: var(--ink); }
-progress::-webkit-progress-bar { background: var(--blue-wash); border-radius: 4px; }
-progress::-webkit-progress-value { background: var(--ink); border-radius: 4px; }
-label { position: relative; }
-label svg { position: absolute; left: 12px; color: var(--muted); }
-input { padding-left: 36px; width: 100%; }
-.filters { flex-wrap: wrap; gap: .4rem; max-height: 20dvh; overflow: auto; }
-.filters button { height: var(--quiz-tool-size); border-radius: 8px; }
+header, .filters, .views { display: flex; align-items: center; }
+header { gap: 4px; }
+header strong { font-size: 21px; font-weight: 600; }
+header > .quiz-tool { margin-right: -8px; }
+.views { gap: 2px; margin-left: auto; padding-right: 10px; }
+.progress { display: grid; grid-template-columns: 1fr auto; gap: 8px; color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.progress progress { grid-column: 1 / -1; }
+label svg { display: none; }
+.filters { flex-wrap: wrap; gap: 0 20px; max-height: 20dvh; overflow: auto; }
+.filters .chip { font-size: 14px; }
+.navigator-panel > :is(.btn-outline, .btn-ghost, .mini-command) { align-self: flex-start; }
 .rows { flex: 1; min-height: 2.7rem; overflow: auto; overscroll-behavior: contain; }
-.rows button {
-  display: grid; align-items: center; width: 100%; color: var(--ink); background: transparent;
-  border: 1px solid transparent; border-radius: 8px;
-}
-.rows button:hover { background: var(--soft); border-color: var(--line-strong); }
+.rows button { display: grid; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); }
 .rows button:focus-visible { outline-offset: -3px; }
-.rows p { grid-column: 1 / -1; text-align: center; color: var(--muted); font-size: .9rem; }
-.numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.7rem, 1fr)); gap: 8px; align-content: start; }
-.numbers button {
-  position: relative; height: 2.7rem; padding: 0; place-items: center;
-  border-color: var(--line); font-size: .9rem; font-weight: 600;
-}
-.numbers button.done { background: var(--blue-wash); border-color: var(--blue-wash); }
-.numbers button.marked::before { content: ''; position: absolute; top: 3px; left: 3px; width: 7px; height: 7px; border-radius: 50%; background: #c88a24; }
-.numbers button.partial { border-style: dashed; border-color: var(--ink-soft); }
-.numbers button svg { position: absolute; bottom: 2px; right: 2px; }
-.numbers button[aria-current] { background: var(--study-accent, var(--ink)); color: var(--study-accent-ink, var(--panel-solid)); border-color: var(--ink); box-shadow: inset 0 0 0 1px var(--ink); }
-.list button { grid-template-columns: 1.8rem minmax(0,1fr) 1.2rem; gap: .6rem; text-align: left; padding: .75rem .5rem; }
-.list button[aria-current] { background: var(--blue-wash); }
-.numbers button[aria-current]:focus-visible { outline-color: currentColor; }
-.list .num { text-align: center; }
-.summary { display: grid; gap: .25rem; font-size: .92rem; line-height: 1.5; }
-.summary > span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; overflow-wrap: anywhere; }
-small, .list .num, .list :deep(.lucide-circle) { color: var(--muted); }
+.rows p { grid-column: 1 / -1; padding: 20px 0; color: var(--muted); font-size: 14px; }
+/* Numbers: frames as on the answer sheet (RoundPanel.vue): answered ones filled, the current one lit. */
+.numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.7rem, 1fr)); align-content: start; gap: 4px; }
+.numbers button { position: relative; height: 2.7rem; padding: 0; place-items: center; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); font: 400 13.75px/1 var(--pixel); }
+.numbers button:not([aria-current]):hover { box-shadow: inset 0 0 0 1px var(--muted); color: var(--ink); }
+.numbers button.done { background: var(--wash); box-shadow: none; color: var(--ink); }
+.numbers button svg { display: none; }
+.numbers button[aria-current] { background: var(--signal); box-shadow: none; color: var(--signal-on); }
+.list button { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); text-align: left; }
+.list button:hover { background: var(--wash); }
+.list button { position: relative; }
+.list button[aria-current]::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--signal-ink); }
+.list .num { color: var(--faint); font-variant-numeric: tabular-nums; }
+.list button[aria-current] .num { color: var(--ink); font-weight: 600; }
+.summary { display: grid; gap: 2px; font-size: 14px; line-height: 1.6; }
+.summary > span { display: -webkit-box; overflow: hidden; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 2; }
+.summary small { color: var(--faint); font-size: 13px; }
+.list :deep(.lucide-circle) { color: var(--line-strong); }
 @media (max-height: 500px) {
-  .navigator-panel { padding-block: .5rem; gap: .4rem; }
+  .navigator-panel { gap: 6px; padding-block: 8px; }
   .filters { flex-wrap: nowrap; }
 }
 </style>

@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { expect, test } from '@playwright/test'
 import { MockApi, zipFiles } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 import { VIDEO_IMPORT_OVERVIEW } from '../src/lib/importProgress.js'
 
 const VIDEO = 'https://www.bilibili.com/video/BV1TEST00001'
@@ -25,7 +26,7 @@ function draft(count) {
 
 function openPractice(page) {
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  return rail.getByRole('button', { name: '学习练习' }).click().then(() => ({
+  return rail.getByRole('button', { name: '学习巩固' }).click().then(() => ({
     rail,
     study: page.getByRole('region', { name: '学习练习' }),
     embed: page.frameLocator('iframe[title="学习工作台"]'),
@@ -145,11 +146,11 @@ test('video questions and follow-up instructions run in the same conversation', 
   await study.getByRole('button', { name: '返回练习对话' }).click()
   await expect(study.getByText('已调整题库 · 共 4 道题')).toBeVisible()
 
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await expect(embed.getByRole('button', { name: '知识图谱', exact: true })).toBeVisible()
-  await expect(embed.getByRole('button', { name: '记忆曲线', exact: true })).toBeVisible()
-  await rail.getByRole('button', { name: '错题本' }).click()
+  await openStudySection(page, 'mistakes')
   await expect(embed.getByRole('heading', { name: '错题本' })).toBeVisible()
+  await expect(embed.getByRole('button', { name: '记忆曲线', exact: true })).toBeVisible()
   await rail.getByRole('button', { name: '对话' }).click()
   await expect(page.locator('.composer__input')).toBeVisible()
 })
@@ -315,7 +316,7 @@ test('video question frames stay with the right question through practice and re
   await expect(result.getByRole('img', { name: figureName })).toHaveCount(1)
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await embed.getByRole('navigation', { name: '工作区' }).getByRole('button', { name: '题库', exact: true }).click()
   await embed.getByRole('listitem').filter({ hasText: title }).getByRole('button', { name: '查看题目', exact: true }).click()
   await expect.poll(() => stemFigure.evaluate((image) => image.naturalWidth)).toBe(160)
@@ -406,11 +407,13 @@ test('direct Recall import opens a saved bank for practice and preserves the cha
   expect(requests).toHaveLength(0)
   expect(aiImports).toHaveLength(0)
 
+  await expect(study.getByRole('button', { name: '返回练习对话' })).toBeHidden()
+  await embed.getByRole('button', { name: '展开学习导航' }).click()
   await study.getByRole('button', { name: '返回练习对话' }).click()
   await expect(prompt).toHaveValue('稍后根据视频调整题目')
   await expect(embed.getByText('三加二等于几？', { exact: true })).toBeHidden()
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await expect(embed.getByRole('heading', { name: /直导练习题库/ })).toBeVisible()
 })
 
@@ -458,7 +461,7 @@ test('Recall saves the original bank before AI responds and retries from the sav
 
   await page.goto('/')
   const { rail, study, embed } = await openPractice(page)
-  const knowledge = rail.getByRole('button', { name: '个人知识库' })
+  const knowledge = page.getByRole('navigation', { name: '学习模块切换' }).getByRole('button', { name: '知识库', exact: true })
   const bank = embed.getByRole('listitem').filter({ hasText: title })
   await study.getByRole('button', { name: '导入资料出题', exact: true }).click()
   await embed.getByRole('radio', { name: '现成题库' }).click()
@@ -498,7 +501,7 @@ test('Recall saves the original bank before AI responds and retries from the sav
   expect(pollsBeforeFailure).toBeGreaterThanOrEqual(2)
   expect(calls).toHaveLength(1)
   await page.reload()
-  await knowledge.click()
+  await openStudySection(page, 'knowledge')
   await expect(bank.getByRole('button', { name: '重试 AI 整理', exact: true })).toBeVisible()
   await bank.getByRole('button', { name: '查看进度', exact: true }).click()
   await expect(embed.getByRole('textbox', { name: '标准答案' })).toHaveCount(0)
@@ -657,7 +660,7 @@ test('Recall keeps Word figures with the right question and shows solution figur
   await expect(picturedResult.getByRole('img', { name: figureName })).toHaveCount(2)
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   const bank = embed.getByRole('listitem').filter({ hasText: title })
   await bank.getByRole('button', { name: '查看题目', exact: true }).click()
   await expect.poll(() => firstFigures.evaluateAll((images) => images.map((image) => image.naturalWidth))).toEqual([160, 960])
@@ -831,7 +834,7 @@ test('Recall keeps Word source sections and automatically suggests an answer wit
   await expect.poll(() => storedQuestionFields(embed, title, blank)).toEqual({ answer, explanation })
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   const bank = embed.getByRole('listitem').filter({ hasText: title })
   await bank.getByRole('button', { name: '查看题目', exact: true }).click()
   await categories.getByRole('button', { name: '填空题 1', exact: true }).click()
@@ -887,7 +890,7 @@ test('Recall honors the local-only import setting without offering per-card mode
   await expect(editors.last().getByRole('textbox', { name: '标准答案', exact: true })).toHaveValue('A')
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   const bank = embed.getByRole('listitem').filter({ hasText: title })
   await bank.getByRole('button', { name: '查看题目', exact: true }).click()
   await expect(editors.first().getByRole('textbox', { name: '标准答案', exact: true })).toHaveValue('')
@@ -897,7 +900,7 @@ test('Recall honors the local-only import setting without offering per-card mode
   expect(requests).toHaveLength(0)
 })
 
-test('Recall only generates missing bank explanations on request and reuses them through review', async ({ page }) => {
+test('Recall supplements existing banks automatically and keeps explanations through review', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
   await captureQuestions(page)
@@ -958,7 +961,7 @@ test('Recall only generates missing bank explanations on request and reuses them
   }, { title, questions: [missing, known, handEdited] })
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   const bank = embed.getByRole('listitem').filter({ hasText: title })
   await bank.getByRole('button', { name: '查看题目', exact: true }).click()
   const editors = embed.locator('.question-editor')
@@ -969,10 +972,6 @@ test('Recall only generates missing bank explanations on request and reuses them
   try {
     await expect(knownAnswerInput).toHaveValue('B')
     await expect(knownAnalysisInput).toHaveValue('')
-    const fillBank = embed.getByRole('button', { name: '补写全库缺失解析', exact: true })
-    await expect(fillBank).toBeVisible()
-    expect(explanations).toHaveLength(0)
-    await fillBank.click()
     await expect.poll(() => explanations.length).toBe(1)
     await expect(embed.getByRole('button', { name: 'AI 给答案', exact: true })).toHaveCount(0)
     await expect(embed.getByRole('button', { name: 'AI 生成解析', exact: true })).toHaveCount(0)
@@ -999,7 +998,7 @@ test('Recall only generates missing bank explanations on request and reuses them
   await expect.poll(() => storedQuestionFields(embed, title, missing.stem)).toEqual({ answer: 'B', explanation: reason })
 
   await page.reload()
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await bank.getByRole('button', { name: '查看题目', exact: true }).click()
   await expect(knownAnalysisInput).toHaveValue(explanation)
   await expect(knownAnswerInput).toHaveValue('B')
@@ -1296,7 +1295,12 @@ test('generation sends selected history, multiple question types, and the chosen
   expect(requests[0]).not.toHaveProperty('session_id')
 })
 
-test('study controls use the same black hover and white icons in the dark theme', async ({ page }) => {
+// The dark theme mirrors the ink: a control is ink on the page itself, a choice is told by its weight, and
+// only the main action is a solid shape.
+const DARK_INK = 'rgb(237, 241, 234)'
+const NO_FILL = 'rgba(0, 0, 0, 0)'
+
+test('study controls are ink without a fill in the dark theme, the main action is the only solid', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const mock = new MockApi(page)
   await mock.install()
@@ -1306,25 +1310,26 @@ test('study controls use the same black hover and white icons in the dark theme'
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const guide = study.getByRole('button', { name: '从历史对话出题', exact: true })
   await guide.hover()
-  await expect(guide).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(guide.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(guide).toHaveCSS('background-color', NO_FILL)
+  await expect(guide).toHaveCSS('color', DARK_INK)
   await page.screenshot({ path: test.info().outputPath('study-hover-dark.png'), animations: 'disabled' })
   const dialog = await openQuestionSettings(study, embed, '从历史对话出题')
   await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')
   const choice = dialog.locator('.study-quiz-settings__type', { hasText: '多选题' })
   await choice.hover()
-  await expect(choice).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(choice).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(choice).toHaveCSS('background-color', NO_FILL)
+  await expect(choice).toHaveCSS('color', DARK_INK)
   await dialog.getByRole('checkbox', { name: '多选题', exact: true }).check()
   await page.mouse.move(0, 0)
-  await expect(choice).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(choice).toHaveCSS('color', 'rgb(255, 255, 255)')
-  await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(choice).toHaveCSS('background-color', NO_FILL)
+  await expect(choice).toHaveCSS('color', DARK_INK)
+  await expect(choice).toHaveCSS('font-weight', '600')
+  await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('font-weight', '600')
+  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-image', /linear-gradient.*rgb\(204, 244, 63\)/)
   await page.screenshot({ path: test.info().outputPath('question-settings-dark.png'), animations: 'disabled' })
 })
 
-test('Ollama settings has carbon selection and links to the sources of installed models', async ({ page }) => {
+test('Ollama settings mark the selection by weight and link to the sources of installed models', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const mock = new MockApi(page)
   await mock.install()
@@ -1353,8 +1358,9 @@ test('Ollama settings has carbon selection and links to the sources of installed
   const ollamaChoiceCard = dialog.locator('.study-quiz-settings__model', { hasText: '本地 Ollama' })
   await ollamaChoice.check()
   await page.mouse.move(0, 0)
-  await expect(ollamaChoiceCard).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(ollamaChoiceCard).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(ollamaChoiceCard).toHaveCSS('color', DARK_INK)
+  await expect(ollamaChoiceCard).toHaveCSS('font-weight', '600')
+  await expect(ollamaChoiceCard.locator('.study-quiz-settings__check')).toBeVisible()
 
   const settingsNav = dialog.getByRole('navigation', { name: '设置分类' })
   const cloudTab = settingsNav.getByRole('button', { name: '云端 API', exact: true })
@@ -1363,13 +1369,12 @@ test('Ollama settings has carbon selection and links to the sources of installed
   await page.keyboard.press('Tab')
   await expect(ollamaTab).toBeFocused()
   expect(await ollamaTab.evaluate((button) => button.matches(':focus-visible'))).toBe(true)
-  await expect(ollamaTab).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(ollamaTab.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(ollamaTab).toHaveCSS('outline-style', 'solid')
   await page.keyboard.press('Enter')
   await expect(ollamaTab).toHaveAttribute('aria-current', 'page')
   await ollamaTab.blur()
-  await expect(ollamaTab).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(ollamaTab.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(ollamaTab).toHaveCSS('color', DARK_INK)
+  await expect(ollamaTab).toHaveCSS('font-weight', '600')
 
   const library = dialog.getByRole('link', { name: '浏览 Ollama 模型库', exact: true })
   await expect(library).toBeVisible()
@@ -1634,7 +1639,7 @@ for (const [layout, width] of [['desktop', 1440], ['mobile', 390]]) {
     const fieldLatex = (locator) => locator.evaluate((element) => element.getValue('latex'))
     const latex = () => fieldLatex(field)
     await expect(quiz.getByRole('textbox', { name: '最终结果', exact: true })).toHaveCount(0)
-    await expect(quiz.getByRole('button', { name: '上传手写图片', exact: true })).toBeVisible()
+    await expect(quiz.getByRole('button', { name: '插入图片', exact: true })).toBeVisible()
 
     // A first-time click must insert and focus a fraction before the answer area has ever had focus.
     await insertFraction()
@@ -1732,13 +1737,12 @@ for (const [layout, width] of [['desktop', 1440], ['mobile', 390]]) {
     await quiz.locator('.quiz-stage').screenshot({ path: test.info().outputPath(`math-${layout}-answer.png`), animations: 'disabled' })
 
     await page.reload()
-    await rail.getByRole('button', { name: '个人知识库' }).click()
-    await embed.getByRole('navigation', { name: '工作区' }).getByRole('button', { name: '练习', exact: true }).click()
+    await openStudySection(page, 'quiz')
     await expect(editor).toContainText(firstLine)
     await expect(editor).toContainText(unit + '。')
     await expect.poll(latex).toBe(fractionLatex)
     await expect.poll(() => fieldLatex(integral)).toBe(integralLatex)
-    await quiz.locator('.quiz-bar').getByRole('button', { name: '交卷', exact: true }).click()
+    await quiz.locator('.submit-btn').click()
 
     const review = embed.locator('.result-review')
     await expect(review.locator('.math-answer-view dd').first().locator('math mfrac')).toHaveCount(1)
@@ -1784,16 +1788,16 @@ test('switching away from an active practice page and returning keeps the user o
   // Switch to 对话 and back -> still on the active practice page, not reset to 今天练什么？
   await rail.getByRole('button', { name: '对话' }).click()
   await expect(page.locator('#import-question')).toBeVisible()
-  await rail.getByRole('button', { name: '学习练习' }).click()
+  await rail.getByRole('button', { name: '学习巩固' }).click()
   await expect(study.getByRole('button', { name: '返回练习对话' })).toBeVisible()
   await expect(embed.getByRole('textbox', { name: '题干' }).first()).toHaveValue(/先做什么/)
 
   // Switch to 个人知识库 -> 错题本 -> back to 学习练习 -> restores the exact active practice page
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await expect(embed.getByRole('button', { name: '知识图谱', exact: true })).toBeVisible()
-  await rail.getByRole('button', { name: '错题本' }).click()
+  await openStudySection(page, 'mistakes')
   await expect(embed.getByRole('heading', { name: '错题本' })).toBeVisible()
-  await rail.getByRole('button', { name: '学习练习' }).click()
+  await rail.getByRole('button', { name: '学习巩固' }).click()
   await expect(study.getByRole('button', { name: '返回练习对话' })).toBeVisible()
   await expect(embed.getByRole('textbox', { name: '题干' }).first()).toHaveValue(/先做什么/)
 
@@ -1877,14 +1881,14 @@ test('verification badges, warnings, and one-click regenerate close the loop fro
   await study.getByLabel('练习要求').fill('出 3 道中值定理练习题')
   await study.getByRole('button', { name: '发送' }).click()
   await expect(study.getByText('已生成 3 道题')).toBeVisible()
-  await expect(study.getByText('已验证 1 · 已自动修正 1 · 待复核 1')).toBeVisible()
+  await expect(study.getByText('已验证 1 · 已自动修正 1 · 待确认 1')).toBeVisible()
   expect(requests[0].verify).toBe(true)
 
   // Open check page and verify badges + warning callout
   await study.getByRole('button', { name: '打开题库' }).last().click()
   await expect(embed.locator('.verification-badge--verified')).toHaveText('已验证')
   await expect(embed.locator('.verification-badge--auto_fixed')).toHaveText('已自动修正')
-  await expect(embed.locator('.verification-badge--needs_review')).toHaveText('待复核')
+  await expect(embed.locator('.verification-badge--needs_review')).toHaveText('待确认')
   await expect(embed.locator('.verification-callout')).toContainText('连续/可导')
 
   // Click one-click regenerate -> exits check page, auto-submits single-question fix request with bank context
@@ -2115,7 +2119,7 @@ test('answer workspace keeps tutor controls reachable and excludes scratch table
   await expect(preview.locator('table')).toContainText('J1')
   await expect(preview).not.toContainText('私有草稿')
   await preview.getByLabel('关闭交卷预览').click()
-  await quiz.locator('.quiz-bar').getByRole('button', { name: '交卷', exact: true }).click()
+  await quiz.locator('.submit-btn').click()
   await expect(embed.locator('.result-review .math-answer-view table')).toHaveCount(1)
   expect(sent).toHaveLength(2)
   expect(sent.join('')).not.toContain('私有草稿')
@@ -2169,8 +2173,8 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   const capture = name => page.screenshot({ path: test.info().outputPath(name + '.png'), animations: 'disabled' })
   const answer = quiz.getByRole('tab', { name: '正式答案' })
   const scratch = quiz.getByRole('tab', { name: '草稿' })
-  const paper = quiz.locator('.essay-box__input')
-  const notes = quiz.getByLabel('草稿便笺')
+  const paper = quiz.locator('.answer-editor__input').first()
+  const notes = quiz.getByRole('textbox', { name: '草稿便笺', exact: true })
   const hit = locator => expect.poll(() => locator.evaluate(element => {
     const box = element.getBoundingClientRect()
     return element.contains(document.elementFromPoint(box.x + box.width / 2, box.y + box.height / 2))
@@ -2196,7 +2200,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await hit(scratch)
   await scratch.click()
   await hit(answer)
-  await expect(notes).toHaveValue(/长跑/)
+  await expect(notes).toHaveText(/长跑/)
   await expect(quiz.locator('.instant-check-bar')).toBeHidden()
   await expect(quiz.locator('.answer-assist')).toBeHidden()
   await capture('essay-scratch')
@@ -2214,7 +2218,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await capture('split-answer')
   const bounds = await scratch.boundingBox()
   await scratch.click()
-  await expect(notes).toHaveValue('')
+  await expect(notes).toHaveText('')
   await expect(quiz.locator('.answer-assist')).toBeHidden()
   await notes.fill('先表明立场，再提建议，最后展望未来。')
   await expect.poll(async () => (await scratch.boundingBox()).y).toBeCloseTo(bounds.y, 0)
@@ -2243,7 +2247,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await scratch.click()
   await expect(quiz.getByLabel('时间轴草稿，第 1 行，第 1 列')).toHaveValue('个人时间轴')
   await quiz.getByRole('button', { name: '便笺' }).click()
-  await expect(notes).toHaveValue(/表明立场/)
+  await expect(notes).toHaveText(/表明立场/)
   await expect.poll(() => notes.evaluate(el => {
     const box = el.getBoundingClientRect()
     const panel = el.closest('[role=tabpanel]').getBoundingClientRect()
@@ -2253,7 +2257,7 @@ test('answer and scratch tabs preserve essay, tools and keyboard navigation with
   await choose('Where there is a will')
   await expect(paper).toHaveValue(/^A clear goal/)
   await answer.press('End')
-  await expect(notes).toHaveValue(/长跑/)
+  await expect(notes).toHaveText(/长跑/)
   await quiz.getByRole('button', { name: '交卷预览' }).click()
   const preview = embed.getByRole('dialog', { name: '交卷预览' })
   await expect(preview).toContainText('A clear goal')
@@ -2313,7 +2317,7 @@ test('long statements and code use a resizable focused workspace without losing 
   const prompt = quiz.locator('.answer-layout__prompt')
   const response = quiz.locator('.answer-layout__response')
   const divider = quiz.getByRole('separator', { name: '调整题目与作答区宽度' })
-  const textarea = response.locator('.essay-box textarea')
+  const textarea = response.locator('.answer-editor .ProseMirror').first()
   await expect(divider).toBeVisible()
   // The iframe enters the host's modal asynchronously. Measure both columns
   // only after the inner viewport and the divider have settled at full width.
@@ -2346,7 +2350,7 @@ test('long statements and code use a resizable focused workspace without losing 
   await quiz.getByRole('button', { name: '退出专注' }).click()
   await expect(host).toHaveCount(0)
   await expect(embed.locator('.app-header')).toBeVisible()
-  await expect(textarea).toHaveValue(/分别记录/)
+  await expect(textarea).toHaveText(/分别记录/)
   await quiz.getByRole('button', { name: '专注作答' }).click()
   await expect(host).toBeVisible()
   await quiz.locator('.quiz-bar .tutor-toggle-btn').click()
@@ -2372,7 +2376,7 @@ test('long statements and code use a resizable focused workspace without losing 
   expect(await response.evaluate(el => el.scrollTop)).toBe(0)
   await capture('calculation')
   await choose('虚拟内存')
-  await expect(host).toHaveCount(0)
+  await expect(host).toBeVisible() // entered by hand above, so it stays until it is left by hand
   await expect(divider).toHaveCount(0)
   await capture('short')
   await choose('统计缺页')
@@ -2397,12 +2401,14 @@ test('long statements and code use a resizable focused workspace without losing 
   await expect(quiz.getByRole('button', { name: '整理格式' })).toBeVisible()
   await expect.poll(() => quiz.locator('.programming-code').evaluate(el => {
     const box = el.getBoundingClientRect()
-    const nav = el.closest('.quiz-page').querySelector('.quiz-mobile-nav').getBoundingClientRect()
-    return nav.height > 0 && box.bottom <= nav.top + 1 && nav.top - box.bottom <= 28 && el.scrollWidth <= el.clientWidth
+    const mobileNav = el.closest('.quiz-page')?.querySelector('.quiz-mobile-nav')
+    const navBox = mobileNav?.getBoundingClientRect()
+    const bottomEdge = navBox && navBox.height > 0 ? navBox.top : innerHeight
+    return box.bottom <= bottomEdge + 1 && bottomEdge - box.bottom <= 28 && el.scrollWidth <= el.clientWidth
   })).toBe(true)
   await capture('mobile-editor')
   await choose('最佳置换')
-  await expect(textarea).toHaveValue(/分别记录/)
+  await expect(textarea).toHaveText(/分别记录/)
   await expect(divider).not.toBeVisible()
   await capture('mobile-long')
   expect(await quiz.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
@@ -2541,7 +2547,7 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   await bar.getByRole('radio', { name: '交卷判' }).click()
   await prev.click()
   await expect(number).toHaveText('1')
-  await quiz.locator('.essay-box textarea').fill('将逻辑地址映射到物理地址')
+  await quiz.locator('.answer-editor .ProseMirror').first().fill('将逻辑地址映射到物理地址')
   await browse.click()
   await expect(rows).toHaveCount(20)
   const grid = drawer.getByRole('button', { name: '题号网格' })
@@ -2582,13 +2588,13 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   await browse.click()
   await expect(grid).toHaveAttribute('aria-pressed', 'true')
   await grid.hover()
-  await expect(grid).toHaveCSS('background-color', 'rgb(25, 25, 25)')
-  await expect(grid.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(grid).toHaveCSS('color', DARK_INK)
   await capture('dark')
   await drawer.getByRole('button', { name: '关闭题目列表' }).click()
   await page.emulateMedia({ colorScheme: 'light' })
   await checkBar(390, 844)
   await capture('mobile')
+  await checkBar(375, 812)
   await checkBar(320, 720)
   await capture('narrow')
   await browse.click()
@@ -2613,7 +2619,7 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   expect(errors).toEqual([])
 })
 
-test('direct desktop Word batch does not pre-generate full bank explanations', async ({ page }) => {
+test('direct desktop Word batch supplements every bank without requiring a separate open', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
   const stems = []
@@ -2632,7 +2638,122 @@ test('direct desktop Word batch does not pre-generate full bank explanations', a
     name: '练习' + i + '.docx', mimeType: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
     buffer: wordParagraphs(['一、单选题', '1、' + prompt, 'A、3', 'B、4', '正确答案：B']),
   })))
-  await embed.getByRole('region', { name: '批量导入' }).getByRole('button', { name: '查看题库' }).click()
-  await expect(embed.locator('.library-bank')).toHaveCount(2)
-  expect(stems).toEqual([])
+  await expect.poll(() => [...stems].sort()).toEqual([...prompts].sort())
+})
+
+test('normal generation mixes prose, command, template, tree and table answers in one round', async ({ page }) => {
+  await new MockApi(page).install()
+  const exercises = [
+    ['什么是临界区？', null, '访问共享资源的一段代码'],
+    ['从 app.log 筛选 ERROR 行。', { kind: 'terminal', label: '筛选日志',
+      files: [{ name: 'app.log', editable: false, content: 'INFO start\nERROR full' }] }, 'grep ERROR app.log'],
+    ['在 pom.xml 补上 MySQL 驱动依赖。', { kind: 'files', label: '补全 Maven 依赖',
+      files: [{ name: 'pom.xml', editable: true, content: '<project>\n  <dependencies><!-- TODO --></dependencies>\n</project>' }] }, 'mysql-connector-j'],
+    ['把 8、3 依次插入二叉搜索树。', { kind: 'tree', label: '插入节点', values: [8, 3] }, '8 的左子节点为 3'],
+    ['进程从 1 等到 4，请填写等待时间。', { kind: 'table', label: '填表', columns: ['进程', '等待'], rows: [['P1', null]] }, '3'],
+  ]
+  const requests = await captureQuestions(page, () => {
+    const bank = draft(exercises.length)
+    return { ...bank, title: '计算机综合练习', questions: bank.questions.map((q, i) => {
+      const [stem, block, answer] = exercises[i]
+      return { ...q, stem, raw: stem, answer, explanation: '按题目要求作答。', ...(block && {
+        workbench: { title: block.label, task: stem, layout: 'side', blocks: [block] },
+      }) }
+    }) }
+  })
+  const reviews = []
+  await page.route('**/api/study/workbench', route => {
+    const request = route.request().postDataJSON()
+    reviews.push(request)
+    return route.fulfill({ json: {
+      score: 92, issues: [], summary: '按本题材料核对完成', referenceAnswer: request.reference, model: 'AI 静态评阅',
+    } })
+  })
+  await page.route('**/api/study/recall/api/language/review', route => route.fulfill({ json: {
+    score: 92, issues: [], summary: '概念正确', referenceAnswer: exercises[0][2], model: 'AI 判题',
+  } }))
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await study.getByLabel('练习要求').fill('出 5 道专业课综合练习，包含操作系统、Linux、Spring Boot、数据结构')
+  await study.getByRole('button', { name: '发送' }).click()
+  await expect(study.getByText('已生成 5 道题')).toBeVisible()
+  await study.getByRole('button', { name: '打开题库' }).click()
+  const btn = name => embed.getByRole('button', { name, exact: true })
+  const shot = name => page.screenshot({ path: test.info().outputPath('mixed-' + name + '.png'), animations: 'disabled' })
+  await expect(embed.locator('.question-materials')).toHaveCount(4)
+  await embed.locator('.question-materials summary').nth(1).click()
+  await expect(embed.locator('.question-materials').nth(1)).toContainText('pom.xml')
+  await btn('保存并练习').click()
+  await btn('开始作答').click()
+  await expect(btn('实操题')).toHaveCount(0)
+  const choose = async index => {
+    await btn('题目列表').click()
+    const list = embed.getByRole('dialog', { name: '题目列表' })
+    await list.getByRole('button', { name: new RegExp(exercises[index][0].slice(0, 5)) }).click()
+  }
+  await choose(0)
+  const text = embed.getByRole('tabpanel', { name: '正式答案' }).locator('.ProseMirror')
+  await text.fill('访问共享资源的一段代码')
+  await shot('plain')
+  await choose(1)
+  const field = embed.getByLabel('输入命令')
+  await field.fill('grep ERROR app.log')
+  await field.press('Enter')
+  await expect(embed.getByRole('log')).toContainText('ERROR full')
+  await shot('terminal')
+  await choose(2)
+  const editor = embed.locator('.practice-files .cm-content')
+  await expect(editor).toContainText('TODO')
+  await editor.click()
+  await editor.press('ControlOrMeta+a')
+  await page.keyboard.insertText(`<project>
+  <dependencies>
+    <dependency>
+      <groupId>com.mysql</groupId>
+      <artifactId>mysql-connector-j</artifactId>
+      <scope>runtime</scope>
+    </dependency>
+  </dependencies>
+</project>`)
+  await expect(embed.locator('.pom')).toContainText('mysql-connector-j · runtime')
+  await expect(editor).toContainText('mysql-connector-j')
+  await shot('files')
+  await choose(3)
+  await btn('将 3 放到 8 的左子节点').click()
+  await expect(embed.getByText('已作答 1 / 1 项')).toBeVisible()
+  await choose(4)
+  await embed.getByLabel('第 1 行 等待').fill('3')
+  await expect(embed.getByText('已在本机保存')).toBeVisible()
+  await expect(btn('题目列表')).toHaveAttribute('aria-description', /共 5 题，已答 5 题/)
+  await shot('table')
+  expect(requests).toHaveLength(1)
+  expect(reviews).toHaveLength(0)
+  await page.reload()
+  await openStudySection(page, 'quiz')
+  await expect(embed.getByLabel('第 1 行 等待')).toHaveValue('3')
+  await choose(0)
+  await expect(text).toHaveText('访问共享资源的一段代码')
+  await choose(1)
+  await expect(embed.getByRole('log')).toContainText('ERROR full')
+  await choose(2)
+  await expect(editor).toContainText('mysql-connector-j')
+  await btn('交卷预览').click()
+  const preview = embed.getByRole('dialog', { name: '交卷预览' })
+  await expect(preview.locator('article')).toHaveCount(5)
+  for (const [, , answer] of exercises) await expect(preview).toContainText(answer)
+  await expect(preview).not.toContainText('TODO')
+  await shot('preview')
+  await btn('关闭交卷预览').click()
+  await btn('交卷').first().click()
+  await btn('交卷并用 AI 判题').click()
+  await expect(embed.locator('.result-review').first()).toBeVisible()
+  expect(reviews).toHaveLength(4)
+  for (const [stem, , answer] of exercises.slice(1)) {
+    const request = reviews.find(req => req.sheet.task === stem)
+    expect(request.reference).toBe(answer)
+    expect(request.answer).toContain(answer)
+    const reviewed = embed.locator('.result-review').filter({ hasText: stem })
+    await expect(reviewed.locator('.compare-grid section').first()).toContainText(answer)
+  }
+  await shot('review')
 })

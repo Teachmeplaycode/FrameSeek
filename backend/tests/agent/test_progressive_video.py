@@ -122,7 +122,7 @@ def test_workflow_streams_two_observations_and_rereads_late_evidence(tmp_path, m
     assert [ev["delta"] for ev in events if ev["type"] == "assistant.observation.delta"] == [
         "已找到素材入口 [画面 00:04]。", "已找到素材入口 [画面 00:04]。",
     ]
-    assert [ev["delta"] for ev in events if ev["type"] == "assistant.message.delta"] == ["先建立项目，再导出并复查。"]
+    assert [ev["delta"] for ev in events if ev["type"] == "assistant.message.delta"] == ["先建立项目，再导出并复查（未证实）。"]
     assert events[-1]["type"] == "run.completed"
     assert events[-1]["usage"]["prompt"] == 300
 

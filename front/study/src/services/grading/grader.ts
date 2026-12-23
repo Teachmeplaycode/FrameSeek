@@ -1,3 +1,4 @@
+import { submittedAnswer } from '../editor/answerBlocks'
 import { publicStudyMode } from '../studyIdentity'
 import type { CodeReview, CodeSubmission, GradedQuestion, GradeStatus, LanguageReview, QuizQuestion, UserAnswer } from '../../types'
 import { hasShortDrawing } from '../quiz/answerLayout'
@@ -8,6 +9,8 @@ import { isChoiceQuestion, isVisualOnlyQuestion } from '../questions/visualQuest
 import { inspectBlankAnswer } from '../questions/blankAnswers'
 import { orderedAnswerText, orderedChoice, orderedChoiceWarning } from '../questions/orderedChoice'
 import { CODE_VERDICT_LABELS } from '../judge/codeJudge'
+import { hasAnyQuestionAnswer } from '../../stores/reviewHelpers'
+import { isAnswerUnverified } from '../questions/verificationState'
 import { jaccardSimilarity, keywordCoverage, normalizeAnswer, splitExpectedAnswer } from './normalize'
 import { gradeLanguageQuestion, isLanguageObjective } from './language'
 
@@ -23,8 +26,13 @@ export function gradeQuiz(questions: QuizQuestion[], answers: UserAnswer[], code
 const REVIEW_STATUS: Record<CodeReview['verdict'], GradeStatus> = { correct: 'correct', partial: 'partial', wrong: 'wrong' }
 
 export function gradeQuestion(question: QuizQuestion, userAnswer: string | string[], submission?: CodeSubmission, review?: CodeReview): GradedQuestion {
+  if (!question.workbench) userAnswer = submittedAnswer(question.type, userAnswer)
   if (isCodeReferenceOnly(question)) {
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
+  }
+  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) {
+    return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
+      detail: hasAnyQuestionAnswer(question, userAnswer) ? (Array.isArray(userAnswer) ? '等待 AI 视觉评阅' : '等待 AI 静态评阅') : '未提交作答' }
   }
   if (isMathQuestionType(question.type)) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
@@ -100,12 +108,13 @@ export function applyLanguageReview(result: GradedQuestion, review: LanguageRevi
   }
   result.score = review.score / 100
   result.status = review.score >= 85 ? 'correct' : review.score >= 45 ? 'partial' : 'wrong'
-  result.detail = `AI 判题 · ${review.summary}`
+  result.detail = `${result.question.workbench ? (Array.isArray(result.userAnswer) ? 'AI 视觉评阅' : 'AI 静态评阅') : 'AI 判题'} · ${review.summary}`
 }
 
 export function isScoreIncluded(result: GradedQuestion): boolean {
   const { question, codeResult } = result
-  if (result.languageReview) return true
+  if (result.languageReview || result.correction?.scoreProtected || (result.correction && result.score > 0)) return true
+  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) return false
   if (isVisualOnlyQuestion(question)) return false
   if (isMathQuestionType(question.type)) return false
   if (question.type === 'code') return Boolean(codeResult?.total || result.codeReview)
@@ -134,6 +143,16 @@ export function isManualAssessment(result: GradedQuestion): boolean {
   return MANUAL_ASSESSMENTS.has(result.detail)
 }
 
+export function isUnansweredResult(result: GradedQuestion): boolean {
+  return !isManualAssessment(result) && !hasAnyQuestionAnswer(result.question, result.userAnswer)
+}
+
+export function isRoundMistake(result: GradedQuestion): boolean {
+  return (result.status === 'wrong' || result.status === 'partial')
+    && !isUnansweredResult(result)
+    && !isAnswerUnverified(result.question)
+}
+
 export function canSelfAssessResult(result: GradedQuestion): boolean {
   if (isCodeReferenceOnly(result.question)) return false
   const { question, codeResult } = result
@@ -152,13 +171,22 @@ function hasChoiceKey(question: QuizQuestion): boolean {
   return /^[A-H]+$/i.test(answer) && [...answer].every((label) => labels.has(label.toUpperCase()))
 }
 
-export function normalizeJudgment(answer: string): string {
+function normalizeJudgment(answer: string): string {
   return normalizeAnswer(answer).replace(/^(true|正确|对|t)$/, '√').replace(/^(false|错误|错|f|x)$/, '×')
 }
 
+/** What a choice or a judgement is marked against: every right label, or one per slot of an ordered choice. */
+export function exactKey(question: QuizQuestion): string[] | undefined {
+  if (question.type === 'true_false') {
+    const answer = normalizeJudgment(question.answer)
+    return ['√', '×'].includes(answer) ? [answer] : undefined
+  }
+  if (!isChoiceQuestion(question) || !hasChoiceKey(question)) return
+  return orderedChoice(question)?.labels ?? [...normalizeAnswer(question.answer).toUpperCase()]
+}
+
 function hasExactKey(question: QuizQuestion): boolean {
-  return (isChoiceQuestion(question) && hasChoiceKey(question))
-    || (question.type === 'true_false' && ['√', '×'].includes(normalizeJudgment(question.answer)))
+  return Boolean(exactKey(question))
 }
 
 function hasBlankKey(question: QuizQuestion): boolean {
@@ -207,7 +235,7 @@ function gradeBlank(question: QuizQuestion, userAnswer: string | string[], group
     Boolean(actual[index]?.trim()) && normalizeAnswer(alias) === normalizeAnswer(actual[index]))).length
   const score = matches / groups.length
   return { question, userAnswer, expectedAnswer: groups.map((aliases) => aliases.join(' / ')).join('；'),
-    score, status: !matches ? 'wrong' : matches === groups.length ? 'correct' : 'partial', detail: `命中 ${matches}/${groups.length} 个空` }
+    score, status: statusFromScore(score), detail: `命中 ${matches}/${groups.length} 个空` }
 }
 
 function gradeCloze(question: QuizQuestion, userAnswer: string | string[]): GradedQuestion {

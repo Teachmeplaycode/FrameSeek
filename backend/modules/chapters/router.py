@@ -13,6 +13,7 @@ from modules.runtime import log
 from modules.frames import cuts
 from modules.llm import LLMError, Usage
 
+from . import semantic
 from .task import FILE, _rows, load, prepare_inputs, run_chapters, save, write_record
 
 REFRESH_INTERVAL = 30.0  # coalesce arriving frames; completed producers bypass this delay
@@ -32,6 +33,7 @@ class ChapterService:
         self.workers: dict[str, asyncio.Task] = {}
         self.running: set[str] = set()
         self.revisions: dict[str, int] = {}
+        self.builds: dict[str, int] = {}  # finished builds, so a slower re-index never overwrites one
         self._poll_cache: OrderedDict[str, tuple[tuple, str, list[str]]] = OrderedDict()
         self.router = APIRouter()
         self.router.add_api_route('/api/link-jobs/{job_id}/chapters', self.get, methods=['GET'])
@@ -116,6 +118,34 @@ class ChapterService:
                 self._poll_cache.popitem(last=False)
         return signature, pending
 
+    def _index_key(self, job) -> tuple[str, dict]:
+        """All timed text and cuts: the quotes and sub-segments read more than the model is shown."""
+        evidence = dict(transcript=_rows(job.transcript.segments if job.transcript else []),
+                        screen=_rows(job.screentext.segments if job.screentext else []),
+                        cuts=(cuts.load(job.root) or {}).get('cuts') or [])
+        key = json.dumps([semantic.SCHEMA, *evidence.values()], ensure_ascii=False)
+        return hashlib.sha256(key.encode()).hexdigest(), evidence
+
+    def _written(self, job) -> tuple[int, int]:
+        return self.revisions.get(job.id, 0), self.builds.get(job.id, 0)
+
+    async def refresh_index(self, job, record: dict, seen: tuple[int, int]) -> dict:
+        """Index late evidence (and older caches) without a model call; unchanged chapters are kept.
+
+        `seen` is _written() from before `record` was loaded.
+        """
+        if record.get('status') != 'done' or not record.get('chapters'):
+            return record
+        key, evidence = await asyncio.to_thread(self._index_key, job)
+        if record.get('_index') == key:
+            return record
+        updated = await asyncio.to_thread(semantic.attach, record, **evidence, previous=record)
+        updated = {**updated, '_index': key}
+        # No await between this check and the write: a build, retry or delete since then wins.
+        if job.id not in self.deleted and job.id not in self.running and seen == self._written(job):
+            write_record(job.root, updated)
+        return updated
+
     def remove(self, job_id):
         self.deleted.add(job_id)
         self._poll_cache.pop(job_id, None)
@@ -158,7 +188,8 @@ class ChapterService:
                 record = await run_chapters(job.root, inputs['transcript'], inputs['screen'],
                                             inputs['cuts_record'], job.video.duration or 0,
                                             prepared=inputs['prepared'],
-                                            complete=complete if client is not None else None, cache=False)
+                                            complete=complete if client is not None else None, cache=False,
+                                            previous=previous)
                 if job.id in self.deleted:
                     break
                 if revision == self.revisions.get(job.id, 0):
@@ -176,6 +207,12 @@ class ChapterService:
                             record['chapters'][i] = old
                             generated.add(i)
                     record['generated_chapters'] = sorted(generated)
+                    if any(i in generated for i in incomplete):  # the kept titles need their own quotes
+                        record = await asyncio.to_thread(
+                            semantic.attach, record, inputs['transcript'], inputs['screen'],
+                            (inputs['cuts_record'] or {}).get('cuts'), previous=previous)
+                        if job.id in self.deleted or revision != self.revisions.get(job.id, 0):
+                            continue
                     if incomplete and previous.get('summary'):
                         record['summary'] = previous['summary']
                     attempts = (previous.get('_attempts', 0) if previous.get('_inputs') == inputs['signature'] else 0) + 1
@@ -185,6 +222,7 @@ class ChapterService:
                     if inputs['pending'] and not record.get('needs_retry'):
                         record['message'] = '已根据现有画面和文字生成，后续内容就绪后自动补充'
                     write_record(job.root, record)
+                    self.builds[job.id] = self.builds.get(job.id, 0) + 1
                     break
         except Exception as exc:
             log.error('chapters', exc, job_id=job.id)
@@ -203,6 +241,7 @@ class ChapterService:
         job = self.get_job(job_id)
         if (job.video.extra or {}).get("kind") == "images":
             return {"status": "unavailable", "chapters": [], "message": "图集没有章节", "summary": ""}
+        seen = self._written(job)
         record = await asyncio.to_thread(load, job.root)
         if record is not None:
             signature, pending = await self.poll_inputs(job)
@@ -216,6 +255,8 @@ class ChapterService:
             elif retryable and elapsed >= REFRESH_INTERVAL:
                 self.start(job)
             updating = job.id in self.running
+            if not updating:
+                record = await self.refresh_index(job, record, seen)
             provisional = bool(pending) or stale or bool(retryable)
             if updating:
                 message = '正在补充章节，已有章节仍可使用'

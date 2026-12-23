@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 const frameSelector = 'iframe[title="学习工作台"]'
 const api = '/api/study/recall/api'
@@ -32,7 +33,7 @@ async function publicSite(page, { url = '/', legacy = false, signedIn = false } 
   } }))
   await page.goto(url)
   const rail = page.getByRole('navigation', { name: '工作区导航' })
-  const practice = rail.getByRole('button', { name: '学习练习' })
+  const practice = rail.getByRole('button', { name: '学习巩固' })
   const embed = page.frameLocator(frameSelector)
   const notice = page.locator('.study-workspace__notice')
   return { mock, identity, rail, practice, embed, notice }
@@ -68,11 +69,11 @@ test('public study supports a local bank, practice and mistakes without any serv
   await quiz.getByRole('button', { name: /6/ }).click()
   await quiz.getByRole('button', { name: '交卷', exact: true }).click()
   await expect(embed.locator('.result-review')).toContainText('三加二')
-  await rail.getByRole('button', { name: '错题本' }).click()
+  await openStudySection(page, 'mistakes')
   await expect(embed.getByRole('heading', { name: '错题本' })).toBeVisible()
   await expect(embed.getByText(/三加二/).first()).toBeVisible()
   await record(page, 'anonymous-mistakes')
-  await rail.getByRole('button', { name: '个人知识库' }).click()
+  await openStudySection(page, 'knowledge')
   await expect(embed.getByRole('listitem').filter({ hasText: '本地算术练习' })).toBeVisible()
   await practice.click()
   await expect(embed.locator('.result-review')).toContainText('三加二')
@@ -117,7 +118,7 @@ test('web AI import and tutoring carry the active account scope and signing out 
   await rail.getByRole('button', { name: '首页' }).click()
   await page.locator('.member-chip').click()
   await page.getByRole('button', { name: '退出登录' }).click()
-  await expect(page.getByRole('button', { name: '登录', exact: true })).toBeVisible()
+  await expect(page.getByRole('button', { name: '登录 / 注册', exact: true })).toBeVisible()
   await practice.click()
   await expect(notice.getByRole('button', { name: '登录' })).toBeVisible()
   await page.getByRole('button', { name: '我的题库', exact: true }).click()
@@ -363,35 +364,14 @@ test('web choice explanations survive reloading and stay hidden until submission
   await quiz.getByRole('button', { name: '交卷', exact: true }).click()
   const result = embed.locator('.result-review')
   const rows = result.getByLabel('逐项解析')
-  await expect(rows.locator('dt')).toHaveText(['C · 误选', 'B · 应选'])
-  const explanation = index => reasons[index].split('：')[1]
-  await expect(rows.locator('dd')).toHaveText([explanation(2), explanation(1)])
-  const other = result.locator('details').filter({ hasText: '其余 2 个选项' })
-  await expect(other.locator('dl')).toBeHidden()
-  await other.locator('summary').click()
-  await expect(other.locator('dt')).toHaveText(['A · 不选', 'D · 不选'])
-  await expect(other.locator('dd')).toHaveText([explanation(0), explanation(3)])
+  await expect(rows.locator('dt')).toHaveText(['A · 不选', 'B · 应选', 'C · 不选', 'D · 不选'])
+  await expect(rows.locator('dd')).toHaveText(reasons.map(reason => reason.split('：')[1]))
   await result.getByText('查看原有解析').click()
   await expect(result.getByText('选择 B。', { exact: true })).toBeVisible()
   await rows.scrollIntoViewIfNeeded()
   await record(page, 'member-choice-review')
   await embed.getByRole('button', { name: '隐藏答案' }).click()
   await expect(rows).toHaveCount(0)
-
-  await embed.getByRole('button', { name: '订正本轮 1 道' }).click()
-  await expect(quiz.getByRole('radio', { name: '逐题判' })).toBeChecked()
-  await expect(quiz.locator('.instant-feedback, .quiz-card__tags')).toHaveCount(0)
-  await quiz.getByRole('button', { name: /A.*3/ }).click()
-  await expect(quiz.getByLabel('逐项解析').locator('dt')).toHaveText(['A · 误选', 'B · 应选'])
-  await quiz.locator('.answer-good').click()
-  await expect(quiz.locator('.instant-feedback')).toContainText('按首次作答计分')
-  await quiz.getByRole('button', { name: '完成本轮' }).click()
-  await embed.getByRole('button', { name: '继续订正 1 道' }).click()
-  await expect(quiz.getByLabel('逐项解析')).toHaveCount(0)
-  await quiz.getByRole('button', { name: /B.*4/ }).click()
-  await quiz.getByRole('button', { name: '完成本轮' }).click()
-  await expect(embed.locator('.result-hero')).toContainText('本轮完成')
-  await expect(embed.locator('.result-hero')).toContainText('首次 0 分')
   expect(calls).toBe(1)
 })
 

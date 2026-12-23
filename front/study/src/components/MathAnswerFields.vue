@@ -4,6 +4,7 @@ import { ImageMinus, ImagePlus, ImageUp, Loader2 } from 'lucide-vue-next'
 import type { MathQuestionType, MathResponse } from '../types'
 import { readMathPhoto } from '../services/questions/mathPhoto'
 import { isMathImage, mathResponse } from '../services/questions/mathResponse'
+import AnswerTextEditor from './AnswerTextEditor.vue'
 import DrawingPad from './DrawingPad.vue'
 
 const MathEntry = defineAsyncComponent(() => import('./MathEntry.vue'))
@@ -13,11 +14,13 @@ const props = defineProps<{
   allowDrawing?: boolean
   modelValue?: string | string[]
   disabled?: boolean
+  shortcutHint?: string
 }>()
 
 const emit = defineEmits<{
   'update:modelValue': [value: MathResponse]
   busy: [value: boolean]
+  submit: []
 }>()
 
 const input = ref<HTMLInputElement | null>(null)
@@ -40,6 +43,10 @@ const uploadLabel = computed(() => {
   if (boardImage.value) return '用图片替换画图'
   return showBoard.value ? '上传作图图片' : '上传手写图片'
 })
+
+function changeDocument(text: string, src = '') {
+  if (!props.disabled) emit('update:modelValue', ['', text, showBoard.value ? response.value[2] : src])
+}
 
 function update(slot: 1 | 2, value: string) {
   if (props.disabled) return
@@ -81,12 +88,27 @@ onBeforeUnmount(() => {
 <template>
   <div class="math-answer-fields">
     <MathEntry v-if="type === 'calculation' || type === 'proof'" :label="notesLabel"
-      :model-value="response[1]" :disabled="disabled" :maxlength="12000" @update:model-value="update(1, $event)" />
-    <label v-else-if="!isDrawing" class="field">
-      <span>{{ notesLabel }}</span>
-      <textarea :value="response[1]" rows="5" maxlength="12000" :disabled="disabled" spellcheck="false"
-        @input="update(1, ($event.target as HTMLTextAreaElement).value)" />
-    </label>
+      :model-value="response[1]" :disabled="disabled" :maxlength="12000" :shortcut-hint="shortcutHint"
+      :image="showBoard ? undefined : photo" @update:model-value="changeDocument"
+      @busy="emit('busy', $event)" @submit="emit('submit')" />
+    <AnswerTextEditor v-else-if="!isDrawing"
+      :model-value="response[1]"
+      :label="notesLabel"
+      :disabled="disabled"
+      :rows="6"
+      :limit="12000"
+      :shortcut-hint="shortcutHint"
+      placeholder="写出关键步骤、思路或结论…"
+      show-tools
+      show-calculator
+      show-symbols
+      show-preview
+      show-expand
+      :image="showBoard ? undefined : photo"
+      @update:model-value="changeDocument"
+      @busy="emit('busy', $event)"
+      @submit="emit('submit')"
+    />
 
     <DrawingPad
       v-if="showBoard && !photo"
@@ -95,10 +117,10 @@ onBeforeUnmount(() => {
       @update:model-value="update(2, $event)"
       @busy="setPadBusy"
     />
-    <figure v-if="photo" class="math-photo">
+    <figure v-if="showBoard && photo" class="math-photo">
       <img :src="photo" :alt="isDrawing ? '已上传的作图图片' : '已上传的手写过程'" />
     </figure>
-    <div class="math-media-toolbar" role="group" aria-label="作答图片">
+    <div v-if="showBoard" class="math-media-toolbar" role="group" aria-label="作答图片">
       <input ref="input" type="file" accept="image/jpeg,image/png,image/webp" aria-label="选择作答图片" :disabled="mediaLocked" hidden @change="choosePhoto" />
       <button type="button" class="quiz-tool" :aria-label="uploadLabel" :title="uploadLabel"
         :disabled="mediaLocked" @click="input?.click()">
@@ -114,50 +136,25 @@ onBeforeUnmount(() => {
     </div>
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
 
-    <label v-if="isDrawing" class="field">
-      <span>作图说明（可选）</span>
-      <textarea :value="response[1]" rows="3" :disabled="disabled" maxlength="12000" spellcheck="false" @input="update(1, ($event.target as HTMLTextAreaElement).value)" />
-    </label>
+    <AnswerTextEditor v-if="isDrawing"
+      :model-value="response[1]"
+      label="作图说明（可选）"
+      :disabled="disabled"
+      :rows="3"
+      :limit="12000"
+      :shortcut-hint="shortcutHint"
+      placeholder="补充说明图形要点、标注或比例关系…"
+      compact
+      show-symbols
+      @update:model-value="update(1, $event)"
+      @submit="emit('submit')"
+    />
   </div>
 </template>
 
 <style scoped>
-.math-answer-fields {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.math-answer-fields .field {
-  min-width: 0;
-}
-
-.math-photo {
-  display: grid;
-  place-items: center;
-  max-width: 100%;
-  margin: 0;
-  padding: 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-}
-
-.math-photo img {
-  display: block;
-  max-width: 100%;
-  max-height: 500px;
-  object-fit: contain;
-}
-
-.math-media-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.math-answer-fields > p {
-  margin: 0;
-}
+.math-answer-fields { display: grid; gap: 16px; min-width: 0; }
+.math-photo { max-width: 100%; margin: 0; border-radius: var(--radius-xs); overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.math-photo img { display: block; max-width: 100%; max-height: 500px; margin: auto; object-fit: contain; }
+.math-media-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: -8px; }
 </style>

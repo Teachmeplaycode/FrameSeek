@@ -11,18 +11,11 @@ const baseConfig: QuizConfig = {
 }
 
 describe('review queue quiz session', () => {
-  it('filters to actual misses, excluding pending review', () => {
+  it('filters to latest non-correct questions in mistakes-only mode', () => {
     const pool = filterQuestionPool(questions, { ...baseConfig, reviewMode: 'mistakes_only' }, reviewStats)
 
     expect(pool.map((question) => question.id).sort()).toEqual(['q2', 'q3'])
     expect(countReviewQueue(questions, reviewStats)).toBe(2)
-  })
-
-  it('keeps the selected bank order and isolates skipped or explicitly marked IDs', () => {
-    const config = { ...baseConfig, count: 4, order: 'original' as const }
-    expect(buildQuizSession(questions, config).map(q => q.id)).toEqual(['q1', 'q2', 'q3', 'q4'])
-    expect(filterQuestionPool(questions, { ...config, reviewMode: 'unseen' }, reviewStats.slice(0, 2)).map(q => q.id)).toEqual(['q3', 'q4'])
-    expect(filterQuestionPool(questions, { ...config, reviewMode: 'marked' }, [], ['q3', 'q1']).map(q => q.id)).toEqual(['q1', 'q3'])
   })
 
   it('prioritizes review questions before regular random fill', () => {
@@ -117,8 +110,7 @@ const questions: ParsedQuestion[] = [
 const reviewStats: QuestionReviewStat[] = [
   makeStat('q1', 'correct', 1),
   makeStat('q2', 'wrong', 0),
-  makeStat('q3', 'partial', 0.5),
-  makeStat('q4', 'review', 0),
+  makeStat('q3', 'review', 0.3),
 ]
 
 function makeQuestion(id: string, answer: string): ParsedQuestion {

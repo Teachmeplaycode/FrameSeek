@@ -5,6 +5,7 @@ import {
   type CodeTest,
   type ImportMode,
   type KnowledgePoint,
+  type ManualAnswerOverride,
   type OcrEngineKind,
   type OcrReviewState,
   type ParsedQuestion,
@@ -18,23 +19,24 @@ import {
   type QuestionVisual,
   type StudyAsset,
   type StudySet,
+  type StudySetRevisionEntry,
   type WebCheck,
   type WebSource,
 } from '../../types'
 import { validLayout } from '../quiz/answerLayout'
+import { supportsWorkbench } from '../workbench/schema'
 import { normalizeRichQuestionText } from '../questions/richTextBlocks'
 import { isPracticeQuestion, repairQuestionStructure, restoreQuestionType } from '../questions/questionTypes'
 import { createId } from '../../stores/reviewHelpers'
-import { MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
-
-export { isBankArchiveFileName, MAX_BANK_ARCHIVE_BYTES } from './bankArchiveFile'
 
 export const BANK_ARCHIVE_FORMAT = 'frameseek-study-bank'
 export const BANK_ARCHIVE_VERSION = 1
+export const MAX_BANK_ARCHIVE_BYTES = 50 * 1024 * 1024
 const VALID_TYPES = new Set<string>(QUESTION_TYPES)
 const VALID_ORIGINS = new Set<string>(['questions', 'material', 'knowledge'])
 const VALID_WEB_VERDICTS = new Set<string>(['consistent', 'partial', 'conflict', 'unknown'])
-const VALID_ORIGIN_KINDS = new Set<string>(['authoritative', 'source_variant', 'ai_generated'])
+const VALID_ORIGIN_KINDS = new Set<string>(['authoritative', 'source_variant', 'ai_generated', 'user_original'])
+const VALID_SOURCE_KINDS = new Set<string>(['personal_pool', 'anki_pack', 'open_dataset', 'public_api'])
 const VALID_ANSWER_SOURCES = new Set<string>(['source', 'ai', 'missing'])
 const VALID_OCR_STATES = new Set<string>(['confirmed', 'needs_review', 'ignored'])
 const VALID_OCR_ENGINES = new Set<string>(['pdf_text', 'pdf_text_low_quality', 'rapidocr', 'vision', 'paddle', 'browser_onnx', 'manual', 'pending', 'failed'])
@@ -62,6 +64,10 @@ export type StudyBankArchive = {
     practiceCount?: number
   }
   assets: SerializedBankAsset[]
+}
+
+export function isBankArchiveFileName(fileName: string): boolean {
+  return /\.json$/i.test(String(fileName || '').trim())
 }
 
 export function sanitizeExportFileName(title: string): string {
@@ -101,12 +107,19 @@ function dataUrlToBlob(dataUrl: string, expectedMime: string): Blob {
 
 function collectReferencedAssetIds(set: StudySet, includeUnassigned: boolean): Set<string> {
   const ids = new Set<string>()
-  for (const q of set.questions || []) {
-    for (const fid of q.figureAssetIds || []) if (fid) ids.add(fid)
-    for (const eid of q.explanationFigureAssetIds || []) if (eid) ids.add(eid)
-    if (q.visual?.assetId) ids.add(q.visual.assetId)
+  const scan = (list: ParsedQuestion[] | undefined) => {
+    for (const q of list || []) {
+      for (const fid of q.figureAssetIds || []) if (fid) ids.add(fid)
+      for (const eid of q.explanationFigureAssetIds || []) if (eid) ids.add(eid)
+      if (q.visual?.assetId) ids.add(q.visual.assetId)
+    }
   }
-  if (includeUnassigned) for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
+  scan(set.questions)
+  if (includeUnassigned) {
+    scan(set.archivedQuestions)
+    for (const entry of set.revisionHistory || []) scan(entry.questions)
+    for (const uid of set.unassignedFigureAssetIds || []) if (uid) ids.add(uid)
+  }
   if (set.sourceAssetId) ids.delete(set.sourceAssetId)
   return ids
 }
@@ -137,14 +150,23 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
   delete clone.aiOrganization
   delete clone.docxFigureRecovery
   delete clone.ocr
+  delete clone.appliedRevisionJobs
   // Only strip the originating library's bindings, leaving authored text intact.
-  for (const question of clone.questions ?? []) {
-    delete question.noteSource
-    delete question.sourceVideoId
-    if (forAccount) {
-      question.raw = question.stem
-      delete question.explanationTask
+  const sanitizeBindings = (list: ParsedQuestion[] | undefined, compactAccount: boolean) => {
+    for (const question of list ?? []) {
+      delete question.noteSource
+      delete question.sourceVideoId
+      if (question.workbench && !supportsWorkbench(question)) delete question.workbench
+      if (compactAccount) {
+        question.raw = question.stem
+        delete question.explanationTask
+      }
     }
+  }
+  sanitizeBindings(clone.questions, forAccount)
+  sanitizeBindings(clone.archivedQuestions, false)
+  for (const entry of clone.revisionHistory ?? []) {
+    sanitizeBindings(entry.questions, false)
   }
 
   const bank = clone as StudyBankArchive['studySet']
@@ -156,6 +178,8 @@ export async function serializeStudyBankArchive(set: StudySet, allAssets: StudyA
     // Only the fields needed to reopen this bank belong in the account copy.
     studySet: forAccount ? {
       title: bank.title, sourceFile: bank.sourceFile, origin: bank.origin, questions: bank.questions,
+      ...(typeof bank.group === 'string' && bank.group.trim() ? { group: bank.group.trim().slice(0, 40) } : {}),
+      ...(typeof bank.bankVersion === 'number' && bank.bankVersion > 1 ? { bankVersion: bank.bankVersion } : {}),
       knowledge: bank.knowledge, createdAt: bank.createdAt, updatedAt: bank.updatedAt,
       practiceCount: set.questions.filter(q => isPracticeQuestion(restoreQuestionType(q), set.origin)).length,
     } : bank,
@@ -413,6 +437,11 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       ...(typeof rec.originKind === 'string' && VALID_ORIGIN_KINDS.has(rec.originKind)
         ? { originKind: rec.originKind as QuestionOriginKind }
         : {}),
+      ...(typeof rec.sourceKind === 'string' && VALID_SOURCE_KINDS.has(rec.sourceKind)
+        ? { sourceKind: rec.sourceKind as ParsedQuestion['sourceKind'] }
+        : {}),
+      ...(typeof rec.sourcePackId === 'string' && rec.sourcePackId.trim() ? { sourcePackId: rec.sourcePackId.trim().slice(0, 80) } : {}),
+      ...(typeof rec.sourceQuestionId === 'string' && rec.sourceQuestionId.trim() ? { sourceQuestionId: rec.sourceQuestionId.trim().slice(0, 80) } : {}),
       ...(typeof rec.sourceTag === 'string' ? { sourceTag: rec.sourceTag } : {}),
       ...(typeof rec.sourceLicense === 'string' ? { sourceLicense: rec.sourceLicense } : {}),
       ...(typeof rec.sourceSection === 'string' ? { sourceSection: rec.sourceSection } : {}),
@@ -423,6 +452,29 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       confidence: typeof rec.confidence === 'number' && Number.isFinite(rec.confidence) ? rec.confidence : 1,
       warnings: Array.isArray(rec.warnings) ? rec.warnings.filter((w): w is string => typeof w === 'string') : [],
       ...(verification ? { verification } : {}),
+      ...(rec.manualOverride && typeof rec.manualOverride === 'object'
+        && typeof (rec.manualOverride as Record<string, unknown>).answer === 'string'
+        && typeof (rec.manualOverride as Record<string, unknown>).contentVersion === 'number'
+        && Number.isInteger((rec.manualOverride as Record<string, unknown>).contentVersion)
+        && ((rec.manualOverride as Record<string, unknown>).contentVersion as number) >= 1
+        && typeof (rec.manualOverride as Record<string, unknown>).confirmedAt === 'number'
+        && Number.isFinite((rec.manualOverride as Record<string, unknown>).confirmedAt)
+        ? {
+          manualOverride: {
+            answer: String((rec.manualOverride as Record<string, unknown>).answer),
+            contentVersion: (rec.manualOverride as Record<string, unknown>).contentVersion as number,
+            confirmedAt: (rec.manualOverride as Record<string, unknown>).confirmedAt as number,
+            ...(typeof (rec.manualOverride as Record<string, unknown>).explanation === 'string'
+              ? { explanation: String((rec.manualOverride as Record<string, unknown>).explanation) }
+              : {}),
+          } satisfies ManualAnswerOverride,
+        }
+        : {}),
+      ...(typeof rec.contentVersion === 'number' && Number.isInteger(rec.contentVersion) && rec.contentVersion >= 1
+        ? { contentVersion: rec.contentVersion }
+        : {}),
+      ...(typeof rec.derivedFrom === 'string' && rec.derivedFrom.trim() ? { derivedFrom: rec.derivedFrom.trim() } : {}),
+      ...(typeof rec.archived === 'boolean' ? { archived: rec.archived } : {}),
       enabled: typeof rec.enabled === 'boolean' ? rec.enabled : true,
       ...(typeof rec.ignored === 'boolean' ? { ignored: rec.ignored } : {}),
       ...(typeof rec.ocrReviewState === 'string' && VALID_OCR_STATES.has(rec.ocrReviewState)
@@ -436,7 +488,10 @@ function sanitizeQuestions(raw: unknown, assetIdMap: Map<string, string>): Parse
       base.ocrReviewState = 'needs_review'
       base.warnings.push('原页图像缺失，请重新导入。')
     }
-    if (rec.answerLayout) {
+    if (supportsWorkbench({ ...base, stem }, rec.workbench)) {
+      base.workbench = rec.workbench
+      base.stem = stem
+    } else if (rec.answerLayout) {
       const assets = Object.fromEntries((figureAssetIds || []).map(id => [id, id]))
       const layout = validLayout({ ...base, sourceType: base.type, answerLayout: rec.answerLayout as AnswerLayout }, assets)
       if (layout) base.answerLayout = layout
@@ -513,9 +568,46 @@ export function parseStudyBankArchive(rawText: string, fileName = 'imported.fram
   const origin = typeof rawSet.origin === 'string' && VALID_ORIGINS.has(rawSet.origin) ? (rawSet.origin as ImportMode) : undefined
   const unassignedFigureAssetIds = remapIds(rawSet.unassignedFigureAssetIds, assetIdMap)
 
+  const bankVersion = typeof rawSet.bankVersion === 'number' && Number.isInteger(rawSet.bankVersion) && rawSet.bankVersion >= 1
+    ? rawSet.bankVersion
+    : undefined
+  const archivedQuestions = Array.isArray(rawSet.archivedQuestions)
+    ? sanitizeQuestions(rawSet.archivedQuestions, assetIdMap).map((q) => ({ ...q, archived: true, enabled: false }))
+    : []
+  const revisionHistory: StudySetRevisionEntry[] = []
+  if (Array.isArray(rawSet.revisionHistory)) {
+    for (const item of rawSet.revisionHistory.slice(-10)) {
+      if (!item || typeof item !== 'object') continue
+      const rec = item as Record<string, unknown>
+      const version = typeof rec.version === 'number' && Number.isInteger(rec.version) && rec.version >= 1 ? rec.version : 0
+      if (!version) continue
+      const snapQuestions = sanitizeQuestions(rec.questions, assetIdMap)
+      if (!snapQuestions.length) continue
+      const snapKnowledge = sanitizeKnowledge(rec.knowledge)
+      revisionHistory.push({
+        version,
+        updatedAt: typeof rec.updatedAt === 'number' && Number.isFinite(rec.updatedAt) ? rec.updatedAt : now,
+        title: typeof rec.title === 'string' && rec.title.trim() ? rec.title.trim().slice(0, 120) : title,
+        ...(typeof rec.summary === 'string' && rec.summary.trim() ? { summary: rec.summary.trim().slice(0, 300) } : {}),
+        questions: snapQuestions,
+        ...(snapKnowledge ? { knowledge: snapKnowledge } : {}),
+      })
+    }
+  }
+  const lastRevisionSummary = typeof rawSet.lastRevisionSummary === 'string' && rawSet.lastRevisionSummary.trim()
+    ? rawSet.lastRevisionSummary.trim().slice(0, 300)
+    : undefined
+  const group = typeof rawSet.group === 'string' && rawSet.group.trim()
+    ? rawSet.group.trim().slice(0, 40)
+    : undefined
   const studySet: StudySet = {
     id: newSetId,
+    ...(bankVersion && bankVersion > 1 ? { bankVersion } : {}),
+    ...(lastRevisionSummary ? { lastRevisionSummary } : {}),
+    ...(revisionHistory.length ? { revisionHistory } : {}),
+    ...(archivedQuestions.length ? { archivedQuestions } : {}),
     title,
+    ...(group ? { group } : {}),
     sourceFile,
     questions,
     ...(knowledge ? { knowledge } : {}),

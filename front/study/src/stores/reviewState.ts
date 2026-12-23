@@ -1,4 +1,3 @@
-import { freshRound } from '../services/quiz/rounds'
 import { readLocal } from '../services/db/browserStorage'
 import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import type {
@@ -22,8 +21,6 @@ import type {
   QuestionReviewStat,
   QuizConfig,
   QuizQuestion,
-  QuizDraft,
-  PracticeRound,
   ResultFilter,
   StudySet,
 } from '../types'
@@ -55,13 +52,6 @@ export type ReviewState = {
   reviewStats: QuestionReviewStat[]
   quizConfig: QuizConfig
   quizQuestions: QuizQuestion[]
-  round: PracticeRound
-  firstChecks: NonNullable<QuizDraft['firstChecks']>
-  markedIds: string[]
-  fullOrder: string[]
-  deferred: QuizQuestion[]
-  savedPractice: QuizDraft | null
-  revisions: NonNullable<QuizDraft['revisions']>
   activeQuestionIndex: number
   answers: Record<string, string | string[]>
   answerWorkspaces: Record<string, AnswerWorkspace>
@@ -83,6 +73,7 @@ export type ReviewState = {
   browserOcrMessage: string
   browserOcrDraft: OcrPage | null
   importing: boolean
+  hostNavigating: boolean
   importBatch: ImportBatchItem[]
   importBatchFiles: Record<string, File>
   importBatchSettings: FileBatchSettings | null
@@ -93,7 +84,6 @@ export type ReviewState = {
   knowledgeRun: KnowledgeRun | null
   aiJob: AiImportJob | null
   submitting: boolean
-  pausing: boolean
   answerReviewProgress: { completed: number; total: number } | null
   latestAttempt: Attempt | null
   draftSaveError: string
@@ -104,12 +94,14 @@ export type ReviewState = {
   publicRepairNotes: Record<string, string>
   answerBackfillBankId: string
   station: Station | null
+  composerRequested: boolean
   importMode: ImportMode
   materialOptions: MaterialOptions
   knowledgeStats: KnowledgeStat[]
   focusKnowledgeId: string | null
   focusMistakeQuestionId: string | null
   focusPreviewQuestionId: string | null
+  viewingRevisionVersion: number | null
   hintUsage: Record<string, number>
   assist: AssistSettings
   assistStatus: AssistStatus | null
@@ -117,12 +109,13 @@ export type ReviewState = {
   aiSettings: AiSettings | null
   settingsTab: SettingsTab
   setSummaries: Record<string, SetSummary>
+  dailyTaskQueue: { mode: 'mistakes' | 'recite'; bankIds: string[] } | null
   mistakes: MistakeEntry[]
   snapshots: MasterySnapshot[]
   roundSummary: RoundSummary | null
 }
 
-export type SetSummary = { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number }
+export type SetSummary = { sync: number; due: number; explored: number; total: number; attempted: number; mistakes: number; lastAttemptAt?: number }
 
 export function createReviewState(): ReviewState {
   return {
@@ -140,17 +133,10 @@ export function createReviewState(): ReviewState {
       types: [...PRACTICE_QUESTION_TYPES],
       enableCloze: false,
       clozeRatio: 0.3,
+      enableDynamicUi: false,
       reviewMode: 'random',
-      order: 'original',
     },
     quizQuestions: [],
-    round: freshRound(),
-    firstChecks: {},
-    markedIds: [],
-    fullOrder: [],
-    deferred: [],
-    savedPractice: null,
-    revisions: {},
     activeQuestionIndex: 0,
     answers: {},
     answerWorkspaces: {},
@@ -172,6 +158,7 @@ export function createReviewState(): ReviewState {
     browserOcrMessage: '',
     browserOcrDraft: null,
     importing: false,
+    hostNavigating: false,
     importBatch: [],
     importBatchFiles: {},
     importBatchSettings: null,
@@ -179,7 +166,6 @@ export function createReviewState(): ReviewState {
     aiImportEnabled: !publicStudyMode() || (publicStudySignedIn() && readLocal('study.aiImportEnabled') !== 'false'),
     aiJob: null,
     submitting: false,
-    pausing: false,
     answerReviewProgress: null,
     latestAttempt: null,
     draftSaveError: '',
@@ -190,12 +176,14 @@ export function createReviewState(): ReviewState {
     publicRepairNotes: {},
     answerBackfillBankId: '',
     station: null,
+    composerRequested: false,
     importMode: publicStudyMode() ? 'questions' : 'material',
     materialOptions: { perPoint: 2, types: ['choice', 'true_false', 'blank', 'short'], search: false },
     knowledgeStats: [],
     focusKnowledgeId: null,
     focusMistakeQuestionId: null,
     focusPreviewQuestionId: null,
+    viewingRevisionVersion: null,
     hintUsage: {},
     assist: readAssistSettings(),
     assistStatus: null,
@@ -203,6 +191,7 @@ export function createReviewState(): ReviewState {
     aiSettings: null,
     settingsTab: 'api',
     setSummaries: {},
+    dailyTaskQueue: null,
     mistakes: [],
     snapshots: [],
     roundSummary: null,

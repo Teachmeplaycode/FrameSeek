@@ -1,451 +1,58 @@
-/* Shared reading and input widths for the desktop video conversation. */
+/* The conversation on wide screens: the text on the left two thirds, the workbench in the last. */
 .chat-shell[data-desktop] {
-  --conversation-width: 800px;
-  --conversation-gutter: clamp(16px, 2.4vw, 36px);
+  --conversation-width: 760px;
   gap: 0;
 }
 
-.chat-shell[data-desktop] > .chat {
-  gap: var(--sp-8);
-  padding-bottom: var(--sp-12);
-}
+.chat-shell[data-desktop] > .chat { position: relative; flex: none; width: var(--anchor); margin: 0; gap: 0; }
 .chat-shell[data-desktop] .chat__scroll {
-  padding: var(--sp-8) var(--conversation-gutter) var(--sp-24);
-  scrollbar-gutter: stable both-edges;
+  padding: var(--sp-32) var(--conversation-gutter) var(--sp-40);
   overscroll-behavior-y: contain;
-  -webkit-mask-image: none;
-  mask-image: none;
 }
-.chat-shell[data-desktop] .chat__thread {
+.chat-shell[data-desktop] .chat__thread { max-width: var(--conversation-width); margin: 0; }
+.chat-shell[data-desktop] :is(.composer, .chat__vision-note) {
+  width: calc(100% - 2 * var(--conversation-gutter));
   max-width: var(--conversation-width);
-  gap: var(--sp-24);
-}
-.chat-shell[data-desktop] :is(.composer, .chat__timeline-slot, .chat__vision-note, .chat__directory) {
-  width: min(var(--conversation-width), calc(100% - 2 * var(--conversation-gutter)));
-  max-width: 100%;
   min-width: 0;
-  margin: 0 auto;
+  margin: 0 var(--conversation-gutter);
   flex: none;
 }
-.chat-shell[data-desktop] .chat__timeline-slot { position: relative; }
-.chat__directory {
-  display: flex;
-  justify-content: flex-end;
-}
-.chat__directory .turn-nav-entry { border-bottom: 0; }
-.chat__directory .turn-nav-entry__button {
-  padding: 0 var(--sp-8);
-  border-radius: var(--radius-sm);
-  color: var(--text-secondary);
-}
-.chat__directory .turn-nav-entry__button:hover,
-.chat__directory .turn-nav-entry__button[aria-expanded='true'] {
-  background: var(--bg-surface-alt);
-  color: var(--text-primary);
-}
-.chat__directory .turn-nav-entry__button > span { font-variant-numeric: tabular-nums; }
+.chat-shell[data-desktop] .composer { padding-bottom: var(--sp-16); }
+.chat-shell[data-desktop] .msg--assistant { flex-direction: column; align-items: stretch; }
+.chat-shell[data-desktop] .chat__start[data-start='ask'] { display: none; } /* the question box is right below */
 
-/* The directory uses the existing focus-trapped dialog, centered on desktop. */
+/* The directory opens from the top bar (ChatStage puts its button there). */
+.chat__directory .turn-nav-entry { border: 0; }
+.chat__directory .turn-nav-entry__button > span { font-variant-numeric: tabular-nums; }
 body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-directory--compact {
   inset: min(12dvh, 100px) auto auto 50%;
-  width: min(460px, calc(100vw - 32px));
+  width: min(480px, calc(100vw - 32px));
   transform: translateX(-50%);
 }
 
-.chat-shell[data-desktop] .chat__empty {
-  padding: var(--sp-24) 0 var(--sp-16);
-  gap: var(--sp-12);
-}
-.chat-shell[data-desktop] .chat__empty .h1 { font-size: clamp(24px, 3vw, 32px); }
-.chat-shell[data-desktop] .chat__starts { margin-top: 0; }
-.chat-shell[data-desktop] .chat__start[data-start='ask'] { display: none; }
-.chat-shell[data-desktop] .bubble--user {
-  border: var(--border-hairline);
-  background: var(--bg-surface-alt);
-  overflow-wrap: anywhere;
-}
-.chat-shell[data-desktop] .msg--assistant:not(.msg--manual, .msg--studio) .bubble--assistant {
-  background: none;
-  border: 0;
-  box-shadow: none;
-  border-radius: 0;
-  padding: var(--sp-4) 0;
-  gap: var(--sp-16);
-}
-.chat-shell[data-desktop] .chat__jump {
-  right: max(var(--conversation-gutter), calc((100% - var(--conversation-width)) / 2));
-}
-.chat-shell[data-desktop] .sources--compact {
-  display: block;
-  padding-top: 0;
-}
-.sources--compact > summary {
-  display: list-item;
-  width: fit-content;
-  padding: var(--sp-4) 0;
-  color: var(--text-secondary);
-  cursor: pointer;
-}
-.sources--compact > summary:hover { color: var(--text-primary); }
-.sources--compact > summary:focus-visible {
-  outline: 2px solid var(--border-focus);
-  outline-offset: 2px;
-}
-.sources--compact .sources__list { margin-top: var(--sp-6); }
-.sources--compact .source-card { min-height: 0; padding: var(--sp-8) var(--sp-10); }
-
-.chat-shell[data-desktop] > .bench[data-open] {
-  width: clamp(340px, 28vw, 420px);
-  margin-left: var(--sp-16);
-}
-.chat-shell[data-desktop] .bench__evidence {
-  flex: none;
-  max-height: 46dvh;
-  padding: var(--sp-12);
-  border-bottom: var(--border-hairline);
-  overflow: auto;
-}
-.chat-shell[data-desktop] .bench .source-player {
-  position: static;
-  inset: auto;
-  width: 100%;
-  padding: 0;
-  border: 0;
-  box-shadow: none;
-}
+/* ---------- the workbench ---------- */
+.chat-shell[data-desktop] > .bench { position: absolute; inset: 0 0 0 auto; }
+.chat-shell[data-desktop] > .bench[data-open] { width: calc(100% / 3); }
+.chat-shell[data-desktop] .bench__evidence { flex: none; max-height: 46dvh; padding: var(--sp-12); overflow: auto; border-bottom: var(--border-hairline); }
+.chat-shell[data-desktop] .bench .source-player { position: static; inset: auto; width: 100%; padding: 0; border: 0; box-shadow: none; }
 
 @media (max-width: 1179px) {
+  .chat-shell[data-desktop] > .chat { flex: 1; width: auto; }
   .chat-shell[data-desktop] > .bench {
     position: fixed;
     inset: var(--desktop-topbar-height) 0 0 auto;
     z-index: 70;
     height: calc(100dvh - var(--desktop-topbar-height));
   }
-  .chat-shell[data-desktop] > .bench[data-open] {
-    width: min(92vw, 420px);
-    margin-left: 0;
-  }
+  .chat-shell[data-desktop] > .bench[data-open] { width: min(92vw, 440px); margin-left: 0; }
   .chat-shell[data-desktop] > .bench__backdrop {
     display: block;
     position: fixed;
     inset: var(--desktop-topbar-height) 0 0;
     z-index: 69;
-    background: rgba(0, 0, 0, 0.32);
+    background: var(--scrim);
   }
-  .chat-shell[data-desktop] .bench__body {
-    border-width: 0 0 0 1px;
-    border-radius: 0;
-  }
-  .chat-shell[data-desktop] .bench__tabbar {
-    flex: none;
-    display: flex;
-    align-items: center;
-    padding-right: var(--sp-4);
-    border-bottom: var(--border-hairline);
-    background: var(--bg-surface-alt);
-  }
-  .chat-shell[data-desktop] .bench__tabbar .bench__tabs {
-    flex: 1;
-    min-width: 0;
-    padding-left: var(--sp-6);
-    border: 0;
-  }
-  .chat-shell[data-desktop] .bench__close {
-    flex: none;
-    width: 40px;
-    height: 40px;
-  }
+  .chat-shell[data-desktop] .bench__tabbar { flex: none; display: flex; align-items: center; padding-right: var(--sp-8); border-bottom: var(--border-hairline); }
+  .chat-shell[data-desktop] .bench__tabbar .bench__tabs { flex: 1; min-width: 0; border: 0; }
+  .chat-shell[data-desktop] .bench__close { flex: none; width: 36px; height: 36px; }
 }
-
-/* ---------- design pass: the reading pane ---------- */
-.chat-shell[data-desktop] { --conversation-width: 780px; }
-.chat-shell[data-desktop] .chat__thread { gap: var(--sp-32); }
-
-/* Questions are ink slabs; answers sit on the page. */
-.chat-shell[data-desktop] .bubble--user {
-  padding: var(--sp-10) var(--sp-16);
-  border: 0;
-  border-radius: 16px 16px 4px 16px;
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
-  font-size: 15px;
-  line-height: 1.65;
-  box-shadow: 0 8px 20px -14px color-mix(in srgb, var(--text-primary) 60%, transparent);
-}
-.chat-shell[data-desktop] .bubble--user :is(.attach-thumb figcaption, .attach-summary, .bubble__options) { color: var(--text-inverse-dim); }
-.chat-shell[data-desktop] .bubble--user .message-command {
-  color: var(--text-inverse);
-  background: color-mix(in srgb, var(--text-inverse) 12%, transparent);
-  border: 1px solid color-mix(in srgb, var(--text-inverse) 20%, transparent);
-  border-radius: 999px;
-  padding: 2px 10px;
-  min-height: 26px;
-  gap: 6px;
-}
-.chat-shell[data-desktop] .bubble--user .message-command > span {
-  color: color-mix(in srgb, var(--text-inverse) 72%, transparent);
-  font-size: 11.5px;
-}
-.chat-shell[data-desktop] .bubble--user .message-command strong {
-  color: var(--text-inverse);
-  font-size: 12.5px;
-}
-.chat-shell[data-desktop] .bubble--user .message-command__input-label {
-  display: none;
-}
-
-.chat-shell[data-desktop] .bubble--assistant { font-size: 15.5px; line-height: 1.75; }
-.chat-shell[data-desktop] .md-h--1,
-.chat-shell[data-desktop] .md-h--2 {
-  /* Keep inline citations, bold text and the words between them in one text flow. */
-  position: relative;
-  padding-inline-start: calc(14px + var(--sp-10));
-  margin-top: var(--sp-24);
-  font-size: 19px;
-  font-weight: 650;
-  letter-spacing: -0.015em;
-  line-height: 1.4;
-}
-.chat-shell[data-desktop] :is(.md-h--1, .md-h--2)::before {
-  content: '';
-  position: absolute;
-  inset-inline-start: 0;
-  top: calc(0.7em - 7px);
-  width: 14px;
-  height: 14px;
-  background: var(--text-primary);
-  --glyph-at: 35.43% 49.62%;
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
-}
-.chat-shell[data-desktop] .md-h--3 { margin-top: var(--sp-16); font-size: 16px; font-weight: 650; }
-
-.chat-shell[data-desktop] .md-quote {
-  padding: var(--sp-10) var(--sp-16);
-  border-left: 3px solid var(--accent-active-dim);
-  border-radius: 0 10px 10px 0;
-  background: color-mix(in srgb, var(--accent-active) 9%, var(--bg-surface));
-  color: color-mix(in srgb, var(--text-primary) 80%, var(--bg-surface));
-  font-size: 14.5px;
-  line-height: 1.7;
-}
-
-.chat-shell[data-desktop] .md-table-wrap {
-  border-radius: 12px;
-  background: var(--bg-surface);
-  box-shadow: 0 1px 2px color-mix(in srgb, var(--text-primary) 4%, transparent);
-}
-.chat-shell[data-desktop] .md-table { font-size: 14px; line-height: 1.65; }
-.chat-shell[data-desktop] .md-table th {
-  padding-block: var(--sp-10);
-  background: var(--bg-canvas);
-  color: var(--text-secondary);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-}
-.chat-shell[data-desktop] .md-table :is(th, td) { padding-inline: var(--sp-16); }
-.chat-shell[data-desktop] .md-table td { padding-block: var(--sp-12); }
-.chat-shell[data-desktop] .md-table td:first-child { font-weight: 600; white-space: nowrap; }
-.chat-shell[data-desktop] .md-table tbody tr { transition: background-color 120ms var(--ease-enter); }
-.chat-shell[data-desktop] .md-table tbody tr:hover { background: color-mix(in srgb, var(--bg-canvas) 60%, transparent); }
-
-/* Numbered steps get square counters; bullets stay small. */
-.chat-shell[data-desktop] .md-li { gap: var(--sp-10); }
-.chat-shell[data-desktop] .md-li[data-ordered] .md-li__marker {
-  display: grid;
-  place-items: center;
-  min-width: 22px;
-  height: 22px;
-  margin-top: 0.22em;
-  padding: 0 4px;
-  border: 1px solid var(--border-strong);
-  border-radius: 5px;
-  background: var(--bg-surface);
-  color: var(--text-primary);
-  font-size: 11.5px;
-  font-weight: 600;
-  line-height: 1;
-}
-.chat-shell[data-desktop] .md-li:not([data-ordered]) .md-li__marker { color: var(--text-secondary); }
-.chat-shell[data-desktop] .md-code {
-  padding: 1px 6px;
-  border: var(--border-hairline);
-  border-radius: 5px;
-  background: var(--bg-canvas);
-  font-size: 0.86em;
-}
-
-.chat-shell[data-desktop] .chat__jump {
-  padding: 0 var(--sp-16);
-  border-color: transparent;
-  background: var(--bg-inverse);
-  color: var(--text-inverse);
-  font-weight: 500;
-  box-shadow: 0 8px 20px -10px color-mix(in srgb, var(--text-primary) 55%, transparent);
-}
-.chat-shell[data-desktop] .chat__jump:hover { background: var(--bg-inverse-hover); }
-
-.chat__directory .turn-nav-entry__button {
-  min-height: 30px;
-  border: var(--border-hairline);
-  border-radius: 999px;
-  padding-inline: var(--sp-12);
-  background: var(--bg-surface);
-  color: color-mix(in srgb, var(--text-primary) 72%, var(--bg-surface));
-  font-size: 12.5px;
-}
-
-/* ---------- homepage language: paper + grid and motif glyphs ---------- */
-.msg__by { display: none; }
-
-/* The stage is the homepage's paper: a hairline grid in the gutters, the reading column left clear. */
-.chat-shell[data-desktop] > .chat {
-  --stage-grid: color-mix(in srgb, var(--text-primary) 9%, transparent);
-  --column-edge: calc(var(--conversation-width) / 2);
-  position: relative;
-  isolation: isolate;
-}
-.chat-shell[data-desktop] > .chat::before {
-  content: '';
-  position: absolute;
-  inset: 0;
-  z-index: -1;
-  pointer-events: none;
-  background-image:
-    linear-gradient(var(--stage-grid) 1px, transparent 1px),
-    linear-gradient(90deg, var(--stage-grid) 1px, transparent 1px);
-  background-size: 104px 104px;
-  background-position: calc(50% - 52px) -1px;
-  mask-image:
-    linear-gradient(90deg, #000 0, #000 calc(50% - var(--column-edge) - 132px), transparent calc(50% - var(--column-edge) - 28px),
-      transparent calc(50% + var(--column-edge) + 28px), #000 calc(50% + var(--column-edge) + 132px)),
-    linear-gradient(transparent 0, #000 12%, #000 78%, transparent 100%);
-  mask-composite: intersect;
-}
-
-/* Each question opens a numbered turn: "01 ─────── ✦", the homepage rule. */
-.chat-shell[data-desktop] .chat__thread { counter-reset: turn; }
-.chat-shell[data-desktop] .chat__message-anchor:has(> .msg--user) {
-  position: relative;
-  counter-increment: turn;
-}
-.chat-shell[data-desktop] .chat__message-anchor:has(> .msg--user)::before {
-  content: counter(turn, decimal-leading-zero);
-  display: block;
-  margin-bottom: var(--sp-16);
-  padding-right: 24px;
-  color: var(--text-secondary);
-  font: 600 11px/14px var(--font-mono);
-  letter-spacing: 0.08em;
-  background: linear-gradient(currentColor, currentColor) no-repeat right 22px center / calc(100% - 50px) 1px;
-}
-.chat-shell[data-desktop] .chat__message-anchor:has(> .msg--user)::after {
-  content: '';
-  position: absolute;
-  top: -1px;
-  right: 0;
-  width: 16px;
-  aspect-ratio: 1;
-  background: var(--text-primary);
-  --glyph-at: 35.43% 49.62%;
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
-}
-
-/* Who is answering: a spark and the name, in the homepage's label voice. */
-.chat-shell[data-desktop] .msg__by {
-  display: flex;
-  align-items: center;
-  gap: var(--sp-8);
-  margin-bottom: var(--sp-6);
-  color: var(--text-primary);
-  font-size: 12.5px;
-  font-weight: 600;
-  letter-spacing: 0.08em;
-}
-.chat-shell[data-desktop] .msg__by .glyph { width: 14px; }
-.chat-shell[data-desktop] .msg--assistant { flex-direction: column; align-items: stretch; }
-
-/* While working, the step marker is the pinwheel, turning; once done, a quiet spark. */
-.chat-shell[data-desktop] .step-glyph {
-  width: 14px;
-  height: 14px;
-  border-radius: 0;
-  box-shadow: none;
-  background: var(--text-tertiary);
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
-}
-.chat-shell[data-desktop] .step-glyph.is-working { background: var(--text-primary); box-shadow: none; }
-@media (prefers-reduced-motion: no-preference) {
-  .chat-shell[data-desktop] .step-glyph.is-working { animation: glyph-spin 1.6s linear infinite; }
-}
-
-/* Empty conversation: the homepage rule over the question, motif glyphs on the start cards. */
-.chat-shell[data-desktop] .chat__empty::before {
-  content: '';
-  display: block;
-  width: min(100%, 420px);
-  height: 16px;
-  margin-bottom: var(--sp-16);
-  background:
-    linear-gradient(currentColor, currentColor) no-repeat left center / calc(100% - 22px) 1px;
-  color: var(--text-secondary);
-}
-.chat-shell[data-desktop] .chat__empty { position: relative; }
-.chat-shell[data-desktop] .chat__empty::after {
-  content: '';
-  position: absolute;
-  top: calc(var(--sp-24) + 1px);
-  left: calc(min(100%, 420px) - 14px);
-  width: 14px;
-  aspect-ratio: 1;
-  background: var(--text-primary);
-  --glyph-at: 35.43% 49.62%;
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
-}
-.chat-shell[data-desktop] .chat__starts { counter-reset: start; }
-.chat-shell[data-desktop] .chat__start {
-  position: relative;
-  min-height: 112px;
-  padding: var(--sp-16) 72px var(--sp-16) var(--sp-16);
-  border-color: color-mix(in srgb, var(--text-primary) 17%, var(--bg-surface));
-  border-radius: 14px;
-  background: var(--bg-surface);
-  counter-increment: start;
-  transition: border-color 160ms var(--ease-enter), translate 160ms var(--ease-enter), box-shadow 160ms var(--ease-enter);
-}
-.chat-shell[data-desktop] .chat__start::before {
-  content: counter(start, decimal-leading-zero);
-  margin-bottom: var(--sp-8);
-  color: var(--text-secondary);
-  font: 600 11px/1 var(--font-mono);
-  letter-spacing: 0.08em;
-}
-.chat-shell[data-desktop] .chat__start strong { font-size: 16px; }
-.chat-shell[data-desktop] .chat__start-glyph {
-  position: absolute;
-  top: 50%;
-  right: var(--sp-20);
-  width: 40px;
-  translate: 0 -50%;
-  color: var(--text-primary);
-  transition: rotate 400ms var(--ease-enter);
-}
-.chat-shell[data-desktop] .chat__start:hover {
-  border-color: var(--text-primary);
-  translate: 0 -2px;
-  box-shadow: 0 12px 28px -20px color-mix(in srgb, var(--text-primary) 50%, transparent);
-}
-.chat-shell[data-desktop] .chat__start:hover .chat__start-glyph { rotate: 45deg; }
-
-/* The sidebar marks the current conversation with the spark too. */
-.desktop-sidebar [data-current] .session-item__title::before {
-  width: 10px;
-  height: 10px;
-  vertical-align: -0.04em;
-  border-radius: 0;
-  background: var(--text-primary);
-  box-shadow: none;
-  --glyph-at: 35.43% 49.62%;
-  mask: url('../assets/home/frameseek-motifs.png') no-repeat var(--glyph-at) / 502.78% 377.08%;
-}
-.chat-shell[data-desktop] .chat__starts { max-width: none; gap: var(--sp-12); }

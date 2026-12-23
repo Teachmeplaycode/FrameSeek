@@ -3,20 +3,23 @@ import { createPortal } from 'react-dom'
 import { fmtTime, frameNo } from '../lib/format'
 import { useWindowMotion } from '../lib/window-motion'
 import { IconCheck, IconClose } from './Icons'
+import LiquidIndicator from './LiquidIndicator'
 import '../styles/picker.css'
 
 // Picking frames on a phone: the timeline's sheets are a few pixels wide under a finger, so here
-// every keyframe is a big tile in a grid (grouped by chapter when there are chapters). Two modes:
+// every keyframe is a big tile in a grid (grouped by chapter when there are chapters).
 //   选作附件  tap tiles to attach them to the next question (and tap again to drop them)
 //   框选慢放  tap where a stretch starts and where it ends; then replay it, or attach it to the question
+//   框选寻物  pick a reference frame, then draw around the object
 // The stretch is capped at MAX_RANGE seconds like the timeline's (backend modules/frames/replay.py).
 // `embedded`: inside the workbench's 画面 tab on phones (no own header); `seek` scrolls to a moment.
 
 const MAX_RANGE = 10
 
-export default function FramePicker({ frames, chapters = [], selected, duration, busy = false, onToggle, onClear, onRange, onClose, embedded = false, seek = null, entranceOrigin = null }) {
+export default function FramePicker({ frames, chapters = [], selected, duration, busy = false, onToggle, onClear, onRange, onFind, onClose, embedded = false, seek = null, entranceOrigin = null }) {
   const panel = useWindowMotion(embedded ? null : entranceOrigin)
   const gridRef = useRef(null)
+  const modesRef = useRef(null)
   const [flash, setFlash] = useState(null)
   const [mode, setMode] = useState('attach')
   const [ends, setEnds] = useState([]) // the stretch's tapped frames, in tap order (at most two)
@@ -55,6 +58,10 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
 
   const tap = (frame) => {
     if (mode === 'attach') return onToggle(frame)
+    if (mode === 'find') {
+      if (embedded) onClose?.()
+      return onFind(frame)
+    }
     setEnds((list) => (list.length >= 2 ? [frame] : [...list, frame]))
   }
   const inRange = (f) => range && f.time >= range.start && f.time <= range.end
@@ -65,9 +72,16 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
   }
 
   const modes = (
-    <div className="picker__modes" role="tablist" aria-label="怎么选">
+    <div ref={modesRef} className="picker__modes" role="tablist" aria-label="怎么选">
+      <LiquidIndicator
+        containerRef={modesRef}
+        activeKey={mode}
+        axis="horizontal"
+      />
       <button type="button" role="tab" aria-selected={mode === 'attach'} onClick={() => setMode('attach')}>选作附件</button>
       {onRange ? <button type="button" role="tab" aria-selected={mode === 'range'} onClick={() => { setMode('range'); setEnds([]) }}>框选慢放</button> : null}
+      {onFind && ready.length > 1 && <button type="button" role="tab" aria-selected={mode === 'find'}
+        onClick={() => { setMode('find'); setEnds([]) }}>框选寻物</button>}
     </div>
   )
   const body = (
@@ -78,7 +92,7 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
         <button type="button" className="btn btn--dark picker__done" onClick={onClose}>完成</button>
       </header>
       <p className="picker__hint">
-        {mode === 'attach'
+        {mode === 'find' ? '点一帧看得清物品的画面，再框出要找的物品。' : mode === 'attach'
           ? (selected.length ? `已选 ${selected.length} 帧，提问时一起带上。` : '点画面选作提问附件，再点一次取消。')
           : range?.complete ? `${fmtTime(range.start)} – ${fmtTime(range.end)} · ${(range.end - range.start).toFixed(1)} 秒${range.clipped ? '（最长 10 秒，已截短）' : ''}`
             : range ? '再点一帧，作为这一段的结尾。' : '先点这一段开始的画面，再点结尾的画面（最长 10 秒）。'}
@@ -107,7 +121,7 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
         {!ready.length ? <p className="picker__hint">画面还在抓取，稍等一下。</p> : null}
       </div>
       <footer className="picker__foot">
-        {mode === 'attach' ? (
+        {mode === 'find' ? <span /> : mode === 'attach' ? (
           selected.length ? <button type="button" className="btn btn--ghost" onClick={onClear}>清除已选</button> : <span />
         ) : (
           <>

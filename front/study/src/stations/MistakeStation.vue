@@ -13,7 +13,11 @@ import QuestionVisualImage from '../components/QuestionVisualImage.vue'
 import QuestionFigures from '../components/QuestionFigures.vue'
 import MathText from '../components/MathText.vue'
 import MathAnswerView from '../components/MathAnswerView.vue'
+import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
+import QuestionActionMenu from '../components/QuestionActionMenu.vue'
+import LiquidPill from '../components/LiquidPill.vue'
+import QuestionPixels from '../components/QuestionPixels.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -21,7 +25,7 @@ import { orderedChoice, orderedAnswerText } from '../services/questions/orderedC
 import { isMathQuestionType } from '../services/questions/mathResponse'
 import type { MathQuestionType, MistakeEntry, MistakeReason, ParsedQuestion, QuestionType } from '../types'
 
-type StatusFilter = 'open' | 'consolidate' | 'resolved' | 'all'
+type StatusFilter = 'open' | 'resolved' | 'all'
 
 const store = useReviewStore()
 const status = ref<StatusFilter>('open')
@@ -31,19 +35,23 @@ const KNOWLEDGE_PREVIEW_LIMIT = 6
 const knowledge = ref('')
 const showAllKnowledge = ref(false)
 const notes = ref<Record<string, string>>({})
+const noteState = ref<Record<string, 'saving' | 'saved'>>({})
 const activeTutorQuestionId = ref<string | null>(null)
 const tutorHistoryById = ref<Record<string, TutorMessage[]>>({})
 const activeTutorEntry = computed(() => entries.value.find((item) => item.questionId === activeTutorQuestionId.value))
 let noteTimers: Record<string, ReturnType<typeof setTimeout>> = {}
+let noteSavedTimers: Record<string, ReturnType<typeof setTimeout>> = {}
 
-const questionById = computed(() => new Map((store.currentSet?.questions ?? []).map((question) => [question.id, question])))
+const questionById = computed(() => {
+  const map = new Map<string, ParsedQuestion>()
+  for (const question of store.currentSet?.archivedQuestions ?? []) map.set(question.id, question)
+  for (const question of store.currentSet?.questions ?? []) map.set(question.id, question)
+  return map
+})
 const entries = computed(() => store.mistakes
   .filter((entry) => questionById.value.has(entry.questionId))
   .sort((a, b) => Number(a.resolved) - Number(b.resolved) || b.wrongCount - a.wrongCount || b.lastWrongAt - a.lastWrongAt))
-function entryGroup(entry: MistakeEntry) {
-  return entry.resolved ? 'resolved' : entry.correctStreak ? 'consolidate' : 'open'
-}
-const byStatus = computed(() => entries.value.filter(entry => status.value === 'all' || entryGroup(entry) === status.value))
+const byStatus = computed(() => entries.value.filter((entry) => status.value === 'all' || (status.value === 'open') !== entry.resolved))
 const visible = computed(() => byStatus.value.filter((entry) => {
   const question = questionById.value.get(entry.questionId)!
   if (reason.value === 'none' ? entry.reason : reason.value && entry.reason !== reason.value) return false
@@ -55,10 +63,8 @@ const enabledIds = computed(() => new Set(store.enabledQuestions.map((question) 
 const backupError = ref('')
 const backupIds = computed(() => visible.value.map(entry => entry.questionId).filter(id => enabledIds.value.has(id)))
 const practiceIds = computed(() => visible.value.filter((entry) => !entry.resolved && enabledIds.value.has(entry.questionId)).map((entry) => entry.questionId))
-const openCount = computed(() => entries.value.filter(entry => entryGroup(entry) === 'open').length)
-const consolidation = computed(() => entries.value.filter(entry => entryGroup(entry) === 'consolidate').length)
-const resolvedCount = computed(() => entries.value.length - openCount.value - consolidation.value)
-if (!openCount.value && consolidation.value) status.value = 'consolidate'
+const openCount = computed(() => entries.value.filter((entry) => !entry.resolved).length)
+const resolvedCount = computed(() => entries.value.length - openCount.value)
 
 watch(
   [() => store.focusMistakeQuestionId, entries],
@@ -69,7 +75,11 @@ watch(
     reason.value = ''
     type.value = ''
     knowledge.value = ''
-    status.value = entryGroup(match)
+    if (match.resolved && status.value === 'open') {
+      status.value = 'all'
+    } else if (!match.resolved && status.value === 'resolved') {
+      status.value = 'open'
+    }
     store.focusMistakeQuestionId = null
     void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
   },
@@ -108,6 +118,45 @@ const typeOptions = computed(() => [...typeCounts.value].map(([value, count]) =>
 
 function question(entry: MistakeEntry) {
   return questionById.value.get(entry.questionId)!
+}
+
+const variantsByParent = computed(() => {
+  const map = new Map<string, ParsedQuestion[]>()
+  for (const q of store.enabledQuestions) {
+    if (!q.derivedFrom || q.originKind !== 'source_variant') continue
+    const list = map.get(q.derivedFrom) ?? []
+    list.push(q)
+    map.set(q.derivedFrom, list)
+  }
+  return map
+})
+
+function practiceVariant(entry: MistakeEntry) {
+  const attached = variantsByParent.value.get(entry.questionId)
+  if (attached?.length) {
+    store.practiceMistakes([attached[attached.length - 1].id])
+    return
+  }
+  const set = store.currentSet
+  const item = question(entry)
+  if (!set || !localStudy()) return
+  if (window.parent !== window) {
+    window.parent.postMessage({
+      channel: 'frameseek-study',
+      type: 'request-practice',
+      freshPractice: true,
+      variantOf: { setId: set.id, questionId: item.id },
+      questionCount: 1,
+      practiceTopic: item.stem.slice(0, 80),
+      sourceMaterialText: [
+        item.passage ? `原文材料：${item.passage}` : '',
+        item.stem,
+        ...item.options.map((o) => `${o.label}. ${o.text}`),
+        item.answer ? `参考答案：${item.answer}` : '',
+      ].filter(Boolean).join('\n'),
+      instruction: `请围绕这道错题的核心考点出一道同类型变式练习，更换数值或场景条件，并附逐步解析。`,
+    }, window.location.origin)
+  }
 }
 
 const learning = computed(() => new Map(localStudy() ? entries.value.map(entry => {
@@ -164,10 +213,32 @@ function noteValue(entry: MistakeEntry) {
   return notes.value[entry.questionId] ?? entry.note
 }
 
+function noteStatusText(entry: MistakeEntry) {
+  const state = noteState.value[entry.questionId]
+  if (state === 'saving') return '保存中…'
+  if (state === 'saved') return '已保存'
+  return ''
+}
+
+async function commitNote(questionId: string, value: string) {
+  await store.updateMistake(questionId, { note: value })
+  noteState.value[questionId] = 'saved'
+  clearTimeout(noteSavedTimers[questionId])
+  noteSavedTimers[questionId] = setTimeout(() => {
+    if (noteState.value[questionId] === 'saved') delete noteState.value[questionId]
+  }, 2000)
+}
+
 function onNote(entry: MistakeEntry, value: string) {
   notes.value[entry.questionId] = value
+  noteState.value[entry.questionId] = 'saving'
   clearTimeout(noteTimers[entry.questionId])
-  noteTimers[entry.questionId] = setTimeout(() => { void store.updateMistake(entry.questionId, { note: value }) }, 600)
+  noteTimers[entry.questionId] = setTimeout(() => { void commitNote(entry.questionId, value) }, 500)
+}
+
+function flushNote(entry: MistakeEntry) {
+  clearTimeout(noteTimers[entry.questionId])
+  void commitNote(entry.questionId, noteValue(entry))
 }
 
 function toggleReason(entry: MistakeEntry, value: MistakeReason) {
@@ -186,29 +257,43 @@ function resetFilters() {
     <header class="page-head">
       <div>
         <h1>错题本</h1>
-        <p class="muted">答对一次进入待巩固，连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
+        <p class="muted">{{ store.currentSet?.title }}</p>
       </div>
       <div class="page-head__actions">
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
-        <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
-          <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
-        </button>
       </div>
     </header>
+    <section class="plate plate--wide ink" aria-label="巩固错题">
+      <div class="plate__main">
+        <p class="plate__label pixel">巩固错题</p>
+        <h2 class="plate__title pixel">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握</h2>
+        <p class="muted small">连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
+        <div class="plate__actions">
+          <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
+            <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
+          </button>
+        </div>
+      </div>
+      <div class="plate__sum pixel">
+        <p class="plate__figure"><strong>{{ openCount + resolvedCount }}</strong><span>道错题</span></p>
+        <QuestionPixels :cells="[{ tone: 'lit', count: resolvedCount }, { tone: 'wrong', count: openCount }]" :width="360" :height="86" :largest="36"
+          :label="`${openCount + resolvedCount} 道错题，${resolvedCount} 道已掌握`" />
+      </div>
+    </section>
     <p v-if="backupError" class="banner banner--error" role="alert">{{ backupError }}</p>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
 
     <div class="mistakes-layout">
       <aside class="mistakes-filters card" aria-label="筛选错题">
         <div class="segmented segmented--wide" role="radiogroup" aria-label="状态">
-          <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待订正 {{ openCount }}</button>
-          <button type="button" role="radio" :aria-checked="status === 'consolidate'" :class="{ active: status === 'consolidate' }" @click="status = 'consolidate'">待巩固 {{ consolidation }}</button>
+          <LiquidPill :watch="`${status}:${openCount}:${resolvedCount}`" />
+          <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待巩固 {{ openCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'resolved'" :class="{ active: status === 'resolved' }" @click="status = 'resolved'">已掌握 {{ resolvedCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'all'" :class="{ active: status === 'all' }" @click="status = 'all'">全部</button>
         </div>
 
-        <details class="filter-block" :open="byStatus.some(entry => entry.reason)">
-          <summary class="section-label">错因分布</summary>
+        <div class="filter-block">
+          <p class="section-label">错因分布</p>
           <ul class="reason-bars" aria-label="按错因统计">
             <li v-for="bar in reasonBars" :key="bar.id">
               <button type="button" :aria-pressed="reason === bar.id" :disabled="!bar.count" @click="reason = reason === bar.id ? '' : (bar.id as MistakeReason | 'none')">
@@ -218,7 +303,7 @@ function resetFilters() {
               </button>
             </li>
           </ul>
-        </details>
+        </div>
 
         <div v-if="typeOptions.length > 1" class="filter-block">
           <p class="section-label">题型</p>
@@ -233,14 +318,15 @@ function resetFilters() {
         <div v-if="knowledgeOptions.length" class="filter-block">
           <p class="section-label">知识点</p>
           <ul class="filter-list">
-            <li v-for="point in visibleKnowledgeOptions" :key="point.id">
+            <li v-for="(point, index) in visibleKnowledgeOptions" :key="point.id"
+              :class="{ 'filter-extra': index >= KNOWLEDGE_PREVIEW_LIMIT }">
               <button type="button" class="filter-list__item" :aria-pressed="knowledge === point.id" :title="point.title" @click="knowledge = knowledge === point.id ? '' : point.id">
                 <span class="filter-list__label">{{ point.title }}</span>
                 <span class="filter-list__count">{{ knowledgeCounts.get(point.id) }}</span>
               </button>
             </li>
           </ul>
-          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" @click="showAllKnowledge = !showAllKnowledge">
+          <button v-if="knowledgeOptions.length > KNOWLEDGE_PREVIEW_LIMIT" type="button" class="filter-list__more" :aria-expanded="showAllKnowledge" @click="showAllKnowledge = !showAllKnowledge">
             {{ showAllKnowledge ? '收起部分知识点' : `展开其余 ${knowledgeOptions.length - visibleKnowledgeOptions.length} 项` }}
           </button>
         </div>
@@ -253,6 +339,9 @@ function resetFilters() {
           <header class="mistake-card__meta">
             <span class="type-pill">{{ visualQuestionTypeLabel(question(entry)) }}</span>
             <span v-for="id in question(entry).knowledgeIds ?? []" :key="id" class="chip chip--static">{{ titleOf(id) }}</span>
+            <span v-if="question(entry).archived" class="level-tag">已归档</span>
+            <span v-if="entry.answerCorrected" class="level-tag level-learning">答案已更正 · 建议复查</span>
+            <span v-if="entry.variantAttempts" class="level-tag">变式通过 {{ entry.variantPassed ?? 0 }}/{{ entry.variantAttempts }}</span>
             <span class="mistake-card__count">错 {{ entry.wrongCount }} 次 · {{ ago(entry.lastWrongAt) }}</span>
             <span v-if="entry.resolved" class="level-tag level-mastered"><Check :size="12" /> 已掌握</span>
             <span v-else-if="entry.correctStreak" class="level-tag level-learning">已连对 {{ entry.correctStreak }} 次</span>
@@ -275,6 +364,7 @@ function resetFilters() {
             <li v-for="option in question(entry).options" :key="option.label" :class="{ correct: optionState(entry, option.label).correct, picked: optionState(entry, option.label).picked && !optionState(entry, option.label).correct }">
               <span class="mistake-options__label">{{ option.label }}</span><MathText :text="option.text" :infer="false" />
               <span v-if="optionState(entry, option.label).picked" class="mistake-options__tag">你的选择</span>
+              <span v-if="optionState(entry, option.label).correct" class="mistake-options__tag">正确答案</span>
             </li>
           </ul>
           <div v-if="isVisualOnlyQuestion(question(entry)) || !isChoiceQuestion(question(entry)) || !question(entry).options.length || orderedChoice(question(entry))" class="mistake-compare">
@@ -282,12 +372,12 @@ function resetFilters() {
               <p class="section-label">你上次的答案</p>
               <MathAnswerView v-if="isMathQuestionType(question(entry).type)" :type="question(entry).type as MathQuestionType" :value="entry.lastAnswer" />
               <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry)) || hasShortDrawing(question(entry), entry.lastAnswer)" :value="entry.lastAnswer" />
-              <pre v-else-if="question(entry).type === 'code'">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
+              <pre v-else-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
               <p v-else><MathText :text="answerText(entry.lastAnswer, question(entry))" :infer="false" /></p>
             </div>
             <div class="mistake-compare__right">
               <p class="section-label">参考答案</p>
-              <pre v-if="question(entry).type === 'code'">{{ correctText(question(entry)) || '（暂无）' }}</pre>
+              <pre v-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ correctText(question(entry)) || '（暂无）' }}</pre>
               <p v-else><MathText :text="correctText(question(entry)) || '（暂无）'" :infer="isMathQuestionType(question(entry).type)" :math-only="question(entry).type === 'calculation'" /></p>
             </div>
           </div>
@@ -307,24 +397,37 @@ function resetFilters() {
               <button v-for="item in MISTAKE_REASONS" :key="item.id" type="button" class="chip" :aria-pressed="entry.reason === item.id" @click="toggleReason(entry, item.id)">{{ item.label }}</button>
             </div>
           </div>
-          <textarea
+          <AnswerTextEditor
             class="mistake-card__note"
-            rows="2"
-            :value="noteValue(entry)"
-            placeholder="写下当时怎么想的、正确思路是什么，下次复习时最有用"
+            :model-value="noteValue(entry)"
+            label="错题复盘笔记"
             aria-label="错题笔记"
-            @input="onNote(entry, ($event.target as HTMLTextAreaElement).value)"
+            :rows="3"
+            compact
+            show-tools
+            show-symbols
+            :status-text="noteStatusText(entry)"
+            placeholder="写下当时怎么想的、正确思路是什么，下次复习时最有用"
+            @update:model-value="onNote(entry, $event)"
+            @submit="flushNote(entry)"
           />
 
           <footer class="mistake-card__actions">
             <NoteSourceLink :source="question(entry).noteSource" :question-id="entry.questionId" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
+            <button
+              v-if="variantsByParent.get(entry.questionId)?.length || (localStudy() && !question(entry).archived)"
+              type="button"
+              class="btn-outline btn-sm"
+              @click="practiceVariant(entry)"
+            ><RotateCcw :size="14" /> {{ variantsByParent.get(entry.questionId)?.length ? '重练变式' : '练变式题' }}</button>
             <button type="button" class="btn-outline btn-sm" @click="activeTutorQuestionId = activeTutorQuestionId === entry.questionId ? null : entry.questionId">
               <MessageCircleQuestion :size="14" /> {{ activeTutorQuestionId === entry.questionId ? '收起答疑' : '问 AI 答疑' }}
             </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
-            <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待订正</button>
+            <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
             <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
+            <QuestionActionMenu :question="question(entry)" allow-rewrite compact />
           </footer>
         </article>
 
@@ -357,8 +460,3 @@ function resetFilters() {
     />
   </section>
 </template>
-
-<style scoped>
-.mistakes-filters .segmented { display: grid; grid-template-columns: repeat(2, 1fr); }
-.filter-block summary { cursor: pointer; }
-</style>

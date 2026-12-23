@@ -1,8 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import {
-  ArrowRight, BookOpen, ChevronDown, ChevronRight, FileText, GitBranch,
-  GripVertical, ListTree, Pencil, Undo2, Video, X,
-} from 'lucide-react'
+import { GripVertical, Pencil, X } from 'lucide-react'
 import { applyEdit, parseOutline, previewEdit, selectedSections } from './outline.js'
 import MediaDialog from './MediaDialog'
 import './outline.css'
@@ -29,11 +26,12 @@ function EditDialog({ draft, stale, onCancel, onApply }) {
     error = e.message
   }
   return (
-    <dialog ref={modal} className="outline-edit" aria-label="章节修改预览" onCancel={onCancel}>
-      <div className="outline-row">
-        <strong>{rename ? '修改标题' : '移动章节'}</strong>
-        <button type="button" aria-label="关闭" onClick={onCancel}><X size={16} /></button>
+    <dialog ref={modal} className="outline-edit term ink" aria-label="章节修改预览" onCancel={onCancel}>
+      <div className="term__head">
+        <strong className="term__name">{rename ? '修改标题' : '移动章节'}</strong>
+        <button type="button" className="icon-btn" aria-label="关闭" onClick={onCancel}><X size={16} /></button>
       </div>
+      <div className="term__form">
       <p>第 {source.line} 行 · {source.title || '无标题'}</p>
       {rename ? (
         <input aria-label="新标题" autoFocus value={edit.title} onChange={e => setEdit({ ...edit, title: e.target.value })} />
@@ -55,13 +53,13 @@ function EditDialog({ draft, stale, onCancel, onApply }) {
       ) : (
         <div className="outline-compare">
           <div><strong>当前</strong><pre>{plan.before}</pre></div>
-          <ArrowRight size={16} />
           <div><strong>修改后</strong><pre>{plan.after}</pre></div>
         </div>
       )}
-      <div className="outline-row outline-actions">
-        <button type="button" onClick={onCancel}>取消</button>
-        <button type="button" className="outline-apply" disabled={stale || !plan} onClick={() => onApply(plan)}>应用到草稿</button>
+      </div>
+      <div className="term__foot">
+        <button type="button" className="term__word" onClick={onCancel}>取消</button>
+        <button type="button" className="term__run" disabled={stale || !plan} onClick={() => onApply(plan)}><span>应用到草稿</span></button>
       </div>
     </dialog>
   )
@@ -122,13 +120,11 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
           onDragLeave={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOver(null) }}
           onDrop={e => drop(e, offset)}>
           {!!children.length && (
-            <button type="button" aria-expanded={open} aria-label={open ? '折叠 ' + label : '展开 ' + label}
-              onClick={() => setFolded(toggle(folded, offset))}>
-              {open ? <ChevronDown size={15} /> : <ChevronRight size={15} />}
-            </button>
+            <button type="button" className="outline-fold" aria-expanded={open} aria-label={open ? '折叠 ' + label : '展开 ' + label}
+              onClick={() => setFolded(toggle(folded, offset))}>{open ? '-' : '+'}</button>
           )}
           {(onPractice || api) && (
-            <input type="checkbox" aria-label={'选择第 ' + line + ' 行 ' + label} checked={selected.includes(offset)}
+            <input className="outline-check" type="checkbox" aria-label={'选择第 ' + line + ' 行 ' + label} checked={selected.includes(offset)}
               onChange={() => setSelected(toggle(selected, offset))} />
           )}
           <button type="button" className="outline-title" title={'定位到第 ' + line + ' 行'}
@@ -156,37 +152,34 @@ export default function OutlineView({ text, revision, onChange, onLocate, onPrac
   }
 
   if (!nodes.length && !draft) return (
-    <div className="library-outline outline-empty">
-      <ListTree size={28} />
+    <div className="library-outline outline-empty ink">
       <strong>还没有章节</strong>
       <span>在正文中添加 # 标题和 ## 小节，即可生成导图。</span>
-      <button type="button" onClick={() => onLocate(0)}><FileText size={15} /> 编辑正文</button>
+      <button type="button" className="term__run" onClick={() => onLocate(0)}><span>编辑正文</span></button>
     </div>
   )
 
   return (
-    <section className="library-outline" aria-label="章节导图">
+    <section className="library-outline ink" aria-label="章节导图">
       <div className="outline-toolbar">
-        <span><GitBranch size={16} />{nodes.length} 个章节</span>
-        <button type="button" onClick={() => setFolded(folded.length ? [] : nodes.filter(n => n.children.length).map(n => n.offset))}>
+        <span>{nodes.length} 个章节</span>
+        <button type="button" className="term__word" onClick={() => setFolded(folded.length ? [] : nodes.filter(n => n.children.length).map(n => n.offset))}>
           {folded.length ? '全部展开' : '全部折叠'}
         </button>
         {!!selected.length && (
           <>
-            <button type="button" onClick={() => setSelected([])}>清除选择 ({selected.length})</button>
-            {api && <button type="button" disabled={!editable} onClick={() => setMedia({ text, revision, sections: selectedSections(text, selected) })}><Video size={15} /> 关联视频</button>}
-            {onPractice && <button type="button" onClick={() => onPractice(selectedSections(text, selected))}><BookOpen size={15} /> 出题</button>}
+            <button type="button" className="term__word" onClick={() => setSelected([])}>清除选择 ({selected.length})</button>
+            {api && <button type="button" className="term__word" disabled={!editable} onClick={() => setMedia({ text, revision, sections: selectedSections(text, selected) })}>关联视频</button>}
+            {onPractice && <button type="button" className="term__word" onClick={() => onPractice(selectedSections(text, selected))}>出题</button>}
           </>
         )}
         {undo && unchanged(undo, text, revision) && editable && (
-          <button type="button" onClick={() => { onChange(applyEdit(undo, text, revision)); setUndo(null) }}>
-            <Undo2 size={15} /> 撤销
-          </button>
+          <button type="button" className="term__word" onClick={() => { onChange(applyEdit(undo, text, revision)); setUndo(null) }}>撤销</button>
         )}
       </div>
       <div className="outline-scroll">
         <div className="outline-branches">
-          <span className="outline-root"><FileText size={16} /> 本篇笔记</span>
+          <span className="outline-root">本篇笔记</span>
           <ul>{roots.map(branch)}</ul>
         </div>
       </div>

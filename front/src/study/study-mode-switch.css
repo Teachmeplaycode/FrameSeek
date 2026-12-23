@@ -1,0 +1,9 @@
+/* The four study pages (StudyModeSwitch.jsx): words on the line of the bar. */
+.study-mode-switch { position: relative; display: flex; flex: none; align-self: stretch; gap: var(--sp-28); height: calc(100% + 1px); max-width: 100%; overflow-x: auto; scrollbar-width: none; -webkit-app-region: no-drag; }
+.study-mode-switch::-webkit-scrollbar { display: none; }
+.study-mode-switch__btn { flex: none; padding: 0; border: 0; background: none; color: var(--text-secondary); font: inherit; font-size: 15px; white-space: nowrap; cursor: pointer; }
+.study-mode-switch__btn:is(:hover:not(:disabled), [aria-current='page']) { color: var(--text-primary); }
+.study-mode-switch__btn[aria-current='page'] { font-weight: 600; }
+.study-mode-switch__btn:disabled { opacity: 0.45; cursor: default; }
+.study-mode-switch .study-mode-switch__btn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -6px; border-radius: var(--radius-sm); }
+@media (max-width: 760px) { .study-mode-switch { gap: var(--sp-20); } }

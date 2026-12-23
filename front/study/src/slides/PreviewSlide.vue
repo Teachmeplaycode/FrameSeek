@@ -2,6 +2,7 @@
 import { computed, nextTick, ref, watch } from 'vue'
 import { ArrowLeft, ArrowRight, CheckCircle2, Download, Loader2, Network, Save, SlidersHorizontal, Sparkles } from 'lucide-vue-next'
 import BackupBank from '../components/BackupBank.vue'
+import BatchConflictCard from '../components/BatchConflictCard.vue'
 import KnowledgeAction from '../components/KnowledgeAction.vue'
 import BankSourceRecheck from '../components/BankSourceRecheck.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
@@ -69,7 +70,35 @@ async function showPendingMath() {
   selectQuestion(first, true)
 }
 
+function guardLatest<T extends unknown[]>(fn: (...args: T) => void) {
+  return (...args: T) => {
+    if (viewingRevision.value) {
+      aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再编辑。'
+      return
+    }
+    fn(...args)
+  }
+}
+
+const guardedUpdateQuestion = guardLatest((...args: Parameters<typeof store.updateQuestion>) => store.updateQuestion(...args))
+const guardedConfirmOcr = guardLatest((...args: Parameters<typeof store.confirmOcrQuestion>) => store.confirmOcrQuestion(...args))
+const guardedConfirmAnswer = guardLatest((...args: Parameters<typeof store.confirmQuestionAnswer>) => store.confirmQuestionAnswer(...args))
+const guardedUpdateOption = guardLatest((...args: Parameters<typeof store.updateOption>) => store.updateOption(...args))
+const guardedAddOption = guardLatest((...args: Parameters<typeof store.addOption>) => store.addOption(...args))
+const guardedRemoveOption = guardLatest((...args: Parameters<typeof store.removeOption>) => store.removeOption(...args))
+const guardedSplitQuestion = guardLatest((...args: Parameters<typeof store.splitQuestion>) => store.splitQuestion(...args))
+const guardedMergeWithNext = guardLatest((...args: Parameters<typeof store.mergeWithNext>) => store.mergeWithNext(...args))
+const guardedSetQuestionIgnored = guardLatest((...args: Parameters<typeof store.setQuestionIgnored>) => store.setQuestionIgnored(...args))
+const guardedUpdateVisual = guardLatest((...args: Parameters<typeof store.updateQuestionVisual>) => store.updateQuestionVisual(...args))
+const guardedSetPageIgnored = guardLatest((...args: Parameters<typeof store.setPageIgnored>) => store.setPageIgnored(...args))
+const guardedRescanPage = guardLatest((...args: Parameters<typeof store.requestBrowserRescan>) => store.requestBrowserRescan(...args))
+const guardedAddManualBox = guardLatest((pageNumber: number, box: OcrBox) => addManualBox(pageNumber, box))
+
 async function savePreview(practice: boolean) {
+  if (viewingRevision.value) {
+    aiActionNote.value = '历史版本仅支持查看，请先「恢复为最新版本」或「返回最新版」后再保存或练习。'
+    return
+  }
   store.error = ''
   try {
     if (practice) await store.finishPreview()
@@ -144,7 +173,25 @@ function requestRegenerate(question: ParsedQuestion, autoSubmit = false) {
 }
 
 const inspecting = computed(() => store.currentSet?.inspectedDocument && store.currentSet.aiOrganization?.status !== 'complete')
-const questions = computed(() => store.currentSet?.questions ?? [])
+const viewingRevision = computed(() => store.viewingRevisionVersion != null
+  ? (store.currentSet?.revisionHistory?.find((entry) => entry.version === store.viewingRevisionVersion) ?? null)
+  : null)
+const latestPreviousRevision = computed(() => {
+  const history = store.currentSet?.revisionHistory
+  return history?.length ? history[history.length - 1] : null
+})
+const questions = computed(() => viewingRevision.value ? viewingRevision.value.questions : (store.currentSet?.questions ?? []))
+
+async function rollbackToVersion(version: number) {
+  store.error = ''
+  aiActionNote.value = ''
+  try {
+    const restored = await store.rollbackStudySetVersion(version)
+    aiActionNote.value = `已回退至 v${version}，生成新版本 v${restored.bankVersion ?? 1}。`
+  } catch (cause) {
+    store.error = cause instanceof Error ? cause.message : '回退版本失败'
+  }
+}
 const missingPassageIds = computed(() => new Set(
   questions.value.filter((question) => needsReadingPassage(question, store.currentSet?.origin)).map((question) => question.id),
 ))
@@ -158,16 +205,28 @@ const pendingReview = computed(() => questions.value.filter((question) =>
 const verificationStats = computed(() => {
   let verified = 0
   let autoFixed = 0
+  let basicChecked = 0
   let needsReview = 0
   for (const q of questions.value) {
     if (q.ignored) continue
     if (pendingMathIds.value.has(q.id) || isCodeReferenceOnly(q)) needsReview += 1
     else if (q.verification?.status === 'verified') verified += 1
     else if (q.verification?.status === 'auto_fixed') autoFixed += 1
+    else if (q.verification?.status === 'basic_checked') basicChecked += 1
     else if (q.verification?.status === 'needs_review') needsReview += 1
   }
-  return { total: verified + autoFixed + needsReview, verified, autoFixed, needsReview }
+  return { total: verified + autoFixed + basicChecked + needsReview, verified, autoFixed, basicChecked, needsReview }
 })
+const secondaryBannerCount = computed(() => Number(Boolean(progress.value?.total))
+  + Number(Boolean(ocrProgressText.value))
+  + Number(Boolean(typeReviewText.value))
+  + Number(Boolean(store.importing && store.aiJob))
+  + Number(Boolean(store.browserOcrMessage))
+  + Number(Boolean(pendingMath.value.length))
+  + Number(Boolean(formulaReport.value))
+  + Number(Boolean(aiActionNote.value)))
+const showBannerDetails = ref(false)
+const hasPrimaryTriageBanner = computed(() => needsReviewCount.value > 0 && previewFilter.value !== 'needs_review')
 const typeReviewText = computed(() => {
   const review = store.currentSet?.typeReview
   if (!review) return ''
@@ -221,7 +280,7 @@ const selectedVisibleIndex = computed(() => visibleQuestions.value.findIndex((q)
 const currentPositionLabel = computed(() => {
   if (!visibleQuestions.value.length) return '00 / 00'
   const idx = selectedVisibleIndex.value >= 0 ? selectedVisibleIndex.value : 0
-  return `${String(idx + 1).padStart(2, '0')} / ${String(visibleQuestions.value.length).padStart(2, '0')}`
+  return `${idx + 1} / ${visibleQuestions.value.length}`
 })
 
 watch(() => progress.value?.blocked.length, (count) => {
@@ -402,6 +461,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <h1>题库</h1>
           <p class="muted">
             {{ store.currentSet?.sourceFile }} · {{ questions.length }} 题 · 启用 {{ store.enabledQuestions.length }}
+            <template v-if="(store.currentSet?.bankVersion ?? 1) > 1"> · v{{ viewingRevision ? viewingRevision.version : store.currentSet?.bankVersion }}</template>
             <span v-if="store.currentSet && store.bankSyncNotes[store.currentSet.id]" role="status"> · {{ store.bankSyncNotes[store.currentSet.id] }}</span>
             <template v-if="verificationStats.total">
               · 已验证 {{ verificationStats.verified }}
@@ -424,7 +484,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           <Download :size="16" /> 导出题库
         </button>
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :disabled="store.importing || store.submitting || (!questions.length && !store.hasKnowledge)" @error="aiActionNote = $event" />
-        <div class="menu-wrap">
+        <div v-if="!viewingRevision" class="menu-wrap">
           <button type="button" class="btn-outline" :aria-expanded="showSettings" @click="showSettings = !showSettings"><SlidersHorizontal :size="16" /> 批量</button>
           <div v-if="showSettings" class="menu card">
             <button type="button" @click="store.setAllQuestionsEnabled(true); showSettings = false">全部启用</button>
@@ -433,6 +493,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, true); showSettings = false">忽略第 {{ selectedPageNumber }} 页</button>
               <button type="button" @click="store.setPageIgnored(selectedPageNumber, false); showSettings = false">恢复第 {{ selectedPageNumber }} 页</button>
             </template>
+            <button v-if="latestPreviousRevision && !viewingRevision" type="button" @click="rollbackToVersion(latestPreviousRevision.version); showSettings = false">回退至 v{{ latestPreviousRevision.version }}</button>
             <div class="menu-field">
               <span>缺答案的题改成</span>
               <StudyFilter compact label="缺答案的题改成" placeholder="选择题型" model-value="" :options="missingTypeOptions"
@@ -440,12 +501,45 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             </div>
           </div>
         </div>
-        <button type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
-        <button type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
+        <button v-if="!viewingRevision" type="button" class="btn-outline" @click="savePreview(false)"><Save :size="16" /> 保存</button>
+        <button v-if="!viewingRevision" type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="savePreview(true)">保存并练习 <ArrowRight :size="16" /></button>
       </div>
     </header>
 
-    <div v-if="progress?.total || store.currentSet?.aiOrganization || ocrProgressText || typeReviewText || (store.importing && store.aiJob) || store.error || store.browserOcrMessage || isBackfillingAnswers || pendingMath.length || formulaReport || aiActionNote" class="banners">
+    <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+    <div v-if="viewingRevision" class="banner banner--triage" role="status">
+      <span>
+        <strong>正在查看历史版本 v{{ viewingRevision.version }}</strong>
+        · 当前最新为 v{{ store.currentSet?.bankVersion ?? 1 }}
+      </span>
+      <div class="banner__actions">
+        <button type="button" class="btn-outline btn-sm" @click="rollbackToVersion(viewingRevision.version)">恢复为最新版本</button>
+        <button type="button" class="btn-ghost btn-sm" @click="store.viewingRevisionVersion = null">返回最新版 v{{ store.currentSet?.bankVersion ?? 1 }}</button>
+      </div>
+    </div>
+    <div v-if="hasPrimaryTriageBanner || store.currentSet?.aiOrganization || secondaryBannerCount > 0" class="banners">
+      <ImportOrganizationStatus
+        v-if="store.currentSet?.aiOrganization"
+        :organization="store.currentSet.aiOrganization" :inspected-document="store.currentSet.inspectedDocument"
+        @retry="store.currentSet && store.retryAiOrganization(store.currentSet.id)"
+      />
+      <div v-if="hasPrimaryTriageBanner" class="banner banner--triage" role="status">
+        <span>
+          <strong>{{ needsReviewCount }} 题待确认</strong>
+          <template v-if="store.enabledQuestions.length"> · 其余 {{ store.enabledQuestions.length }} 题已可直接练习</template>
+        </span>
+        <div class="banner__actions">
+          <button v-if="progress?.blocked.length" type="button" class="btn-outline btn-sm"
+            :aria-pressed="previewFilter === 'blocked'" @click="toggleBlocked">
+            {{ previewFilter === 'blocked' ? '返回全部题目' : '查看 ' + progress.blocked.length + ' 道待核对题' }}
+          </button>
+          <button v-else type="button" class="btn-outline btn-sm" @click="previewFilter = 'needs_review'">集中确认 {{ needsReviewCount }} 题 →</button>
+          <button v-if="secondaryBannerCount > 0" type="button" class="btn-ghost btn-sm" :aria-expanded="showBannerDetails" @click="showBannerDetails = !showBannerDetails">
+            {{ showBannerDetails ? '收起处理详情' : `处理详情（${secondaryBannerCount}）` }}
+          </button>
+        </div>
+      </div>
+      <template v-if="!hasPrimaryTriageBanner || showBannerDetails">
       <div v-if="pendingMath.length" class="banner banner--error" role="status">
         <button type="button" class="btn-ghost" @click="showPendingMath">
           第 {{ questionIndex(pendingMath[0]) + 1 }} 题{{ pendingMath.length > 1 ? '等 ' + pendingMath.length + ' 题' : '' }}有 Word 公式待核对
@@ -469,15 +563,10 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         </div>
       </div>
       <p v-if="aiActionNote" class="banner" role="status"><Sparkles :size="15" /> {{ aiActionNote }}</p>
-      <ImportOrganizationStatus
-        v-if="store.currentSet?.aiOrganization"
-        :organization="store.currentSet.aiOrganization" :inspected-document="store.currentSet.inspectedDocument"
-        @retry="store.currentSet && store.retryAiOrganization(store.currentSet.id)"
-      />
       <div v-if="progress?.total && store.currentSet" class="banner" role="status">
         <Loader2 v-if="isBackfillingAnswers" :size="15" class="spin" />
         <strong>解析 {{ progress.done }} / {{ progress.total }}</strong>
-        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? (publicStudyMode() ? '部分解析缺失或不完整' : '练习时按需补充错题解析') : '剩余题目需先核对' }}</span>
+        <span v-if="progress.done < progress.total">{{ isBackfillingAnswers ? '后台补写中，可先练习' : progress.canRetry ? '部分解析缺失或不完整' : '剩余题目需先核对' }}</span>
         <small v-if="progress.reasons">{{ progress.reasons }}</small>
         <button v-if="isBackfillingAnswers" type="button" class="btn-outline btn-sm" @click="publicStudyMode() ? pausePublicRepair(store.currentSet.id) : cancelExplanations(store.currentSet.id)">暂停补写</button>
         <button v-else-if="publicBatches" :disabled="savingForRepair || store.publicRepairQueue.some(item => item.id === store.currentSet?.id)" type="button" class="btn-outline btn-sm" @click="repairBank(store.currentSet.id)">
@@ -487,7 +576,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         <small v-if="publicStudyMode() && store.publicRepairNotes[store.currentSet.id]">{{ store.publicRepairNotes[store.currentSet.id] }}</small>
         <button v-if="!isBackfillingAnswers && !publicStudyMode() && !store.currentSet.aiReviewDisabled && (progress.canRetry || canRequestSuggestion)"
           type="button" class="btn-outline btn-sm" @click="retryExplanations(store.currentSet.id)">
-          {{ progress.canRetry ? '补写全库缺失解析' : '请求答案建议' }}
+          {{ progress.canRetry ? '继续补写缺失解析' : '请求答案建议' }}
         </button>
         <button v-if="progress.blocked.length" type="button" class="btn-outline btn-sm"
           :aria-pressed="previewFilter === 'blocked'" @click="toggleBlocked">
@@ -501,10 +590,12 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
         {{ store.browserOcrMessage }}
         <button v-if="store.browserOcrDraft" type="button" class="btn-ghost" @click="store.adoptBrowserOcrDraft">采用浏览器结果</button>
       </p>
-      <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+      </template>
     </div>
 
-    <BankSourceRecheck v-if="store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
+    <BatchConflictCard v-if="!viewingRevision" :questions="questions" @inspect="showSourceQuestion" />
+
+    <BankSourceRecheck v-if="!viewingRevision && store.currentSet && (!store.currentSet.bankSync || store.currentSet.sourceAssetId) && /\.docx?$/i.test(store.currentSet.sourceFile)"
       :key="store.currentSet.id" @inspect="showSourceQuestion" />
     <div class="bank-toolbar">
       <div class="segmented">
@@ -542,7 +633,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :class="{ active: selectedQuestionId === question.id }"
           :data-jump-id="question.id"
           @click="selectQuestion(question, true)"
-        >{{ String(questionIndex(question) + 1).padStart(2, '0') }}</button>
+        >{{ questionIndex(question) + 1 }}</button>
       </div>
       <div class="question-jump-bar__controls">
         <button type="button" class="question-jump-bar__step" aria-label="上一题" :disabled="selectedVisibleIndex <= 0" @click="stepVisible(-1)">‹</button>
@@ -572,11 +663,11 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :show-ignored="previewFilter === 'ignored'"
           @select="selectQuestion"
           @page="selectPage"
-          @update-box="store.updateQuestionVisual"
-          @ignore-question="store.setQuestionIgnored"
-          @ignore-page="store.setPageIgnored"
-          @rescan-page="store.requestBrowserRescan"
-          @add-box="addManualBox"
+          @update-box="guardedUpdateVisual"
+          @ignore-question="guardedSetQuestionIgnored"
+          @ignore-page="guardedSetPageIgnored"
+          @rescan-page="guardedRescanPage"
+          @add-box="guardedAddManualBox"
         />
       </aside>
 
@@ -587,13 +678,13 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
           :key="question.id"
           class="question-editor-row"
           :class="{ dragging: draggedQuestionId === question.id }"
-          draggable="true"
+          :draggable="!viewingRevision"
           @click="selectQuestion(question)"
           @focusin="selectQuestion(question)"
-          @dragstart="onDragStart(question.id, $event)"
+          @dragstart="!viewingRevision && onDragStart(question.id, $event)"
           @dragend="draggedQuestionId = ''"
           @dragover.prevent
-          @drop="onDrop(question.id)"
+          @drop="!viewingRevision && onDrop(question.id)"
         >
           <QuestionEditor
             :question="question"
@@ -602,21 +693,21 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
             :asset-url="question.visual ? store.assetUrls[question.visual.assetId] : undefined"
             :figure-urls="store.assetUrls"
             :passage-missing="missingPassageIds.has(question.id)"
-            :can-merge-next="questionIndex(question) < questions.length - 1"
+            :can-merge-next="!viewingRevision && questionIndex(question) < questions.length - 1"
             :ai-explaining="aiExplainingId === question.id"
-            :hide-regenerate="publicStudyMode()"
-            @patch="store.updateQuestion"
+            :hide-regenerate="publicStudyMode() || Boolean(viewingRevision)"
+            @patch="guardedUpdateQuestion"
             :ocr-block="question.ocrReviewState === 'needs_review' ? store.ocrConfirmationBlock(question) : ''"
-            @confirm-ocr="store.confirmOcrQuestion"
-            @confirm-answer="store.confirmQuestionAnswer"
-            @option="store.updateOption"
-            @add-option="store.addOption"
-            @remove-option="store.removeOption"
-            @split="store.splitQuestion"
-            @merge-next="store.mergeWithNext"
-            @ignore="store.setQuestionIgnored"
-            @ai-explain="generateExplanation(question)"
-            @ai-regenerate="(autoSubmit) => requestRegenerate(question, Boolean(autoSubmit))"
+            @confirm-ocr="guardedConfirmOcr"
+            @confirm-answer="guardedConfirmAnswer"
+            @option="guardedUpdateOption"
+            @add-option="guardedAddOption"
+            @remove-option="guardedRemoveOption"
+            @split="guardedSplitQuestion"
+            @merge-next="guardedMergeWithNext"
+            @ignore="guardedSetQuestionIgnored"
+            @ai-explain="!viewingRevision && generateExplanation(question)"
+            @ai-regenerate="(autoSubmit) => !viewingRevision && requestRegenerate(question, Boolean(autoSubmit))"
           />
         </div>
 
@@ -633,161 +724,33 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
 </template>
 
 <style scoped>
-.source-section-filter {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  column-gap: 14px;
-  margin: -4px 0 16px;
-  border-bottom: 1px solid var(--line);
-}
-
-.source-section-filter__label,
-.source-section-filter__count {
-  color: var(--muted);
-  font-size: 0.85em;
-}
-
-.source-section-filter button {
-  min-height: 36px;
-  padding: 4px 2px;
-  border: 0;
-  border-bottom: 2px solid transparent;
-  color: var(--muted);
-  background: transparent;
-  transition: color 150ms ease, border-color 150ms ease;
-}
-
-.source-section-filter button:hover,
-.source-section-filter button[aria-pressed='true'] {
-  color: inherit;
-}
-
-.source-section-filter button[aria-pressed='true'] {
-  border-bottom-color: currentColor;
-}
-
-.page-head__left {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-
-.back-pill {
-  flex-shrink: 0;
-}
-
-.question-jump-bar {
-  display: grid;
-  grid-template-columns: auto minmax(0, 1fr) auto;
-  align-items: center;
-  gap: 10px;
-  margin: -4px 0 14px;
-  padding: 6px 10px;
-  border-radius: 10px;
-  border: 1px solid var(--line);
-  background: var(--soft, rgba(24, 24, 27, 0.02));
-}
-
-.question-jump-bar__meta {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-shrink: 0;
-  white-space: nowrap;
-}
-
-.question-jump-bar__label {
-  font-size: 12px;
-  color: var(--muted);
-}
-
-.question-jump-bar__counter {
-  font-size: 12px;
-  font-family: var(--mono, monospace);
-  font-variant-numeric: tabular-nums;
-  color: var(--ink);
-}
-
-.question-jump-bar__track {
-  display: flex;
-  align-items: center;
-  flex-wrap: nowrap;
-  gap: 4px;
-  min-width: 0;
-  overflow-x: auto;
-  scrollbar-width: none;
-  padding: 1px 2px;
-}
-
-.question-jump-bar__track::-webkit-scrollbar {
-  display: none;
-}
-
-.question-jump-bar__item {
-  flex-shrink: 0;
-  min-width: 28px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  font-size: 12px;
-  font-family: var(--mono, monospace);
-  font-variant-numeric: tabular-nums;
-  cursor: pointer;
-}
-
-.question-jump-bar__item.active {
-  background: var(--ink);
-  color: var(--paper);
-  border-color: var(--ink);
-}
-
-.question-jump-bar__controls {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  flex-shrink: 0;
-}
-
-.question-jump-bar__step {
-  width: 26px;
-  height: 26px;
-  padding: 0;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  font-size: 14px;
-  line-height: 1;
-  display: grid;
-  place-items: center;
-  cursor: pointer;
-}
-
-.question-jump-bar__step:disabled {
-  opacity: 0.35;
-  cursor: not-allowed;
-}
-
-.question-jump-bar__direct input {
-  width: 52px;
-  height: 26px;
-  padding: 0 6px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  font-size: 12px;
-  font-family: var(--mono, monospace);
-  text-align: center;
-  appearance: textfield;
-}
-
-.question-jump-bar__direct input::-webkit-inner-spin-button {
-  appearance: none;
+.page-head__left { display: grid; gap: 2px; }
+.back-pill { justify-self: start; color: var(--muted); font-size: 14px; font-weight: 400; text-decoration: none; }
+.back-pill:hover { color: var(--ink); }
+.page-head__actions > :is(.btn-outline, .menu-wrap) :deep(svg), .page-head__actions > .btn-outline svg { display: none; }
+.source-section-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; border-bottom: 1px solid var(--line); }
+.source-section-filter :is(.source-section-filter__label, .source-section-filter__count) { color: var(--faint); font-size: 13px; }
+.source-section-filter button { position: relative; min-height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.source-section-filter button:is(:hover, [aria-pressed='true']) { color: var(--ink); }
+.source-section-filter button[aria-pressed='true'] { font-weight: 600; }
+.source-section-filter button[aria-pressed='true']::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: var(--stroke); background: var(--ink); }
+.question-jump-bar { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 24px; border-bottom: 1px solid var(--line); color: var(--muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.question-jump-bar__meta { display: inline-flex; gap: 12px; white-space: nowrap; }
+.question-jump-bar__counter { color: var(--ink); }
+.question-jump-bar__track { display: flex; gap: 18px; min-width: 0; overflow-x: auto; scrollbar-width: none; }
+.question-jump-bar__track::-webkit-scrollbar { display: none; }
+.question-jump-bar__item { position: relative; flex: none; min-width: 22px; height: 44px; padding: 0; border: 0; background: none; color: var(--muted); }
+.question-jump-bar__item:is(:hover, .active) { color: var(--ink); }
+.question-jump-bar__item.active { font-weight: 600; }
+.question-jump-bar__item.active::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: var(--stroke); background: var(--ink); }
+.question-jump-bar__item:focus-visible { outline-offset: -3px; }
+.question-jump-bar__controls { display: inline-flex; align-items: center; gap: 4px; }
+.question-jump-bar__step { display: grid; place-items: center; width: 32px; height: 32px; padding: 0 0 2px; border: 0; border-radius: 50%; background: none; font-size: 20px; line-height: 1; }
+.question-jump-bar__step:not(:disabled):hover { background: var(--wash); color: var(--ink); }
+.question-jump-bar__direct input { width: 52px; min-height: 32px; font-size: 14px; text-align: center; }
+.formula-report-list ul { margin: 6px 0 0; padding-left: 18px; }
+@media (max-width: 640px) {
+  .question-jump-bar { grid-template-columns: minmax(0, 1fr) auto; gap: 0 12px; }
+  .question-jump-bar__meta { display: none; }
 }
 </style>

@@ -1,5 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { IconChevron, IconClose } from './Icons'
+import LiquidIndicator from './LiquidIndicator'
 import { useEscape } from '../lib/useEscape'
 import '../styles/workbench-drawer.css'
 
@@ -11,12 +12,12 @@ import '../styles/workbench-drawer.css'
 export const BENCH_TABS = [
   { key: 'pictures', label: '图文' },
   { key: 'frames', label: '画面' }, // phones only: the frame grid instead of the timeline
+  { key: 'monitor', label: '监看' },
   { key: 'steps', label: '步骤' },
-  { key: 'compare', label: '对照' },
   { key: 'chapters', label: '章节' },
   { key: 'transcript', label: '转写' },
   { key: 'notes', label: '笔记' },
-  // 反诈 and 科普 are no longer tabs: they are skills the agent runs in an answer (modules/agent/skills.py).
+  // 反诈 and 科普 are skills the agent runs in an answer (modules/agent/skills.py); 对照 retired in favor of 监看.
 ]
 
 export const workbenchOverlayQuery = (desktopLayout) => desktopLayout ? '(max-width: 1179px)' : '(max-width: 900px)'
@@ -79,6 +80,14 @@ export default function Workbench({
   }
   const tabList = (
     <div ref={tabsRef} className="bench__tabs" role="tablist" aria-label="工作台功能" onKeyDown={onKeyDown}>
+      <LiquidIndicator
+        containerRef={tabsRef}
+        activeKey={`${shown}:${tabs.length}:${open ? 'open' : 'closed'}`}
+        axis="horizontal"
+        blur={3.8}
+        radius="var(--radius-sm)"
+        className="bench__liquid"
+      />
       {tabs.map((t) => (
         <button key={t.key} type="button" role="tab" data-tab={t.key} id={`bench-tab-${t.key}`}
           aria-selected={shown === t.key} aria-controls={`bench-panel-${t.key}`} tabIndex={shown === t.key ? 0 : -1}

@@ -1,0 +1,131 @@
+/* The monitor beside a conversation (components/Monitor.jsx): the film at one moment on a dark screen,
+   and under it, on paper, its chapters. It stands where the workbench opens, so one of the two is there. */
+.monitor {
+  position: absolute;
+  inset: var(--sp-20) var(--conversation-gutter) var(--sp-16) var(--anchor);
+  display: flex;
+  flex-direction: column;
+  gap: var(--sp-16);
+  max-width: 312px;
+  min-width: 0;
+}
+
+.monitor__screen { --term-pad: 12px; flex: none; font-size: 12px; }
+.monitor__screen .term__head { min-height: 30px; padding: 0 var(--term-pad); font-size: 11.5px; }
+.monitor__screen .term__name { gap: 7px; }
+.monitor__screen .term__name::before { width: 6px; height: 6px; }
+.monitor__state { color: var(--text-secondary); font-size: 11px; }
+.monitor__screen:is([data-live], [data-cited]) .monitor__state { color: var(--signal-lit); }
+
+/* The picture itself is never filtered. Beside a tall one runs the hatch for "nothing here". */
+.monitor__picture {
+  position: relative;
+  display: block;
+  width: 100%;
+  max-height: 164px;
+  aspect-ratio: clamp(1.35, var(--ratio), 2.4);
+  padding: 0;
+  overflow: clip;
+  border: 0;
+  background: repeating-linear-gradient(-60deg, var(--border-default) 0 1px, transparent 1px 8px);
+  cursor: zoom-in;
+}
+.monitor__picture img { display: block; width: 100%; height: 100%; object-fit: contain; }
+.monitor__picture:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -4px; }
+
+/* Four corners around what it is looking at. */
+.monitor__picture i {
+  --corner: rgb(255 255 255 / 92%);
+  position: absolute;
+  width: 10px;
+  height: 10px;
+  border: solid var(--corner);
+  border-width: 1.5px 0 0 1.5px;
+  filter: drop-shadow(0 0 1px rgb(0 0 0 / 60%));
+  transition: translate 0.18s var(--ease-step);
+  pointer-events: none;
+}
+.monitor__picture i:nth-of-type(1) { top: 7px; left: 7px; }
+.monitor__picture i:nth-of-type(2) { top: 7px; right: 7px; rotate: 90deg; }
+.monitor__picture i:nth-of-type(3) { right: 7px; bottom: 7px; rotate: 180deg; }
+.monitor__picture i:nth-of-type(4) { bottom: 7px; left: 7px; rotate: -90deg; }
+.monitor__screen:is([data-live], [data-cited]) .monitor__picture i { --corner: var(--signal-lit); }
+.monitor__picture:hover i:nth-of-type(1) { translate: -3px -3px; }
+.monitor__picture:hover i:nth-of-type(2) { translate: 3px -3px; }
+.monitor__picture:hover i:nth-of-type(3) { translate: 3px 3px; }
+.monitor__picture:hover i:nth-of-type(4) { translate: -3px 3px; }
+.monitor__needle { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--signal-lit); pointer-events: none; }
+
+.monitor__reading { display: flex; align-items: flex-end; justify-content: space-between; gap: var(--sp-10); padding: var(--sp-10) var(--term-pad) var(--sp-6); }
+.monitor__time { color: var(--text-primary); font-size: 26px; font-weight: 400; line-height: 22px; }
+.monitor__facts { display: grid; justify-items: end; color: var(--text-tertiary); font-size: 10.5px; line-height: 14px; white-space: nowrap; }
+.monitor__line {
+  display: -webkit-box;
+  min-height: 18px;
+  margin: 0;
+  padding: 0 var(--term-pad);
+  overflow: hidden;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  color: var(--text-secondary);
+  font-size: 12px;
+  line-height: 1.45;
+}
+.monitor__line > span { color: var(--text-tertiary); }
+
+.monitor__screen .term__foot { justify-content: space-between; min-height: 34px; margin-top: var(--sp-8); padding-right: var(--term-pad); font-size: 12px; }
+.monitor__action { display: inline-flex; align-items: center; gap: 6px; height: 100%; padding: 0; border: 0; background: none; color: var(--text-secondary); font-size: 12px; cursor: pointer; }
+.monitor__action svg { width: 13px; height: 13px; }
+.monitor__action:hover { color: var(--text-primary); }
+.monitor__action[aria-pressed='true'] { color: var(--signal-lit); }
+.monitor__action:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; border-radius: var(--radius-xs); }
+
+/* The chapters: lines, not boxes. The green start of a line says where the film is. */
+.monitor__chapters { display: flex; flex-direction: column; min-height: 0; }
+.monitor__chapters h2 { display: flex; justify-content: space-between; margin: 0; padding-bottom: var(--sp-6); color: var(--text-secondary); font-size: 12px; font-weight: 400; line-height: 18px; }
+.monitor__chapters h2 > :last-child { font-family: var(--font-pixel); }
+.monitor__chapters ol { min-height: 0; margin: 0; padding: 0; overflow: auto; border-top: 1px solid var(--border-strong); list-style: none; scrollbar-width: none; overscroll-behavior: contain; }
+.monitor__chapters li { position: relative; }
+.monitor__chapters li + li { border-top: var(--border-hairline); }
+.monitor__chapters button {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr) auto;
+  align-items: baseline;
+  width: 100%;
+  padding: 7px 0 8px;
+  border: 0;
+  background: none;
+  color: var(--text-secondary);
+  font: inherit;
+  font-size: 12.5px;
+  line-height: 18px;
+  text-align: start;
+  cursor: pointer;
+}
+.monitor__number, .monitor__start { color: var(--text-tertiary); font-family: var(--font-pixel); font-size: 11.5px; }
+.monitor__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.monitor__chapters button:hover, .monitor__chapters li[data-active] button { color: var(--text-primary); }
+.monitor__chapters li[data-active] .monitor__title { font-weight: 600; }
+.monitor__chapters li[data-active] :is(.monitor__number, .monitor__start) { color: inherit; }
+.monitor__chapters li[data-active]::before { content: ''; position: absolute; top: -1px; left: 0; width: 40px; height: 2px; background: var(--signal-ink); }
+.monitor__chapters li:first-child[data-active]::before { top: 0; }
+.monitor__chapters button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; border-radius: var(--radius-xs); }
+
+/* The monitor shows the moment that is pointed at; over the timeline its time is enough. */
+.chat-shell[data-monitor] .timeline-tray__peek { --half: 34px; width: auto; }
+.chat-shell[data-monitor] .timeline-tray__peek img { display: none; }
+
+@media (prefers-reduced-motion: no-preference) {
+  /* The next frame the agent fetched comes in as four slices. */
+  .monitor__screen[data-live] .monitor__picture img { animation: monitor-cut 0.16s steps(4) both; }
+}
+@keyframes monitor-cut { from { mask: repeating-linear-gradient(90deg, #000 0 2%, transparent 2% 25%); } to { mask: repeating-linear-gradient(90deg, #000 0 25%, transparent 25% 25%); } }
+.monitor--embedded {
+  position: static;
+  inset: auto;
+  max-width: none;
+  padding: var(--sp-14) var(--bench-pad) var(--sp-20);
+}
+.monitor--embedded .monitor__picture { max-height: 200px; }
+
+@media (max-width: 1179px) { .monitor:not(.monitor--embedded) { display: none; } }

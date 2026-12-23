@@ -54,8 +54,7 @@ export function answerPlan(question: QuizQuestion, assets?: Record<string, strin
   const drawing = question.type === 'drawing' || (open && explicitlyRequests(question.stem, DRAW_REQUEST))
   const scratch = hint?.components.find((name) => name !== 'paper' && !(name === 'table' && table) && !(name === 'drawing' && drawing))
   const long = hasLongStatement(question)
-  const application = open && ['应用题', '分析题', '设计题'].includes(question.sourceSection ?? '')
-  const conditions = long || open && Boolean(application || source.length || question.figureAssetIds?.length || question.visual || hint?.refs?.length || table || drawing)
+  const conditions = long || open && Boolean(source.length || question.figureAssetIds?.length || question.visual || hint?.refs?.length || table || drawing)
   const defaultTool = open && /调度|周转时间|时间轴|甘特图|scheduling/iu.test(question.stem)
     ? 'timeline' : source.length && !table ? 'table' : 'notes'
   return {

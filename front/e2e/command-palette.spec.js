@@ -28,13 +28,13 @@ test('Cmd/Ctrl+K opens global command palette and jumps across sessions and view
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('heading', { name: 'Blender 几何节点入门', exact: true })).toBeVisible()
 
-  // Reopen via rail button and navigate to 错题本
-  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '快捷搜索' }).click()
+  // Reopen with the button at the top and navigate to 学习巩固 (matches 错题本 keyword)
+  await page.getByRole('group', { name: '常用工具' }).getByRole('button', { name: '快捷搜索' }).click()
   await expect(dialog).toBeVisible()
   await input.fill('错题本')
   await page.keyboard.press('Enter')
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '错题本' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '学习巩固' })).toHaveAttribute('aria-current', 'page')
 
   // Escape closes cleanly
   await page.keyboard.press('Control+k')
@@ -166,7 +166,8 @@ test('Cmd/Ctrl+K searches cross-session messages, saved notes, and Study mistake
   await expect(dialog.locator('.command-palette__group-label', { hasText: '错题' })).toBeVisible()
   await dialog.getByRole('option', { name: /银行家算法用于死锁预防还是死锁避免/ }).click()
   await expect(dialog).toBeHidden()
-  await expect(page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '错题本' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '学习巩固' })).toHaveAttribute('aria-current', 'page')
+  await expect(page.getByRole('navigation', { name: '学习模块切换' }).getByRole('button', { name: '错题本', exact: true })).toHaveAttribute('aria-current', 'page')
   const studyFrame = page.frameLocator('iframe[title="学习工作台"]')
   await expect(studyFrame.getByText('银行家算法用于死锁预防还是死锁避免？')).toBeVisible({ timeout: 10000 })
 })

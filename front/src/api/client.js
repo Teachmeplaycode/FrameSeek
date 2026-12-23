@@ -11,7 +11,7 @@ const errorCode = (body) => body?.code || (typeof body?.detail === 'object' ? bo
  * Upload a local video to the backend, which then samples frames and transcribes it like a link.
  * Resolves to the same job snapshot as createLinkJob. XHR, for upload progress.
  */
-export function uploadVideo(file, { task = '', sampling = null, onProgress, signal } = {}) {
+export function uploadVideo(file, { task = '', sampling = null, sessionId = null, sourceOrder = null, onProgress, signal } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const xhr = new XMLHttpRequest()
@@ -27,7 +27,6 @@ export function uploadVideo(file, { task = '', sampling = null, onProgress, sign
       if (xhr.status < 300 && body) return resolve(body)
       const err = new Error(errorText(body) || (xhr.status >= 500 ? '分析服务未启动或暂时不可用' : `上传失败（HTTP ${xhr.status}）`))
       err.code = errorCode(body)
-      err.code = body?.code
       return reject(err)
     }
     xhr.onerror = () => reject(new Error('无法连接分析服务，请确认后端已启动'))
@@ -39,6 +38,8 @@ export function uploadVideo(file, { task = '', sampling = null, onProgress, sign
     form.append('file', file)
     form.append('task', task)
     if (sampling) form.append('sampling', JSON.stringify(sampling))
+    if (sessionId) form.append('session_id', sessionId)
+    if (Number.isInteger(sourceOrder) && sourceOrder >= 0) form.append('source_order', String(sourceOrder))
     xhr.send(form)
   })
 }
@@ -264,6 +265,11 @@ export function createLinkJob(url, { task = '', sampling = null, sessionId, sour
 
 /** A link job's snapshot: { job_id, video, running, slots, coverage, transcript, screentext }. */
 export const getLinkJob = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}`, { signal })
+export const findObject = (jobId, query, scope, signal) => linkRequest(`/api/link-jobs/${jobId}/object-search`, {
+  method: 'POST', signal, cache: 'no-store',
+  headers: { 'Content-Type': 'application/json', ...(scope && { 'X-Study-Scope': scope }) },
+  body: JSON.stringify(query),
+})
 export const getLinkTranscript = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/transcript`, { signal })
 
 /** Ask the backend to sample the missing frames again. Returns { retrying, since }. */
@@ -403,10 +409,10 @@ export async function downloadClip(jobId, start, end, format) {
 export const fetchSuggestions = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/suggestions`, { signal })
 
 /** A picture added to the next question (a screenshot of where one is stuck): { id, url, width, height }. */
-export async function uploadAttachment(jobId, file) {
+export async function uploadAttachment(jobId, file, { signal } = {}) {
   const form = new FormData()
   form.append('file', file)
-  const image = await linkRequest(`/api/link-jobs/${jobId}/attachments`, { method: 'POST', body: form })
+  const image = await linkRequest(`/api/link-jobs/${jobId}/attachments`, { method: 'POST', body: form, signal })
   // Sent messages load the stored image, so use the same API base as restored messages.
   return { ...image, url: apiUrl(image.url) }
 }

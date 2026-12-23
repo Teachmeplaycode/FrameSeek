@@ -395,8 +395,8 @@ class Members:
         name = body.name.strip()
         if not NAME.match(name):
             raise HTTPException(422, "用户名 2～20 个字，可用中文、字母、数字、下划线和短横线")
-        if len(body.password) < MIN_PASSWORD:
-            raise HTTPException(422, f"密码至少 {MIN_PASSWORD} 位")
+        if len(body.password) < MIN_PASSWORD or not body.password.strip():
+            raise HTTPException(422, f"密码至少 {MIN_PASSWORD} 位，且不能全为空格")
         if self.users.find(name) is not None:
             raise HTTPException(409, "这个用户名已经有人用了")
         return self._signed_in(request, self.users.create(name, body.password))

@@ -1,18 +1,22 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import { PenLine } from 'lucide-vue-next'
+import AnswerTextEditor from './AnswerTextEditor.vue'
 
 const props = withDefaults(defineProps<{
   modelValue: string
   language?: 'zh' | 'en'
   stem: string
   disabled?: boolean
+  shortcutHint?: string
 }>(), {
   disabled: false,
+  shortcutHint: '',
 })
 
 const emit = defineEmits<{
   'update:modelValue': [value: string]
+  submit: []
 }>()
 
 const LIMIT = 12000
@@ -56,11 +60,6 @@ function findRequirement(stem: string): string {
   }
   return best?.text ?? ''
 }
-
-const writing = computed({
-  get: () => props.modelValue,
-  set: value => emit('update:modelValue', value),
-})
 </script>
 
 <template>
@@ -73,13 +72,21 @@ const writing = computed({
       <span class="essay-box__count">{{ countText }}</span>
       <span v-if="requirement" class="essay-box__requirement">题干要求：{{ requirement }}</span>
     </span>
-    <textarea
-      class="essay-box__input"
-      v-model="writing"
+    <AnswerTextEditor
+      :model-value="text"
+      :aria-label="writingHint"
       :lang="language"
       :disabled="disabled"
-      :aria-label="writingHint"
-      rows="8"
+      :rows="8"
+      :placeholder="paperLanguage === 'en' ? 'Start writing your response…' : '在这里开始写作…'"
+      count-mode="none"
+      :shortcut-hint="shortcutHint"
+      ruled
+      show-tools
+      show-expand
+      hide-title
+      @update:model-value="emit('update:modelValue', $event)"
+      @submit="emit('submit')"
     />
     <span v-if="overLimit" class="essay-box__limit" role="alert">
       当前 {{ charCount }} 字符，超过 12000 字符送评上限，请精简后再交卷。草稿会完整保留。
@@ -88,102 +95,11 @@ const writing = computed({
 </template>
 
 <style scoped>
-.essay-box {
-  --essay-rule: color-mix(in srgb, var(--line-strong) 58%, transparent);
-  --essay-line-height: 2rem;
-  display: grid;
-  gap: 10px;
-  width: 100%;
-  min-width: 0;
-  color: var(--ink);
-}
-
-.essay-box--en {
-  --essay-line-height: 1.85rem;
-}
-
-.essay-box__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  color: var(--faint);
-  font-size: 12px;
-  font-weight: 700;
-}
-
-.essay-box__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 14px;
-  min-height: 1.4em;
-  color: var(--muted);
-  font-size: 12px;
-  line-height: 1.4;
-}
-
-.essay-box__count {
-  font-variant-numeric: tabular-nums;
-}
-
-.essay-box__requirement {
-  color: var(--ink-soft);
-}
-
-.essay-box__input {
-  box-sizing: border-box;
-  width: 100%;
-  min-height: clamp(240px, 42vh, 520px);
-  padding: clamp(14px, 2.4vw, 22px) clamp(14px, 2.6vw, 24px);
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius, 10px);
-  background-color: var(--panel-solid, var(--panel, transparent));
-  background-image: repeating-linear-gradient(
-    to bottom,
-    transparent 0,
-    transparent calc(var(--essay-line-height) - 1px),
-    var(--essay-rule) calc(var(--essay-line-height) - 1px),
-    var(--essay-rule) var(--essay-line-height)
-  );
-  background-clip: content-box;
-  background-origin: content-box;
-  background-attachment: local;
-  color: var(--ink);
-  caret-color: var(--study-control-edge, var(--blue, currentColor));
-  font: inherit;
-  font-size: clamp(15px, 1.7vw, 17px);
-  line-height: var(--essay-line-height);
-  overflow-wrap: anywhere;
-  resize: vertical;
-  outline: none;
-  transition: border-color 120ms ease, box-shadow 120ms ease;
-}
-
-.essay-box__input:focus-visible {
-  border-color: var(--study-control-edge, var(--blue, currentColor));
-  box-shadow: 0 0 0 3px color-mix(in srgb, var(--study-control-edge, var(--blue, currentColor)) 16%, transparent);
-}
-
-.essay-box__input:disabled {
-  opacity: 0.68;
-  cursor: not-allowed;
-  resize: none;
-}
-
-.essay-box__limit {
-  padding: 7px 10px;
-  border-radius: var(--radius-sm, 7px);
-  background: color-mix(in srgb, var(--alert, #e5482a) 12%, transparent);
-  color: var(--alert, #e5482a);
-  font-size: 12px;
-  font-weight: 600;
-  line-height: 1.45;
-}
-
-@media (max-width: 640px) {
-  .essay-box__input {
-    min-height: 46vh;
-    padding: 14px 16px;
-  }
-}
+.essay-box { display: grid; gap: 8px; min-width: 0; width: 100%; }
+.essay-box__title { font-size: 14px; font-weight: 600; }
+.essay-box__title svg { display: none; }
+.essay-box__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; min-height: 1.4em; color: var(--faint); font-size: 13px; }
+.essay-box__count { font-variant-numeric: tabular-nums; }
+.essay-box__requirement { color: var(--muted); }
+.essay-box__limit { color: var(--alert); font-size: 14px; }
 </style>

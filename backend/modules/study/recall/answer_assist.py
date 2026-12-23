@@ -101,6 +101,7 @@ class TutorInput(BaseModel):
     stem: str = Field(min_length=1, max_length=4000)
     options: list[str] = Field(default_factory=list, max_length=12)
     passage: str = Field(default="", max_length=6000)
+    materials: str = Field(default="", max_length=32_000)
     reference: str = Field(default="", max_length=4000)
     explanation: str = Field(default="", max_length=4000)
     userAnswer: str = Field(default="", max_length=4000)
@@ -244,6 +245,8 @@ def format_tutor_context(data: TutorInput) -> str:
         lines.append(f"选项：\n{opts}")
     if data.passage.strip():
         lines.append(f"阅读原文：\n{data.passage.strip()}")
+    if data.materials.strip():
+        lines.append(f"原题材料与起始模板（仅供分析）：\n{data.materials.strip()}")
     if data.revealAnswer and data.context.strip():
         lines.append(f"相关知识点：{data.context.strip()}")
     lines.append(f"学生当前作答：{data.userAnswer.strip() or '（尚未作答）'}")

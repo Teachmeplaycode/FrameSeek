@@ -1,10 +1,4 @@
 import type { ParsedQuestion } from '../../types'
-import { normalizeAnswer } from '../grading/normalize'
-import { isChoiceQuestion } from './visualQuestion'
-
-export function isMultipleChoice(question: ParsedQuestion) {
-  return isChoiceQuestion(question) && !orderedChoice(question) && /^[a-h]{2,}$/.test(normalizeAnswer(question.answer))
-}
 
 const circled = /[①-⑳]/g
 export const orderedChoiceWarning = '分空选择的题干与标答未能逐空对应，请按圈号顺序核对每空的选项。'

@@ -1,36 +1,38 @@
-/* Shared Markdown subset (lib/markdown.jsx) used by both ChatStage and RecipeCanvas. */
+/* Shared Markdown subset (lib/markdown.jsx) used by the chat, the notes and RecipeCanvas. */
 .md-p, .md-h { margin: 0 0 var(--sp-12); }
 .md-p:last-child, .md-h:last-child, .md-li:last-child { margin-bottom: 0; }
-.md-h { font-weight: 600; line-height: 1.4; }
-.md-h--1, .md-h--2 { font-size: 1.12em; margin-top: var(--sp-16); }
-.md-h--3 { font-size: 1em; margin-top: var(--sp-12); }
+.md-h { font-weight: 650; letter-spacing: -0.01em; line-height: 1.45; }
+.md-h--1, .md-h--2 { margin-top: var(--sp-32); font-size: 1.2em; }
+.md-h--3 { margin-top: var(--sp-20); font-size: 1.04em; }
 .md-h:first-child { margin-top: 0; }
-.md-li { display: flex; gap: var(--sp-8); margin: 0 0 var(--sp-6); padding-left: calc(var(--depth, 0) * var(--sp-20)); }
-.md-li + .md-p, .md-li + .md-h { margin-top: var(--sp-12); }
-.md-li__marker { flex: none; min-width: var(--sp-12); font-family: var(--font-mono); font-size: var(--fs-mono-sm); line-height: 1.9; color: var(--text-tertiary); }
-.md-code { padding: 0 var(--sp-4); border-radius: var(--radius-xs); background: var(--bg-surface-alt); font-family: var(--font-mono); font-size: 0.9em; }
-.md-link { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 3px; overflow-wrap: anywhere; }
+.md-li { display: flex; gap: var(--sp-10); margin: 0 0 var(--sp-6); padding-left: calc(var(--depth, 0) * var(--sp-24)); }
+.md-li + .md-p, .md-li + .md-h { margin-top: var(--sp-16); }
+.md-li__marker { flex: none; min-width: 1.1em; color: var(--text-tertiary); font-variant-numeric: tabular-nums; text-align: center; }
+.md-li[data-ordered] .md-li__marker { font-weight: 500; text-align: left; }
+.md-code { padding: 0.12em 0.4em; border-radius: var(--radius-xs); background: var(--bg-surface-alt); font-family: var(--font-mono); font-size: 0.86em; }
+.md-link { color: var(--text-primary); text-decoration: underline; text-decoration-color: var(--border-strong); text-underline-offset: 4px; overflow-wrap: anywhere; }
 .md-link:hover { text-decoration-color: var(--text-primary); }
 .md-pre {
-  margin: 0 0 var(--sp-12); padding: var(--sp-12) var(--sp-14); border-radius: 10px;
-  background: var(--bg-surface-alt); border: var(--border-hairline);
-  overflow-x: auto; font-family: var(--font-mono); font-size: 13px; line-height: 1.6; white-space: pre;
+  margin: 0 0 var(--sp-16);
+  padding: var(--sp-14) var(--sp-16);
+  overflow-x: auto;
+  border-radius: var(--radius-term);
+  font: 400 13.75px/24px var(--font-pixel);
+  font-synthesis: none;
+  white-space: pre;
 }
-.md-quote { margin: 0 0 var(--sp-12); padding: var(--sp-4) var(--sp-14); border-left: 3px solid var(--border-strong); color: var(--text-secondary); }
-.md-quote--cot {
-  margin: 0 0 var(--sp-12); padding: var(--sp-8) var(--sp-12); border-left: 3px solid var(--accent-active);
-  border-radius: 0 8px 8px 0; background: color-mix(in srgb, var(--bg-surface-alt) 72%, transparent);
-  font-size: 13.5px; line-height: 1.55;
-}
-.md-quote--cot[data-cot-kind='early-stop'] { border-left-color: var(--mark-view); }
-.md-quote--cot[data-cot-kind='review'] { border-left-color: #4c6fb1; }
-.md-cot__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-8); }
-.md-cot__badge { display: inline-flex; align-items: center; gap: 4px; padding: 1px 7px; border-radius: 999px; background: var(--bg-surface-alt); border: var(--border-hairline); color: var(--text-primary); font-weight: 500; }
+.md-quote { margin: 0 0 var(--sp-16); padding: var(--sp-2) 0 var(--sp-2) var(--sp-16); border-left: 2px solid var(--text-primary); color: var(--text-secondary); }
+/* What the agent noted while it watched: in the margin of the answer, under the name of the pass. */
+.md-quote--cot { padding-block: 0; border-left: 1px dashed var(--border-strong); font-size: 14.5px; line-height: 1.7; }
+.md-quote--cot[data-cot-kind='review'] { border-left-style: solid; }
+.md-cot__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-12); }
+.md-cot__badge { color: var(--text-primary); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
 .md-cot__lead { color: var(--text-primary); }
-.md-cot__sub { margin-top: var(--sp-4); color: var(--text-secondary); font-size: 13px; }
-.md-hr { border: 0; border-top: var(--border-hairline); margin: var(--sp-16) 0; }
-.md-table-wrap { margin: 0 0 var(--sp-12); overflow-x: auto; border: var(--border-hairline); border-radius: 10px; }
-.md-table { width: 100%; border-collapse: collapse; font-size: 14px; line-height: 1.55; }
-.md-table th, .md-table td { padding: var(--sp-8) var(--sp-12); text-align: left; vertical-align: top; border-bottom: var(--border-hairline); }
-.md-table th { background: var(--bg-surface-alt); font-weight: 600; white-space: nowrap; }
-.md-table tr:last-child td { border-bottom: 0; }
+.md-cot__sub { margin-top: var(--sp-2); }
+.md-hr { margin: var(--sp-24) 0; border: 0; border-top: var(--border-hairline); }
+.md-table-wrap { margin: 0 0 var(--sp-16); overflow-x: auto; }
+.md-table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.65; }
+.md-table :is(th, td) { padding: var(--sp-10) var(--sp-16) var(--sp-10) 0; border-bottom: var(--border-hairline); text-align: left; vertical-align: top; }
+.md-table :is(th, td):last-child { padding-right: 0; }
+.md-table th { border-bottom-color: var(--text-primary); color: var(--text-secondary); font-size: var(--fs-caption); font-weight: 500; white-space: nowrap; }
+.md-table td:first-child { font-weight: 600; }

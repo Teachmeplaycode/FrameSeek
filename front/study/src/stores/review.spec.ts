@@ -1,8 +1,8 @@
 import { createPinia, setActivePinia } from 'pinia'
 import { watch } from 'vue'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { QUESTION_TYPES, type Attempt, type OcrPage, type StudySet } from '../types'
-import { listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
+import { QUESTION_TYPES, type Attempt, type GradedQuestion, type OcrPage, type StudySet } from '../types'
+import { getStoredStudySet, listAttempts, listMistakes, listReviewStats, listStudyAssets, listStudySets, recordReviewStats, retryOrganizingStudySet, reviseAttemptLanguageReviews, saveAttempt, saveImportedStudySet, saveStudyAssets, saveStudySet } from '../services/db/indexedDb'
 import * as drafts from '../services/quiz/draft'
 import { questionsFromOcrPages } from '../services/importers/ocrVisuals'
 import { setBrowserOcrAdapter } from '../services/importers/browserOcr'
@@ -27,6 +27,8 @@ vi.mock('../services/judge/codeReview', () => ({
 
 vi.mock('../services/db/indexedDb', () => ({
   clearStudySets: vi.fn(() => Promise.resolve()),
+  applyManualAnswerCorrection: vi.fn(() => Promise.resolve({})),
+  getStoredStudySet: vi.fn(() => Promise.resolve(undefined)),
   deleteStudyAssets: vi.fn(() => Promise.resolve()),
   listStudyAssets: vi.fn(() => Promise.resolve([])),
   listReviewStats: vi.fn(() => Promise.resolve([])),
@@ -34,7 +36,6 @@ vi.mock('../services/db/indexedDb', () => ({
   listAttempts: vi.fn(() => Promise.resolve([])),
   recordReviewStats: vi.fn(() => Promise.resolve()),
   saveAttempt: vi.fn(() => Promise.resolve()),
-  reviseAttemptAssessment: vi.fn(() => Promise.resolve()),
   reviseAttemptLanguageReviews: vi.fn(() => Promise.resolve()),
   saveStudyAssets: vi.fn(() => Promise.resolve()),
   saveStudySet: vi.fn(() => Promise.resolve()),
@@ -1152,154 +1153,6 @@ describe('review store learning loop', () => {
     vi.clearAllMocks()
   })
 
-  it('locks the active position while parking and leaves the quiz open when storage fails', async () => {
-    const store = useReviewStore()
-    store.currentSet = makeStudySet()
-    store.startQuiz()
-    const id = store.quizQuestions[0].id
-    store.setAnswer(id, 'A')
-    const write = vi.spyOn(drafts, 'writeQuizDraft').mockResolvedValueOnce(false).mockResolvedValue(true)
-    try {
-      const pending = store.pausePractice()
-      expect(store.pausing).toBe(true)
-      store.setAnswer(id, 'B')
-      store.nextQuestion()
-      await store.submitQuiz()
-      await pending
-      expect(saveAttempt).not.toHaveBeenCalled()
-      expect(store.answers[id]).toBe('A')
-      expect(store.activeQuestionIndex).toBe(0)
-      expect(store.slideIndex).toBe(3)
-      expect(store.pausing).toBe(false)
-      expect(store.draftSaveError).toBeTruthy()
-      await store.pausePractice()
-      expect(store.slideIndex).toBe(2)
-      expect(store.savedPractice?.answers[id]).toBe('A')
-      expect(store.draftSaveError).toBe('')
-    } finally {
-      write.mockRestore()
-    }
-  })
-
-  it('does not count a historical skip again after manually reviewing another answer', async () => {
-    const store = useReviewStore()
-    const bank = makeStudySet()
-    const q = { ...bank.questions[0], type: 'short' as const, sourceType: 'short' as const, options: [], answer: '' }
-    const skipped = gradeQuestion({ ...q, id: 'skip' }, '')
-    const result = gradeQuestion(q, '已作答')
-    const attempt: Attempt = { id: 'past', createdAt: 1, studySetId: bank.id, score: 0, answers: [], results: [skipped, result] }
-    store.currentSet = bank
-    store.results = attempt.results
-    store.attemptId = attempt.id
-    vi.mocked(listAttempts).mockResolvedValueOnce([attempt])
-    vi.mocked(listReviewStats).mockResolvedValueOnce(['skip', q.id].map(questionId => ({
-      id: 'stat-' + questionId, questionId, studySetId: bank.id, attempts: 1, correctCount: 0, wrongCount: 0,
-      reviewCount: 1, lastStatus: 'review', lastScore: 0, lastAttemptAt: 1, updatedAt: 1, correctStreak: 0,
-    })))
-    await store.selfAssessResult(q.id, 'correct')
-    expect(store.error).toBe('')
-    expect(store.reviewStats.map(row => row.questionId)).toEqual([q.id])
-    expect(store.practiceProgress.pending.unanswered).toEqual(['skip'])
-  })
-
-  it('keeps independent checks, excludes empty answers and retries the exact missed IDs before marked guesses', async () => {
-    const store = useReviewStore()
-    const bank = makeStudySet()
-    bank.questions = ['correct', 'miss', 'skip', 'guess'].map(id => ({ ...bank.questions[0], id, explanation: '原题解析' }))
-    store.currentSet = bank
-    store.quizConfig.grading = 'instant'
-    store.setUiPrefs({ gradingMode: 'submit' })
-    store.startQuiz()
-    for (const [id, answer] of [['correct', 'A'], ['miss', 'B'], ['guess', 'A'], ['correct', 'B'], ['miss', 'A']]) {
-      store.setAnswer(id, answer)
-      await store.checkQuestionNow(id)
-    }
-    store.toggleMark('guess')
-    const snapshot = store.currentDraft()!
-    expect(store.resumePractice(snapshot)).toBe(true)
-    expect(store.instantChecks.miss.status).toBe('correct')
-    await store.submitQuiz()
-    expect(store.score).toBe(67)
-    expect(store.practiceProgress.pending).toEqual({ wrong: ['miss'], unanswered: ['skip'], unsure: ['guess'], review: [], partial: [] })
-    expect(store.mistakes.map(row => row.questionId)).toEqual(['miss'])
-    expect(vi.mocked(recordReviewStats).mock.calls[0][1].map(row => row.question.id)).toEqual(['correct', 'miss', 'guess'])
-    store.quizConfig.count = 1
-    store.quizConfig.sourceSections = ['其他题型']
-    await store.retryGroup('wrong')
-    expect(store.quizQuestions.map(q => q.id)).toEqual(['miss'])
-    expect(store.answers).toEqual({})
-    expect(store.instantChecks).toEqual({})
-    expect(store.gradingMode).toBe('instant')
-    expect(store.uiPrefs.gradingMode).toBe('submit')
-    store.setAnswer('miss', 'A')
-    await store.submitQuiz()
-    expect(store.practiceProgress.initialScore).toBe(67)
-    expect(store.practiceProgress.pending).toMatchObject({ wrong: [], unanswered: ['skip'], unsure: ['guess'] })
-    expect(store.mistakes[0].correctStreak).toBe(1)
-    expect(requestLanguageReview).not.toHaveBeenCalled()
-  })
-
-  it('does not spend explanation requests on guesses, provisional choices, cached questions or beyond the next two misses', async () => {
-    const store = useReviewStore()
-    const bank = makeStudySet()
-    bank.questions = ['a', 'b', 'c', 'd'].map(id => ({
-      ...bank.questions[0], id, explanation: id === 'b' ? '原解析' : '',
-      options: ['A', 'B', 'C', 'D'].map(label => ({ label, text: '选项' + label })),
-    }))
-    store.currentSet = bank
-    store.quizConfig.grading = 'submit'
-    store.startQuiz()
-    const request = vi.spyOn(store, 'ensureQuestionExplanation').mockResolvedValue('ok')
-    store.setAnswer('a', 'B')
-    await store.prefetchQuestionReview('a')
-    store.setAnswer('a', 'A')
-    await store.checkQuestionNow('a')
-    expect(request).not.toHaveBeenCalled()
-    expect(requestLanguageReview).not.toHaveBeenCalled()
-    store.prepareCorrections(['a', 'b', 'c', 'd'])
-    expect(request.mock.calls).toEqual([['a', false], ['c', false]])
-    request.mockClear()
-    store.setAnswer('d', 'B')
-    await store.checkQuestionNow('d')
-    expect(request.mock.calls).toEqual([['d', false]])
-  })
-
-  it('parks another section through new practice and leaves scratch notes out of submissions', async () => {
-    const store = useReviewStore()
-    const bank = makeStudySet()
-    bank.questions = ['a', 'app', 'b'].map(id => ({ ...bank.questions[0], id, sourceSection: id === 'app' ? '应用题' : '选择题' }))
-    store.currentSet = bank
-    store.quizConfig.order = 'original'
-    store.startQuiz()
-    store.setAnswer('a', 'A')
-    store.setAnswer('app', 'B')
-    store.toggleMark('app')
-    store.updateWorkspace('app', { notes: '草稿', table: [['答案']] })
-    store.focusSection('选择题')
-    expect(store.activeQuestionIndex).toBe(1)
-    expect(store.deferred.map(q => q.id)).toEqual(['app'])
-    store.focusSection('')
-    expect(store.quizQuestions.map(q => q.id)).toEqual(['a', 'app', 'b'])
-    store.focusSection('应用题', true)
-    expect(store.answers).toEqual({ a: 'A' })
-    expect(store.answerWorkspaces.app).toEqual({ notes: '草稿' })
-    expect(store.round.marked).toEqual([])
-    store.setAnswer('app', 'B')
-    store.toggleMark('app')
-    store.focusSection('选择题')
-    await store.submitQuiz()
-    expect(vi.mocked(saveAttempt).mock.calls[0][0].answers).toEqual([{ questionId: 'a', value: 'A' }])
-    expect(store.savedPractice).toMatchObject({ answers: { app: 'B' }, round: { marked: ['app'] } })
-    expect(store.resumePractice(store.savedPractice!)).toBe(true)
-    store.practiceMistakes(['a'])
-    expect(store.savedPractice?.answers).toEqual({ app: 'B' })
-    expect(store.currentDraft()?.paused).toHaveLength(1)
-    expect(store.resumePractice(store.currentDraft()!)).toBe(true)
-    expect(store.resumePractice(store.savedPractice!)).toBe(true)
-    expect(store.quizQuestions.map(q => q.id)).toEqual(['app'])
-    expect(store.answerWorkspaces.app.notes).toBe('草稿')
-  })
-
   it('updates memory, the mistake book, the trend and the round summary after a round', async () => {
     const store = useReviewStore()
     const studySet = makeStudySet()
@@ -1430,6 +1283,210 @@ describe('review store learning loop', () => {
     expect(reviseAttemptLanguageReviews).toHaveBeenCalled()
     expect(vi.mocked(listReviewStats).mock.calls.length).toBeGreaterThan(callsStatsBefore)
     expect(vi.mocked(listMistakes).mock.calls.length).toBeGreaterThan(callsMistakesBefore)
+  })
+
+  it('revises an existing bank in place across 5 turns without duplicating banks or figure assets, and supports rollback', async () => {
+    const store = useReviewStore()
+    const initialSet: StudySet = {
+      ...makeStudySet(),
+      id: 'set_video_base',
+      bankVersion: 1,
+      questions: [
+        {
+          id: 'q_keep',
+          type: 'choice',
+          stem: '含图原题',
+          options: [{ label: 'A', text: '甲' }, { label: 'B', text: '乙' }],
+          answer: 'A',
+          figureAssetIds: ['fig_orig'],
+          raw: '含图原题',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+        {
+          id: 'q_edit',
+          type: 'short',
+          stem: '简述二分查找前提',
+          options: [],
+          answer: '数组有序',
+          raw: '简述二分查找前提',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+      ],
+    }
+    let stored: StudySet = initialSet
+    store.recentSets = [initialSet]
+    vi.mocked(getStoredStudySet).mockImplementation(async (id) => (id === stored.id ? stored : undefined))
+    vi.mocked(saveStudySet).mockImplementation(async (next) => { stored = next })
+    vi.mocked(listStudyAssets).mockResolvedValue([
+      { id: 'fig_orig', studySetId: 'set_video_base', mimeType: 'image/png', width: 100, height: 80, blob: new Blob(['img']), createdAt: 1 },
+    ])
+    vi.mocked(saveStudyAssets).mockClear()
+
+    for (let i = 1; i <= 5; i += 1) {
+      const updated = await store.persistImportedFile(
+        {
+          title: `算法题库 v${i + 1}`,
+          sourceFile: 'algo.txt',
+          text: '',
+          revisionSummary: `第 ${i} 轮修订`,
+          revisionOps: [
+            { op: 'keep', sourceIndex: 1, sourceId: 'q_keep', targetIndex: 1 },
+            { op: 'revise', sourceIndex: 2, sourceId: 'q_edit', targetIndex: 2 },
+          ],
+          questions: [
+            { ...stored.questions[0] },
+            { ...stored.questions[1], answer: `有序数组（第 ${i} 版）`, explanation: `补充说明 ${i}` },
+          ],
+        },
+        `video_turn_${i}`,
+        undefined,
+        'set_video_base',
+      )
+      expect(updated.id).toBe('set_video_base')
+      expect(updated.bankVersion).toBe(i + 1)
+    }
+
+    // Still exactly 1 bank in recentSets, and existing figure asset was never copied/duplicated
+    expect(store.recentSets).toHaveLength(1)
+    expect(store.recentSets[0].id).toBe('set_video_base')
+    expect(store.recentSets[0].bankVersion).toBe(6)
+    expect(store.recentSets[0].questions[0].id).toBe('q_keep')
+    expect(store.recentSets[0].questions[0].figureAssetIds).toEqual(['fig_orig'])
+    expect(store.recentSets[0].questions[1].id).toBe('q_edit')
+    expect(store.recentSets[0].questions[1].contentVersion).toBe(6)
+    expect(saveStudyAssets).not.toHaveBeenCalled()
+
+    // Roll back to v1 generates v7 while preserving history
+    store.currentSet = stored
+    const restored = await store.rollbackStudySetVersion(1)
+    expect(restored.id).toBe('set_video_base')
+    expect(restored.bankVersion).toBe(7)
+    expect(restored.questions[1].answer).toBe('数组有序')
+    expect(restored.revisionHistory?.map((h) => h.version)).toEqual([1, 2, 3, 4, 5, 6])
+  })
+
+  it('attaches a mistake variant directly to the parent bank with derivedFrom and bumps bankVersion', async () => {
+    const store = useReviewStore()
+    const parentSet: StudySet = {
+      ...makeStudySet(),
+      id: 'set_parent',
+      bankVersion: 1,
+      questions: [
+        {
+          id: 'q_parent',
+          type: 'short',
+          stem: '原错题：简述死锁四个必要条件',
+          options: [],
+          answer: '互斥、占有且等待、不可剥夺、循环等待',
+          knowledgeIds: ['kp_deadlock'],
+          raw: '原错题',
+          confidence: 1,
+          warnings: [],
+          enabled: true,
+        },
+      ],
+    }
+    let saved: StudySet = parentSet
+    store.recentSets = [parentSet]
+    store.currentSet = parentSet
+    vi.mocked(getStoredStudySet).mockImplementation(async (id) => (id === saved.id ? saved : undefined))
+    vi.mocked(saveStudySet).mockImplementation(async (next) => { saved = next })
+    vi.mocked(listStudyAssets).mockResolvedValue([])
+
+    const { studySet, variant } = await store.attachVariantQuestion('set_parent', 'q_parent', {
+      id: 'q_var_raw',
+      type: 'short',
+      stem: '变式题：银行家算法破坏了哪个死锁条件？',
+      options: [],
+      answer: '避免进入不安全状态（破坏循环等待/资源分配风险）',
+      knowledgeIds: ['fresh_unrelated_backend_kp'],
+      raw: '变式题',
+      confidence: 1,
+      warnings: [],
+      enabled: true,
+    })
+
+    expect(studySet.id).toBe('set_parent')
+    expect(studySet.bankVersion).toBe(2)
+    expect(studySet.questions).toHaveLength(2)
+    expect(variant.derivedFrom).toBe('q_parent')
+    expect(variant.originKind).toBe('source_variant')
+    expect(variant.knowledgeIds).toEqual(['kp_deadlock'])
+    expect(store.recentSets).toHaveLength(1)
+  })
+
+  it('persists unfinished quiz draft after in-place answer correction and preserves subjective score floor on AI regrade', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    const updatedSet: StudySet = {
+      ...set,
+      questions: [{ ...set.questions[0], answer: 'B', contentVersion: 2 }],
+    }
+    const { applyManualAnswerCorrection } = await import('../services/db/indexedDb')
+    vi.mocked(applyManualAnswerCorrection).mockResolvedValueOnce({
+      studySet: updatedSet,
+      updatedQuestion: updatedSet.questions[0],
+      regradedAttempts: [],
+      answerCorrected: false,
+    })
+    const persistSpy = vi.spyOn(store, 'persistQuizDraft').mockResolvedValue(undefined)
+    store.currentSet = set
+    store.quizQuestions = [{ ...set.questions[0], sourceType: 'choice' }]
+    store.prefetchedReviews = {
+      q_1: {
+        signature: 'old',
+        review: { score: 20, summary: '旧答案评价', referenceAnswer: 'A', issues: [], model: 'm' },
+      },
+    }
+    store.results = []
+
+    await store.correctQuestionAnswer('q_1', 'B')
+    expect(store.quizQuestions[0].answer).toBe('B')
+    expect(store.prefetchedReviews.q_1).toBeUndefined()
+    expect(persistSpy).toHaveBeenCalledTimes(1)
+
+    // Subjective score floor protection during subsequent AI regrade
+    const subjResult: GradedQuestion = {
+      question: {
+        id: 'q_subj',
+        type: 'short',
+        sourceType: 'short',
+        stem: '简述原因',
+        options: [],
+        answer: '更正后答案',
+        raw: '简述原因',
+        confidence: 1,
+        warnings: [],
+        enabled: true,
+      },
+      userAnswer: '我的回答',
+      expectedAnswer: '更正后答案',
+      score: 0.7,
+      status: 'review',
+      detail: '参考答案已更正，待重新评分',
+      correction: {
+        previousAnswer: '旧答案',
+        correctedAnswer: '更正后答案',
+        previousStatus: 'partial',
+        previousScore: 0.7,
+        correctedAt: 1000,
+      },
+    }
+    vi.mocked(requestLanguageReview).mockResolvedValueOnce({
+      score: 30,
+      summary: '偏离新答案',
+      referenceAnswer: '更正后答案',
+      issues: [],
+      model: 'm',
+    })
+    await store.reviewLanguageAnswers([subjResult], () => true, true, true)
+    expect(subjResult.score).toBe(0.7)
+    expect(subjResult.status).toBe('partial')
+    expect(subjResult.correction?.scoreProtected).toBe(true)
   })
 })
 

@@ -301,7 +301,7 @@ onMounted(async () => {
   // Listing models is free, so show them as soon as a key is saved.
   if (store.settingsTab === 'api' && saved.value?.hasApiKey) void testApi()
   await nextTick()
-  dialog.value?.querySelector<HTMLElement>('input, button')?.focus()
+  dialog.value?.focus()
 })
 onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
@@ -312,7 +312,7 @@ onBeforeUnmount(() => {
 <template>
   <Teleport to="body">
     <div class="settings-backdrop" @click.self="close">
-      <section ref="dialog" class="settings" role="dialog" aria-modal="true"
+      <section ref="dialog" class="settings" tabindex="-1" role="dialog" aria-modal="true"
         :aria-label="quizSettings ? '出题设置' : undefined" :aria-labelledby="quizSettings ? undefined : 'settings-title'">
         <nav class="settings-nav" aria-label="设置分类">
           <h2 id="settings-title">设置</h2>
@@ -683,125 +683,21 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.nav-preview {
-  justify-content: center;
-  gap: 6px;
-  padding-inline: 4px;
-}
-
-.usage-summary {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  overflow-wrap: anywhere;
-}
-
-.usage-summary p {
-  margin: 2px 0 0;
-}
-
-.usage-config {
-  padding-block: 12px;
-}
-
-.usage-source {
-  align-self: center;
-  justify-self: start;
-}
-
-.usage-model {
-  flex-wrap: wrap;
-}
-
-.usage-model input {
-  width: min(100%, 320px);
-  min-width: 0;
-}
-
-.settings-address > summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-}
-
-.settings-address .input-row {
-  margin-top: 8px;
-}
-
-.installed-models,
-.installed-models ul {
-  display: grid;
-  gap: 8px;
-}
-
-.installed-models h4,
-.installed-models p,
-.installed-models ul {
-  margin: 0;
-}
-
-.installed-models ul {
-  list-style: none;
-  padding: 0;
-}
-
-.installed-model {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-}
-
-.installed-model > div {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.installed-model .chips {
-  margin-top: 6px;
-}
-
-.ollama-source-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  text-decoration: none;
-  white-space: nowrap;
-}
-
-.ollama-library-link { margin-top: 10px; }
-
-.ollama-source-link:is(:hover, :focus-visible) {
-  color: #fff;
-  background: #191919;
-  border-color: #191919;
-}
-
-.ollama-source-link:focus-visible { outline: 2px solid var(--ink); outline-offset: 2px; }
-
+.usage-summary { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; overflow-wrap: anywhere; }
+.usage-summary strong { color: var(--ink); font-size: 15px; font-weight: 600; }
+.usage-summary > div { flex: 1 1 300px; }
+.usage-source { align-self: center; justify-self: start; gap: 20px; border-bottom: 0; }
+.settings-address { padding-bottom: 20px; border-bottom: 1px solid var(--line); }
+.settings-address > summary { font-size: 15px; font-weight: 600; }
+.settings-address .input-row { margin-block: 6px; }
+.installed-models h4 { font-size: 15px; }
+.installed-models > ul { margin: 6px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.installed-model { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 24px; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.installed-model > div { min-width: 0; overflow-wrap: anywhere; }
+.installed-model strong code { font-size: 14px; font-weight: 600; }
+.ollama-library-link { margin-top: 4px; }
 @media (min-width: 721px) {
-  .usage-config {
-    grid-template-columns: minmax(0, 1fr) max-content;
-    column-gap: 16px;
-  }
-
-  .usage-config > :not(.usage__head, .usage-source),
-  .usage-config:has(.switch-row) > .usage__head,
-  .usage-config:has(.switch-row) > .usage-source {
-    grid-column: 1 / -1;
-  }
-}
-
-@media (max-width: 720px) {
-  .settings-nav button {
-    flex: none;
-    white-space: nowrap;
-  }
+  .usage-config { grid-template-columns: minmax(0, 1fr) max-content; column-gap: 24px; }
+  .usage-config > :not(.usage__head, .usage-source), .usage-config:has(.switch-row) > :is(.usage__head, .usage-source) { grid-column: 1 / -1; }
 }
 </style>

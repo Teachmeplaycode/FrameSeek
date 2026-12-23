@@ -1,5 +1,6 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
+import { openStudySection } from './study-nav.js'
 
 // Match the two-column synthetic document in backend/tests/study/test_document_regions.py.
 // The default run needs no OCR service, account, model or filesystem fixture.
@@ -94,7 +95,7 @@ for (const hosted of [false, true]) {
     })
     await page.goto('/')
     const button = name => page.getByRole('button', { name, exact: true })
-    await button('学习练习').click()
+    await openStudySection(page, 'practice')
     await button(hosted ? '导入现成题库' : '导入资料出题').click()
     const embed = page.frameLocator('iframe[title="学习工作台"]')
     const command = name => embed.getByRole('button', { name, exact: true })
