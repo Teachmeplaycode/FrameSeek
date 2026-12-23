@@ -62,7 +62,9 @@ def test_text_and_scanned_pages_have_visuals_and_no_polling_or_server_paths(serv
     assert [page["engine"] for page in ocr["pages"]] == ["pdf_text", "manual"]
     for page, asset in zip(ocr["pages"], ocr["assets"], strict=True):
         assert page["assetId"] == page["candidates"][0]["visual"]["assetId"] == asset["id"]
-        assert asset["dataUrl"].startswith("data:image/png;base64,")
+        assert asset["mimeType"] == "image/webp"
+        assert asset["dataUrl"].startswith("data:image/webp;base64,")
+    assert max(ocr["assets"][1]["width"], ocr["assets"][1]["height"]) == 2000
     assert ocr["pages"][1]["candidates"][0]["visual"]["box"] == {"x": 0, "y": 0, "width": 1, "height": 1}
     assert "example" not in json.dumps(result)
     for visitor in ("reader", "someone-else"):
@@ -154,7 +156,7 @@ def test_image_is_rendered_without_source_metadata(service):
     ("invalid.pdf", lambda: b"%PDF-corrupted", 422),
     ("wrong.png", _pdf, 422),
     ("protected.pdf", lambda: _pdf(encrypted=True), 422),
-    ("too-many.pdf", lambda: _pdf(docs.MAX_PAGES + 1), 413),
+    ("photo.heic", lambda: b"heic", 415),
     ("huge.pdf", lambda: _pdf(1, 4000, 4000), 413),
 ])
 def test_bad_inputs_are_bounded_and_errors_are_generic(service, name, content, status):
@@ -255,14 +257,248 @@ def test_admission_is_per_visitor_and_global_and_shutdown_reaps_workers(service,
             started.clear()
             active.append(asyncio.create_task(service.import_file(_file(data=_image()))))
             await asyncio.wait_for(started.wait(), 3)
-            for visitor in (owner, "third") if owner == "second" else (owner,):
-                visitors.current.set(visitor)
-                with pytest.raises(HTTPException) as busy:
-                    await service.import_file(_file(data=_image()), lambda: charges.append(1))
-                assert busy.value.status_code == 429
+            queued = await service.import_file(_file(data=_image()), lambda: charges.append(1), http=True)
+            active.append(queued.task)
+        assert len(service.queue.waiting) == 2
         await asyncio.wait_for(service.shutdown(), 3)
         await asyncio.gather(*active, return_exceptions=True)
         assert len(running) == 2 and all(proc.returncode is not None for proc in running)
         assert not charges
+        assert not service.queue.tasks and not service.queue.active and not service.queue.waiting
 
     asyncio.run(exercise())
+
+
+def test_100mp_jpeg_uses_draft_and_keeps_orientation_without_exif(monkeypatch):
+    from PIL import JpegImagePlugin
+
+    # Grayscale keeps this synthetic 100 MP input to one byte per pixel.
+    buffer = io.BytesIO()
+    exif = Image.Exif()
+    exif[274], exif[270] = 6, "private"
+    with Image.new("L", (12500, 8000), 200) as photo:
+        photo.save(buffer, "JPEG", exif=exif)
+    monkeypatch.setattr(Image, "MAX_IMAGE_PIXELS", docs.MAX_PAGE_PIXELS)
+    decoded = []
+    load = JpegImagePlugin.JpegImageFile.load
+
+    def capture(self, *args, **kwargs):
+        decoded.append(self.width * self.height)
+        return load(self, *args, **kwargs)
+
+    monkeypatch.setattr(JpegImagePlugin.JpegImageFile, "load", capture)
+    result = json.loads(docs._render(buffer.getvalue(), ".jpg"))
+    assert decoded and max(decoded) < 10_000_000
+    asset, = result["ocr"]["assets"]
+    assert (asset["width"], asset["height"]) == (1408, 2200)
+    with Image.open(io.BytesIO(base64.b64decode(asset["dataUrl"].split(",")[1]))) as page:
+        assert not page.getexif() and page.format == "WEBP"
+
+
+@pytest.mark.parametrize("background,ink", [("white", "black"), ("black", "white")])
+def test_long_screenshot_cuts_only_in_gaps_and_keeps_width(background, ink):
+    image = Image.new("RGB", (300, 3000), background)
+    for y in range(0, 3000, 50):
+        image.paste(ink, (35, y, 250, y + 36))
+    buffer = io.BytesIO()
+    image.save(buffer, "PNG")
+    pages = json.loads(docs._render(buffer.getvalue(), ".png"))["ocr"]["pages"]
+    assert len(pages) > 1
+    offset = 0
+    for p in pages:
+        assert p["width"] == 300 and 300 < p["height"] <= 720
+        offset += p["height"]
+        assert offset == 3000 or 36 <= offset % 50 < 50
+    assert offset == 3000
+
+
+def test_page_limit_retains_first_sixty_with_warning():
+    with pdf.open() as book:
+        for i in range(62):
+            book.new_page(width=120, height=90).insert_text((10, 40), f"Question {i + 1}")
+        result = json.loads(docs._render(book.tobytes(), ".pdf"))
+    assert result["ocr"]["totalPages"] == len(result["ocr"]["assets"]) == 60
+    assert result["text"].endswith("Question 60")
+    assert result["importWarnings"] == ["文件共 62 页，本次导入了前 60 页，其余请拆分后再导入"]
+
+
+def test_scan_keeps_completed_pages_on_empty_result_and_resource_exhaustion(monkeypatch):
+    from contextlib import asynccontextmanager
+    from modules.study.recall import ocr_engine
+
+    def recognize(png, number):
+        assert png.startswith(b"\x89PNG")
+        if number == 2:
+            return [], "manual"
+        line = docs.OcrLine("id", f"{number}. Question", .9, docs.OcrBox(.1, .1, .4, .2))
+        return [line], "vision"
+
+    @asynccontextmanager
+    async def scanner():
+        async def scan(**request):
+            if request["number"] == 4:
+                raise HTTPException(413, "timeout")
+            return docs._scan_page(**request)
+
+        yield scan
+
+    monkeypatch.setattr(ocr_engine, "recognize_scan", recognize)
+    monkeypatch.setattr(docs, "_scanner", scanner)
+    result = json.loads(docs._render(_image(), ".png", queue_scans=True))
+    ocr = result["ocr"]
+    ocr["pages"] = [{**ocr["pages"][0], "pageNumber": i} for i in range(1, 6)]
+    ocr["assets"] *= 5
+    progress = []
+    result = asyncio.run(docs._scan_pages(result, lambda *args: progress.append(args)))
+    assert [p["engine"] for p in ocr["pages"]] == ["vision", "manual", "vision", "manual", "manual"]
+    assert all("_scan" not in p for p in ocr["pages"])
+    assert "2、4、5" in result["importWarnings"][0] and len(ocr["assets"]) == 5
+    assert result["text"] == "1. Question\n\n3. Question"
+    assert progress == [("scan", n, 5) for n in range(1, 4)]
+
+
+def test_fifo_same_owner_queue_full_timeout_and_release(monkeypatch):
+    from modules.study.recall import import_queue
+
+    monkeypatch.setenv("STUDY_IMPORT_CONCURRENCY", "1")
+    monkeypatch.setattr(import_queue, "QUEUE_LIMIT", 2)
+    queue = import_queue.ImportQueue()
+    order = []
+
+    async def exercise():
+        gate = asyncio.Event()
+
+        async def work():
+            await gate.wait()
+
+        events = asyncio.Queue()
+        tasks = [queue.submit(owner, work, lambda n=n: order.append(n), events)
+                 for n, owner in enumerate(["a", "a", "b"])]
+        assert order == [0] and events.get_nowait() == ("queue", {"ahead": 1})
+        with pytest.raises(HTTPException) as busy:
+            queue.submit("c", work, None, events)
+        assert busy.value.status_code == 429
+        gate.set()
+        await asyncio.gather(*tasks)
+        assert order == [0, 1, 2]
+        gate.clear()
+        monkeypatch.setattr(import_queue, "QUEUE_SECONDS", .01)
+        task = queue.submit("a", work, None, None)
+        with pytest.raises(HTTPException, match="排队超时"):
+            await queue.submit("b", work, lambda: order.append(3), None)
+        assert not queue.waiting and order == [0, 1, 2]
+        task.cancel()
+        await queue.shutdown()
+        assert not queue.tasks and not queue.active
+
+    asyncio.run(exercise())
+
+
+@pytest.mark.parametrize("stream", [True, False])
+def test_disconnect_reaps_worker_and_frees_slot(service, monkeypatch, stream):
+    spawn = asyncio.create_subprocess_exec
+    started = asyncio.Event()
+    running = []
+
+    async def slow(executable, *args, **kwargs):
+        running.append(await spawn(executable, "-B", "-c", "import time; time.sleep(30)", **kwargs))
+        started.set()
+        return running[0]
+
+    async def exercise():
+        async def receive():
+            await started.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            pass
+
+        response = await service.import_file(_file(data=_image()), stream=stream, http=True)
+        await asyncio.wait_for(response({"type": "http"}, receive, send), 3)
+        assert running[0].returncode is not None
+        assert not service.queue.tasks and not service.queue.active
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", slow)
+    asyncio.run(exercise())
+
+
+def test_queued_sse_disconnect_releases_without_charge_or_worker(service, monkeypatch):
+    gate = asyncio.Event()
+    attempts = []
+
+    async def convert(*args):
+        attempts.append(1)
+        await gate.wait()
+        return {}
+
+    monkeypatch.setattr(docs, "_convert", convert)
+
+    async def exercise():
+        first = await service.import_file(_file(data=_image()), http=True)
+        charges = []
+        second = await service.import_file(_file(data=_image()), lambda: charges.append(1), stream=True)
+        delivered = asyncio.Event()
+
+        async def receive():
+            await delivered.wait()
+            return {"type": "http.disconnect"}
+
+        async def send(message):
+            if message["type"] == "http.response.body":
+                assert message["body"] == b'event: queue\ndata: {"ahead":1}\n\n'
+                delivered.set()
+
+        await asyncio.wait_for(second({"type": "http"}, receive, send), 1)
+        assert not service.queue.waiting and not charges and attempts == [1]
+        gate.set()
+        await first.task
+        assert not service.queue.tasks
+
+    asyncio.run(exercise())
+
+
+def test_crash_after_first_scan_keeps_text_and_originals(service, monkeypatch):
+    spawn = asyncio.create_subprocess_exec
+    worker = """
+import json, sys
+stream = sys.stdin.buffer
+def request():
+    length = int.from_bytes(stream.read(4), "big")
+    return json.loads(stream.read(length))
+first = request()
+asset = first["asset"]
+page = {"pageNumber": 2, "lines": [{"text": "Recovered"}], "assetId": asset["id"], "engine": "rapidocr"}
+reply = json.dumps([page, []]).encode()
+sys.stdout.buffer.write(len(reply).to_bytes(4, "big") + reply)
+sys.stdout.buffer.flush()
+request()
+sys.exit(9)
+"""
+
+    async def crash(executable, *args, **kwargs):
+        if args[-1] == "scan":
+            return await spawn(executable, "-B", "-c", worker, **kwargs)
+        return await spawn(executable, *args, **kwargs)
+
+    monkeypatch.setattr(asyncio, "create_subprocess_exec", crash)
+    result = asyncio.run(service.import_file(_file("test.pdf", _pdf(4))))
+    pages = result["ocr"]["pages"]
+    assert [page["engine"] for page in pages] == ["pdf_text", "rapidocr", "manual", "manual"]
+    assert result["text"].endswith("Recovered")
+    assert "3、4" in result["importWarnings"][0]
+    assert [p["assetId"] for p in pages] == [a["id"] for a in result["ocr"]["assets"]]
+
+
+def test_bad_pdf_text_layer_falls_back_to_scanning_only_that_page(monkeypatch):
+    inspect = docs.inspect_page
+
+    def broken(page, number):
+        if number == 2:
+            raise ValueError("bad text layer")
+        return inspect(page, number)
+
+    monkeypatch.setattr(docs, "inspect_page", broken)
+    result = json.loads(docs._render(_pdf(), ".pdf", queue_scans=True))
+    first, second = result["ocr"]["pages"]
+    assert "_scan" not in first and "_scan" in second
+    assert max(second["width"], second["height"]) == 2000
