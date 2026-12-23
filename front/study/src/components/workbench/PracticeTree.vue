@@ -95,27 +95,27 @@ const plot = computed(() => {
 </template>
 
 <style scoped>
-.sequence, .tree-actions { display: flex; gap: 7px; flex-wrap: wrap; align-items: center; padding: 4px 20px 14px; }
-.sequence span:not(.count) { padding: 7px 11px; min-width: 34px; font: 600 14px var(--mono); background: var(--soft); color: var(--muted); border-radius: 8px; display: flex; gap: 4px; justify-content: center; align-items: center; }
-.sequence .count { margin-left: auto; color: var(--faint); font: 12px var(--mono); }
-.sequence .placed:not(.count) { background: var(--blue-wash); color: var(--blue); }
-.sequence .next:not(.count), .node { background: var(--blue); color: #fff; }
-.tree-area { background-color: var(--soft); background-image: radial-gradient(var(--line-strong) .7px, transparent .8px); background-size: 18px 18px; border-block: 1px solid var(--line); overflow: auto; max-height: 51vh; padding: 20px 0; min-height: 240px; display: grid; align-items: center; }
-.plot { margin: auto; position: relative; }
+.sequence, .tree-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; min-height: 48px; }
+.sequence span:not(.count) { display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: 16px; font-variant-numeric: tabular-nums; }
+.sequence .count { margin-left: auto; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.sequence .placed:not(.count) { color: var(--ink); }
+.sequence .placed svg { display: none; }
+.sequence .placed:not(.count) { box-shadow: 0 2px 0 var(--ink); }
+.sequence .next:not(.count) { color: var(--ink); font-size: 21px; font-weight: 600; }
+.tree-area { display: grid; align-items: center; min-height: 240px; max-height: 51vh; padding: 20px 0; overflow: auto; border-block: 1px solid var(--line); }
+.plot { position: relative; margin: auto; }
 .point { position: absolute; transform: translate(-50%, -50%); }
-.node, .slot { border-radius: 50%; width: 42px; height: 42px; display: grid; place-items: center; font: 600 15px var(--mono); }
-.node.wrong { background: var(--alert); color: var(--paper); }
-.slot { color: var(--blue); background: var(--panel-solid); border: 1.5px dashed var(--blue); }
-.slot:hover { background: var(--blue-wash); }
-line { stroke: var(--blue); stroke-width: 1.7; }
-line.empty { stroke: var(--blue-soft); stroke-dasharray: 5 4; }
-.tree-actions { padding: 14px 20px; font-size: 13px; }
+.node, .slot { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.node { background: var(--ink); color: var(--on-ink); }
+.node.wrong { background: var(--alert); }
+.slot { padding: 0; border: 1px solid var(--line-strong); background: var(--paper); color: var(--muted); }
+.slot:not(:disabled):hover { border-color: var(--ink); color: var(--ink); }
+line { stroke: var(--ink); stroke-width: 1.5; }
+line.empty { stroke: var(--line-strong); }
+.tree-actions { border-bottom: 1px solid var(--line); font-size: 14px; }
 .tree-actions span { margin-right: auto; }
-.tree-actions b { color: var(--blue); }
+.tree-actions b { font-weight: 600; }
 @media (max-width: 600px) {
-  .sequence { gap: 4px; padding: 3px 12px 12px; }
-  .sequence span:not(.count) { min-width: 29px; padding: 6px; font-size: 13px; }
-  .tree-actions { padding: 10px 12px; }
+  .sequence, .tree-actions { gap: 2px 14px; }
 }
-:root[data-frameseek-embedded] :is(.node,.sequence .next:not(.count)) { color: var(--study-accent-ink); }
 </style>

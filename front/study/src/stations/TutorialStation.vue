@@ -273,7 +273,7 @@ function exportMarkdown() {
               :title="section.title"
               @click="jumpToSection(section.id)"
             >
-              <span class="tutorial-toc__idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+              <span class="tutorial-toc__idx">{{ idx + 1 }}</span>
               <span class="tutorial-toc__title">{{ section.title }}</span>
             </button>
           </li>
@@ -292,7 +292,7 @@ function exportMarkdown() {
                 :title="section.title"
                 @click="jumpToSection(section.id)"
               >
-                <span class="tutorial-toc__idx">{{ String(idx + 1).padStart(2, '0') }}</span>
+                <span class="tutorial-toc__idx">{{ idx + 1 }}</span>
                 <span class="tutorial-toc__title">{{ section.title }}</span>
               </button>
             </li>
@@ -309,7 +309,7 @@ function exportMarkdown() {
             <header class="tutorial-chapter__head">
               <div class="tutorial-chapter__titles">
                 <div class="tutorial-chapter__meta">
-                  <span class="tutorial-chapter__num">{{ String(idx + 1).padStart(2, '0') }}</span>
+                  <span class="tutorial-chapter__num">第 {{ idx + 1 }} 节</span>
                   <span v-if="section.chapter && section.chapter !== section.title" class="tutorial-chapter__cat">{{ section.chapter }}</span>
                   <span
                     v-if="section.knowledge"
@@ -364,7 +364,7 @@ function exportMarkdown() {
               <div class="tutorial-examples__list">
                 <div v-for="(q, qIdx) in section.questions" :key="q.id" class="tutorial-example">
                   <div class="tutorial-example__row">
-                    <span class="tutorial-example__idx">例 {{ String(qIdx + 1).padStart(2, '0') }}</span>
+                    <span class="tutorial-example__idx">例 {{ qIdx + 1 }}</span>
                     <div class="tutorial-example__body">
                       <div class="tutorial-example__stem">
                         <MathText :text="q.stem" :infer="isMathQuestionType(q.type)" />
@@ -426,605 +426,83 @@ function exportMarkdown() {
 </template>
 
 <style scoped>
-.tutorial-page {
-  width: 100%;
-  max-width: 1120px;
-  min-width: 0;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 24px;
+/* A text to read: the sections down the left two thirds, their index in the last third. */
+.tutorial-masthead { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 20px 32px; padding-bottom: 28px; border-bottom: 1px solid var(--ink); }
+.tutorial-masthead__main { flex: 1 1 320px; min-width: 0; }
+.tutorial-masthead__eyebrow { display: flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-bottom: 6px; color: var(--faint); font-size: 14px; }
+.tutorial-masthead__sep { display: none; }
+.tutorial-back-link { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.tutorial-back-link:hover { color: var(--ink); }
+.tutorial-masthead__title { font-family: var(--sans); font-size: clamp(28px, 3.1vw, 44px); font-weight: 600; letter-spacing: -0.02em; line-height: 1.35; overflow-wrap: anywhere; }
+.tutorial-masthead__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
+.tutorial-action-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; white-space: nowrap; }
+.tutorial-action-btn > svg { display: none; }
+.tutorial-action-btn:not(:disabled):hover { text-decoration-color: currentColor; }
+.tutorial-action-btn--primary { padding: 0 22px; border-radius: var(--pill); background: var(--ink); color: var(--on-ink); text-decoration: none; }
+.tutorial-action-btn--primary:not(:disabled):hover { background: var(--ink-hover); }
+.tutorial-page > .banner { padding-top: 16px; }
+.tutorial-main { min-width: 0; }
+.tutorial-toc-mobile { display: none; }
+.tutorial-toc { position: sticky; top: calc(var(--header-height) + 8px); max-height: calc(100dvh - var(--header-height) - 24px); padding: 28px 0 24px; overflow: hidden auto; }
+.tutorial-toc__head { display: flex; align-items: baseline; justify-content: space-between; padding-bottom: 8px; font-size: 14px; font-weight: 600; }
+.tutorial-toc__count { color: var(--faint); font-weight: 400; font-variant-numeric: tabular-nums; }
+.tutorial-toc__list, .tutorial-toc-mobile__list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.tutorial-toc__link { position: relative; display: grid; grid-template-columns: 22px minmax(0, 1fr); align-items: baseline; gap: 8px; width: 100%; min-height: 40px; padding: 8px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--muted); font-size: 14px; text-align: left; }
+.tutorial-toc__link:hover, .tutorial-toc__link.active { color: var(--ink); }
+.tutorial-toc__link.active { font-weight: 600; }
+.tutorial-toc__link.active::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--ink); }
+.tutorial-toc__link:focus-visible { outline-offset: -2px; }
+.tutorial-toc__idx { color: var(--faint); font-variant-numeric: tabular-nums; }
+.tutorial-toc__title { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.tutorial-chapter { min-width: 0; padding: 36px 0 40px; scroll-margin-top: var(--header-height); }
+.tutorial-chapter + .tutorial-chapter { border-top: 1px solid var(--line); }
+.tutorial-chapter__head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 4px 28px; }
+.tutorial-chapter__titles { flex: 1 1 260px; min-width: 0; }
+.tutorial-chapter__meta { display: flex; flex-wrap: wrap; gap: 0 18px; color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; }
+.tutorial-mastery-pill:is(.is-mastered, .is-solid) { color: var(--ink); }
+.tutorial-chapter__title { font-size: 26px; line-height: 1.45; overflow-wrap: anywhere; }
+.tutorial-chapter__quick { display: inline-flex; flex: none; align-items: center; gap: 0 22px; }
+.tutorial-inline-link { min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.tutorial-inline-link:hover { color: var(--ink); text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.tutorial-chapter__summary { max-width: 42em; margin-top: 14px; font-size: 16px; line-height: 1.9; overflow-wrap: anywhere; }
+.tutorial-keypoints { display: grid; gap: 8px; max-width: 44em; margin-top: 18px; }
+.tutorial-keypoint { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: start; gap: 14px; line-height: 1.8; }
+.tutorial-keypoint__dot { width: 9px; height: 1px; margin-top: 0.9em; background: var(--ink); }
+.tutorial-keypoint__text { min-width: 0; overflow-wrap: anywhere; }
+.tutorial-examples { margin-top: 28px; }
+.tutorial-examples__bar { display: flex; align-items: center; justify-content: space-between; gap: 20px; min-height: 40px; border-bottom: 1px solid var(--line); }
+.tutorial-examples__heading { font-size: 14px; font-weight: 600; }
+.tutorial-example { min-width: 0; padding: 16px 0 10px; border-bottom: 1px solid var(--line); }
+.tutorial-example:last-child { border-bottom: 0; }
+.tutorial-example__row { display: grid; grid-template-columns: 34px minmax(0, 1fr); align-items: baseline; gap: 14px; }
+.tutorial-example__idx { color: var(--faint); font-size: 14px; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.tutorial-example__body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 10px; min-width: 0; }
+.tutorial-example__stem { min-width: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.tutorial-example__options { display: grid; gap: 4px; margin: 0; padding: 0; color: var(--muted); line-height: 1.75; list-style: none; }
+.tutorial-example__options li { display: grid; grid-template-columns: 22px minmax(0, 1fr); overflow-wrap: anywhere; }
+.tutorial-example__toggle { display: inline-flex; align-items: center; gap: 5px; justify-self: start; min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.tutorial-example__toggle:hover { color: var(--ink); }
+.tutorial-example__solution { display: grid; gap: 12px; margin-bottom: 8px; padding-left: 16px; border-left: 1px solid var(--line-strong); }
+.tutorial-solution-label { color: var(--faint); font-size: 13px; }
+.tutorial-solution-content { min-width: 0; line-height: 1.8; overflow-wrap: anywhere; }
+.tutorial-empty { display: grid; justify-items: start; gap: 16px; padding: 36px 0; color: var(--muted); }
+.tutorial-top-btn { position: fixed; z-index: 15; right: var(--gutter); bottom: 20px; display: inline-flex; align-items: center; gap: 6px; height: 38px; padding: 0 16px; border: 0; border-radius: var(--pill); background: var(--float); box-shadow: var(--shadow-float); color: var(--muted); font-size: 14px; }
+.tutorial-top-btn:hover { color: var(--ink); }
+@media (min-width: 960px) {
+  .tutorial-body--with-toc { display: grid; grid-template-columns: minmax(0, var(--anchor)) minmax(0, 1fr); align-items: start; }
+  .tutorial-body--with-toc .tutorial-toc { grid-column: 2; }
+  .tutorial-body--with-toc .tutorial-main { grid-row: 1; margin-right: clamp(32px, 4vw, 72px); }
+  .tutorial-body:not(.tutorial-body--with-toc) .tutorial-main { max-width: 960px; }
+}
+@media (max-width: 959px) {
+  .tutorial-toc { display: none; }
+  .tutorial-toc-mobile { display: block; border-bottom: 1px solid var(--line); }
+  .tutorial-toc-mobile summary { padding: 14px 0; font-size: 14px; font-weight: 600; }
+  .tutorial-toc-mobile__list { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: 24px; }
 }
-
-/* ---------- Editorial Masthead ---------- */
-.tutorial-masthead {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-end;
-  justify-content: space-between;
-  gap: 16px 24px;
-  padding-bottom: 20px;
-  border-bottom: 1px solid var(--line);
-  min-width: 0;
-}
-
-.tutorial-masthead__main {
-  min-width: 0;
-  flex: 1 1 320px;
-}
-
-.tutorial-masthead__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 8px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.tutorial-back-link {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 140ms ease;
-}
-
-.tutorial-back-link:hover {
-  color: var(--ink);
-}
-
-.tutorial-masthead__sep {
-  opacity: 0.4;
-}
-
-.tutorial-masthead__title {
-  margin: 0;
-  font-size: clamp(1.35rem, 2.2vw, 1.75rem);
-  font-weight: 650;
-  line-height: 1.28;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.tutorial-masthead__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.tutorial-action-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 34px;
-  padding: 0 13px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--panel-solid);
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.tutorial-action-btn:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.tutorial-action-btn--primary {
-  border-color: var(--study-control-edge, var(--ink));
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-}
-
-.tutorial-action-btn--primary:hover:not(:disabled) {
-  opacity: 0.9;
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-}
-
-/* ---------- 2-Column Document Layout ---------- */
-.tutorial-body {
-  min-width: 0;
-}
-
-.tutorial-body--with-toc {
-  display: grid;
-  grid-template-columns: 216px minmax(0, 1fr);
-  align-items: start;
-  gap: 32px;
-}
-
-.tutorial-main {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-/* ---------- Sticky Left Index Rail (Flat Editorial) ---------- */
-.tutorial-toc {
-  position: sticky;
-  top: calc(var(--header-height, 56px) + 18px);
-  max-height: calc(100dvh - var(--header-height, 56px) - 36px);
-  overflow-y: auto;
-  overflow-x: hidden;
-  padding-right: 12px;
-  scrollbar-width: thin;
-}
-
-.tutorial-toc__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  padding: 0 0 10px 10px;
-  margin-bottom: 6px;
-  border-bottom: 1px solid var(--line);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.04em;
-  color: var(--faint);
-}
-
-.tutorial-toc__count {
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-}
-
-.tutorial-toc__list,
-.tutorial-toc-mobile__list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 1px;
-  margin: 0;
-  padding: 0;
-  list-style: none;
-}
-
-.tutorial-toc__link {
-  position: relative;
-  display: grid;
-  grid-template-columns: 22px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  width: 100%;
-  min-width: 0;
-  padding: 6px 8px 6px 10px;
-  border: 0;
-  border-left: 1.5px solid transparent;
-  border-radius: 0 5px 5px 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 13px;
-  line-height: 1.4;
-  text-align: left;
-  cursor: pointer;
-  transition: color 140ms ease, background-color 140ms ease, border-color 140ms ease;
-}
-
-.tutorial-toc__link:hover {
-  color: var(--ink);
-  background: var(--soft);
-}
-
-.tutorial-toc__link.active {
-  color: var(--ink);
-  font-weight: 600;
-  border-left-color: var(--ink);
-  background: var(--soft);
-}
-
-.tutorial-toc__idx {
-  font-family: var(--mono);
-  font-size: 11px;
-  font-variant-numeric: tabular-nums;
-  color: var(--faint);
-}
-
-.tutorial-toc__link.active .tutorial-toc__idx {
-  color: var(--ink);
-}
-
-.tutorial-toc__title {
-  min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.tutorial-toc-mobile {
-  display: none;
-}
-
-/* ---------- Unified Reading Sheet ---------- */
-.tutorial-sheet {
-  min-width: 0;
-  background: var(--panel-solid);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-}
-
-.tutorial-chapter {
-  min-width: 0;
-  scroll-margin-top: 84px;
-  padding: clamp(22px, 3vw, 34px) clamp(20px, 3.4vw, 38px);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 16px;
-}
-
-.tutorial-chapter + .tutorial-chapter {
-  border-top: 1px solid var(--line);
-}
-
-.tutorial-chapter__head {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px 16px;
-  min-width: 0;
-}
-
-.tutorial-chapter__titles {
-  min-width: 0;
-  flex: 1 1 260px;
-}
-
-.tutorial-chapter__meta {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  margin-bottom: 6px;
-  font-size: 12px;
-  color: var(--faint);
-}
-
-.tutorial-chapter__num {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--muted);
-}
-
-.tutorial-mastery-pill {
-  padding: 1px 7px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 11px;
-  font-weight: 500;
-}
-
-.tutorial-mastery-pill.is-mastered,
-.tutorial-mastery-pill.is-solid {
-  border-color: color-mix(in srgb, var(--mint) 35%, var(--line));
-  color: var(--mint);
-}
-
-.tutorial-chapter__title {
-  margin: 0;
-  font-size: 1.22rem;
-  font-weight: 650;
-  line-height: 1.38;
-  letter-spacing: -0.015em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.tutorial-chapter__quick {
-  display: inline-flex;
-  align-items: center;
-  gap: 12px;
-  flex-shrink: 0;
-}
-
-.tutorial-inline-link {
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--faint);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 140ms ease;
-}
-
-.tutorial-inline-link:hover {
-  color: var(--ink);
-  text-decoration: underline;
-  text-underline-offset: 3px;
-}
-
-.tutorial-chapter__summary {
-  margin: 0;
-  max-width: 72ch;
-  font-size: 15px;
-  line-height: 1.78;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-}
-
-/* ---------- Key Points List ---------- */
-.tutorial-keypoints {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 8px;
-  padding: 12px 16px;
-  border-left: 2px solid var(--line-strong);
-  background: var(--soft);
-  border-radius: 0 6px 6px 0;
-  min-width: 0;
-}
-
-.tutorial-keypoint {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: 14.5px;
-  line-height: 1.7;
-  color: var(--ink);
-}
-
-.tutorial-keypoint__dot {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--muted);
-  transform: translateY(-2px);
-}
-
-.tutorial-keypoint__text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-/* ---------- Flat Editorial Examples (No Box-in-Box Clutter) ---------- */
-.tutorial-examples {
-  min-width: 0;
-  margin-top: 4px;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-}
-
-.tutorial-examples__bar {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  margin-bottom: 8px;
-}
-
-.tutorial-examples__heading {
-  font-size: 12px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--faint);
-}
-
-.tutorial-examples__list {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  min-width: 0;
-}
-
-.tutorial-example {
-  min-width: 0;
-  padding: 14px 0;
-}
-
-.tutorial-example + .tutorial-example {
-  border-top: 1px dashed var(--line);
-}
-
-.tutorial-example:last-child {
-  padding-bottom: 2px;
-}
-
-.tutorial-example__row {
-  display: grid;
-  grid-template-columns: 44px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 10px;
-  min-width: 0;
-}
-
-.tutorial-example__idx {
-  font-family: var(--mono);
-  font-size: 11.5px;
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--faint);
-  white-space: nowrap;
-}
-
-.tutorial-example__body {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.tutorial-example__stem {
-  min-width: 0;
-  font-size: 14.5px;
-  line-height: 1.72;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.tutorial-example__options {
-  margin: 0;
-  padding: 0;
-  list-style: none;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 5px;
-  font-size: 14px;
-  line-height: 1.65;
-  color: var(--ink-soft);
-}
-
-.tutorial-example__options li {
-  display: grid;
-  grid-template-columns: 20px minmax(0, 1fr);
-  gap: 4px;
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.tutorial-example__opt-key {
-  font-family: var(--mono);
-  font-weight: 600;
-  color: var(--muted);
-}
-
-.tutorial-example__toggle {
-  justify-self: start;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 0;
-  border: 0;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  cursor: pointer;
-  transition: color 140ms ease;
-}
-
-.tutorial-example__toggle:hover {
-  color: var(--ink);
-}
-
-.tutorial-example__solution {
-  min-width: 0;
-  padding: 10px 14px;
-  border-left: 2px solid var(--line-strong);
-  background: var(--soft);
-  border-radius: 0 6px 6px 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-  font-size: 14px;
-  line-height: 1.72;
-}
-
-.tutorial-solution-row {
-  min-width: 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 3px;
-}
-
-.tutorial-solution-label {
-  font-size: 11.5px;
-  font-weight: 600;
-  color: var(--faint);
-}
-
-.tutorial-solution-content {
-  min-width: 0;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-.tutorial-empty {
-  padding: 48px 24px;
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel-solid);
-  text-align: center;
-  color: var(--muted);
-}
-
-.tutorial-empty p {
-  margin: 0 0 16px;
-}
-
-.tutorial-top-btn {
-  position: fixed;
-  right: 24px;
-  bottom: 20px;
-  z-index: 15;
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 6px;
-  background: var(--panel-solid);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  box-shadow: 0 2px 8px rgb(0 0 0 / 6%);
-}
-
-.tutorial-top-btn:hover {
-  color: var(--ink);
-  border-color: var(--line-strong);
-}
-
-@media (max-width: 920px) {
-  .tutorial-body--with-toc {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 16px;
-  }
-
-  .tutorial-toc {
-    display: none;
-  }
-
-  .tutorial-toc-mobile {
-    display: block;
-    padding: 10px 14px;
-    border: 1px solid var(--line);
-    border-radius: 8px;
-    background: var(--panel-solid);
-  }
-
-  .tutorial-toc-mobile summary {
-    cursor: pointer;
-    font-size: 13px;
-    font-weight: 600;
-    color: var(--ink);
-  }
-
-  .tutorial-toc-mobile__list {
-    margin-top: 8px;
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-    gap: 2px 8px;
-  }
-}
-
 @media (max-width: 600px) {
-  .tutorial-toc-mobile__list {
-    grid-template-columns: minmax(0, 1fr);
-  }
-
-  .tutorial-example__row {
-    grid-template-columns: minmax(0, 1fr);
-    gap: 4px;
-  }
+  .tutorial-toc-mobile__list, .tutorial-example__row { grid-template-columns: minmax(0, 1fr); }
+  .tutorial-example__row { gap: 4px; }
+  .tutorial-chapter__title { font-size: 22px; }
 }
 </style>

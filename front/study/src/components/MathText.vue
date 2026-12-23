@@ -84,90 +84,23 @@ const richBlocks = computed(() => {
           </tbody>
         </table>
       </div>
-      <pre v-else class="study-rich-code"><code>{{ block.code }}</code></pre>
+      <pre v-else class="study-rich-code code-answer ink pixel"><code>{{ block.code }}</code></pre>
     </template>
   </span>
 </template>
 
 <style scoped>
-.study-math-text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-  white-space: pre-wrap;
-}
-.study-math-text--rich {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-  white-space: normal;
-}
-.study-rich-prose {
-  display: block;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-.study-rich-table-wrap {
-  width: 100%;
-  overflow-x: auto;
-  border: 1px solid var(--line, #e0ddd8);
-  border-radius: 10px;
-  background: var(--panel-solid, #fff);
-}
-.study-rich-table {
-  width: 100%;
-  border-collapse: collapse;
-  font-size: 0.92rem;
-  font-weight: 400;
-  line-height: 1.5;
-  text-align: left;
-  color: var(--ink, inherit);
-}
-.study-rich-table th,
-.study-rich-table td {
-  padding: 0.5rem 0.75rem;
-  border-bottom: 1px solid var(--line, #e0ddd8);
-  border-right: 1px solid var(--line, #e0ddd8);
-  vertical-align: middle;
-}
-.study-rich-table th:last-child,
-.study-rich-table td:last-child {
-  border-right: none;
-}
-.study-rich-table tbody tr:last-child td {
-  border-bottom: none;
-}
-.study-rich-table th {
-  font-weight: 600;
-  background: var(--soft, #f6f4ef);
-  white-space: nowrap;
-}
-.study-rich-code {
-  margin: 0;
-  padding: 0.75rem 0.95rem;
-  max-height: 300px;
-  overflow: auto;
-  border: 1px solid var(--line, #e0ddd8);
-  border-radius: 10px;
-  background: var(--soft, #f6f4ef);
-  color: var(--ink, inherit);
-  font-family: var(--mono, ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace);
-  font-size: 0.86rem;
-  font-weight: 400;
-  line-height: 1.55;
-  white-space: pre;
-  tab-size: 4;
-}
-.study-math-formula {
-  display: inline-block;
-  max-width: 100%;
-  overflow-x: auto;
-  overflow-y: hidden;
-  vertical-align: middle;
-  white-space: normal;
-}
-.study-math-display {
-  display: block;
-}
+.study-math-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
+.study-math-text--rich { display: flex; flex-direction: column; gap: 12px; white-space: normal; }
+.study-rich-prose { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
+.study-rich-table-wrap { width: 100%; overflow-x: auto; }
+.study-rich-table { width: 100%; border-collapse: collapse; font-size: 14px; font-weight: 400; line-height: 1.6; text-align: left; }
+.study-rich-table th, .study-rich-table td { padding: 9px 20px 9px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
+.study-rich-table th { border-bottom-color: var(--ink); font-weight: 600; white-space: nowrap; }
+.study-rich-code { max-height: 300px; }
+.study-rich-code code { font: inherit; }
+.study-math-formula { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; white-space: normal; }
+.study-math-display { display: block; }
 .study-math-formula :deep(.katex) { font-size: 1.06em; }
 .study-math-display :deep(.katex-display) { margin: .35em 0; }
 .study-math-display :deep(.katex-display > .katex) { text-align: left; }

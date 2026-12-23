@@ -4,6 +4,7 @@ import { Eye, EyeOff, RotateCw, RotateCcw, Shuffle } from 'lucide-vue-next'
 import ResultReview from '../components/ResultReview.vue'
 import RoundSummary from '../components/RoundSummary.vue'
 import LiquidPill from '../components/LiquidPill.vue'
+import QuestionPixels, { type PixelTone } from '../components/QuestionPixels.vue'
 import { useReviewStore } from '../stores/review'
 import type { ResultFilter } from '../types'
 import { isRoundMistake, isScoreIncluded, isUnansweredResult } from '../services/grading/grader'
@@ -55,6 +56,12 @@ const statusParts = computed(() => {
     { key: 'review', label: '待评分', count: review },
   ].filter((part) => part.count)
 })
+
+/** One pixel per question, in the order they were asked. */
+const questionCells = computed(() => store.results.map((result) => {
+  const tone: PixelTone = isUnansweredResult(result) ? 'dark' : result.status === 'correct' ? 'lit' : result.status === 'review' ? 'open' : result.status === 'partial' ? 'half' : 'wrong'
+  return { tone, count: 1 }
+}))
 
 function retryMistakes() {
   if (!correctionIds.value.length) return
@@ -112,19 +119,17 @@ async function jumpToWrong() {
     </div>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     <div class="result-top">
-      <header class="result-hero card">
-        <div class="result-hero__score">
+      <header class="result-hero plate ink">
+        <div class="result-hero__score plate__figure pixel">
           <span class="metric-xxl">{{ autoGradedCount ? store.score : '—' }}</span>
           <span class="result-hero__unit">{{ autoGradedCount ? '分' : '' }}</span>
         </div>
         <p class="muted">{{ autoGradedCount ? `${autoGradedCount} 题自动判分` : '本轮暂无可计入的分数' }}<template v-if="hintedCount"> · {{ hintedCount }} 题用过提示，已按比例折算</template></p>
-        <div class="status-split" role="img" :aria-label="statusParts.map((part) => `${part.label} ${part.count}`).join('，')">
-          <i v-for="part in statusParts" :key="part.key" :class="`status-${part.key}`" :style="{ flexGrow: part.count }" />
-        </div>
-        <dl class="status-legend">
+        <QuestionPixels :cells="questionCells" :width="700" :height="112" :largest="56" :label="statusParts.map((part) => `${part.label} ${part.count}`).join('，')" />
+        <dl class="status-legend pixel">
           <div v-for="part in statusParts" :key="part.key"><dt><i :class="`status-${part.key}`" />{{ part.label }}</dt><dd>{{ part.count }}</dd></div>
         </dl>
-        <footer class="result-hero__actions">
+        <footer class="plate__actions">
           <button v-if="correctionIds.length" class="btn-dark" type="button" @click="retryMistakes"><RotateCcw :size="16" /> 本轮订正 {{ correctionIds.length }} 题</button>
           <button class="btn-outline" type="button" @click="store.restartRandom"><Shuffle :size="16" /> 再来一轮</button>
           <button class="btn-ghost" type="button" @click="store.goTo(2)">调整设置</button>
@@ -170,10 +175,3 @@ async function jumpToWrong() {
     </div>
   </section>
 </template>
-
-<style scoped>
-.result-hero {
-  animation: study-reveal 240ms var(--study-ease);
-  transform-origin: top;
-}
-</style>

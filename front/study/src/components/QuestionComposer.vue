@@ -110,9 +110,9 @@ async function start(example?: Workbench, work: Work = []) {
         <h2>添加题目</h2>
         <button type="button" class="quiz-tool" aria-label="关闭添加题目" :disabled="busy === 'save'" @click="close"><X /></button>
       </header>
-      <div class="prompt-box">
+      <div class="prompt-box" :class="{ 'plate ink': !inRound }">
         <div class="prompt-head">
-          <label for="practice-instruction">{{ keepTask ? '粘贴原题' : '想练什么？' }}</label>
+          <label for="practice-instruction" :class="{ pixel: !inRound }">{{ keepTask ? '粘贴原题' : '想练什么？' }}</label>
           <button v-if="source" type="button" class="btn-ghost btn-sm" :disabled="disabled" @click="reuse">带入当前题干</button>
         </div>
         <textarea id="practice-instruction" ref="input" v-model="prompt" :disabled="disabled" maxlength="4000" rows="3"
@@ -164,29 +164,27 @@ async function start(example?: Workbench, work: Work = []) {
 </template>
 
 <style scoped>
-.question-composer { min-width: 0; color: var(--ink); }
-dialog.question-composer {
-  width: min(34rem, 94vw); max-height: 90dvh; padding: clamp(16px, 4vw, 26px);
-  border-radius: 20px; border: 1px solid var(--line); background: var(--panel-solid);
-  box-shadow: var(--shadow-lg); overflow: auto; overscroll-behavior: contain;
-}
-dialog::backdrop { background: rgb(12 16 25 / 32%); }
-.composer-body, .history, .starter { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; }
-.starter { gap: 9px; }
-h2, p { margin: 0; overflow-wrap: anywhere; }
-h2 { font-size: 21px; letter-spacing: -.025em; }
-header, .prompt-head, .actions, label, .examples { display: flex; gap: 8px; align-items: center; }
-header, .prompt-head, .actions { justify-content: space-between; }
-.actions, .examples { flex-wrap: wrap; }
-.prompt-box { padding: 15px; border: 1px solid var(--line-strong); border-radius: 16px; background: var(--panel-solid); }
-.prompt-box:focus-within { border-color: var(--blue); }
-.prompt-head label { font-weight: 600; font-size: 15px; }
-textarea { display: block; width: 100%; padding: 10px 0; line-height: 1.6; font-size: 15px; border: 0; resize: vertical; min-height: 78px; background: transparent; }
-textarea:focus { box-shadow: none; outline: 0; }
-label { font-size: 13px; cursor: pointer; }
-input { accent-color: var(--ink); }
-.history { border-top: 1px solid var(--line); padding-top: 14px; }
-select { flex: 1; min-width: 0; }
-details { font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
-summary { cursor: pointer; }
+.question-composer { min-width: 0; }
+dialog.question-composer { width: min(34rem, calc(100vw - 32px)); }
+.composer-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
+:is(header, .prompt-head, .actions) { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; }
+.actions { flex-wrap: wrap; }
+.actions label { display: inline-flex; align-items: center; gap: 9px; color: var(--muted); font-size: 14px; cursor: pointer; }
+.prompt-head label { font-size: 15px; font-weight: 600; }
+.prompt-box textarea { min-height: 92px; padding: 8px 0 14px; border-bottom-color: var(--ink); font-size: 19px; line-height: 1.6; }
+.prompt-box textarea::placeholder { font-size: 17px; }
+.prompt-box .actions { padding-top: 14px; }
+.prompt-box.plate { padding-block: 24px 20px; }
+.prompt-box.plate textarea { min-height: 150px; border-bottom-color: var(--line-strong); }
+.prompt-box.plate textarea:focus { border-bottom-color: var(--ink); }
+.prompt-box.plate .prompt-head label { font-size: 16.5px; }
+.starter { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 20px; }
+.examples { display: flex; flex-wrap: wrap; gap: 0 20px; }
+.examples .chip { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
+.examples .chip:not(:disabled):hover { text-decoration-color: currentColor; }
+.history { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
+.history > label { display: grid; gap: 2px; color: var(--muted); }
+.history > label > svg { display: none; }
+.history details { overflow-wrap: anywhere; }
+[role='alert'] { color: var(--alert); }
 </style>

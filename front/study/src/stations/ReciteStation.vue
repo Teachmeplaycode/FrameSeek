@@ -210,6 +210,13 @@ function reveal() {
   revealed.value = true
 }
 
+/** What the closed card asks for. Nothing once it is open, or where the answer is written out instead. */
+const prompt = computed(() => {
+  if (revealed.value) return ''
+  if (mode.value === 'flash') return '先回忆它的定义、适用条件与核心要点，想好后再翻面'
+  return mode.value === 'spiral' && activeSpiralItem.value?.stage === 'learn' ? '先在脑中回想该知识点的核心定义、结构与关键表达' : ''
+})
+
 // ---------- Spiral Stage 1: Flashcard Recognition ----------
 async function onSpiralForgot() {
   if (!point.value) return
@@ -485,10 +492,10 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Completed State -->
-    <div v-if="done" class="recite-sheet recite-sheet--done">
+    <div v-if="done" class="recite-sheet recite-sheet--done plate ink">
       <div class="recite-done__head">
-        <span class="recite-stage-tag is-pass">本轮完成</span>
-        <h2>本轮复习完成</h2>
+        <span class="plate__label pixel">{{ modes.find((item) => item.id === mode)?.label }}</span>
+        <h2 class="plate__title pixel">本轮复习完成</h2>
         <p class="recite-done__desc">
           本轮复习 {{ mode === 'spiral' ? spiralStats.mastered : linearQueue.length }} 项，当前知识库整体掌握度
           <strong>{{ Math.round(store.graphMetrics.sync * 100) }}%</strong>，剩余 {{ store.graphMetrics.due }} 项待到期复习。
@@ -498,7 +505,7 @@ onBeforeUnmount(() => {
       <dl class="recite-tally">
         <div v-for="item in ratings" :key="item.id">
           <dt>{{ item.label }}</dt>
-          <dd>{{ tally[item.id] }}</dd>
+          <dd class="pixel">{{ tally[item.id] }}</dd>
         </div>
       </dl>
 
@@ -514,7 +521,8 @@ onBeforeUnmount(() => {
 
     <!-- Active Memory Card -->
     <article v-else-if="point" :key="`${point.id}-${activeSpiralItem?.stage ?? mode}-${activeSpiralItem?.attempts ?? linearIndex}`" class="recite-sheet">
-      <header class="recite-sheet__meta">
+      <div class="recite-card plate ink" :class="{ 'is-closed': prompt }" @click="prompt && reveal()">
+      <header class="recite-sheet__meta pixel">
         <div class="recite-sheet__tags">
           <span
             v-if="mode === 'spiral'"
@@ -537,9 +545,14 @@ onBeforeUnmount(() => {
         </span>
       </header>
 
-      <h2 class="recite-sheet__title">
+      <h2 class="recite-sheet__title pixel">
         <MathText :text="point.title" :infer="false" />
       </h2>
+      <div v-if="prompt" class="recite-prompt-box">
+        <p class="recite-prompt-box__main">{{ prompt }}</p>
+        <span class="recite-prompt-box__sub">点击卡片或按 <kbd>Space</kbd> {{ mode === 'spiral' ? '展开核对 · 认识后将在 2~3 张卡后回环填空' : '翻开答案' }}</span>
+      </div>
+      </div>
 
       <RecallPractice v-if="mode === 'dynamic'" :key="queueVersion" v-model="dynamicItem" v-model:revealed="revealed"
         :point="point" :disabled="ratingPending">
@@ -563,12 +576,7 @@ onBeforeUnmount(() => {
       </RecallPractice>
       <!-- MODE 1A: SPIRAL STAGE 1 (FLASHCARD RECOGNITION) -->
       <template v-else-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
-        <div v-if="!revealed" class="recite-prompt-box" @click="reveal">
-          <p class="recite-prompt-box__main">先在脑中回想该知识点的核心定义、结构与关键表达</p>
-          <span class="recite-prompt-box__sub">点击卡片或按 <kbd>Space</kbd> 展开核对 · 认识后将在 2~3 张卡后回环填空</span>
-        </div>
-
-        <div v-else class="recite-content">
+        <div v-if="revealed" class="recite-content">
           <p v-if="point.summary" class="recite-summary">
             <template v-for="(seg, sIdx) in highlightSegments(point.summary)" :key="sIdx">
               <mark v-if="seg.key" class="recite-key-term"><MathText :text="seg.text" :infer="false" /></mark>
@@ -667,11 +675,7 @@ onBeforeUnmount(() => {
 
       <!-- MODE 2: PURE FLASHCARD -->
       <template v-else-if="mode === 'flash'">
-        <div v-if="!revealed" class="recite-prompt-box" @click="reveal">
-          <p class="recite-prompt-box__main">先回忆它的定义、适用条件与核心要点，想好后再翻面</p>
-          <span class="recite-prompt-box__sub">点击此处或按 <kbd>Space</kbd> 翻开答案</span>
-        </div>
-        <div v-else class="recite-content">
+        <div v-if="revealed" class="recite-content">
           <p v-if="point.summary" class="recite-summary"><MathText :text="point.summary" :infer="false" /></p>
           <ul v-if="point.keyPoints.length" class="recite-points">
             <li v-for="(kp, kIdx) in point.keyPoints" :key="kIdx">
@@ -818,8 +822,8 @@ onBeforeUnmount(() => {
       </footer>
     </article>
 
-    <div v-else class="recite-sheet recite-sheet--empty">
-      <h2>当前题库尚未归纳知识点</h2>
+    <div v-else class="recite-sheet recite-sheet--empty plate ink">
+      <h2 class="plate__title pixel">当前题库尚未归纳知识点</h2>
       <p class="recite-done__desc">先在题库或图文教程中归纳知识点，再选择动态练习、螺旋记忆、闪卡或默写。</p>
       <button type="button" class="recite-btn recite-btn--primary" @click="store.openLibrary()">返回题库</button>
     </div>
@@ -843,682 +847,99 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.recite-studio {
-  width: 100%;
-  max-width: 760px;
-  min-width: 0;
-  margin: 0 auto;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-}
-
-/* ---------- Unified Studio Top Bar ---------- */
-.recite-studio--dynamic { position: relative; padding: 20px var(--gutter) 46px; }
-.recite-studio--dynamic.has-exercise { max-width: 1280px; }
-.recite-studio--dynamic .recite-sheet { min-height: 0; padding: clamp(14px, 2.4vw, 28px); }
-.has-exercise .recite-sheet { padding: 0; background: transparent; border: none; gap: 12px; }
-.has-exercise .recite-sheet__title { font-size: 21px; }
-.recite-topbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px 16px;
-  min-width: 0;
-}
-
-.recite-topbar__left,
-.recite-topbar__right {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 10px 14px;
-  min-width: 0;
-}
-
-.recite-back-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  height: 32px;
-  padding: 0 11px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--panel-solid);
-  color: var(--ink-soft);
-  font-size: 13px;
-  font-weight: 500;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.recite-back-btn:hover {
-  border-color: var(--line-strong);
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.recite-metrics {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-  font-size: 12.5px;
-  color: var(--muted);
-}
-
-.recite-metric {
-  display: inline-flex;
-  align-items: baseline;
-  gap: 5px;
-}
-
-.recite-metric em {
-  font-style: normal;
-  color: var(--faint);
-}
-
-.recite-metric strong {
-  font-family: var(--mono);
-  font-weight: 600;
-  font-variant-numeric: tabular-nums;
-  color: var(--ink-soft);
-}
-
-.recite-metric.is-active strong {
-  color: var(--ink);
-}
-
-.recite-metric.is-done strong {
-  color: var(--ink);
-}
-
-.recite-metric__dot {
-  opacity: 0.4;
-}
-
-.recite-mode-tabs {
-  display: inline-flex;
-  flex-wrap: wrap;
-  max-width: 100%;
-  align-items: center;
-  gap: 2px;
-  padding: 2px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-}
-
-.recite-mode-tabs button {
-  height: 28px;
-  padding: 0 11px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 500;
-  white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease;
-}
-@media(max-width: 480px) {
-  .recite-mode-tabs button { padding-inline: 8px; }
-}
-
-.recite-mode-tabs button:hover:not(.active) {
-  color: var(--ink);
-}
-
-.recite-mode-tabs button.active {
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-  font-weight: 600;
-}
-
-/* ---------- Dual-Stage Progress Hairline ---------- */
-.recite-progress-rail {
-  position: relative;
-  height: 3px;
-  width: 100%;
-  overflow: hidden;
-  border-radius: 999px;
-  background: var(--line);
-}
-
-.recite-progress-rail__learning,
-.recite-progress-rail__mastered {
-  position: absolute;
-  inset: 0 auto 0 0;
-  border-radius: inherit;
-  transition: width 240ms var(--study-ease);
-}
-
-.recite-progress-rail__learning {
-  background: color-mix(in srgb, var(--ink) 28%, transparent);
-}
-
-.recite-progress-rail__mastered {
-  background: var(--ink);
-}
-
-/* ---------- Main Editorial Memory Sheet ---------- */
-.recite-sheet {
-  min-width: 0;
-  min-height: 380px;
-  padding: clamp(24px, 3.6vw, 36px);
-  border: 1px solid var(--line);
-  border-radius: 10px;
-  background: var(--panel-solid);
-  display: flex;
-  flex-direction: column;
-  gap: 20px;
-}
-
-.recite-sheet__meta {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-}
-
-.recite-sheet__tags {
-  display: inline-flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-
-.recite-stage-tag {
-  display: inline-flex;
-  align-items: center;
-  height: 22px;
-  padding: 0 8px;
-  border-radius: 4px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.02em;
-}
-
-.recite-stage-tag.is-cloze {
-  border-color: var(--line-strong);
-  background: var(--blue-wash);
-  color: var(--ink);
-}
-
-.recite-stage-tag.is-pass {
-  border-color: color-mix(in srgb, var(--mint) 40%, var(--line));
-  color: var(--mint);
-}
-
-.recite-chapter {
-  font-size: 12.5px;
-  color: var(--faint);
-}
-
-.recite-mastery {
-  font-size: 12px;
-  font-family: var(--mono);
-  font-variant-numeric: tabular-nums;
-  color: var(--faint);
-}
-
-.recite-sheet__title {
-  margin: 0;
-  font-size: clamp(1.4rem, 2.5vw, 1.85rem);
-  font-weight: 650;
-  line-height: 1.32;
-  letter-spacing: -0.02em;
-  color: var(--ink);
-  overflow-wrap: anywhere;
-}
-
-/* ---------- Front Recall Prompt Box ---------- */
-.recite-prompt-box {
-  flex: 1;
-  min-height: 168px;
-  padding: 28px 24px;
-  border: 1px dashed var(--line-strong);
-  border-radius: 8px;
-  background: var(--soft);
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  gap: 8px;
-  text-align: center;
-  cursor: pointer;
-  transition: border-color 150ms ease, background-color 150ms ease;
-}
-
-.recite-prompt-box:hover {
-  border-color: var(--muted);
-}
-
-.recite-prompt-box__main {
-  margin: 0;
-  font-size: 15px;
-  font-weight: 500;
-  color: var(--ink-soft);
-}
-
-.recite-prompt-box__sub {
-  font-size: 12.5px;
-  color: var(--faint);
-}
-
-/* ---------- Structured Content & Inline Blanks ---------- */
-.recite-content,
-.recite-compare {
-  transform-origin: top;
-  animation: study-reveal 220ms var(--study-ease);
-}
-
-.recite-content {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 14px;
-  min-width: 0;
-}
-
-.recite-summary {
-  margin: 0;
-  font-size: 15.5px;
-  line-height: 1.85;
-  color: var(--ink-soft);
-  overflow-wrap: anywhere;
-}
-
-.recite-points {
-  margin: 0;
-  padding: 14px 16px;
-  list-style: none;
-  border-left: 2px solid var(--line-strong);
-  background: var(--soft);
-  border-radius: 0 6px 6px 0;
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.recite-points li {
-  display: grid;
-  grid-template-columns: 10px minmax(0, 1fr);
-  align-items: baseline;
-  gap: 6px;
-  min-width: 0;
-  font-size: 15px;
-  line-height: 1.82;
-  color: var(--ink);
-}
-
-.recite-points__bullet {
-  width: 4px;
-  height: 4px;
-  border-radius: 50%;
-  background: var(--muted);
-  transform: translateY(-2px);
-}
-
-.recite-points__text {
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
-.recite-key-term {
-  padding: 1px 5px;
-  border-radius: 4px;
-  background: var(--blue-wash);
-  color: var(--ink);
-  font-weight: 550;
-  text-decoration: underline;
-  text-decoration-color: var(--line-strong);
-  text-underline-offset: 3px;
-}
-
-.recite-blank-slot {
-  display: inline-flex;
-  align-items: baseline;
-  flex-wrap: wrap;
-  gap: 5px;
-  margin: 0 3px;
-  vertical-align: baseline;
-  max-width: 100%;
-}
-
-.recite-blank-input {
-  max-width: 100%;
-  height: 1.75em;
-  padding: 0 7px;
-  border: 0;
-  border-bottom: 1.5px solid var(--ink);
-  border-radius: 4px 4px 0 0;
-  background: var(--panel-solid);
-  color: var(--ink);
-  font-family: var(--sans);
-  font-size: 0.95em;
-  font-weight: 550;
-  outline: none;
-  transition: border-color 140ms ease, background-color 140ms ease;
-}
-
-.recite-blank-input::placeholder {
-  color: var(--faint);
-  font-weight: 400;
-  font-size: 0.86em;
-}
-
-.recite-blank-input:focus {
-  background: var(--blue-wash);
-}
-
-.recite-blank-input.is-correct {
-  border-bottom-color: #2f855a;
-  color: #2f855a;
-  background: color-mix(in srgb, #2f855a 10%, var(--panel-solid));
-}
-
-.recite-blank-input.is-wrong {
-  border-bottom-color: var(--alert);
-  color: var(--alert);
-  text-decoration: line-through;
-  background: var(--alert-wash);
-}
-
-.recite-blank-correction {
-  padding: 1px 6px;
-  border-radius: 4px;
-  background: color-mix(in srgb, #2f855a 13%, var(--panel-solid));
-  color: #2f855a;
-  font-size: 0.9em;
-  font-weight: 600;
-}
-
-.recite-cloze-verdict {
-  display: inline-flex;
-  align-items: center;
-  gap: 7px;
-  padding: 9px 12px;
-  border-radius: 6px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  font-size: 13px;
-  color: var(--ink-soft);
-}
-
-.recite-cloze-verdict.is-pass {
-  border-color: color-mix(in srgb, #2f855a 35%, var(--line));
-  color: #2f855a;
-}
-
-.recite-cloze-verdict.is-retry {
-  border-color: color-mix(in srgb, var(--alert) 35%, var(--line));
-  color: var(--alert);
-}
-
-/* ---------- Write Mode & Coach ---------- */
-.recite-compare {
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  display: grid;
-  grid-template-columns: minmax(0, 1fr);
-  gap: 10px;
-}
-
-.recite-compare__label {
-  font-size: 11.5px;
-  font-weight: 600;
-  letter-spacing: 0.03em;
-  color: var(--faint);
-}
-
-.recite-coach {
-  padding: 10px 14px;
-  border-left: 2px solid var(--line-strong);
-  border-radius: 0 6px 6px 0;
-  background: var(--soft);
-  font-size: 13.5px;
-  line-height: 1.68;
-}
-
-.recite-coach p {
-  margin: 0;
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-}
-
-.recite-coach strong {
-  flex-shrink: 0;
-  font-size: 12px;
-  color: var(--ink);
-}
-
-.recite-coach__loading {
-  color: var(--muted);
-}
-
-.recite-coach__err {
-  color: var(--alert);
-}
-
-/* ---------- Footer Buttons & Choice Grids ---------- */
-.recite-sheet__foot {
-  margin-top: auto;
-  padding-top: 14px;
-  border-top: 1px solid var(--line);
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
-}
-
-.recite-btn {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  height: 36px;
-  padding: 0 15px;
-  border: 1px solid var(--line);
-  border-radius: 7px;
-  background: var(--panel-solid);
-  color: var(--ink-soft);
-  font-size: 13.5px;
-  font-weight: 500;
-  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
-}
-
-.recite-btn:hover:not(:disabled) {
-  border-color: var(--line-strong);
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.recite-btn--primary {
-  border-color: var(--study-control-edge, var(--ink));
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-}
-
-.recite-btn--primary:hover:not(:disabled) {
-  opacity: 0.9;
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--panel-solid));
-}
-
-.recite-btn--quiet {
-  margin-left: auto;
-  border-color: transparent;
-  background: transparent;
-  color: var(--faint);
-}
-
-.recite-btn--quiet:hover:not(:disabled) {
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.recite-choice-grid {
-  width: 100%;
-  display: grid;
-  grid-template-columns: 1fr 1.35fr 1fr;
-  gap: 8px;
-}
-
-.recite-rating-grid {
-  width: 100%;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.recite-choice-btn {
-  display: flex;
-  flex-direction: column;
-  align-items: flex-start;
-  gap: 3px;
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--panel-solid);
-  color: var(--ink);
-  text-align: left;
-  transition: border-color 140ms ease, background-color 140ms ease, transform 140ms var(--study-ease);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .recite-choice-btn:enabled:active { transform: scale(.975); }
-}
-
-.recite-choice-btn:hover {
-  border-color: var(--line-strong);
-  background: var(--soft);
-}
-
-.recite-choice-btn.is-primary {
-  border-color: var(--study-control-edge, var(--ink));
-  background: var(--soft);
-}
-
-.recite-choice-btn.is-primary:hover {
-  background: var(--blue-wash);
-}
-
-.recite-choice-btn.is-retry:hover {
-  border-color: color-mix(in srgb, var(--alert) 45%, var(--line));
-  background: var(--alert-wash);
-}
-
-.recite-choice-btn__top {
-  width: 100%;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px;
-}
-
-.recite-choice-btn strong {
-  font-size: 13.5px;
-  font-weight: 600;
-}
-
-.recite-choice-btn small {
-  font-size: 11.5px;
-  color: var(--faint);
-}
-
-.recite-choice-btn kbd,
-.recite-shortcuts kbd,
-.recite-prompt-box kbd {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  min-width: 18px;
-  height: 18px;
-  padding: 0 5px;
-  border: 1px solid var(--line);
-  border-radius: 4px;
-  background: var(--panel-solid);
-  font-family: var(--mono);
-  font-size: 11px;
-  color: var(--faint);
-}
-
-/* ---------- Completed & Shortcut Hint ---------- */
-.recite-done__head {
-  display: grid;
-  gap: 8px;
-  justify-items: start;
-}
-
-.recite-done__head h2 {
-  margin: 0;
-  font-size: 1.45rem;
-}
-
-.recite-done__desc {
-  margin: 0;
-  font-size: 14px;
-  line-height: 1.7;
-  color: var(--muted);
-}
-
-.recite-tally {
-  margin: 0;
-  display: grid;
-  grid-template-columns: repeat(4, minmax(0, 1fr));
-  gap: 8px;
-}
-
-.recite-tally div {
-  padding: 10px 12px;
-  border: 1px solid var(--line);
-  border-radius: 8px;
-  background: var(--soft);
-}
-
-.recite-tally dt {
-  font-size: 12px;
-  color: var(--faint);
-}
-
-.recite-tally dd {
-  margin: 4px 0 0;
-  font-family: var(--mono);
-  font-size: 22px;
-  font-weight: 650;
-  color: var(--ink);
-}
-
-.recite-sheet--empty {
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-}
-
-.recite-shortcuts {
-  margin: 0;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex-wrap: wrap;
-  gap: 6px;
-  font-size: 12px;
-  color: var(--faint);
-}
-
+/* A flash card: its face is ink, what it asks you to remember is written on the paper below. */
+.recite-studio { display: grid; grid-template-columns: minmax(0, 1fr); min-width: 0; }
+.recite-topbar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 32px; }
+.recite-topbar__left, .recite-topbar__right { display: flex; flex-wrap: wrap; align-items: center; gap: 0 26px; min-width: 0; }
+.recite-back-btn { display: inline-flex; align-items: center; gap: 6px; height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.recite-back-btn:hover { color: var(--ink); }
+.recite-metrics { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 18px; color: var(--faint); font-size: 14px; }
+.recite-metric { display: inline-flex; align-items: baseline; gap: 6px; }
+.recite-metric em { font-style: normal; }
+.recite-metric strong { color: var(--ink); font-weight: 600; font-variant-numeric: tabular-nums; }
+.recite-metric__dot { display: none; }
+.recite-mode-tabs { display: inline-flex; flex-wrap: wrap; gap: 0 22px; max-width: 100%; }
+.recite-mode-tabs button { position: relative; height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
+.recite-mode-tabs button:not(:disabled):hover { color: var(--ink); }
+.recite-mode-tabs button.active { color: var(--ink); font-weight: 600; }
+.recite-mode-tabs button.active::after { content: ''; position: absolute; right: 0; bottom: 6px; left: 0; height: 2px; background: currentColor; }
+/* The line under the top row is how much of the round is known; the thinner stretch has been read once. */
+.recite-progress-rail { position: relative; height: var(--stroke); background: linear-gradient(var(--line), var(--line)) bottom / 100% 1px no-repeat; }
+.recite-progress-rail i { position: absolute; bottom: 0; left: 0; background: var(--ink); }
+.recite-progress-rail__learning { height: 1px; }
+.recite-progress-rail__mastered { height: var(--stroke); }
+.recite-studio > .banner { padding: 14px 0; border-bottom: 1px solid var(--line); }
+.recite-sheet { display: flex; flex-direction: column; min-width: 0; width: min(100%, max(var(--anchor), 660px)); max-width: 960px; margin-top: 24px; }
+.has-exercise .recite-sheet { width: 100%; max-width: none; }
+.recite-card { padding-block: 26px 30px; }
+.recite-card.is-closed { display: flex; flex-direction: column; min-height: clamp(300px, 48vh, 460px); cursor: pointer; }
+.has-exercise .recite-card { padding-block: 16px 18px; }
+.recite-sheet__meta { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: space-between; gap: 2px 24px; color: var(--faint); }
+.recite-sheet__tags { display: inline-flex; flex-wrap: wrap; gap: 2px 18px; }
+.recite-stage-tag { color: var(--ink); }
+.recite-mastery { font-variant-numeric: tabular-nums; }
+.recite-sheet__title { margin-top: 10px; font-size: 33px; line-height: 45px; overflow-wrap: anywhere; }
+.is-closed .recite-sheet__title { font-size: 44px; line-height: 60px; }
+.has-exercise .recite-sheet__title { margin-top: 2px; font-size: 22px; line-height: 33px; }
+.recite-prompt-box { display: grid; gap: 4px; margin-top: auto; padding-top: 32px; }
+.recite-prompt-box__main { font-size: 17px; }
+.is-closed:hover .recite-prompt-box__main { text-decoration: underline; text-decoration-thickness: 1px; text-underline-offset: 6px; }
+.recite-prompt-box__sub { color: var(--faint); font-size: 14px; }
+.recite-content, .recite-compare { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; min-width: 0; margin-top: 26px; }
+.recite-studio--dynamic .recite-content { margin-top: 0; padding-top: 20px; border-top: 1px solid var(--line); }
+.recite-content > strong, .recite-compare__label { font-size: 14px; font-weight: 600; }
+.recite-summary { max-width: 42em; font-size: 17px; line-height: 1.95; overflow-wrap: anywhere; }
+.recite-points { display: grid; gap: 8px; max-width: 44em; margin: 0; padding: 0; list-style: none; }
+.recite-points li { display: grid; grid-template-columns: 9px minmax(0, 1fr); align-items: start; gap: 14px; font-size: 16px; line-height: 1.85; }
+.recite-points__bullet { width: 9px; height: 1px; margin-top: 0.92em; background: var(--ink); }
+.recite-points__text { min-width: 0; overflow-wrap: anywhere; }
+.recite-key-term { background: none; color: var(--ink); font-weight: 600; box-shadow: 0 2px 0 var(--ink); }
+.recite-blank-slot { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 2px 8px; max-width: 100%; margin: 0 4px; }
+.recite-blank-input.recite-blank-input { max-width: 100%; min-height: 1.8em; font-size: 0.95em; font-weight: 600; text-align: center; border-bottom-color: var(--ink); }
+.recite-blank-input::placeholder { font-size: 0.86em; font-weight: 400; }
+.recite-blank-input.is-wrong { border-bottom-color: var(--alert); color: var(--alert); text-decoration: line-through; }
+.recite-blank-correction { font-size: 0.95em; font-weight: 600; }
+.recite-cloze-verdict { display: flex; align-items: center; gap: 9px; font-size: 15px; font-weight: 600; }
+.recite-cloze-verdict svg { flex: none; }
+.recite-cloze-verdict.is-retry { color: var(--alert); font-weight: 400; }
+.recite-sheet > .answer-editor { margin-top: 24px; }
+.recite-coach { margin-top: 20px; padding-left: 16px; border-left: 1px solid var(--line-strong); font-size: 15px; line-height: 1.75; }
+.recite-coach p { display: flex; align-items: baseline; gap: 12px; }
+.recite-coach strong { flex: none; font-size: 14px; font-weight: 600; }
+.recite-coach__loading { color: var(--muted); }
+.recite-coach__err { color: var(--alert); }
+.recite-sheet__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 28px; }
+.recite-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.recite-btn:not(:disabled):hover { text-decoration-color: currentColor; }
+.recite-btn--primary { padding: 0 24px; border-radius: var(--pill); background: var(--ink); color: var(--on-ink); text-decoration: none; }
+.recite-btn--primary:not(:disabled):hover { background: var(--ink-hover); }
+.recite-btn--quiet { color: var(--muted); font-weight: 400; text-decoration: none; }
+/* How well it went: columns that hang from a line of ink. */
+.recite-choice-grid, .recite-rating-grid, .recite-tally { display: grid; width: 100%; margin: 0; gap: 0 28px; }
+.recite-choice-grid { grid-template-columns: 1fr 1.35fr 1fr; }
+.recite-rating-grid, .recite-tally { grid-template-columns: repeat(4, minmax(0, 1fr)); }
+.recite-rating-grid { margin-top: 24px; }
+.recite-sheet__foot .recite-rating-grid { margin-top: 0; }
+.recite-choice-btn { position: relative; display: grid; align-content: start; gap: 2px; padding: 14px 0 12px; border: 0; border-top: 1px solid var(--ink); background: none; text-align: left; }
+.recite-choice-btn:not(:disabled):is(:hover, .is-primary)::before { content: ''; position: absolute; top: -2px; right: 0; left: 0; height: var(--stroke); background: var(--ink); }
+.recite-choice-btn__top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
+.recite-choice-btn strong { font-size: 17px; font-weight: 600; }
+.recite-choice-btn small { color: var(--muted); font-size: 13px; }
+.recite-choice-btn.is-retry:not(:disabled):hover strong { color: var(--alert); }
+.recite-done__head { display: grid; }
+.recite-done__desc { max-width: 38em; color: var(--muted); }
+.recite-tally { margin-top: 32px; }
+.recite-tally div { padding-top: 12px; border-top: 1px solid var(--line-strong); }
+.recite-tally dt { color: var(--muted); font-size: 14px; }
+.recite-tally dd { margin: 10px 0 0 -6px; font-size: 66px; line-height: 60px; }
+.recite-sheet--empty { align-items: flex-start; gap: 14px; }
+.recite-shortcuts { display: flex; flex-wrap: wrap; align-items: baseline; gap: 6px; margin-top: 24px; color: var(--faint); font-size: 13px; }
 @media (max-width: 640px) {
-  .recite-choice-grid,
-  .recite-rating-grid,
-  .recite-tally {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .recite-choice-grid .is-primary {
-    grid-column: span 2;
-  }
+  .is-closed .recite-sheet__title { font-size: 33px; line-height: 45px; }
+  .recite-topbar__right { width: 100%; justify-content: space-between; gap: 0 14px; }
+  .recite-mode-tabs { gap: 0 16px; }
+  .recite-choice-grid, .recite-rating-grid, .recite-tally { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px 22px; }
+  .recite-choice-grid .is-primary { grid-column: span 2; order: -1; }
+  .recite-choice-btn kbd, .recite-shortcuts { display: none; }
 }
 </style>

@@ -252,35 +252,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.drawing-pad {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.drawing-pad__toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.drawing-pad__board {
-  overflow: hidden;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-}
-
-.drawing-pad canvas {
-  display: block;
-  width: 100%;
-  height: auto;
-  touch-action: none;
-  cursor: crosshair;
-}
-
-.drawing-pad p {
-  margin: 0;
-}
+.drawing-pad { display: grid; gap: 8px; min-width: 0; }
+.drawing-pad__toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: -8px; }
+.drawing-pad__board { overflow: hidden; }
+.drawing-pad canvas { display: block; width: 100%; height: auto; border-radius: var(--radius-xs); background: #fff; outline: 1px solid var(--line-strong); outline-offset: -1px; touch-action: none; cursor: crosshair; }
 </style>

@@ -181,7 +181,7 @@ function isExpectedOption(label: string): boolean {
 <template>
   <article class="result-review" :class="[props.result.status, { 'result-review--unanswered': unanswered, 'result-review--practice': practiceMaterials }]">
     <header>
-      <span class="mono">{{ String(props.index + 1).padStart(2, '0') }}</span>
+      <span class="mono">{{ props.index + 1 }}</span>
       <strong>{{ statusLabel(props.result.status) }}</strong>
       <span v-if="gradePending" role="status">AI 判题中…</span>
       <span v-else-if="unanswered">{{ isScoreIncluded(props.result) ? '未作答 · 0 分' : '未作答' }}</span>
@@ -268,14 +268,14 @@ function isExpectedOption(label: string): boolean {
         <span><PencilLine :size="14" /> 你的答案</span>
         <PracticeAnswerView v-if="props.result.question.workbench" :sheet="props.result.question.workbench" :value="props.result.userAnswer" />
         <MathAnswerView v-else-if="mathType || visualOnly || hasShortDrawing(props.result.question, props.result.userAnswer)" :type="mathType ?? undefined" :value="props.result.userAnswer" />
-        <pre v-else-if="props.result.question.type === 'code'" class="code-answer">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
+        <pre v-else-if="props.result.question.type === 'code'" class="code-answer ink pixel">{{ answerText(props.result.userAnswer) || '未作答' }}</pre>
         <p v-else-if="ordered">{{ orderedAnswerText(ordered.markers, result.userAnswer) }}</p>
         <p v-else><MathText :text="answerText(props.result.userAnswer) || '未作答'" :infer="false" /></p>
       </section>
       <section>
         <span><Eye :size="14" /> {{ referenceLabel }}</span>
         <template v-if="props.showAnswer && (props.result.question.type === 'code' || props.result.question.workbench) && !visualOnly && codeParts.length">
-          <template v-for="(part, partIndex) in codeParts" :key="partIndex"><pre v-if="part.code" class="code-answer">{{ part.text }}</pre><p v-else>{{ part.text }}</p></template>
+          <template v-for="(part, partIndex) in codeParts" :key="partIndex"><pre v-if="part.code" class="code-answer ink pixel">{{ part.text }}</pre><p v-else>{{ part.text }}</p></template>
         </template>
         <p v-else-if="props.showAnswer"><MathText :text="expectedAnswer || '未确定参考答案，请自行复核'" :infer="Boolean(mathType)" :math-only="type === 'calculation'" /></p>
         <p v-else class="answer-hidden">答案已隐藏，点击上方「显示答案」后查看。</p>
@@ -371,74 +371,17 @@ function isExpectedOption(label: string): boolean {
 
 <style scoped>
 .result-review--practice .code-answer { white-space: pre-wrap; overflow-wrap: anywhere; }
-.reading-stem {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.language-review {
-  overflow-wrap: anywhere;
-}
-
-.language-review__heading {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: 4px 10px;
-}
-
-.language-review__alternate {
-  margin-top: 12px;
-}
-
-.language-review__issues {
-  display: grid;
-  gap: 8px;
-  margin: 12px 0 0;
-  padding: 0;
-  list-style: none;
-}
-
-.language-review__issues li {
-  padding: 12px;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  background: var(--soft);
-}
-
-.language-review__issues dl {
-  display: grid;
-  grid-template-columns: max-content minmax(0, 1fr);
-  gap: 4px 12px;
-  margin: 0;
-}
-
-.language-review__issues dt {
-  color: var(--muted);
-  font-size: 13px;
-}
-
-.language-review__issues dd {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.result-review__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 12px;
-  flex-wrap: wrap;
-}
-
-.result-review__foot-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  flex-wrap: wrap;
-}
-
-.result-review__tutor {
-  margin-top: 10px;
-}
+.language-review { overflow-wrap: anywhere; }
+.language-review__heading { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; margin-bottom: 4px; }
+.language-review :is(.language-review__heading, .language-review__alternate) strong { font-size: 14px; font-weight: 600; }
+.language-review__alternate { margin-top: 12px; }
+.language-review__issues { margin: 14px 0 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.language-review__issues li { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.language-review__issues dl { display: grid; grid-template-columns: max-content minmax(0, 1fr); gap: 2px 18px; margin: 0; }
+.language-review__issues dt { color: var(--faint); font-size: 14px; line-height: 1.8; }
+.language-review__issues dd { margin: 0; line-height: 1.7; white-space: pre-wrap; }
+.language-review__issues p { font-size: 14px; }
+.result-review__foot { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 0 28px; margin-top: 14px; color: var(--muted); font-size: 14px; }
+.result-review__foot-actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 22px; }
+.result-review__foot-actions > button > svg { display: none; }
 </style>

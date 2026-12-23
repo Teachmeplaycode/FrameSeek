@@ -28,23 +28,9 @@ function toggle(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.quiz-mode-switch {
-  display: inline-flex;
-  padding: 3px;
-  height: var(--quiz-tool-size);
-  background: var(--blue-wash);
-  border-radius: 8px;
-}
-button {
-  padding: 0 10px;
-  color: var(--muted);
-  background: transparent;
-  font-size: 12px;
-  font-weight: 600;
-  border: 0;
-  border-radius: 6px;
-  white-space: nowrap;
-}
-button:hover { color: var(--ink); }
-button[aria-checked=true] { color: var(--ink); background: var(--panel-solid); box-shadow: 0 1px 3px rgb(0 0 0 / 12%); }
+.quiz-mode-switch { display: inline-flex; flex: none; gap: 18px; height: var(--quiz-tool-size); }
+button { position: relative; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
+button:not(:disabled):hover { color: var(--ink); }
+button[aria-checked=true] { color: var(--ink); font-weight: 600; }
+button[aria-checked=true]::after { content: ''; position: absolute; right: 0; bottom: 2px; left: 0; height: 2px; background: currentColor; }
 </style>

@@ -146,14 +146,9 @@ defineExpose({ accept, dismiss, hasSuggestion: () => Boolean(suggestion.value) }
 </template>
 
 <style scoped>
-.answer-assist {
-  min-width: 0; display: grid; gap: 8px; padding: 5px 10px; margin-top: 12px;
-  background: var(--soft); border: 1px solid var(--line); border-radius: 10px; overflow-wrap: anywhere;
-}
-.assist-tools, .assist-title, .assist-tools small { display: flex; align-items: center; gap: 4px; }
-.assist-title { margin-right: 6px; font-size: 13px; font-weight: 600; }
-.assist-tools, .assist-tools small { flex-wrap: wrap; }
-.assist-tools small { margin-left: auto; column-gap: 10px; }
-.assist-ghost { gap: 4px; }
+.answer-assist { display: grid; gap: 10px; min-width: 0; margin-top: 18px; overflow-wrap: anywhere; }
+.assist-tools, .assist-title, .assist-tools small { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; }
+.assist-title { gap: 7px; margin-right: 8px; color: var(--muted); font-size: 14px; }
+.assist-tools small { gap: 0 14px; margin-left: auto; }
 .assist-ghost small { grid-column: 1 / -1; }
 </style>

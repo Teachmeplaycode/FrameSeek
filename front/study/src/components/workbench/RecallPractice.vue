@@ -129,12 +129,13 @@ async function request(mode: 'compose' | 'review') {
 </template>
 
 <style scoped>
-.dynamic-recall { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.actions select { width: auto; min-height: 34px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line-strong); font-size: 13px; background: var(--panel-solid); color: var(--ink); }
-.note { margin: 0 auto 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
-.feedback { border-radius: 10px; padding: 14px 16px; background: var(--soft); overflow-wrap: anywhere; line-height: 1.7; font-size: 14px; }
-.feedback pre { white-space: pre-wrap; font: 13px/1.7 var(--mono); }
-.feedback summary { cursor: pointer; color: var(--blue); }
-.feedback p { white-space: pre-line; }
+.dynamic-recall { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; margin-top: 18px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.actions select { width: auto; min-height: 36px; font-size: 14px; }
+.note { margin: 0 auto 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.feedback { padding-top: 14px; border-top: 1px solid var(--ink); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+.feedback > strong { font-size: 19px; font-weight: 600; }
+.feedback p { margin-top: 8px; white-space: pre-line; }
+.feedback pre { font: 13px/1.75 var(--mono); white-space: pre-wrap; }
+.feedback summary { margin-top: 10px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
 </style>

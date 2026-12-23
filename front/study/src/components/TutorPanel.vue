@@ -7,11 +7,16 @@ const emit = defineEmits<{ close: [] }>()
 const storageKey = 'review.tutor-width'
 const minWidth = 310
 const panel = ref<HTMLElement>()
-const width = ref(Number(readLocal(storageKey)) || 390)
 const frameWidth = ref(window.innerWidth)
+/** The last third of the page: the question keeps its place when the panel opens (styles/base.css: --gutter, --anchor). */
+const lastThird = () => {
+  const gutter = Math.min(56, Math.max(24, (frameWidth.value + 76) * 0.032))
+  return (frameWidth.value + gutter) / 3 - 24
+}
+const width = ref(Number(readLocal(storageKey)) || 0)
 const maxWidth = computed(() => Math.max(minWidth, Math.min(680, frameWidth.value - 400)))
 const clamp = (value: number) => Math.round(Math.min(maxWidth.value, Math.max(minWidth, value)))
-const visibleWidth = computed(() => clamp(width.value))
+const visibleWidth = computed(() => clamp(width.value || lastThird()))
 const compact = ref(false)
 const floating = computed(() => compact.value || props.variant === 'drawer')
 const viewport = ref<{ top: string; height: string }>()
@@ -103,57 +108,13 @@ watch([panel, floating], ([element, modal], _, cleanup) => {
 </template>
 
 <style scoped>
-.question-tutor {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  min-width: 0;
-  gap: .6rem;
-  background: var(--panel-solid, #fff);
-  color: var(--ink);
-  padding: .9rem 1rem;
-  border-left: 1px solid var(--line);
-  padding-bottom: max(.9rem, env(safe-area-inset-bottom));
-}
-.question-tutor--sidebar {
-  grid-row: 2 / -1;
-  grid-column: 2;
-}
-.question-tutor--floating {
-  position: fixed;
-  z-index: 61;
-  right: 0;
-  padding-top: max(.9rem, env(safe-area-inset-top));
-  padding-inline: max(1rem, env(safe-area-inset-left)) max(1rem, env(safe-area-inset-right));
-  box-shadow: -12px 0 36px rgb(16 18 23 / 14%);
-}
-.question-tutor--fullscreen { border: 0; }
-.tutor-backdrop {
-  position: fixed;
-  inset: 0;
-  z-index: 60;
-  background: rgb(16 18 23 / 18%);
-}
-.tutor-resize {
-  position: absolute;
-  z-index: 1;
-  top: 0;
-  bottom: 0;
-  left: -7px;
-  width: 15px;
-  display: grid;
-  place-items: center;
-  cursor: col-resize;
-  touch-action: none;
-  user-select: none;
-}
-.tutor-resize::after {
-  content: '';
-  width: 4px;
-  height: 40px;
-  border-radius: 4px;
-  background: var(--line-strong);
-}
-.tutor-resize:is(:hover, :focus-visible, :active)::after { background: var(--ink); }
+/* A column at the right edge behind one line. Too narrow for that, it is a sheet over the page. */
+.question-tutor { position: relative; display: flex; flex-direction: column; gap: 10px; min-width: 0; min-height: 0; padding: 14px 20px max(14px, env(safe-area-inset-bottom)); border-left: 1px solid var(--line); background: var(--paper); color: var(--ink); }
+.question-tutor--sidebar { grid-row: 2 / -1; grid-column: 2; padding-right: var(--gutter); }
+.question-tutor--floating { position: fixed; z-index: 61; right: 0; padding-top: max(14px, env(safe-area-inset-top)); padding-inline: max(20px, env(safe-area-inset-left)) max(20px, env(safe-area-inset-right)); border-left: 0; background: var(--float); box-shadow: var(--shadow-float); }
+.question-tutor--fullscreen { box-shadow: none; }
+.tutor-backdrop { position: fixed; z-index: 60; inset: 0; background: var(--scrim); }
+.tutor-resize { position: absolute; z-index: 1; top: 0; bottom: 0; left: -8px; width: 15px; cursor: col-resize; touch-action: none; user-select: none; }
+.tutor-resize::after { content: ''; position: absolute; inset: 0 auto 0 7px; width: 1px; }
+.tutor-resize:is(:hover, :focus-visible, :active)::after { width: var(--stroke); margin-left: -1px; background: var(--ink); }
 </style>

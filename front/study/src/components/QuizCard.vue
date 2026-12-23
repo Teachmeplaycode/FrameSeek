@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { AlertTriangle, Check, Circle, Columns2, Pin, PinOff, Rows2, ShieldCheck } from 'lucide-vue-next'
+import { AlertTriangle, Check, Columns2, Pin, PinOff, Rows2, ShieldCheck, X } from 'lucide-vue-next'
 import type { QuizQuestion } from '../types'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -312,7 +312,7 @@ function blankIndex(part: string): number {
               <Check :size="18" /> 正确
             </button>
             <button type="button" :class="{ selected: selectedText === '×' }" :aria-pressed="selectedText === '×'" @click="select('×')">
-              <Circle :size="18" /> 错误
+              <X :size="18" /> 错误
             </button>
           </div>
 
@@ -391,87 +391,31 @@ function blankIndex(part: string): number {
 </template>
 
 <style scoped>
-.quiz-card--next, .quiz-card--prev {
-  animation: question-in 220ms var(--study-ease);
-}
-.quiz-card--prev { --question-offset: -14px; }
-/* The expanded phone layout leaves only 8px of space beside the card. */
-@media (max-width: 768px), (pointer: coarse) {
-  .quiz-card--next { --question-offset: 8px; }
-  .quiz-card--prev { --question-offset: -8px; }
-}
-@keyframes question-in {
-  from { opacity: 0; transform: translateX(var(--question-offset, 14px)); }
-}
-
-.answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .9rem; }
+.answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 22px; }
 .answer-layout__response, .answer-layout__prompt { min-width: 0; }
-.answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }
 .cloze-context { white-space: pre-wrap; overflow-wrap: anywhere; }
-.slot-label { margin: .9rem 0 .4rem; font-weight: 600; }
-.condition-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-inline-start: auto;
-}
+.slot-label { margin: 18px 0 4px; font-weight: 600; }
+.condition-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
 .condition-controls .condition-switch { display: none; }
+.cloze-passage p, .reading-stem { overflow-wrap: anywhere; white-space: pre-wrap; }
 
-/* Keep the prompt and the tabs visible while each panel scrolls independently.
-   With a very short stage (e.g. the keyboard open) use one continuous column. */
+/* Pinned: the question stays in view above the answer, or beside it when there is room. */
 @container quiz-stage (height >= 340px) {
   .quiz-card--pinned { height: 100%; }
-  .quiz-card--pinned .answer-layout {
-    height: 100%;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-items: stretch;
-    gap: .35rem;
-  }
-  .quiz-card--pinned .answer-layout__prompt {
-    max-height: min(40cqh, 25rem);
-    overflow: auto;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: .55rem;
-  }
+  .quiz-card--pinned .answer-layout { grid-template-rows: auto minmax(0, 1fr); align-items: stretch; gap: 6px; height: 100%; }
+  .quiz-card--pinned .answer-layout__prompt { max-height: min(40cqh, 25rem); padding-bottom: 12px; overflow: auto; border-bottom: 1px solid var(--line); }
   .quiz-card--pinned .answer-layout__response { display: grid; }
 }
-
 @container quiz-stage (width > 48rem) {
-  .quiz-card--pinned .answer-layout--side {
-    grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    gap: 0;
-    align-items: stretch;
-    height: 100%;
-    min-height: 0;
-  }
-  .quiz-card--pinned .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) {
-    padding: clamp(16px, 1.8vw, 28px);
-    min-height: 0;
-    position: static;
-    max-height: none;
-    border: none;
-    overflow: auto;
-    overscroll-behavior: contain;
-    overflow-wrap: anywhere;
-    background: var(--panel-solid);
-  }
+  .quiz-card--pinned .answer-layout--side { grid-template: minmax(0, 1fr) / var(--prompt-width) 16px minmax(0, 1fr); align-items: stretch; gap: 0; height: 100%; min-height: 0; }
+  .quiz-card--pinned .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) { position: static; min-height: 0; max-height: none; padding: 22px var(--gutter); overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; border: 0; }
+  .quiz-card--pinned .answer-layout--side .answer-layout__prompt { padding-right: 20px; }
+  .quiz-card--pinned .answer-layout--side .answer-layout__response { padding-top: 8px; padding-left: 20px; }
   .answer-layout--side .question-stem-block:has(.question-figure:only-child) { display: block; }
-  .answer-layout--side h2 { font-size: 1.06rem; font-weight: 500; line-height: 1.9; text-wrap: wrap; }
+  .answer-layout--side h2 { font-size: 18px; font-weight: 500; line-height: 1.85; text-wrap: wrap; }
   .answer-layout--side .answer-layout__response { display: grid; }
   .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
   .answer-layout--side :deep(.answer-editor__input) { min-height: clamp(200px, 44dvh, 580px); }
-  .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
-  .condition-controls .condition-switch { display: inline-flex; }
-}
-
-.cloze-passage p {
-  white-space: pre-wrap;
-}
-
-.reading-stem {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  .condition-controls .condition-switch { display: inline-grid; }
 }
 </style>
