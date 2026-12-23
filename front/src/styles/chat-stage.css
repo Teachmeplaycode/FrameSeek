@@ -110,7 +110,7 @@
 .bubble__text { white-space: pre-wrap; font-size: 21px; font-weight: 600; letter-spacing: -0.01em; line-height: 1.5; text-wrap: pretty; }
 .bubble__text[data-long] { font-size: 17px; font-weight: 500; line-height: 1.7; }
 .bubble--assistant { display: flex; flex-direction: column; align-items: stretch; gap: var(--sp-16); max-width: 100%; }
-.msg:is(.msg--manual, .msg--studio) .bubble--assistant { padding-block: var(--sp-16); border-block: var(--border-hairline); }
+.msg--manual .bubble--assistant { padding-block: var(--sp-16); border-block: var(--border-hairline); }
 .bubble__error { color: var(--accent-error); font-size: var(--fs-body-sm); }
 .bubble__options { color: var(--text-tertiary); font-family: var(--font-sans); }
 
@@ -468,67 +468,6 @@ span.ev-chip { cursor: help; }
 .skill-report__open { color: var(--text-secondary); font-size: var(--fs-caption); text-decoration: underline; text-underline-offset: 3px; }
 .skill-report[open] .skill-report__open { visibility: hidden; }
 .skill-report__body { padding: 0 0 var(--sp-16); }
-
-/* ---------- the clip studio (components/ClipStudio.jsx): a stretch made into a GIF / MP4 ---------- */
-.msg--studio .bubble { width: 100%; max-width: min(980px, 100%); }
-.clip-studio { display: flex; flex-direction: column; gap: var(--sp-12); }
-.clip-studio__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-12); }
-.clip-studio__title { min-width: 0; max-width: 100%; margin: 0; overflow: hidden; font-size: var(--fs-h2); font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.clip-studio__formats { display: flex; gap: 2px; padding: 3px; border-radius: var(--radius-pill); background: var(--bg-surface-alt); }
-.clip-studio__formats button { padding: 6px 14px; border: 0; border-radius: var(--radius-pill); background: none; color: var(--text-secondary); font: inherit; font-size: var(--fs-body-sm); cursor: pointer; }
-.clip-studio__formats button[aria-selected='true'] { background: var(--bg-surface); color: var(--text-primary); font-weight: 600; }
-.clip-studio__hint { margin: 0; color: var(--text-secondary); font-size: var(--fs-body-sm); }
-.clip-studio__body { display: grid; grid-template-columns: minmax(0, 1.35fr) minmax(0, 1fr); gap: var(--sp-24); }
-@media (max-width: 860px) { .clip-studio__body { grid-template-columns: minmax(0, 1fr); } }
-.clip-studio__left { display: flex; flex-direction: column; gap: var(--sp-10); min-width: 0; }
-.clip-studio__player { position: relative; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-md); background: #000; }
-.clip-studio__player :is(video, img) { display: block; width: 100%; height: 100%; object-fit: contain; }
-.clip-studio__play { position: absolute; top: 50%; left: 50%; z-index: 2; width: 64px; height: 64px; margin: -32px 0 0 -32px; border: 0; border-radius: 50%; background: rgb(13 17 15 / 72%); color: #FFFFFF; font-size: 24px; cursor: pointer; }
-.clip-studio__strip { position: relative; display: grid; grid-template-columns: repeat(12, 1fr); height: 64px; overflow: hidden; border-radius: var(--radius-md); background: var(--bg-surface-alt); touch-action: none; user-select: none; }
-.clip-studio__thumb { background: center / cover no-repeat var(--bg-surface-alt); opacity: 0.45; }
-.clip-studio__sel { position: absolute; top: 0; bottom: 0; border: 3px solid var(--accent-active); border-radius: var(--radius-sm); background: color-mix(in srgb, #FFF 4%, transparent); box-shadow: 0 0 0 9999px color-mix(in srgb, var(--bg-canvas) 30%, transparent); cursor: grab; }
-.clip-studio__sel:active { cursor: grabbing; }
-.clip-studio__handle { position: absolute; top: 50%; width: 14px; height: 40px; margin-top: -20px; border: 2px solid var(--bg-surface); border-radius: 7px; background: var(--text-primary); cursor: ew-resize; }
-.clip-studio__handle--start { left: -9px; }
-.clip-studio__handle--end { right: -9px; }
-.clip-studio__readout { display: flex; flex-wrap: wrap; justify-content: space-between; gap: var(--sp-8); color: var(--text-secondary); }
-.clip-studio__readout b { color: var(--text-primary); font-weight: 600; }
-.clip-studio__right { display: flex; flex-direction: column; gap: var(--sp-14); min-width: 0; }
-.clip-studio__slider, .clip-studio__field { display: flex; flex-direction: column; gap: var(--sp-6); color: var(--text-secondary); font-size: var(--fs-body-sm); }
-.clip-studio__slider-head { display: flex; justify-content: space-between; }
-.clip-studio__slider-head b { color: var(--text-primary); }
-.clip-studio__slider input[type='range'] { width: 100%; height: 6px; appearance: none; border-radius: 3px; background: linear-gradient(to right, var(--text-primary) var(--fill), var(--border-default) var(--fill)); cursor: pointer; }
-.clip-studio__slider input[type='range']::-webkit-slider-thumb { width: 20px; height: 20px; appearance: none; border: 1px solid var(--border-strong); border-radius: 50%; background: var(--bg-surface); }
-.clip-studio__field select { padding: 8px 10px; border: var(--border-hairline); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); font: inherit; }
-.clip-studio__check { display: flex; align-items: flex-start; gap: var(--sp-10); font-size: var(--fs-body-sm); cursor: pointer; }
-.clip-studio__check input { width: 18px; height: 18px; margin-top: 2px; accent-color: var(--text-primary); }
-.clip-studio__check span { display: flex; flex-direction: column; gap: 2px; }
-.clip-studio__check small { color: var(--text-secondary); font-size: var(--fs-caption); line-height: 1.5; }
-.clip-studio__note { margin: 0; color: var(--text-tertiary); font-size: var(--fs-caption); }
-.clip-studio__make { height: 48px; font-size: var(--fs-body); }
-.clip-studio__error { margin: 0; color: var(--accent-error); font-size: var(--fs-body-sm); }
-.clip-studio__result { display: flex; flex-wrap: wrap; align-items: flex-start; gap: var(--sp-16); padding-top: var(--sp-12); border-top: var(--border-hairline); }
-.clip-studio__result :is(img, video) { max-width: min(420px, 100%); max-height: 320px; border-radius: var(--radius-sm); background: #000; }
-.clip-studio__result-meta { display: flex; flex-direction: column; align-items: flex-start; gap: var(--sp-6); min-width: 0; }
-.clip-studio__result-meta p { margin: 0; word-break: break-all; }
-.clip-studio__ref { align-self: flex-start; color: var(--text-secondary); font-size: var(--fs-caption); text-decoration: none; }
-.clip-studio__ref:hover { color: var(--text-primary); }
-/* the crop: a rectangle over the picture, the rest dimmed */
-.clip-studio__crop-area { position: absolute; overflow: hidden; touch-action: none; }
-.clip-studio__crop { position: absolute; border: 2px solid var(--brand-accent); box-shadow: 0 0 0 9999px rgb(0 0 0 / 55%); cursor: move; }
-.clip-studio__crop::before, .clip-studio__crop::after { content: ''; position: absolute; border: 0 dashed rgb(255 255 255 / 45%); pointer-events: none; }
-.clip-studio__crop::before { inset: 0 33.33%; border-width: 0 1px; }
-.clip-studio__crop::after { inset: 33.33% 0; border-width: 1px 0; }
-.clip-studio__crop-handle { position: absolute; width: 18px; height: 18px; border: 2px solid var(--brand-accent-on); border-radius: 50%; background: var(--brand-accent); }
-.clip-studio__crop-handle--nw { top: -10px; left: -10px; cursor: nwse-resize; }
-.clip-studio__crop-handle--se { right: -10px; bottom: -10px; cursor: nwse-resize; }
-.clip-studio__crop-handle--ne { top: -10px; right: -10px; cursor: nesw-resize; }
-.clip-studio__crop-handle--sw { bottom: -10px; left: -10px; cursor: nesw-resize; }
-.clip-studio__aspects { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6); font-size: var(--fs-body-sm); }
-.clip-studio__aspects-label { margin-right: var(--sp-4); color: var(--text-secondary); }
-.clip-studio__aspects button { padding: 4px 12px; border: var(--border-hairline); border-radius: var(--radius-pill); background: none; color: var(--text-secondary); font: inherit; font-size: var(--fs-caption); cursor: pointer; }
-.clip-studio__aspects button[aria-checked='true'] { border-color: var(--text-primary); background: var(--text-primary); color: var(--bg-surface); }
-.clip-studio__aspects-size { margin-left: auto; }
 
 /* ---------- 抄作业 (components/RecipeReport.jsx): the node graph scrolls inside its own box ---------- */
 .recipe { display: flex; flex-direction: column; gap: var(--sp-10); }

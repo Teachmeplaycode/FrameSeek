@@ -177,7 +177,7 @@ export default function CommandPalette({
   return (
     <dialog
       ref={dialogRef}
-      className="sheet command-palette"
+      className="sheet command-palette term ink"
       aria-label="全局快捷搜索"
       onCancel={(e) => {
         e.preventDefault()

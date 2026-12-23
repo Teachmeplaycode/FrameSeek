@@ -3,7 +3,7 @@ import { createPortal } from 'react-dom'
 import { apiUrl, findObject } from '../api/client'
 import { storageClient } from '../storage/sync.mjs'
 import { fmtBytes, fmtTime } from '../lib/format'
-import { IconArrowLeft, IconArrowRight, IconClose, IconSearch } from './Icons'
+import { IconArrowLeft, IconArrowRight, IconClose } from './Icons'
 import ObjectFrame, { Detail, Outline } from './ObjectFrame'
 import '../styles/object-finder.css'
 
@@ -20,10 +20,10 @@ const sourceLabels = { built: '本次生成', session: '复用会话索引', cop
 
 function Stats({ stats }) {
   return <>
-    {cloudLabels[stats.cloud] && <p className="object-finder__note">{cloudLabels[stats.cloud]}</p>}
+    {cloudLabels[stats.cloud] && <p className="term__help">{cloudLabels[stats.cloud]}</p>}
     <details className="object-stats">
       <summary>筛查 {stats.scanned} 帧 · 复核 {stats.refined} 帧 · {stats.elapsed_ms} ms</summary>
-      <p>{sourceLabels[stats.source]}，共 {stats.indexed} 帧（{fmtBytes(stats.bytes)}）。跳过参考帧前后 {stats.excluded_seconds} 秒
+      <p className="term__help">{sourceLabels[stats.source]}，共 {stats.indexed} 帧（{fmtBytes(stats.bytes)}）。跳过参考帧前后 {stats.excluded_seconds} 秒
         {stats.skipped > 0 ? '和 ' + stats.skipped + ' 个缺失画面' : ''}。耗时为服务端处理时间。</p>
     </details>
   </>
@@ -131,73 +131,75 @@ export default function ObjectFinder({ jobId, frames, time, scope, original, onC
   const leave = action => { onClose(); action() }
 
   return createPortal(
-    <dialog className="sheet object-finder" ref={dialog} aria-labelledby="object-finder-title"
+    <dialog className="sheet object-finder term ink" ref={dialog} aria-labelledby="object-finder-title"
       onCancel={e => { e.preventDefault(); onClose() }} onKeyDown={e => e.stopPropagation()}>
-      <header className="sheet__head">
-        <h2 id="object-finder-title" className="sheet__name">框选寻物</h2>
+      <header className="term__head">
+        <h2 id="object-finder-title" className="term__name">框选寻物</h2>
         <button type="button" aria-label="关闭寻物" className="icon-btn" onClick={onClose}><IconClose /></button>
       </header>
-      {frame && at >= 0 ? <div className="sheet__body object-finder__body">
-        <section className="object-view">
-          <div className="object-view__title">
-            <strong>{reviewing ? active ? '相似画面' : '相邻采样画面' : '参考画面'}</strong>
-            <time>{fmtTime(frame.time)}</time>
-            <span>第 {at + 1} / {ready.length} 帧</span>
-          </div>
-          <ObjectFrame key={frame.index + '-' + reviewing} box={reviewing ? active?.box : box} frame={frame}
-            onFailure={() => setFailed(true)} onLoad={(w, h) => setSize([w, h])}
-            onChange={reviewing || busy ? null : next => { reset(); setBox(next) }} />
-          <div className="object-view__rail">
-            <button type="button" className="icon-btn" disabled={busy || at === 0} onClick={() => choose(ready[at - 1])}
-              aria-label="上一采样帧"><IconArrowLeft size={17} /></button>
-            <input type="range" aria-label="切换采样画面" min="0" max={ready.length - 1} value={at}
-              aria-valuetext={fmtTime(frame.time)} disabled={busy} onChange={e => choose(ready[e.target.valueAsNumber])} />
-            <button type="button" className="icon-btn" disabled={busy || at === ready.length - 1} onClick={() => choose(ready[at + 1])}
-              aria-label="下一采样帧"><IconArrowRight size={17} /></button>
-          </div>
-          {failed ? <p role="alert">画面读取失败，请换一帧或刷新后重试。</p> : null}
-          {reviewing ? <CandidateList matches={result.matches} frames={ready} active={frame.index} onChoose={choose} /> : null}
-        </section>
-        <section className="object-finder__actions" aria-busy={busy}>
-          <div className="object-finder__row">
-            <strong>{reviewing ? '找到 ' + result.matches.length + ' 个候选' : '要找什么物品？'}</strong>
-            {(box || reviewing) && <button type="button" className="link-btn" disabled={busy}
-              onClick={() => { reset(); if (!reviewing) setBox(null) }}>{reviewing ? '返回选框' : '重画'}</button>}
-          </div>
-          {box && !invalid && <div className="object-details">
-            <Detail src={reference.src} box={box} label={'选区 ' + fmtTime(reference.time)} />
-            {active && <Detail src={frame.src} box={active.box} label={'候选 ' + fmtTime(frame.time)} />}
-          </div>}
-          {reviewing ? <>
-            <p className="object-finder__note">这些画面外观相似。拖动滑条查看前后，确认是否为同一件物品。</p>
-            <div className="object-finder__buttons">
-              <button type="button" className="btn btn--dark" disabled={failed}
-                onClick={() => leave(() => onView(frame.time))}>{original ? '回看原片' : '定位到时间轴'}</button>
-              <button type="button" className="btn btn--ghost" disabled={failed}
-                onClick={() => leave(() => onAttach(frame))}>附加到提问</button>
+      {frame && at >= 0 ? <>
+        <div className="object-finder__body">
+          <section className="object-view">
+            <ObjectFrame key={frame.index + '-' + reviewing} box={reviewing ? active?.box : box} frame={frame}
+              onFailure={() => setFailed(true)} onLoad={(w, h) => setSize([w, h])}
+              onChange={reviewing || busy ? null : next => { reset(); setBox(next) }} />
+            <div className="object-view__rail">
+              <button type="button" className="icon-btn" disabled={busy || at === 0} onClick={() => choose(ready[at - 1])}
+                aria-label="上一采样帧"><IconArrowLeft size={17} /></button>
+              <input type="range" className="term__range" aria-label="切换采样画面" min="0" max={ready.length - 1} value={at}
+                style={{ '--fill': (at / Math.max(1, ready.length - 1)) * 100 + '%' }}
+                aria-valuetext={fmtTime(frame.time)} disabled={busy} onChange={e => choose(ready[e.target.valueAsNumber])} />
+              <button type="button" className="icon-btn" disabled={busy || at === ready.length - 1} onClick={() => choose(ready[at + 1])}
+                aria-label="下一采样帧"><IconArrowRight size={17} /></button>
             </div>
-          </> : <>
-            <p className="object-finder__note">在画面上拖动，或依次点两个对角。尽量贴近物品，少框背景。</p>
-            <div className="object-period" role="group" aria-label="查找范围">
+            <p className="object-view__title">
+              <span>{reviewing ? active ? '相似画面' : '相邻采样画面' : '参考画面'} <time>{fmtTime(frame.time)}</time></span>
+              <span>第 {at + 1} / {ready.length} 帧</span>
+            </p>
+            {failed ? <p role="alert">画面读取失败，请换一帧或刷新后重试。</p> : null}
+            {reviewing ? <CandidateList matches={result.matches} frames={ready} active={frame.index} onChoose={choose} /> : null}
+          </section>
+          <section className="object-finder__side" aria-busy={busy}>
+            <div>
+              <div className="object-finder__row">
+                <strong>{reviewing ? '找到 ' + result.matches.length + ' 个候选' : '要找什么物品？'}</strong>
+                {box && !reviewing ? <button type="button" className="term__word" disabled={busy} onClick={() => { reset(); setBox(null) }}>重画</button> : null}
+              </div>
+              <p className="term__help">{reviewing ? '这些画面外观相似。拖动滑条查看前后，确认是否为同一件物品。' : '在画面上拖动，或依次点两个对角。尽量贴近物品，少框背景。'}</p>
+              {box && !invalid && <div className="object-details">
+                <Detail src={reference.src} box={box} label={'选区 ' + fmtTime(reference.time)} />
+                {active && <Detail src={frame.src} box={active.box} label={'候选 ' + fmtTime(frame.time)} />}
+              </div>}
+            </div>
+            {reviewing ? null : <div className="object-period" role="group" aria-label="查找范围">
               {periods.map(([value, label]) => <button type="button" key={value} disabled={busy}
                 aria-pressed={period === value} onClick={() => { reset(); setPeriod(value) }}>{label}</button>)}
-            </div>
-            {available && <div className="object-sync">
-              <label><input type="checkbox" checked={cloud} disabled={busy}
-                onChange={e => { setCloud(e.target.checked); reset() }} />在华为云保存并复用索引</label>
-              {cloud && <p>私有 OBS 保存全片采样缩略图，RDS 保存清单。不另存原片和选框。删除视频后仍保留，可在「备份与迁移」中移除。</p>}
             </div>}
-            <button type="button" className="btn btn--dark object-find" onClick={search}
-              disabled={busy || !box || Boolean(invalid) || failed}>
-              <IconSearch size={16} /> {busy ? '正在查找…' : '查找相似画面'}
+            {available && !reviewing && <div>
+              <label className="term__check"><input type="checkbox" checked={cloud} disabled={busy}
+                onChange={e => { setCloud(e.target.checked); reset() }} />在华为云保存并复用索引</label>
+              {cloud && <p className="term__help">私有 OBS 保存全片采样缩略图，RDS 保存清单。不另存原片和选框。删除视频后仍保留，可在「备份与迁移」中移除。</p>}
+            </div>}
+            {result && !reviewing ? <p role="status">未找到足够相似的画面。可以换个角度，或把范围改为全片。</p> : null}
+            {result && <div><Stats stats={result.stats} /></div>}
+          </section>
+        </div>
+        {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
+        <footer className="term__foot">
+          {reviewing ? <>
+            <button type="button" className="term__word" onClick={reset}>返回选框</button>
+            <button type="button" className="term__word object-finder__attach" disabled={failed}
+              onClick={() => leave(() => onAttach(frame))}>附加到提问</button>
+            <button type="button" className="term__run" disabled={failed}
+              onClick={() => leave(() => onView(frame.time))}>{original ? '回看原片' : '定位到时间轴'}<span aria-hidden="true">→</span></button>
+          </> : <>
+            {invalid || error ? <p role="alert">{invalid || error}</p> : <p>仅查找已采样画面，会跳过参考帧及附近时刻。</p>}
+            <button type="button" className="term__run" onClick={search} disabled={busy || !box || Boolean(invalid) || failed}>
+              {busy ? '正在查找…' : '查找相似画面'}<span aria-hidden="true">↵</span>
             </button>
-            {invalid || error ? <p role="alert">{invalid || error}</p> : null}
-            {result ? <p role="status">未找到足够相似的画面。可以换个角度，或把范围改为全片。</p>
-              : <p className="object-finder__note">仅查找已采样画面，会跳过参考帧及附近时刻。</p>}
           </>}
-          {result && <Stats stats={result.stats} />}
-        </section>
-      </div> : <p role="alert">参考帧已失效，请重新打开视频。</p>}
+        </footer>
+      </> : <p role="alert">参考帧已失效，请重新打开视频。</p>}
     </dialog>, document.body,
   )
 }
