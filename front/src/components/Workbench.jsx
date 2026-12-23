@@ -59,6 +59,10 @@ export default function Workbench({
   }, [open, desktopOverlay])
   const tabs = BENCH_TABS.filter((t) => !hide.includes(t.key))
   const shown = tabs.some((t) => t.key === tab) ? tab : tabs[0].key
+  useEffect(() => {
+    if (!open) return
+    tabsRef.current?.querySelector(`[data-tab="${shown}"]`)?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+  }, [open, shown])
   // Arrow keys move between tabs (WAI-ARIA tabs pattern); the focused tab is the shown one.
   const onKeyDown = (e) => {
     const i = tabs.findIndex((t) => t.key === shown)

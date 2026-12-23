@@ -97,9 +97,16 @@
     height: 48px;
     margin-left: 44px;
     padding: 0 var(--sp-16) 0 var(--sp-12);
-    gap: var(--sp-18);
+    gap: var(--sp-16);
+    overflow-x: auto;
+    -webkit-overflow-scrolling: touch;
+    touch-action: pan-x;
   }
   .bench__tab { min-height: 44px; font-size: 14px; }
+}
+@media (max-width: 360px) {
+  .bench[data-open] .bench__tabs { padding: 0 var(--sp-12); gap: 12px; }
+  .bench__tab { font-size: 13px; }
 }
 
 /* A tool at work, or one that has not run yet: a terminal in the column (components/Working.jsx, bench/BenchIdle.jsx). */
