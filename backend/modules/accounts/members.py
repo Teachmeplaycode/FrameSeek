@@ -64,7 +64,8 @@ GUESTS_PER_ADDRESS = 3  # guest accounts one address may start a day (a cleared 
 
 def guests_per_address() -> int:
     try:
-        return int(os.environ.get("GUESTS_PER_ADDRESS", "")) or GUESTS_PER_ADDRESS
+        limit = int(os.environ.get("GUESTS_PER_ADDRESS", ""))
+        return limit if limit > 0 else GUESTS_PER_ADDRESS
     except ValueError:
         return GUESTS_PER_ADDRESS
 

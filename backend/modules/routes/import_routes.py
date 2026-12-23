@@ -293,7 +293,7 @@ def create_router(
                 result = await import_video(upload.name, take, **options)
             except BaseException:
                 if not uploads.data(upload).exists():  # it was read and is no video: nothing left to go on with
-                    uploads.drop(upload)
+                    uploads.drop(upload, failed_import=True)
                 raise
             uploads.finish(upload, result["job_id"])
             return result
