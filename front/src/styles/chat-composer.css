@@ -1,7 +1,6 @@
 /* The question box (components/Composer.jsx) is a terminal (styles/terminal.css): the film on its bar, the
    line that is written on, and the tools a question may use. */
 .composer { display: flex; flex-direction: column; gap: var(--sp-8); }
-.composer[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) { gap: var(--sp-6); }
 .composer__box { --term-line-pad: 12px; transition: border-radius 0.18s var(--ease-enter); }
 /* Menus and the timeline's previews rise over the reading pane's jump button. */
 .composer__box:has(> .slash-menu, .timeline-tray__peek, .sheet-preview, .tl-range__menu, .interval-form) { z-index: 6; }
@@ -50,9 +49,9 @@
   padding: 0 9px;
   font-size: 11.5px;
 }
-.composer[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) > .composer__scope {
+.composer[data-compact] > .composer__scope {
   height: 0;
-  margin: calc(-1 * var(--sp-6)) 0 0;
+  margin: calc(-1 * var(--sp-8)) 0 0;
   opacity: 0;
   overflow: hidden;
   pointer-events: none;

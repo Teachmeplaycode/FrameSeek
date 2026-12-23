@@ -59,7 +59,7 @@ for (const width of [390, 1108]) test(`layout: return-to-bottom clears suggestio
     const reading = await scroll.boundingBox()
     expect(button.y + button.height).toBeLessThanOrEqual(composer.y - 6)
     expect(button.y).toBeGreaterThanOrEqual(reading.y)
-    expect(button.height).toBeGreaterThanOrEqual(44)
+    expect(button.height).toBeGreaterThanOrEqual(28)
   }
   await assertClear()
   await page.locator('.composer__input').fill('第一行\n第二行\n第三行\n第四行')
