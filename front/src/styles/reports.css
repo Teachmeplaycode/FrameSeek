@@ -30,7 +30,7 @@
 .report__entry-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-16); color: var(--text-secondary); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
 .report__mark { color: var(--mark); }
 .report__mark::before { content: '[ ] '; content: '[ ] ' / ''; }
-[data-tone='ok'] > .report__mark::before { content: '[x] '; content: '[x] ' / ''; }
+[data-tone='ok'] > .report__mark::before { content: '[✓] '; content: '[✓] ' / ''; }
 [data-tone='warn'] > .report__mark::before { content: '[~] '; content: '[~] ' / ''; }
 [data-tone='bad'] > .report__mark::before { content: '[!] '; content: '[!] ' / ''; }
 [data-tone='off'] > .report__mark::before { content: '[?] '; content: '[?] ' / ''; }

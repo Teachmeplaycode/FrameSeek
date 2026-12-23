@@ -1,5 +1,9 @@
 /* The shell: type, controls, the page and what floats above it. Every value comes from tokens.css. */
 *, *::before, *::after { box-sizing: border-box; }
+html {
+  -webkit-text-size-adjust: 100%;
+  text-size-adjust: 100%;
+}
 html, body, #root { height: 100%; margin: 0; }
 body {
   background: var(--bg-canvas);
@@ -224,9 +228,21 @@ dialog.sheet:not([open]) { display: none; }
   .app--analyzing .wireframe, .app--ready .wireframe { min-height: 720px; }
 }
 
+@media (max-width: 760px) {
+  /* Let the document itself scroll on phones so mobile browser address/bottom bars collapse naturally. */
+  html, body, #root { height: auto; min-height: 100%; }
+  .app--chat-lobby { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom)); }
+  .app--chat-lobby > .wireframe { overflow: visible; flex: 1 0 auto; }
+  .app--chat-lobby .layer--ui { position: static; inset: auto; height: auto; }
+}
+
 /* Phones: one slim bar on top, answers over the full width, sheets nearly as wide as the screen. */
 @media (max-width: 640px) {
   .app { gap: 6px; padding: 6px 8px; }
+  .app:not(.app--mobile-processing):not(.app--analyzing) { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom)); }
+  :is(.app--chat, .app--pictures) > .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg-canvas); border-bottom: var(--border-hairline); }
+  :is(.app--chat, .app--pictures) > .wireframe { flex: 1 0 auto; min-height: 0; overflow: visible; }
+  :is(.app--chat, .app--pictures) .layer--chat { position: static; inset: auto; display: flex; flex-direction: column; padding: 4px 6px 0; }
   .topbar { flex-wrap: nowrap; gap: 6px; min-height: 40px; padding: 4px 10px; }
   .topbar .brand { flex: none; gap: 6px; }
   .topbar .brand__mark { width: 24px; height: 18px; }

@@ -6,7 +6,7 @@ import { fmtClock } from '../lib/format'
 import { IconChevron, IconLink } from '../components/Icons'
 import { TYPE_NAMES } from './questionTypes'
 
-const STATES = { running: ['执行中', '[>]'], done: ['完成', '[x]'], error: ['失败', '[!]'], stopped: ['已停止', '[-]'] }
+const STATES = { running: ['执行中', '[>]'], done: ['完成', '[✓]'], error: ['失败', '[!]'], stopped: ['已停止', '[-]'] }
 
 /** What the agent does, as a log on ink; `progress` is what goes on between two steps. */
 function StudySteps({ steps, active, failed, progress }) {

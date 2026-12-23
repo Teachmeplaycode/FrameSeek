@@ -116,8 +116,14 @@
 .pixel :is(h2, h3, h4, strong, button, input, textarea, select, code, pre, small, summary, label, dt, dd) { font-weight: 400; letter-spacing: 0; }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
-html { overflow-x: clip; background: var(--paper); }
+html { overflow-x: clip; background: var(--paper); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 body { min-width: 320px; margin: 0; overflow-x: clip; background: none; color: var(--ink); font-size: 15px; line-height: 1.6; }
+@media (max-width: 760px) {
+  body { font-size: 14px; }
+  h1 { font-size: 24px; }
+  h2 { font-size: 17px; }
+  h3 { font-size: 15px; }
+}
 #app { position: relative; min-height: 100dvh; }
 ::selection { background: var(--ink); color: var(--on-ink); }
 button, input, select, textarea { color: inherit; font: inherit; }

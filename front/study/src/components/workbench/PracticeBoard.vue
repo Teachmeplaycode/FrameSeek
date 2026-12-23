@@ -177,10 +177,13 @@ h2 { flex: 1 1 10em; font-size: 22px; line-height: 1.5; }
 @container quiz-stage (max-width: 500px) {
   .follow-actions :deep([role=status]) { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
 }
-@media (max-width: 560px) {
-  h2 { flex-basis: 9em; font-size: 19px; }
+@media (max-width: 640px) {
+  .practice-board, .prompt-col, .answer-col { gap: 12px; }
+  .answer-blocks { row-gap: 18px; }
+  h2 { flex-basis: 9em; font-size: 16px; line-height: 1.45; }
+  .kicker, .done { font-size: 12.5px; }
   .question-heading { gap: 2px 10px; }
   .practice-board:has(.answer-tabs) .kicker { display: none; }
-  .question-body { font-size: 15px; line-height: 1.7; }
+  .question-body { font-size: 14px; line-height: 1.65; }
 }
 </style>

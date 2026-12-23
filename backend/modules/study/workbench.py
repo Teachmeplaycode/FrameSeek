@@ -190,12 +190,17 @@ def generated_sheet(data: object, *, original: bool) -> Workbench:
             blocks.append(block if original else playable(block))
         fields["blocks"] = blocks
     try:
-        return Workbench.model_validate(fields)
+        sheet = Workbench.model_validate(fields)
     except ValueError:
         if "followUp" not in fields:
             raise
         fields.pop("followUp")
-        return Workbench.model_validate(fields)
+        sheet = Workbench.model_validate(fields)
+    if not original:
+        for block in sheet.blocks:
+            if isinstance(block, Match) and len(block.right) != len(block.left):
+                raise ValueError("match blocks must pair one-to-one with equal left and right counts")
+    return sheet
 
 
 def attach_to_question(question: dict, hint: object, *, original: bool = True) -> None:
@@ -244,7 +249,7 @@ ADAPT_SYSTEM = SYSTEM + """
 请严格遵守：
 1. 忠于原题内容：必须保留原题考查的核心知识点、数值条件、前提边界与正确答案实质，绝不偏题、不篡改事实、不编造原题没有的知识点，也不要输出 followUp。
 2. 升级为最合适的交互考法：不要把原题局限在原本静态的单选、填空或纯文字简答形式，也不要退化成单个纯 text 框。请根据题目本身的结构挑选最贴切的动态交互界面：
-   - 概念/术语/命令/部件/算法特性对应与辨析 → match（配对连线，可加 1-2 个干扰项，次序打乱）
+   - 概念/术语/命令/部件/算法特性对应与辨析 → match（一一配对连线，right 与 left 项数严格相等、不要加多余干扰项，次序打乱）
    - 流程/状态转换/生命周期/因果或信号链路 → nodes（节点连线）或 order（乱序步骤排序）
    - 进程调度/内存分区/磁盘排布/区间计算 → table（单资源起点题务必加 interval 联动时间轴）
    - 数值设定/参数配置/条件变量判断 → params（滑块、单选、开关面板，value 必须是初始值或错误值，不得是答案）
@@ -464,6 +469,8 @@ class SheetReader:
                 try:
                     block = _TOOL.validate_python(value if self.original else playable(value))
                 except ValueError:
+                    continue
+                if not self.original and isinstance(block, Match) and len(block.right) != len(block.left):
                     continue
                 yield {"block": block.model_dump(exclude_none=True)}
             elif self.key:
