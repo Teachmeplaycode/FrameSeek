@@ -13,20 +13,26 @@ test.use({
 
 const corner = (page) => page.screenshot({ clip: { x: 480, y: 70, width: 200, height: 110 }, animations: 'allow' })
 
-test('the homepage pattern moves by itself, and stands still when less motion is asked for', async ({ page }) => {
+test('the homepage pattern moves by itself, and stands still when less motion is asked for', async ({ page, context }) => {
+  test.setTimeout(90_000)
   await new MockApi(page).install()
   await page.emulateMedia({ reducedMotion: 'no-preference' })
   await page.goto('/')
   await expect(page.locator('.backdrop canvas')).toBeVisible()
   await page.waitForTimeout(1500) // past the first sweep
   const before = await corner(page)
-  await expect.poll(async () => before.equals(await corner(page)), { timeout: 25_000 }).toBe(false)
+  await expect.poll(async () => before.equals(await corner(page)), { timeout: 30_000 }).toBe(false)
 
-  await page.emulateMedia({ reducedMotion: 'reduce' })
-  await page.reload()
-  await expect(page.locator('.backdrop canvas')).toBeVisible()
-  await page.waitForTimeout(800)
-  const still = await corner(page)
-  await page.waitForTimeout(500)
-  expect(still.equals(await corner(page))).toBe(true)
+  // Close the animated SwiftShader tab first so software WebGL stops saturating
+  // 2-core CI runners before checking the reduced-motion page.
+  await page.close()
+  const stillPage = await context.newPage()
+  await new MockApi(stillPage).install()
+  await stillPage.emulateMedia({ reducedMotion: 'reduce' })
+  await stillPage.goto('/')
+  await expect(stillPage.locator('.backdrop canvas')).toBeVisible()
+  await stillPage.waitForTimeout(800)
+  const still = await corner(stillPage)
+  await stillPage.waitForTimeout(500)
+  expect(still.equals(await corner(stillPage))).toBe(true)
 })
