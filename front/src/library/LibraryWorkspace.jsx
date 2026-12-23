@@ -190,6 +190,14 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     }
     run(async () => {
       const ref = target.noteRef
+      if (ref.openDirect && ref.rootId && ref.path) {
+        if (!safeToLeave()) return
+        const doc = await api.read(ref.rootId, ref.path)
+        load(doc)
+        setMode('read')
+        if (window.innerWidth < 760) setPanel(false)
+        return
+      }
       const doc = await api.readById(ref.rootId, ref.documentId)
       const result = resolveSource(ref, [doc])
       if (result.status === 'changed' && api.history && !target.citation) {
@@ -295,7 +303,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     return () => { live = false; window.removeEventListener('focus', check) }
   }, [active, file, api])
 
-  return <section ref={workspace} aria-label={api.hosted ? '网页笔记' : '本地笔记'} className="lib-workspace" hidden={!active} data-panel={panel}
+  return <section ref={workspace} aria-label={api.hosted && !api.local ? '网页笔记' : '本地笔记'} className="lib-workspace" hidden={!active} data-panel={panel}
     onKeyDown={e => {
       if (!history && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
     }}>
@@ -323,7 +331,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     <div className="lib-main">
       <div className="lib-bar">
         <button type="button" className="icon-btn" title="文件夹" aria-label="切换文件夹" onClick={() => setPanel(!panel)}><PanelLeft size={18}/></button>
-        <span className="lib-path" title={file?.path}>{file ? file.path.split('/').pop() : api.hosted ? '网页笔记' : '本地笔记'}</span>
+        <span className="lib-path" title={file?.path}>{file ? file.path.split('/').pop() : api.hosted && !api.local ? '网页笔记' : '本地笔记'}</span>
         {(markdown || canvas) && <div className="lib-modes" role="group" aria-label="查看方式">
           <LiquidIndicator activeKey={mode} selector='[aria-pressed="true"]' axis="horizontal"/>
           {modes.filter(([id]) => markdown || id !== 'map').map(([id, label]) =>
@@ -368,9 +376,11 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
         onAsk={at => { setMoment(null); onAsk(at) }}
         onCite={(link, image) => { setCitation(link); setFrame(image); setMoment(null) }} />}
       {!file ? <div className="lib-empty">
-        <h2>打开一篇笔记</h2>{api.hosted
-          ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
-          : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
+        <h2>打开一篇笔记</h2>{api.local
+          ? <p>新建笔记目录，在目录菜单中创建笔记、导入附件，或从视频工作台直接加入本地笔记。<br/>文件保存在本机数据目录，含历史版本。</p>
+          : api.hosted
+            ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
+            : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
       </div> : mode === 'map' && markdown ?
         <OutlineView key={file.documentId} text={draft} file={file} api={api} video={video} sessions={sessions}
           mapTarget={mapTarget} onVideo={setMoment} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />

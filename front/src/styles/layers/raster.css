@@ -27,7 +27,12 @@
 
 /* Where in the video it has looked (components/ReadMap.jsx). */
 :root[data-layers~='raster'] {
-  & .read-map__dot--rest { fill: var(--text-tertiary); opacity: 0.55; }
+  & .read-map__dot--rest { fill: var(--border-strong); opacity: 0.7; }
+  & .read-map__dot--seen { fill: var(--signal-deep-3); }
+  & .read-map__dot--now { fill: var(--signal-deep-2); }
+}
+:root[data-theme='dark'][data-layers~='raster'], :root[data-layers~='raster'] .ink {
+  & .read-map__dot--rest { fill: var(--text-tertiary); opacity: 0.45; }
   & .read-map__dot--seen { fill: var(--signal-lit); }
   & .read-map__dot--now { fill: var(--signal-1); }
 }

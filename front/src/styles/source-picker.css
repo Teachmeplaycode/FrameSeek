@@ -1,7 +1,8 @@
 /* Which video of the conversation is on the timeline (components/SourcePicker.jsx) */
-.source-picker { position: relative; display: flex; align-items: center; gap: var(--sp-16); min-width: 0; min-height: 36px; color: var(--text-secondary); font-size: var(--fs-caption); }
+.source-picker { position: relative; display: flex; align-items: center; gap: var(--sp-16); min-width: 0; min-height: 32px; color: var(--text-secondary); font-size: var(--fs-caption); }
+.composer__box > .source-picker { padding: 2px var(--term-pad); border-top: var(--border-hairline); }
 .source-picker__trigger, .source-picker__row > button:first-child, .source-picker__status { display: flex; align-items: center; gap: var(--sp-8); min-width: 0; }
-.source-picker__trigger { max-width: 100%; min-height: 34px; padding: 0; border: 0; background: none; color: var(--text-primary); cursor: pointer; }
+.source-picker__trigger { max-width: 100%; min-height: 28px; padding: 0; border: 0; background: none; color: var(--text-primary); cursor: pointer; }
 .source-picker__trigger > svg:first-child { display: none; }
 .source-picker__trigger:is(:hover, [aria-expanded='true']) strong { text-decoration: underline; text-underline-offset: 4px; }
 .source-picker strong, .source-picker__status span, .source-picker__row > button > span:last-of-type { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }

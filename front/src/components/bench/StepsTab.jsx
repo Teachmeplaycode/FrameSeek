@@ -2,7 +2,6 @@ import React, { useEffect, useRef, useState } from 'react'
 import { buildStepComments, buildSteps, getStepComments, getStepsAuto, linkFrameUrl, startStepsAuto, stepShotUrl } from '../../api/client'
 import { fmtClock } from '../../lib/format'
 import { PLAYING_EVENT, stepAt } from '../../lib/monitor'
-import { IconChevron } from '../Icons'
 import Working from '../Working'
 import BenchIdle from './BenchIdle'
 import StepsReview from './StepsReview'
@@ -10,9 +9,8 @@ import MoreMenu from '../MoreMenu'
 import '../../styles/steps-tab.css'
 
 // Step cards (backend modules/tutorials/steps.py): for a tutorial what it has you do, for any other video how its
-// content moves on (kind 'content'), in order, each at its second. A screen over the list shows the step that is
-// current — the one chosen, pointed at, or reached by the timeline or the player — with the frame from that
-// moment. A card's time jumps the timeline there; 「卡在这步」 (「问这一步」) starts a question about that step;
+// content moves on (kind 'content'), in order, each at its second with its own frame thumbnail and detail.
+// A card's picture or time jumps the timeline there; 「卡在这步」 (「问这一步」) starts a question about that step;
 // 导入笔记 hands the cards to the notes tab as material for a note. 读评论区 matches the comments and danmaku to
 // the steps (backend modules/tutorials/stuck.py): a card then says how many viewers got stuck there and what fixed it.
 const KIND = { stuck: '卡住', fix: '办法', version: '版本' }
@@ -33,7 +31,7 @@ function StepShot({ jobId, step }) {
     setFill(picture > frame ? { x: 0, y: (1 - frame / picture) / 2, w: 1, h: frame / picture }
       : { x: (1 - picture / frame) / 2, y: 0, w: picture / frame, h: 1 })
   }
-  if (step.frame == null && !step.shot) return <span className="step-screen__none">这一步没有画面</span>
+  if (step.frame == null && !step.shot) return <span className="step-card__none">无画面</span>
   if (!mark) return <img src={src} alt="" loading="lazy" />
   const pct = (v) => `${(v * 100).toFixed(2)}%`
   return (
@@ -51,27 +49,6 @@ function StepShot({ jobId, step }) {
 }
 
 const two = (n) => String(n).padStart(2, '0')
-
-// The step being followed, large: what is on the screen at that moment and where to click.
-function StepScreen({ jobId, steps, at, onTurn, onSeek }) {
-  const step = steps[at]
-  return (
-    <section className="step-screen ink" aria-label={`第 ${step.n} 步的画面`}>
-      <button type="button" className={`step-card__shot${step.mark ? ' step-card__shot--marked' : ''}`} onClick={() => onSeek?.(step.time)} aria-label={`回到 ${fmtClock(step.time)}`}>
-        <StepShot key={`${step.n}-${step.time}`} jobId={jobId} step={step} />
-      </button>
-      <div className="step-screen__bar">
-        <strong className="step-screen__no">{two(step.n)}</strong>
-        <span className="step-screen__facts">
-          <span>共 {steps.length} 步 · {fmtClock(step.time)}</span>
-          {step.mark ? <span className="step-card__mark-label">图上框出：{step.mark.label}</span> : null}
-        </span>
-        <button type="button" className="step-screen__turn" aria-label="上一步" disabled={at === 0} onClick={() => onTurn(at - 1)}><IconChevron size={18} /></button>
-        <button type="button" className="step-screen__turn" aria-label="下一步" disabled={at === steps.length - 1} onClick={() => onTurn(at + 1)}><IconChevron size={18} /></button>
-      </div>
-    </section>
-  )
-}
 
 function Viewers({ group, onSeek }) {
   return (
@@ -133,8 +110,7 @@ export default function StepsTab({ video, time = 0, onSeek = null, onScrub = nul
   const [attempt, setAttempt] = useState(0) // a retry after a failed run starts it again
   const root = useRef(null)
   const [seen, setSeen] = useState(false) // the tab has been on screen: bench panels stay mounted while hidden
-  const [current, setCurrent] = useState(0) // the step on the screen
-  const [pointed, setPointed] = useState(null)
+  const [current, setCurrent] = useState(0)
   const cards = state?.status === 'done' ? state.steps : null
   // Two steps may share a second: the one chosen stays.
   useEffect(() => { if (cards?.length) setCurrent((c) => (cards[c]?.time === time ? c : stepAt(cards, time))) }, [cards, time])
@@ -211,17 +187,16 @@ export default function StepsTab({ video, time = 0, onSeek = null, onScrub = nul
 
   if (!jobId) return <p className="bench__note muted">导入视频后可以整理操作步骤。</p>
   const list = cards || []
-  const at = Math.min(pointed ?? current, list.length - 1)
-  const choose = (i) => { setCurrent(i); setPointed(null); onScrub?.(list[i].time) }
+  const choose = (i) => { setCurrent(i); onScrub?.(list[i].time) }
   const content = state?.kind === 'content'
   const running = busy || state?.status === 'running' || run?.stage === 'steps'
   return (
     <div className="steps-tab" ref={root}>
       {list.length ? (
         <>
-          <StepScreen jobId={jobId} steps={list} at={at} onTurn={choose} onSeek={onSeek} />
           <header className="steps-tab__head">
             <span className="eyebrow">{content ? '内容步骤' : '操作步骤'}</span>
+            <span className="mono-sm muted steps-tab__count">{list.length} 步 · 点图或时间跳转</span>
             <MoreMenu label="步骤的更多操作" className="steps-tab__more">
               {onToNotes ? <button type="button" role="menuitem" className="more-menu__item steps-tab__to-notes" onClick={onToNotes} disabled={running}>导入笔记</button> : null}
               {!content && voices?.status !== 'unavailable' ? (
@@ -242,22 +217,26 @@ export default function StepsTab({ video, time = 0, onSeek = null, onScrub = nul
           {content ? null : <StepsReview jobId={jobId} steps={list} onSeek={onSeek} review={review} />}
           <ol className="steps-tab__list">
             {list.map((s, i) => (
-              <li key={`${s.n}-${s.time}`} className="step-card" data-current={i === current || undefined} data-pointed={i === pointed || undefined}
-                onPointerEnter={(event) => { if (event.pointerType === 'mouse') setPointed(i) }} onPointerLeave={() => setPointed(null)}>
-                <span className="step-card__no">{two(s.n)}</span>
+              <li key={`${s.n}-${s.time}`} className="step-card" data-current={i === current || undefined}>
+                <button type="button" className={`step-card__shot${s.mark ? ' step-card__shot--marked' : ''}`}
+                  onClick={() => { choose(i); onSeek?.(s.time) }} aria-label={`回到 ${fmtClock(s.time)}`}>
+                  <StepShot jobId={jobId} step={s} />
+                  <span className="step-card__no mono-sm">{two(s.n)}</span>
+                </button>
                 <div className="step-card__body">
                   <strong><button type="button" className="step-card__pick" aria-current={i === current ? 'step' : undefined} onClick={() => choose(i)}>{s.action}</button></strong>
-                  {groupOf(s.n) ? (
-                    <button type="button" className="step-card__voices" aria-expanded={open === s.n} onClick={() => setOpen((v) => (v === s.n ? null : s.n))}>
-                      {[groupOf(s.n).stuck ? `${groupOf(s.n).stuck} 人卡在这` : '', groupOf(s.n).fixes ? `${groupOf(s.n).fixes} 个办法` : ''].filter(Boolean).join(' · ') || '评论区提到'}
-                    </button>
-                  ) : null}
-                  <div className="step-card__more"><div>
-                    {s.detail ? <p>{s.detail}</p> : null}
+                  {s.mark ? <span className="step-card__mark-label">图上框出：{s.mark.label}</span> : null}
+                  {s.detail ? <p className="step-card__detail">{s.detail}</p> : null}
+                  <div className="step-card__actions">
+                    <button type="button" className="step-card__time ts-chip" title="回到这一秒" onClick={() => { choose(i); onSeek?.(s.time) }}>{fmtClock(s.time)}</button>
                     {onStuck ? <button type="button" className="link-btn" onClick={() => onStuck(s, state.kind)}>{content ? '问这一步' : '卡在这步'}</button> : null}
-                  </div></div>
+                    {groupOf(s.n) ? (
+                      <button type="button" className="step-card__voices" aria-expanded={open === s.n} onClick={() => setOpen((v) => (v === s.n ? null : s.n))}>
+                        {[groupOf(s.n).stuck ? `${groupOf(s.n).stuck} 人卡在这` : '', groupOf(s.n).fixes ? `${groupOf(s.n).fixes} 个办法` : ''].filter(Boolean).join(' · ') || '评论区提到'}
+                      </button>
+                    ) : null}
+                  </div>
                 </div>
-                <button type="button" className="step-card__time ts-chip" title="回到这一秒" onClick={() => onSeek?.(s.time)}>{fmtClock(s.time)}</button>
                 {open === s.n && groupOf(s.n) ? <Viewers group={groupOf(s.n)} onSeek={onSeek} /> : null}
               </li>
             ))}

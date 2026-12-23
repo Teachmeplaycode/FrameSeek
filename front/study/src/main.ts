@@ -8,6 +8,18 @@ import './styles/settings.css'
 import App from './App.vue'
 import { startStudySession } from './services/studyIdentity'
 
+const RELOAD_KEY = 'study.preloadReloadAt'
+window.addEventListener('vite:preloadError', (event) => {
+  try {
+    const last = Number(sessionStorage.getItem(RELOAD_KEY) || 0)
+    if (Date.now() - last > 15_000) {
+      sessionStorage.setItem(RELOAD_KEY, String(Date.now()))
+      event.preventDefault()
+      window.location.reload()
+    }
+  } catch { /* ignore storage errors */ }
+})
+
 document.documentElement.toggleAttribute('data-frameseek-embedded', window.parent !== window)
 const root = document.querySelector<HTMLElement>('#app')!
 const notice = document.createElement('main')

@@ -2,8 +2,8 @@ import React, { useId, useLayoutEffect, useRef, useState } from 'react'
 import { fmtClock } from '../lib/format'
 import { lookedAt } from '../lib/steps'
 
-const PITCH = 6
-const ROWS = 3
+const PITCH = 5
+const ROWS = 2
 
 // The columns [first, last] a stretch of the video covers, at least one wide.
 const toColumns = ([start, end], duration, columns) => {
@@ -48,7 +48,7 @@ export default function ReadMap({ calls, duration }) {
     <div className="read-map" role="img" aria-label={`全片 ${fmtClock(duration)}，已看过 ${seen.size} 处`}>
       <svg ref={ref} className="read-map__band" height={ROWS * PITCH} aria-hidden="true">
         <defs>
-          {[['rest', 1], ['seen', 2], ['now', 2.3]].map(([kind, r]) => (
+          {[['rest', 0.85], ['seen', 1.65], ['now', 1.9]].map(([kind, r]) => (
             <pattern key={kind} id={`${id}-${kind}`} width={PITCH} height={PITCH} patternUnits="userSpaceOnUse">
               <circle className={`read-map__dot--${kind}`} cx={PITCH / 2} cy={PITCH / 2} r={r} />
             </pattern>

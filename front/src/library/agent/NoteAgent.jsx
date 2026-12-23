@@ -10,7 +10,7 @@ import './agent.css'
 async function chooseTool(instruction, api, file, video, signal) {
   const response = await fetch(apiUrl('/api/learning/note-agent'), {
     method: 'POST', signal, credentials: 'same-origin', cache: 'no-store',
-    headers: { 'Content-Type': 'application/json', ...(api.hosted ? { 'X-Study-Scope': api.scope } : {}) },
+    headers: { 'Content-Type': 'application/json', ...(api.hosted && !api.local ? { 'X-Study-Scope': api.scope } : {}) },
     body: JSON.stringify({ instruction, has_note: !!file, has_video: !!video?.jobId }),
   })
   const result = await response.json().catch(() => null)

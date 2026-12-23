@@ -50,7 +50,7 @@ function useAgentEye(message) {
  * onSeek(time) moves the timeline; onPlay(time) opens the moment in the original or in the timeline.
  */
 export default function Monitor({ jobId, frames, duration, time, cited = NOTHING, chapters = NOTHING, transcript, message,
-  selected, playable = false, onSeek, onPlay, onToggle, onChapterSelect }) {
+  selected, playable = false, embedded = false, onSeek, onPlay, onToggle, onChapterSelect }) {
   const [pointed, setPointed] = useState(null)
   const [scrubbing, setScrubbing] = useState(false) // the pointer is on the picture: its place there is the time
   const [zoom, setZoom] = useState(null)
@@ -78,7 +78,9 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   useEffect(() => {
     listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
   }, [chapter])
-  if (!frame) return null
+  if (!frame) {
+    return embedded ? <p className="bench__note muted">视频画面就绪后会显示当前帧监看器与章节导航。</p> : null
+  }
 
   const scrub = (event) => {
     if (event.pointerType !== 'mouse' || !span) return
@@ -89,7 +91,7 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const enlarge = (event) => setZoom({ at: Math.max(0, shown.indexOf(frameAt(shown, moment))), entranceOrigin: captureWindowOrigin(event.currentTarget) })
 
   return (
-    <aside className="monitor" aria-label="监看器">
+    <aside className={embedded ? 'monitor monitor--embedded' : 'monitor'} aria-label="监看器">
       <section className="monitor__screen term ink" data-live={eye ? '' : undefined} data-cited={isCited || undefined}>
         <header className="term__head">
           <span className="term__name">监看器</span>

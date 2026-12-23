@@ -42,6 +42,8 @@ const correctionIds = computed(() => {
 const wrongCount = computed(() => roundWrongResults.value.length)
 const autoGradedCount = computed(() => store.results.filter(isScoreIncluded).length)
 const reviewFailed = computed(() => store.results.some((result) => needsLanguageReview(result) && result.detail.startsWith('AI 判题未完成')))
+const reviewNeedsReload = computed(() => store.results.some((result) => result.detail.includes('请刷新页面')))
+const reloadStudyPage = () => window.location.reload()
 const statusParts = computed(() => {
   const correct = store.results.filter((result) => result.status === 'correct').length
   const partial = store.results.filter((result) => result.status === 'partial' && !isUnansweredResult(result)).length
@@ -114,8 +116,9 @@ async function jumpToWrong() {
       正在补判本轮作答 · {{ store.answerReviewProgress.completed }} / {{ store.answerReviewProgress.total }}
     </p>
     <div v-else-if="reviewFailed" class="banner">
-      部分题目的 AI 判题未完成。
-      <button class="btn-outline btn-sm" type="button" :disabled="store.submitting" @click="store.openReview(true)">重试 AI 判题</button>
+      {{ reviewNeedsReload ? '页面资源已更新，部分 AI 判题未能加载，请刷新后重试。' : '部分题目的 AI 判题未完成。' }}
+      <button v-if="reviewNeedsReload" class="btn-dark btn-sm" type="button" @click="reloadStudyPage">刷新工作台</button>
+      <button v-else class="btn-outline btn-sm" type="button" :disabled="store.submitting" @click="store.openReview(true)">重试 AI 判题</button>
     </div>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
     <div class="result-top">

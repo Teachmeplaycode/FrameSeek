@@ -17,7 +17,7 @@ import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
 import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
-import { hostedLibrary } from './library/hosted'
+import { hostedLibrary, localBrowserLibrary } from './library/hosted'
 import {
   STUDY_NAV_EVENT,
   STUDY_NAV_PREFERENCE,
@@ -166,6 +166,7 @@ export default function App() {
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
   const [visionEnabled, setVisionEnabled] = useState(true)
+  const [localLibraryEnabled, setLocalLibraryEnabled] = useState(false)
   const [backup, setBackup] = useState(null)
   const openBackup = file => setBackup({ file, scope: member?.studyScope })
   const [pendingNote, setPendingNote] = useState(null)
@@ -182,6 +183,7 @@ export default function App() {
     getHealth().then((health) => {
       setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
       setPublicDemo(Boolean(health?.public))
+      setLocalLibraryEnabled(Boolean(!health?.public && health?.local_library_enabled))
       setVisionEnabled(health?.vision !== false)
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
@@ -288,28 +290,42 @@ export default function App() {
   // Between two pages a clean sheet is laid over the old one; `apply` swaps the content behind it.
   const wipeThrough = useCallback((apply) => {
     loadChatStage().catch(() => {})
-    navigationRef.current?.kill()
+    if (navigationRef.current) {
+      navigationRef.current.kill()
+      navigationRef.current = null
+    }
     const sheet = wipeRef.current
+    if (sheet) gsap.set(sheet, { clearProps: 'all' })
     if (prefersReducedMotion() || !sheet) {
       apply()
       return Promise.resolve(true)
     }
     return new Promise((resolve) => {
       let releaseTimer
+      let settled = false
       const finish = (completed) => {
+        if (settled) return
+        settled = true
         clearTimeout(releaseTimer)
-        navigationRef.current = null
+        if (navigationRef.current === timeline) navigationRef.current = null
+        if (sheet) gsap.set(sheet, { clearProps: 'all' })
         resolve(completed)
       }
-      navigationRef.current = gsap.timeline({ onComplete: () => finish(true), onInterrupt: () => finish(false) })
+      const timeline = gsap.timeline({ onComplete: () => finish(true), onInterrupt: () => finish(false) })
+      navigationRef.current = timeline
+      timeline
         .set(sheet, { display: 'block', opacity: 0 })
         .to(sheet, { opacity: 1, duration: 0.16, ease: EASE.enter })
         .addPause('>', () => {
           // Commit the swap under full cover. A cold lazy chunk can outlast the
           // entire animation; Suspense detaches the fallback when chat commits.
-          const timeline = navigationRef.current
-          flushSync(apply)
-          if (!timeline || navigationRef.current !== timeline) return
+          try {
+            flushSync(apply)
+          } catch (err) {
+            finish(false)
+            throw err
+          }
+          if (navigationRef.current !== timeline) return
           if (!chatFallback.current) timeline.resume()
           else releaseTimer = setTimeout(() => timeline.resume(), 5000)
         })
@@ -773,7 +789,8 @@ export default function App() {
     </TimelineTray>
   ) : null
   const hosted = useMemo(() => hostedLibrary(member, () => switchMember(null, false)), [member, switchMember])
-  const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : window.frameSeekDesktop?.library
+  const localLib = useMemo(() => (localLibraryEnabled ? localBrowserLibrary() : null), [localLibraryEnabled])
+  const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : (window.frameSeekDesktop?.library || localLib)
   const showKnowledge = library && studyView === 'knowledge' && !studyTarget?.legacyKnowledge && !studyTarget?.studySetId
   const openPractice = note => navigateWorkspace('practice', {
     target: { view: 'practice', note, studyScope: member?.studyScope, nonce: crypto.randomUUID() },
@@ -809,6 +826,8 @@ export default function App() {
       directorySlot={directorySlot}
       agentSessions={agentSessions}
       onOpenStudyQuiz={publicDemo || healthStatus !== 'ready' ? null : openStudyQuiz}
+      library={library}
+      onOpenLibraryNote={openNote}
       conversationKey={conversationId || viewKey}
       onImportLinks={conversationId ? addConversationLinks : null}
       onUploadVideo={conversationId ? addConversationVideos : null}

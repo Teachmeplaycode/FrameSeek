@@ -1,9 +1,62 @@
 /* The question box (components/Composer.jsx) is a terminal (styles/terminal.css): the film on its bar, the
    line that is written on, and the tools a question may use. */
-.composer { display: flex; flex-direction: column; gap: var(--sp-10); }
-.composer__box { --term-line-pad: 14px; }
+.composer { display: flex; flex-direction: column; gap: var(--sp-8); }
+.composer[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) { gap: var(--sp-6); }
+.composer__box { --term-line-pad: 12px; transition: border-radius 0.18s var(--ease-enter); }
 /* Menus and the timeline's previews rise over the reading pane's jump button. */
 .composer__box:has(> .slash-menu, .timeline-tray__peek, .sheet-preview, .tl-range__menu, .interval-form) { z-index: 6; }
+
+/* Idle slim horizontal bar when unfocused & empty: frees vertical reading space while keeping every control clickable. */
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) {
+  --term-pad: 14px;
+  --term-line-pad: 6px;
+  font-size: 12.5px;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .term__line:has(> .term__input:placeholder-shown)::after {
+  opacity: 0;
+  animation: none;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .term__input:placeholder-shown {
+  padding-left: calc(var(--term-pad) + var(--term-indent));
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .source-picker {
+  min-height: 22px;
+  padding: 0 var(--term-pad);
+  font-size: 11px;
+  opacity: 0.78;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .source-picker__trigger {
+  min-height: 22px;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar {
+  min-height: 28px;
+  padding-right: 5px;
+  font-size: 11.5px;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__tools {
+  gap: var(--sp-12);
+  opacity: 0.85;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar .chip-btn {
+  height: 24px;
+  gap: 4px;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar .chip-btn > svg {
+  width: 12px;
+  height: 12px;
+}
+.composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__action {
+  height: 22px;
+  padding: 0 9px;
+  font-size: 11.5px;
+}
+.composer[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) > .composer__scope {
+  height: 0;
+  margin: calc(-1 * var(--sp-6)) 0 0;
+  opacity: 0;
+  overflow: hidden;
+  pointer-events: none;
+}
 
 /* ---------- the text ---------- */
 .composer__field .composer__input { position: relative; z-index: 1; }
@@ -22,7 +75,7 @@
 .composer__ghost kbd { margin-left: var(--sp-8); padding: 0 5px; border-radius: 3px; background: var(--bg-surface-alt); color: var(--text-secondary); font: inherit; }
 
 /* ---------- tools ---------- */
-.composer__bar { container: tools / inline-size; gap: var(--sp-16); min-width: 0; min-height: 52px; }
+.composer__bar { container: tools / inline-size; gap: var(--sp-16); min-width: 0; min-height: 46px; }
 .composer__tools { flex: 1; display: flex; align-items: center; gap: var(--sp-18); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .composer__tools::-webkit-scrollbar { display: none; }
 /* In a narrow window the words are enough. */

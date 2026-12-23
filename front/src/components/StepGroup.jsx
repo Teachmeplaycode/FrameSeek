@@ -77,7 +77,7 @@ export default function StepGroup({ part, working, progress, onSeek, duration = 
   const latest = working ? latestFrames(calls) : null
   return (
     <ThoughtLine
-      className="step-group ink"
+      className="step-group"
       working={working}
       label={live}
       doneLabel={`${calls.length ? `执行了 ${calls.length} 步` : '思考'}${failed ? ` · ${failed} 步失败` : ''}`}
@@ -89,7 +89,7 @@ export default function StepGroup({ part, working, progress, onSeek, duration = 
       ]}
       elapsed={working ? undefined : elapsed}
       showTimer={working || elapsed != null}
-      fontSize={13.75}
+      fontSize={12}
       color="var(--text-secondary)"
       defaultOpen={working}
     />

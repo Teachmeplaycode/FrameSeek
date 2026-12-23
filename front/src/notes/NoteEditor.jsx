@@ -1,6 +1,9 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import BackupExport, { useBackupExport } from '../storage/BackupExport'
-import { getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
+import { getHealth, getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
+import { hostedLibrary, localBrowserLibrary } from '../library/hosted'
+import SaveToLibraryDialog from '../library/SaveToLibraryDialog'
+import { studyScope } from '../hooks/useStudySession'
 import { IconArrowLeft } from '../components/Icons'
 import PreviewDialog from '../components/PreviewDialog'
 import LiquidIndicator from '../components/LiquidIndicator'
@@ -387,6 +390,31 @@ export default function NoteEditor({ jobId }) {
   }
 
   const backup = useBackupExport({ url: notesExportUrl(jobId), beforeRead: save })
+  const [libState, setLibState] = useState({ busy: false, saved: '', error: '', api: null })
+  const openSaveToLibrary = async () => {
+    if (libState.busy) return
+    setLibState((s) => ({ ...s, busy: true, error: '' }))
+    try {
+      await save()
+      let lib = window.frameSeekDesktop?.library || null
+      if (!lib) {
+        const health = await getHealth()
+        if (health?.public) {
+          lib = hostedLibrary({
+            user: health.user || null,
+            studyScope: studyScope(health),
+            libraryEnabled: health.library_enabled === true,
+          }, () => {})
+        } else if (health?.local_library_enabled) {
+          lib = localBrowserLibrary()
+        }
+      }
+      if (!lib) throw new Error('本地笔记服务未就绪，请返回主页面查看。')
+      setLibState((s) => ({ ...s, busy: false, api: lib, error: '' }))
+    } catch (err) {
+      setLibState((s) => ({ ...s, busy: false, error: err?.message || '无法打开本地笔记目录' }))
+    }
+  }
 
   if (state.loading || state.error || !board) {
     return (
@@ -420,6 +448,10 @@ export default function NoteEditor({ jobId }) {
         <div className="nb-bar__tools">
           <button type="button" className="btn btn--ghost" onClick={addText}>添加文字</button>
           <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
+          <button type="button" className="btn btn--ghost" disabled={libState.busy} onClick={openSaveToLibrary}
+            title={libState.error || (libState.saved ? `已保存到 ${libState.saved}` : '选择目录将当前笔记与配图保存到本地笔记库')}>
+            {libState.busy ? '准备中…' : libState.saved ? '已加入本地笔记' : '加入到本地笔记'}
+          </button>
           <MoreMenu label="更多操作" className="nb-more">
             <button type="button" role="menuitem" className="more-menu__item" data-narrow onClick={addText}>添加文字</button>
             <button type="button" role="menuitem" className="more-menu__item" data-narrow onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
@@ -438,6 +470,15 @@ export default function NoteEditor({ jobId }) {
         <button type="button" className="term__word" onClick={() => window.location.reload()}>重新载入</button>
       </div> : null}
       {backup.dialog}
+      {libState.api ? (
+        <SaveToLibraryDialog
+          library={libState.api}
+          jobId={jobId}
+          defaultTitle={state.note.title}
+          onSaved={(saved) => setLibState({ busy: false, saved: saved.path, error: '', api: null })}
+          onClose={() => setLibState((s) => ({ ...s, api: null }))}
+        />
+      ) : null}
 
       {shown ? (
         <PreviewDialog title={shown.kind === 'image' ? '笔记长图' : '导出预览'} src={shown.src} entranceOrigin={shown.entranceOrigin}

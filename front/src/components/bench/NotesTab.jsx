@@ -1,6 +1,7 @@
 import BackupExport from '../../storage/BackupExport'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { applyNoteRevision, discardNoteDraft, generateNotes, getNotes, getSteps, notesExportUrl, notesImageUrl, restoreNoteRevision } from '../../api/client'
+import SaveToLibraryDialog from '../../library/SaveToLibraryDialog'
 import PreviewDialog from '../PreviewDialog'
 import ExportDialog from '../ExportDialog'
 import BenchIdle from './BenchIdle'
@@ -18,11 +19,13 @@ const plainPreview = (text) => (text || '')
   .trim()
 
 // stepsToNotes: bumped by 导入笔记 on the steps tab; each bump starts a note (or a revision) with the step cards.
-export default function NotesTab({ video, messages = [], conversation, stepsToNotes = 0 }) {
+export default function NotesTab({ video, messages = [], conversation, stepsToNotes = 0, library = null, onOpenLibraryNote = null }) {
   const jobId = video?.jobId
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
+  const [saveDialogOpen, setSaveDialogOpen] = useState(false)
+  const [savedToLib, setSavedToLib] = useState(null)
   const [instruction, setInstruction] = useState('')
   const [exportDialog, setExportDialog] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -64,6 +67,8 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
     setError('')
     setInstruction('')
     setBusy(false)
+    setSaveDialogOpen(false)
+    setSavedToLib(null)
     if (jobId) load()
     return () => { mounted.current = false; requestEpoch.current += 1; readController.current?.abort(); clearTimeout(timer.current) }
   }, [jobId, load])
@@ -154,6 +159,23 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       </div>
       <div className="notes-tab__actions">
         <button type="button" className="btn btn--dark notes-tab__primary" onClick={openEditor}>打开笔记编辑器</button>
+        {library ? (
+          savedToLib && onOpenLibraryNote ? (
+            <button type="button" className="btn btn--ghost" onClick={() => onOpenLibraryNote({
+              rootId: savedToLib.rootId,
+              path: savedToLib.path,
+              documentId: savedToLib.documentId,
+              revision: savedToLib.revision,
+              openDirect: true,
+            })}>
+              已加入本地笔记 · 打开查看
+            </button>
+          ) : (
+            <button type="button" className="btn btn--ghost" onClick={() => { setError(''); setSaveDialogOpen(true) }}>
+              {library.hosted && !library.local ? '加入网页笔记' : '加入到本地笔记'}
+            </button>
+          )
+        ) : null}
         <div className="notes-tab__exports">
           <BackupExport url={notesExportUrl(jobId)}>备份笔记</BackupExport>
           <button type="button" className="btn btn--ghost" onClick={(event) => openPreview('current', event.currentTarget)}>预览导出</button>
@@ -231,6 +253,15 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       <button type="button" className="btn btn--ghost" disabled={!messages.length}
         onClick={(event) => setExportDialog({ entranceOrigin: captureWindowOrigin(event.currentTarget) })}>{messages.length ? '导出问答记录' : '还没有问答'}</button>
     </details>
+    {saveDialogOpen && library && note ? (
+      <SaveToLibraryDialog
+        library={library}
+        jobId={jobId}
+        defaultTitle={note.title}
+        onSaved={(saved) => { setSavedToLib(saved); setSaveDialogOpen(false) }}
+        onClose={() => setSaveDialogOpen(false)}
+      />
+    ) : null}
     {exportDialog ? <ExportDialog sessionId={jobId} messages={messages} entranceOrigin={exportDialog.entranceOrigin} onClose={() => setExportDialog(null)} /> : null}
     {imagePreview ? <PreviewDialog title="笔记长图" src={imagePreview.src} entranceOrigin={imagePreview.entranceOrigin} image onClose={() => setImagePreview(null)}>
       <button type="button" className="btn btn--ghost" onClick={() => setImagePreview(null)}>关闭</button><BackupExport url={imagePreview.src} name="笔记.png">备份长图</BackupExport><a className="btn btn--dark" href={imagePreview.src} download="笔记.png">下载长图</a>

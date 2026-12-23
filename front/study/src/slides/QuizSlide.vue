@@ -37,9 +37,11 @@ import { canRequestLanguageReview, needsLanguageReview } from '../services/judge
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
+import { isDynamicModuleLoadError, STUDY_RELOAD_MESSAGE } from '../services/moduleLoadError'
 import { modKeyLabel } from '../services/platform'
 
 const modKey = modKeyLabel()
+const reloadStudyPage = () => window.location.reload()
 const QuestionComposer = defineAsyncComponent(() => import('../components/QuestionComposer.vue'))
 const adding = ref(false)
 const resetting = ref(false)
@@ -130,8 +132,10 @@ async function adaptQuestion(question: typeof currentQuestion.value, { regenerat
     prefetchNextDynamic()
   } catch (cause) {
     if (!controller.signal.aborted) {
-      dynamicError.value = cause instanceof Error && !(cause instanceof TypeError)
-        ? cause.message : '暂时无法生成动态界面，已保留原题形式。'
+      dynamicError.value = isDynamicModuleLoadError(cause)
+        ? STUDY_RELOAD_MESSAGE
+        : cause instanceof Error && !(cause instanceof TypeError)
+          ? cause.message : '暂时无法生成动态界面，已保留原题形式。'
     }
   } finally {
     if (dynamicController === controller) cancelDynamic()
@@ -800,6 +804,7 @@ onBeforeUnmount(() => {
 
               <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
                 {{ currentInstantResult.detail }}
+                <button v-if="currentInstantResult.detail.includes('请刷新页面')" type="button" class="btn-outline btn-sm" style="margin-left: 8px;" @click="reloadStudyPage">刷新工作台</button>
               </p>
 
               <div class="instant-feedback__footer">

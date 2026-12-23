@@ -1,5 +1,5 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
+import { formatModuleLoadError, formatStudyModuleError, isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import { submittedQuestion } from '../services/workbench/submission'
@@ -1701,7 +1701,7 @@ export const useReviewStore = defineStore('review', {
           }
         } catch (error) {
           if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-          const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+          const message = formatStudyModuleError(error, '解析服务暂时不可用')
           this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `解析生成未完成：${message}` })
         } finally {
           delete this.checkingQuestions[questionId]
@@ -1723,7 +1723,7 @@ export const useReviewStore = defineStore('review', {
         if (question.workbench) this.updateWorkspace(questionId, { practiceReview: review })
       } catch (error) {
         if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-        const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+        const message = formatStudyModuleError(error, '判题服务暂时不可用')
         this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `AI 判题未完成：${message}` })
       } finally {
         delete this.checkingQuestions[questionId]
@@ -1743,7 +1743,7 @@ export const useReviewStore = defineStore('review', {
           await this.ensureQuestionExplanation(questionId)
         } catch (error) {
           if (this.attemptId === currentAttemptId) {
-            const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+            const message = formatStudyModuleError(error, '解析服务暂时不可用')
             target.detail = `解析生成未完成：${message}`
             this.results = [...this.results]
           }
@@ -1814,7 +1814,7 @@ export const useReviewStore = defineStore('review', {
         }
       } catch (error) {
         if (this.attemptId === currentAttemptId) {
-          const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+          const message = formatStudyModuleError(error, '判题服务暂时不可用')
           target.detail = `AI 判题未完成：${message}`
           this.results = [...this.results]
         }
@@ -1880,7 +1880,7 @@ export const useReviewStore = defineStore('review', {
             Object.assign(grade, gradeQuestion(question, userAnswer, this.codeSubmissions[question.id], this.codeReviews[question.id]))
           } catch (cause) {
             if (this.quizQuestions !== questions) return
-            grade.detail = `AI 评判未完成：${cause instanceof Error ? cause.message : '请对照参考解自评'}`
+            grade.detail = `AI 评判未完成：${formatStudyModuleError(cause, '请对照参考解自评')}`
           }
         }
         const isCurrent = () => this.quizQuestions === questions && this.currentSet?.id === studySetId
@@ -1988,7 +1988,7 @@ export const useReviewStore = defineStore('review', {
                 result.detail = `${result.detail}（已保留更正前成绩）`
               }
             } else {
-              const message = review.reason instanceof Error ? review.reason.message : '判题服务暂时不可用'
+              const message = formatStudyModuleError(review.reason, '判题服务暂时不可用')
               result.detail = `AI 判题未完成：${message}`
             }
           })

@@ -10,7 +10,6 @@ import Composer, { loadSwitches } from '../components/Composer'
 import { peekTimeline } from '../components/TimelineTray'
 import ChaptersPanel from '../components/ChaptersPanel'
 import StepsTab from '../components/bench/StepsTab'
-import CompareTab from '../components/bench/CompareTab'
 import { Icon, IconArrowDown, IconArrowRight } from '../components/Icons'
 import { useAgentChat } from '../api/useAgentChat'
 import { useConversationSelection } from '../api/useConversationSelection'
@@ -69,7 +68,8 @@ export default function ChatStage({
   desktopLayout = false, directorySlot = null, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
   workbenchEvidence = null, onWorkbenchBusyChange = null, agentSessions, conversationKey,
   time = 0, onScrub = null, onToggleFrame = null, playable = false,
-  onImportLinks = null, onUploadVideo = null, onInitialQuestionSent, onOpenStudyQuiz = null, picturePanel = null, pictureFocusKey = null,
+  onImportLinks = null, onUploadVideo = null, onInitialQuestionSent, onOpenStudyQuiz = null,
+  library = null, onOpenLibraryNote = null, picturePanel = null, pictureFocusKey = null,
 }) {
   const desktop = desktopLayout
   const sources = importActivity?.sources
@@ -405,12 +405,13 @@ export default function ChatStage({
     },
     onReview: () => { conversationSelection.onSelectingChange(true); setBenchTab('notes') },
   }
-  const comparisonRoot = rootSource?.kind === 'video' ? rootSource : null
-  const comparisonVideo = comparisonRoot ? { jobId: comparisonRoot.id } : video
   const panels = {
     pictures: picturePanel,
     // Phones: the frame grid lives here (the timeline is gone); a choice made in it closes the workbench.
     ...(framesPanel ? { frames: <React.Suspense fallback={null}>{React.cloneElement(framesPanel, { onClose: () => setBenchOpen(false) })}</React.Suspense> } : {}),
+    monitor: <Monitor embedded jobId={jobId} frames={frames} duration={duration} time={time} cited={cited} chapters={chapterList}
+      transcript={transcript} message={messages.at(-1)} selected={selected} playable={playable}
+      onSeek={onScrub} onPlay={onSeek} onToggle={onToggleFrame} onChapterSelect={onChapterSelect} />,
     chapters: <ChaptersPanel data={chapters} onSeek={onSeek} embedded active={activeChapter}
       onSelect={onChapterSelect} onHover={onChapterHover} />,
     steps: <StepsTab key={jobId} video={video} time={time} onScrub={onScrub} onSeek={onSeek} onBusy={(b) => setBusyTabs((t) => ({ ...t, steps: b }))}
@@ -419,18 +420,17 @@ export default function ChatStage({
         setCommand('卡点'); setDraft(`我做到第 ${s.n} 步「${s.action}」卡住了，下一步该怎么做？（可以附上截图）`)
       }}
       onToNotes={() => { setStepsToNotes((n) => n + 1); setBenchTab('notes') }} />,
-    compare: <CompareTab key={comparisonVideo?.jobId} video={comparisonVideo} activeId={jobId} sources={sources} onImportLinks={onImportLinks} onSeek={onSeek} onOpenSession={navigation.open} onBusy={(b) => setBusyTabs((t) => ({ ...t, compare: b }))} />,
     transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} time={time} onSeek={onSeek} />,
-    notes: <NotesTab video={video} messages={primaryMessages} conversation={conversation} stepsToNotes={stepsToNotes} />,
+    notes: <NotesTab video={video} messages={primaryMessages} conversation={conversation} stepsToNotes={stepsToNotes}
+      library={library} onOpenLibraryNote={onOpenLibraryNote} />,
   }
 
   const activityCard = sources && (importActivity.showActivity || sources.length > 1 || sources.some((source) => source.status !== 'done' || hasSourceIssue(source))) ? (
     <ImportActivity sources={sources} primaryId={jobId} onOpen={navigation.open}
       onShowAccounts={onShowAccounts} onRetry={onRetryImport} />
   ) : null
-  // Beside the conversation stands the workbench or, while it is closed, the film.
-  const wide = useMedia('(min-width: 1180px)')
-  const monitor = Boolean(desktop && wide && !benchIsOpen && !pictures && video && frames.some((frame) => frame.src))
+  // The monitor now lives inside the workbench's「监看」tab so the right sidebar stays unified and predictable.
+  const monitor = Boolean(benchIsOpen && bench.tab === 'monitor' && !pictures && video && frames.some((frame) => frame.src))
   const directory = <TurnNavigation conversation={conversation} activeKey={activeTurnKey} compact={desktop || compactDirectory} onJump={jumpToTurn} />
 
   return (
@@ -542,16 +542,11 @@ export default function ChatStage({
         timeline={desktop ? timelineTray : null}
       />
     </div>
-    {monitor ? (
-      <Monitor jobId={jobId} frames={frames} duration={duration} time={time} cited={cited} chapters={chapterList}
-        transcript={transcript} message={messages.at(-1)} selected={selected} playable={playable}
-        onSeek={onScrub} onPlay={onSeek} onToggle={onToggleFrame} onChapterSelect={onChapterSelect} />
-    ) : null}
     <Workbench open={benchIsOpen} onOpenChange={setBenchOpen} tab={bench.tab} onTab={setBenchTab} panels={panels}
       desktopLayout={desktop} evidence={workbenchEvidence}
-      hide={[...(pictures ? ['chapters', 'steps', 'compare', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}
+      hide={[...(pictures ? ['monitor', 'chapters', 'steps', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}
       badges={{ chapters: chapters?.status === 'running' ? 'busy' : chapterList.length || null,
-        steps: busyTabs.steps ? 'busy' : null, compare: busyTabs.compare ? 'busy' : null }} />
+        steps: busyTabs.steps ? 'busy' : null }} />
     </div>
   )
 }

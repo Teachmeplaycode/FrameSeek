@@ -103,6 +103,18 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [manualMenu, setManualMenu] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const blurTimerRef = useRef(null)
+  useEffect(() => () => clearTimeout(blurTimerRef.current), [])
+  const onInputFocus = () => {
+    clearTimeout(blurTimerRef.current)
+    setFocused(true)
+  }
+  const onInputBlur = () => {
+    clearTimeout(blurTimerRef.current)
+    // Delay compacting past mouseup/click so clicking a control in the chat never shifts under the pointer.
+    blurTimerRef.current = setTimeout(() => setFocused(false), 220)
+  }
   const menuRef = useRef(null)
   const inputRef = useRef(null)
   const fileRef = useRef(null)
@@ -247,8 +259,9 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     : phone ? `问点什么…${canImportLinks ? '  可粘贴视频链接' : ''}`
     : attachmentHint ? `问点什么…  可以${attachmentHint}`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
+  const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport
   return (
-    <div className="composer" onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
+    <div className="composer" data-compact={idle || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       {pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">
@@ -301,7 +314,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           <button type="button" className="link-btn" onClick={onClearSelection}>清除</button>
         </div>
       ) : null}
-      <div className="composer__box term ink">
+      <div className="composer__box term ink" data-compact={idle || undefined}>
         {timeline}
         {sourceControl}
         {linksToImport > 0 ? (
@@ -339,6 +352,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
             rows={1}
             value={draft}
             placeholder={placeholder}
+            onFocus={onInputFocus}
+            onBlur={onInputBlur}
             onChange={(e) => { setDraft(e.target.value); setActive(0); setDismissed(false); setManualMenu(false) }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
