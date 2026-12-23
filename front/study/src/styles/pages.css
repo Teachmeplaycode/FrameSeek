@@ -14,7 +14,7 @@
 .question-editor-row:active { cursor: grabbing; }
 .question-editor-row.dragging { opacity: 0.4; }
 .question-editor { position: relative; min-width: 0; padding: 22px 0 30px; border-bottom: 1px solid var(--line); cursor: auto; }
-.bank-page--ocr .question-editor.selected::before { content: ''; position: absolute; top: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--ink); }
+.bank-page--ocr .question-editor.selected::before { content: ''; position: absolute; top: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--signal-ink); }
 .question-editor:is(.disabled, .ignored) > :not(header, footer) { opacity: 0.5; }
 .question-editor > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 36px; }
 .question-editor .switch { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
@@ -195,8 +195,8 @@
 .status-legend dt { display: inline-flex; align-items: center; gap: 10px; color: var(--muted); }
 .status-legend dt i { width: 12px; height: 12px; }
 .status-legend dd { margin: 0; }
-.status-correct { background: var(--ink); }
-.status-partial { background: var(--faint); }
+.status-correct { background: var(--signal); }
+.status-partial { background: var(--amber); }
 .status-wrong { background: var(--alert); }
 .status-review { border: 1.5px solid var(--muted); }
 .status-unanswered { background: var(--line-strong); }
@@ -245,10 +245,11 @@
 .result-option { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; align-items: start; gap: 14px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 15px; line-height: 26px; overflow-wrap: anywhere; }
 .result-option p { line-height: inherit; }
 .result-option em { color: var(--muted); font-size: 13px; font-style: normal; }
-/* The right letter is a full disc, the picked one a ring in ink. */
-:is(.result-option > strong, .mistake-options__label) { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 13px; font-weight: 600; line-height: 1; }
-:is(.result-option.user > strong, .mistake-options .picked > .mistake-options__label) { border: 1.5px solid var(--ink); }
-:is(.result-option.expected > strong, .mistake-options .correct > .mistake-options__label) { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+/* The letters are keys, as in the exercise: the right one is lit, a wrong pick is red. */
+:is(.result-option > strong, .mistake-options__label) { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong); font: 400 13.75px/1 var(--pixel); }
+.result-option.user > strong { box-shadow: inset 0 0 0 1px var(--ink); }
+:is(.result-review:not(.review) .result-option.user > strong, .mistake-options .picked > .mistake-options__label) { background: var(--alert); box-shadow: none; color: var(--paper); }
+:is(.result-review .result-option.expected.expected > strong, .mistake-options .correct > .mistake-options__label) { background: var(--signal); box-shadow: none; color: var(--signal-on); }
 .result-option:is(.expected, .user) em { color: var(--ink); }
 .compare-grid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 18px; margin-top: 20px; }
 .compare-grid > section { min-width: 0; }
@@ -410,7 +411,7 @@
 .source-text small { color: var(--faint); font-size: 13px; }
 
 /* How well a point is known is told by its shape: a dotted ring, a ring with a dot, a half disc, a disc, a star. */
-.kg-cluster { fill: var(--faint); font: 400 16.5px/1 var(--pixel); pointer-events: none; }
+.kg-cluster { fill: var(--faint); font: 400 13.75px/1 var(--pixel); pointer-events: none; }
 .kg-edge { stroke: var(--faint); stroke-dasharray: 3 4; stroke-width: 1; }
 .kg-edge.prerequisite { stroke: var(--muted); stroke-dasharray: none; }
 .kg-edge.active { stroke: var(--ink); stroke-width: 2; }
@@ -424,7 +425,7 @@
 .kg-weak-dot { fill: var(--ink); }
 .kg-core { fill: none; stroke: var(--line-strong); stroke-width: 1; }
 :is(.kg-node:hover, .kg-node:focus-visible) .kg-shape { stroke-width: 3; }
-.kg-label { fill: var(--ink); stroke: var(--paper); stroke-linejoin: round; stroke-width: 4px; font: 400 16.5px/1 var(--pixel); paint-order: stroke; }
+.kg-label { fill: var(--ink); stroke: var(--paper); stroke-linejoin: round; stroke-width: 4px; font: 400 13.75px/1 var(--pixel); paint-order: stroke; }
 .level-unseen .kg-label { fill: var(--muted); }
 .kg-meter { fill: var(--muted); stroke: var(--paper); stroke-width: 3px; font: 400 11px/1 var(--pixel); paint-order: stroke; }
 .kg-due { fill: var(--alert); stroke: var(--paper); stroke-width: 1.5; }
@@ -446,7 +447,7 @@
 .line-chart__tooltip { position: absolute; z-index: 5; display: grid; padding: 8px 14px; border-radius: 12px; background: var(--float); box-shadow: var(--shadow-float); font-size: 13px; white-space: nowrap; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); }
 .line-chart__tooltip strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .line-chart__tooltip span { color: var(--muted); }
-.ink .line-chart text { font: 400 16.5px/1 var(--pixel); }
+.ink .line-chart text { font: 400 11px/1 var(--pixel); }
 .ink .line-chart__line { stroke-width: 3; }
 
 /* ---------- 记忆曲线 ---------- */

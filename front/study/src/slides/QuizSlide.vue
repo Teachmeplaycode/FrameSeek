@@ -536,6 +536,7 @@ onBeforeUnmount(() => {
             :figure-urls="store.assetUrls"
             :shortcut-hint="editorShortcutHint"
             :reveal-knowledge="Boolean(currentInstantResult || answerOpen)"
+            :check="instantMode ? currentInstantResult : undefined"
             @answer="onAnswer"
             @busy="editingAnswerImage = $event"
             @submit="onEditorSubmit"
@@ -735,6 +736,9 @@ onBeforeUnmount(() => {
   .quiz-page:has(.answer-layout--side) > .round-panel { display: none; }
   .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-stage { padding-right: 24px; }
   .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-bar__status > :first-child { display: none; }
+  /* The solid way on is at the foot of the answer sheet; the one under the marking is only its outline. */
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .instant-feedback__next { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .instant-feedback__next:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink); }
 }
 .quiz-page .quiz-stage:has(.answer-layout--side), .quiz-page--code .quiz-stage.quiz-stage { padding: 0; }
 .quiz-stage__main { container: quiz-stage / inline-size; min-width: 0; height: 100%; }

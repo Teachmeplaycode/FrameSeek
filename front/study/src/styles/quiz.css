@@ -35,6 +35,11 @@
 .choice-grid button:not(:disabled, .selected):hover > :is(span, svg):first-child { box-shadow: inset 0 0 0 1px var(--ink); }
 .choice-grid button.selected { font-weight: 600; }
 .choice-grid button.selected > :is(span, svg):first-child { background: var(--signal); box-shadow: none; color: var(--signal-on); }
+/* Marked: the right key is lit, or outlined if it was missed; a wrong pick is red. */
+.choice-grid button.is-right:not(.selected) > :is(span, svg):first-child { box-shadow: inset 0 0 0 1.5px var(--signal-mark); color: var(--signal-text); }
+.choice-grid button.is-wrong > :is(span, svg):first-child { background: var(--alert); color: var(--paper); }
+.choice-grid .choice-grid__verdict { flex: none; align-self: center; margin-left: auto; color: var(--signal-text); }
+.choice-grid .is-wrong .choice-grid__verdict { color: var(--alert); }
 .choice-grid button:focus-visible { outline-offset: -2px; }
 .choice-grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(24px, 5cqi, 56px); }
 .blank-list { display: grid; gap: 8px; max-width: 640px; }

@@ -81,7 +81,7 @@ h3 { margin: 0 0 4px; color: var(--faint); font: 400 13px/1.6 var(--sans); }
 h3:not(:first-child) { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 .quiz-reference__choices { display: grid; gap: 8px; }
 .quiz-reference__choices > div { display: flex; align-items: flex-start; gap: 14px; line-height: 30px; }
-.quiz-reference__choices strong { flex: none; width: 30px; border-radius: 50%; background: var(--ink); color: var(--on-ink); font-size: 14px; font-weight: 600; text-align: center; }
+.quiz-reference__choices strong { flex: none; width: 30px; border-radius: var(--radius-sm); background: var(--signal); color: var(--signal-on); font: 400 16.5px/30px var(--pixel); text-align: center; }
 pre { margin: 0; overflow: auto; font-size: 13px; line-height: 1.75; }
 footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 28px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
 footer button { min-height: 44px; touch-action: manipulation; }

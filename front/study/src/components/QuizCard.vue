@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
 import { AlertTriangle, Check, Columns2, Pin, PinOff, Rows2, ShieldCheck, X } from 'lucide-vue-next'
-import type { QuizQuestion } from '../types'
+import type { GradedQuestion, QuizQuestion } from '../types'
+import { exactKey } from '../services/grading/grader'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { trustBadgeMeta } from '../services/questions/verificationState'
@@ -34,6 +35,8 @@ const props = defineProps<{
   locked?: boolean
   shortcutHint?: string
   revealKnowledge?: boolean
+  /** How this question was marked, once it has been. */
+  check?: GradedQuestion
 }>()
 
 const emit = defineEmits<{
@@ -149,6 +152,19 @@ function select(value: string, index = 0) {
 function isSelected(value: string, index: number) {
   if (ordered.value) return blankValue(index) === value
   return multiple.value && Array.isArray(props.value) ? props.value.includes(value) : selectedText.value === value
+}
+
+/** Once the question is marked, the right option is lit and a chosen one that is not turns red. */
+const key = computed(() => props.check && props.check.status !== 'review' ? exactKey(props.question) : undefined)
+function verdict(value: string, index = 0) {
+  if (!key.value) return
+  if (ordered.value ? key.value[index] === value : key.value.includes(value)) return 'right'
+  return isSelected(value, index) ? 'wrong' : undefined
+}
+const VERDICT = { right: '正确答案', wrong: '选错了' } as const
+function optionState(value: string, index = 0) {
+  const state = verdict(value, index)
+  return { class: [{ selected: isSelected(value, index) }, state && `is-${state}`], 'aria-pressed': isSelected(value, index), 'aria-description': state && VERDICT[state] }
 }
 
 const usesUnifiedTextEditor = computed(() => !choice.value && !inlinePassage.value
@@ -296,22 +312,22 @@ function blankIndex(part: string): number {
                   v-for="option in question.options"
                   :key="option.label"
                   type="button"
-                  :class="{ selected: isSelected(option.label, position) }"
-                  :aria-pressed="isSelected(option.label, position)"
+                  v-bind="optionState(option.label, position)"
                   @click="select(option.label, position)"
                 >
                   <span>{{ option.label }}</span>
                   <MathText :text="option.text" :infer="false" />
+                  <component :is="verdict(option.label, position) === 'right' ? Check : X" v-if="verdict(option.label, position)" class="choice-grid__verdict" :size="18" aria-hidden="true" />
                 </button>
               </div>
             </template>
           </template>
 
           <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
-            <button type="button" :class="{ selected: selectedText === '√' }" :aria-pressed="selectedText === '√'" @click="select('√')">
+            <button type="button" v-bind="optionState('√')" @click="select('√')">
               <Check :size="18" /> 正确
             </button>
-            <button type="button" :class="{ selected: selectedText === '×' }" :aria-pressed="selectedText === '×'" @click="select('×')">
+            <button type="button" v-bind="optionState('×')" @click="select('×')">
               <X :size="18" /> 错误
             </button>
           </div>

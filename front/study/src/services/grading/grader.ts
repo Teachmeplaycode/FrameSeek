@@ -175,9 +175,18 @@ function normalizeJudgment(answer: string): string {
   return normalizeAnswer(answer).replace(/^(true|正确|对|t)$/, '√').replace(/^(false|错误|错|f|x)$/, '×')
 }
 
+/** What a choice or a judgement is marked against: every right label, or one per slot of an ordered choice. */
+export function exactKey(question: QuizQuestion): string[] | undefined {
+  if (question.type === 'true_false') {
+    const answer = normalizeJudgment(question.answer)
+    return ['√', '×'].includes(answer) ? [answer] : undefined
+  }
+  if (!isChoiceQuestion(question) || !hasChoiceKey(question)) return
+  return orderedChoice(question)?.labels ?? [...normalizeAnswer(question.answer).toUpperCase()]
+}
+
 function hasExactKey(question: QuizQuestion): boolean {
-  return (isChoiceQuestion(question) && hasChoiceKey(question))
-    || (question.type === 'true_false' && ['√', '×'].includes(normalizeJudgment(question.answer)))
+  return Boolean(exactKey(question))
 }
 
 function hasBlankKey(question: QuizQuestion): boolean {

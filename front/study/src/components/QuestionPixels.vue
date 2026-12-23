@@ -1,11 +1,12 @@
 <script setup lang="ts">
-import { computed } from 'vue'
+import { computed, useId } from 'vue'
 
-/** Every question is one pixel: lit once it has been practised, red while it is in the mistake book, dark until then.
+/** Every question is one pixel on ink: lit once it has been practised, red while it is in the mistake book, dark until then.
     The pixels are as large as the space allows; past its capacity one pixel stands for several questions. */
 export type PixelTone = 'lit' | 'half' | 'open' | 'wrong' | 'dark'
 const props = withDefaults(defineProps<{ cells: { tone: PixelTone; count: number }[]; width: number; height: number; largest?: number; label: string }>(), { largest: 40 })
 
+const light = useId()
 const layout = computed(() => {
   const total = props.cells.reduce((sum, part) => sum + part.count, 0)
   if (!total) return undefined
@@ -32,14 +33,16 @@ const layout = computed(() => {
 <template>
   <svg v-if="layout" class="question-pixels" role="img" :aria-label="label" :width="layout.width" :height="layout.height"
     :viewBox="`0 0 ${layout.width} ${layout.height}`" shape-rendering="crispEdges">
-    <template v-for="(d, tone) in layout.paths" :key="tone"><path v-if="d" :class="tone" :d="d" /></template>
+    <linearGradient :id="light" gradientUnits="userSpaceOnUse" x1="0" y1="0" :x2="layout.width" :y2="layout.height * 0.16">
+      <stop stop-color="#CCF43F" /><stop offset=".55" stop-color="#6CE880" /><stop offset="1" stop-color="#2ED9A6" />
+    </linearGradient>
+    <template v-for="(d, tone) in layout.paths" :key="tone"><path v-if="d" :class="tone" :d="d" :fill="tone === 'lit' ? `url(#${light})` : undefined" /></template>
   </svg>
 </template>
 
 <style scoped>
 .question-pixels { display: block; max-width: 100%; height: auto; }
-.lit { fill: var(--ink); }
-.half { fill: var(--faint); }
+.half { fill: var(--amber); }
 .open { fill: none; stroke: var(--muted); stroke-width: 1.5; }
 .wrong { fill: var(--alert); }
 .dark { fill: var(--pixel-off, var(--line)); }

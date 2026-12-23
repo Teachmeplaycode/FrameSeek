@@ -116,5 +116,5 @@ watch([panel, floating], ([element, modal], _, cleanup) => {
 .tutor-backdrop { position: fixed; z-index: 60; inset: 0; background: var(--scrim); }
 .tutor-resize { position: absolute; z-index: 1; top: 0; bottom: 0; left: -8px; width: 15px; cursor: col-resize; touch-action: none; user-select: none; }
 .tutor-resize::after { content: ''; position: absolute; inset: 0 auto 0 7px; width: 1px; }
-.tutor-resize:is(:hover, :focus-visible, :active)::after { width: var(--stroke); margin-left: -1px; background: var(--ink); }
+.tutor-resize:is(:hover, :focus-visible, :active)::after { width: var(--stroke); margin-left: -1px; background: var(--signal-ink); }
 </style>

@@ -919,7 +919,7 @@ onBeforeUnmount(() => {
 .recite-rating-grid { margin-top: 24px; }
 .recite-sheet__foot .recite-rating-grid { margin-top: 0; }
 .recite-choice-btn { position: relative; display: grid; align-content: start; gap: 2px; padding: 14px 0 12px; border: 0; border-top: 1px solid var(--ink); background: none; text-align: left; }
-.recite-choice-btn:not(:disabled):is(:hover, .is-primary)::before { content: ''; position: absolute; top: -2px; right: 0; left: 0; height: var(--stroke); background: var(--ink); }
+.recite-choice-btn:not(:disabled):is(:hover, .is-primary)::before { content: ''; position: absolute; top: -2px; right: 0; left: 0; height: var(--stroke); background: var(--signal-ink); }
 .recite-choice-btn__top { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; }
 .recite-choice-btn strong { font-size: 17px; font-weight: 600; }
 .recite-choice-btn small { color: var(--muted); font-size: 13px; }
