@@ -101,6 +101,8 @@
 .term__bar > span { display: block; height: 100%; background: var(--signal); transition: width 0.4s var(--ease-step); }
 .term__bar > span:not([style]) { width: 54px; }
 .term__note { margin: 0; padding: var(--sp-14) var(--term-pad) var(--sp-18); color: var(--text-tertiary); }
+.term__note--problem { color: var(--accent-processing); }
+.term__note--problem::before { content: '! '; }
 @media (prefers-reduced-motion: no-preference) {
   .term__bar > span:not([style]) { width: 100%; background: linear-gradient(90deg, transparent, var(--signal-lit)) 0 0 / 81px 100% no-repeat; animation: term-run 1.5s linear infinite; }
   .term__log > li[data-state='now']::before { animation: term-caret 1.1s steps(1) infinite; }

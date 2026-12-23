@@ -183,7 +183,9 @@
 .recent__frame > pre { position: absolute; top: 50%; left: 50%; margin: 0; color: var(--text-tertiary); font: 400 11px/14px var(--font-pixel); transform: translate(-50%, -50%); }
 .recent__frame > pre > mark { background: none; color: var(--signal-lit); }
 .recent li > button:is(:hover, :focus-visible) .recent__frame > pre { color: var(--text-primary); }
+.recent--starts > ul { grid-template-columns: repeat(var(--tiles), minmax(0, 1fr)); }
 .recent--starts .recent__frame { aspect-ratio: 2; background: var(--bg-canvas); }
+.recent li > button:disabled { opacity: 0.5; cursor: default; }
 .recent__title { margin-top: var(--sp-8); overflow: hidden; font-size: var(--fs-body-sm); font-weight: 600; line-height: 1.5; text-overflow: ellipsis; white-space: nowrap; }
 .recent__meta { overflow: hidden; color: var(--text-tertiary); font-size: 12px; line-height: 1.6; text-overflow: ellipsis; white-space: nowrap; }
 .recent li > button:is(:hover, :focus-visible) .recent__title { text-decoration: underline; text-underline-offset: 4px; }

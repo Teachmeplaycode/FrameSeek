@@ -13,7 +13,7 @@
 .turn-rail__marks { width: 44px; min-height: 0; overflow-y: auto; scrollbar-width: none; }
 .turn-rail__mark span { width: 14px; height: 1px; background: var(--border-strong); transition: width 160ms ease, background 160ms ease; }
 .turn-rail__mark:is(:hover, :focus-visible) span { width: 24px; background: var(--text-primary); }
-.turn-rail__mark[aria-current='location'] span { width: 24px; height: var(--stroke); background: var(--text-primary); }
+.turn-rail__mark[aria-current='location'] span { width: 24px; height: var(--stroke); background: var(--signal-ink); }
 .turn-rail__mark[data-selected] span { height: 2px; background: var(--text-primary); }
 .turn-rail__count { padding: var(--sp-6) var(--sp-8) 0 0; color: var(--text-tertiary); font: 400 12px/1.4 var(--font-mono); font-variant-numeric: tabular-nums; }
 .turn-rail__preview { position: absolute; top: var(--sp-40); right: 44px; width: 260px; padding: var(--sp-14) var(--sp-16); border: var(--border-hairline); border-radius: var(--radius-md); background: var(--bg-float); box-shadow: var(--shadow-float); pointer-events: none; }
@@ -36,7 +36,7 @@
 .turn-directory__list > li { position: relative; display: flex; }
 .turn-directory__list > li + li { border-top: var(--border-hairline); }
 .turn-directory__list > li[data-active] .turn-directory__question { font-weight: 600; }
-.turn-directory__list > li[data-active]::before { content: ''; position: absolute; top: 14px; bottom: 14px; left: calc(-1 * var(--sp-20)); width: var(--stroke); background: var(--text-primary); }
+.turn-directory__list > li[data-active]::before { content: ''; position: absolute; top: 14px; bottom: 14px; left: calc(-1 * var(--sp-20)); width: var(--stroke); background: var(--signal-ink); }
 .turn-directory__item { display: flex; flex: 1; align-items: flex-start; gap: var(--sp-12); min-width: 0; min-height: 60px; padding: var(--sp-12) 0; border: 0; background: none; color: var(--text-primary); font: inherit; text-align: left; cursor: pointer; }
 .turn-directory__item:hover .turn-directory__question { text-decoration: underline; text-underline-offset: 4px; }
 .turn-directory__number { min-width: 18px; color: var(--text-tertiary); font-size: var(--fs-body-sm); font-variant-numeric: tabular-nums; line-height: 1.5; }

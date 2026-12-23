@@ -8,6 +8,7 @@ import { fmtAgo, fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { PLATFORM_NAMES, linkPlatform, platformName } from '../lib/platforms'
 import { WORKSPACE_CONTENT } from '../config/workspace'
+import StartTiles from '../components/StartTiles'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 import '../styles/terminal.css'
 
@@ -33,33 +34,20 @@ function isVideo(file) {
   return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 }
 
-// A picture for each of the first questions, drawn in characters (pixel type, 24 to a row); what it is
-// about stands in braces and is lit.
+// A picture for each of the first questions (components/StartTiles.jsx).
 const STARTS = [
   ['· · · · · · · · · · · ·', '· · · · · {┌    ┐}· · · ·', '· · · · ·   {██}  · · · ·', '· · · · · {└    ┘}· · · ·', '· · · · · · · · · · · ·'],
   ['[1]──┐', '     ├──{[2]}──┐', '     │       ├──[3]', '     │       │', '═════╧═══════╧══════▶'],
   ['        {█}', '  ▂     {█}  ▄', '  █ ▄ ▂ {█}  █   ▂ ▆', '▂ █ █ █ {█}▆ █ ▄ █ █ ▂', '────────{▲}───────────'],
   ['┌───────────────────┐', '│ {██}  ━━━━━━━━━━━━  │', '│     ━━━━━━━       │', '│ {██}  ━━━━━━━━━━    │', '└───────────────────┘'],
-].map((rows) => rows.join('\n').split(/[{}]/))
+]
 
 /** Under the terminal of a new conversation: what was looked at last, or what to begin with. */
 function Recent({ sessions, onOpen, onAll, onAsk }) {
-  if (!sessions.length) return (
-    <section className="recent recent--starts" aria-labelledby="recent-title">
-      <header className="recent__head"><h3 id="recent-title">可以这样开始</h3></header>
-      <ul>
-        {WORKSPACE_CONTENT.suggestions.map(({ title, description, question }, i) => (
-          <li key={title}>
-            <button type="button" onClick={() => onAsk(question)} title={question}>
-              <span className="recent__frame ink"><pre aria-hidden="true">{STARTS[i].map((part, n) => n % 2 ? <mark key={n}>{part}</mark> : part)}</pre></span>
-              <span className="recent__title">{title}</span>
-              <span className="recent__meta">{description}</span>
-            </button>
-          </li>
-        ))}
-      </ul>
-    </section>
-  )
+  if (!sessions.length) {
+    return <StartTiles title="可以这样开始" items={WORKSPACE_CONTENT.suggestions.map(({ title, description, question }, i) => (
+      { name: title, description, drawing: STARTS[i], title: question, onClick: () => onAsk(question) }))} />
+  }
   return (
     <section className="recent" aria-labelledby="recent-title">
       <header className="recent__head">
