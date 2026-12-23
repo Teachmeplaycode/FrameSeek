@@ -2,13 +2,13 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { IconArrowRight, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSliders, IconSwarm } from '../components/Icons'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
+import { useLayer } from '../lib/layers'
 import { normalizeOcrMode } from '../lib/ocrMode'
 import { resolveLink } from '../api/client'
 import { fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { linkPlatform } from '../lib/platforms'
 import { WORKSPACE_CONTENT } from '../config/workspace'
-import SnakeMark from '../components/SnakeMark'
 import HomePointerScan from '../components/HomePointerScan'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 
@@ -31,10 +31,9 @@ function isVideo(file) {
   return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 }
 
-// 「帧」 carries the brand colour.
-const titleLine = (line) => line.split(/(帧)/).map((part) => (part === '帧' ? <em key="frame">帧</em> : part))
-
 export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+  const picture = useLayer('picture')
+  const mark = useLayer('mark')
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
   const [picPreviews, setPicPreviews] = useState([])
@@ -294,7 +293,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
               </ul>
             ) : null}
             <div className="home-composer__prompt">
-              <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input" rows={2}
+              <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
                 placeholder={hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴任意视频链接，或写下你的问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
@@ -305,7 +304,11 @@ ${url}` : url} data-platform={source?.id || undefined}>
                   }
                 }} />
             </div>
-            <small id="import-link-hint" aria-live="polite" hidden={!hint}>{hint}</small>
+            <button type="button" className="import-control__submit home-composer__send" data-idle={mode === 'empty' || undefined}
+              aria-label={sendLabel} title={sendLabel} onClick={submit}>
+              <span>{sendLabel}</span>
+              <span className="home-composer__go" aria-hidden="true"><IconArrowRight size={24} /><IconArrowRight size={24} /></span>
+            </button>
           </div>
           <div className="home-composer__toolbar" data-exit>
             <button type="button" className="home-composer__tool home-composer__upload" aria-label="上传文件" title="上传视频或图片" onClick={() => inputRef.current?.click()}>
@@ -328,11 +331,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 </button>
               </>
             ) : null}
-            <button type="button" className="import-control__submit home-composer__send" data-idle={mode === 'empty' || undefined}
-              aria-label={sendLabel} title={sendLabel} onClick={submit}>
-              <span>{sendLabel}</span>
-              <span className="home-composer__go" aria-hidden="true"><IconArrowRight size={18} /><IconArrowRight size={18} /></span>
-            </button>
+            <small id="import-link-hint" aria-live="polite" hidden={!hint}>{hint}</small>
           </div>
         </div>
         {samplingOpen ? (
@@ -350,46 +349,37 @@ ${url}` : url} data-platform={source?.id || undefined}>
             ) : null}
           </p>
         ) : null}
-        {!compact ? <div className="import-entry__footer" data-exit>
-          <a className="import-entry__ref" href="https://ynvan.com/?ref=zhenxun" target="_blank" rel="noopener noreferrer"
-            title="「求原图」：免登录下载无水印视频、原图，转 GIF 和实况照片">只想下载视频、原图或做 GIF？去「求原图」↗</a>
-        </div> : null}
       </div>
   )
 
-  const accent = WORKSPACE_CONTENT.descriptionAccent
-  const descIndex = accent ? WORKSPACE_CONTENT.description.indexOf(accent) : -1
-
-  return (
-    <section className={compact ? 'chat-lobby__import' : 'magazine-hero'} aria-label={compact ? '新会话素材' : undefined}>
-      {!compact ? (
-      <div className="home-intro" data-exit>
-        <h1 className="magazine-hero__title">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{titleLine(line)}</span>)}</h1>
-        <p className="magazine-hero__description">
-          {descIndex >= 0 ? (
-            <>
-              {WORKSPACE_CONTENT.description.slice(0, descIndex)}
-              <em className="magazine-hero__accent">{accent}</em>
-              {WORKSPACE_CONTENT.description.slice(descIndex + accent.length)}
-            </>
-          ) : WORKSPACE_CONTENT.description}
-        </p>
-      </div>
-      ) : null}
-      {compact ? (
+  if (compact) {
+    return (
+      <section className="chat-lobby__import" aria-label="新会话素材">
         <div className="chat-lobby__hero">
-          <SnakeMark className="chat-lobby__mark" />
           <h2 className="chat-lobby__title">开始新的视频分析</h2>
           <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
         </div>
-      ) : null}
-      {compact ? entry : (
-        <div className="home-stage">
-          <div className="home-stage__art" aria-hidden="true" />
-          {showDesktopDetails ? <HomePointerScan active={active} /> : null}
-          {entry}
+        {entry}
+      </section>
+    )
+  }
+  return (
+    <section className="magazine-hero">
+      <div className="home-stage">
+        <div className="home-stage__art" aria-hidden="true" />
+        {showDesktopDetails && picture && mark ? <HomePointerScan active={active} /> : null}
+      </div>
+      <div className="home-intro" data-exit>
+        <h1 className="magazine-hero__title">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</h1>
+        <div className="magazine-hero__description">
+          <p>{WORKSPACE_CONTENT.description}</p>
+          <p className="magazine-hero__tasks">可以让它{WORKSPACE_CONTENT.tasks.map(({ label, task }, i) => (
+            <React.Fragment key={label}>{i ? '、' : ''}<button type="button" className="link-btn" title={task}
+              onClick={() => { changeDraft(task); draftRef.current?.focus() }}>{label}</button></React.Fragment>
+          ))}。</p>
         </div>
-      )}
+      </div>
+      {entry}
     </section>
   )
 }

@@ -1,14 +1,12 @@
-/* The timeline in the question box (components/TimelineTray.jsx): one strip while folded, the filmstrip
-   above it when open. What has played is a line, what is still ahead a row of dots; the moments the
-   answers point at stand on it as found frames. */
-.timeline-tray { position: relative; flex: none; min-width: 0; border-bottom: var(--border-hairline); }
-.timeline-tray__panel { padding: var(--sp-12) var(--sp-12) var(--sp-4); }
+/* The film as one line across the column (components/TimelineTray.jsx), its frames above it when open. What
+   has played is a stretch of ink on the line; a tick stands for a moment the answers point at. */
+.timeline-tray { position: relative; flex: none; min-width: 0; }
+.timeline-tray__panel { padding: var(--sp-8) 0 var(--sp-2); }
 .timeline-tray__panel[hidden] { display: none; }
 
-.timeline-tray__bar { display: flex; align-items: center; gap: var(--sp-6); height: 44px; padding: 0 var(--sp-6) 0 var(--sp-20); }
-.timeline-tray__strip { flex: 1; display: flex; align-items: center; gap: var(--sp-14); min-width: 0; height: 100%; }
+.timeline-tray__bar { display: grid; grid-template: 28px 30px / auto auto minmax(0, 1fr) auto 32px; column-gap: var(--sp-16); align-items: center; }
+.timeline-tray__strip { display: contents; }
 .timeline-tray__toggle-zone {
-  flex: none;
   display: inline-flex;
   align-items: center;
   height: 100%;
@@ -20,29 +18,18 @@
   font-weight: 500;
   cursor: pointer;
 }
-.timeline-tray__toggle-zone:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -4px; border-radius: var(--radius-sm); }
-.timeline-tray__toggle-zone.timeline-tray__meta {
-  color: var(--text-secondary);
-  font: 400 12px/1 var(--font-mono);
-  font-variant-numeric: tabular-nums;
-  letter-spacing: -0.01em;
-  white-space: nowrap;
-}
+.timeline-tray__toggle-zone:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--radius-xs); }
+.timeline-tray__toggle-zone.timeline-tray__meta { color: var(--text-secondary); font-weight: 400; font-variant-numeric: tabular-nums; white-space: nowrap; }
 
-.timeline-tray__progress { --timeline-thumb-size: 12px; position: relative; flex: 1; min-width: 40px; height: 28px; margin-inline: 6px; color: var(--text-primary); }
-.timeline-tray__progress-track {
-  position: absolute;
-  inset: 0;
-  background: radial-gradient(circle, var(--border-strong) 1.25px, transparent 1.75px) 0 50% / 6px 6px repeat-x;
-}
+.timeline-tray__progress { --timeline-thumb-size: 14px; position: relative; grid-area: 1 / 1 / 2 / -1; height: 28px; color: var(--text-primary); }
+.timeline-tray__progress-track { position: absolute; top: 50%; right: 0; left: 0; height: 1px; background: var(--text-primary); }
 .timeline-tray__progress-fill {
   position: absolute;
   top: 50%;
   left: 0;
   width: var(--timeline-position);
-  height: 3px;
-  margin-top: -1.5px;
-  border-radius: var(--radius-pill);
+  height: var(--stroke);
+  margin-top: calc(var(--stroke) / -2 + 0.5px);
   background: var(--accent-active);
   transition: width var(--dur-micro) var(--ease-enter);
 }
@@ -52,23 +39,12 @@
   left: var(--timeline-position);
   width: var(--timeline-thumb-size);
   height: var(--timeline-thumb-size);
-  margin: calc(var(--timeline-thumb-size) / -2) 0 0 calc(var(--timeline-thumb-size) / -2);
-  border: 2px solid var(--bg-surface);
+  margin: calc(var(--timeline-thumb-size) / -2 + 0.5px) 0 0 calc(var(--timeline-thumb-size) / -2);
   border-radius: 50%;
   background: var(--accent-active);
-  box-shadow: 0 0 0 1px var(--accent-active);
   transition: left var(--dur-micro) var(--ease-enter), scale var(--dur-micro) var(--ease-enter);
 }
-.timeline-tray__cite {
-  position: absolute;
-  top: 50%;
-  width: 8px;
-  height: 8px;
-  margin: -4px 0 0 -4px;
-  border-radius: 50%;
-  background: var(--brand-accent);
-  box-shadow: 0 0 0 1.5px #0F1311;
-}
+.timeline-tray__cite { position: absolute; top: 5px; bottom: 5px; width: 1.5px; margin-left: -0.75px; background: var(--text-primary); }
 .timeline-tray__progress input {
   position: absolute;
   inset: 0 calc(var(--timeline-thumb-size) / -2);
@@ -83,7 +59,7 @@
 .timeline-tray__progress input::-moz-range-thumb { width: var(--timeline-thumb-size); height: var(--timeline-thumb-size); border: 0; }
 .timeline-tray__progress input:disabled { cursor: default; }
 .timeline-tray__progress:has(input:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: var(--radius-pill); }
-.timeline-tray__progress:is(:hover, :focus-within) .timeline-tray__progress-thumb { scale: 1.18; }
+.timeline-tray__progress:is(:hover, :focus-within) .timeline-tray__progress-thumb { scale: 1.15; }
 .timeline-tray__progress:has(input:active) :is(.timeline-tray__progress-fill, .timeline-tray__progress-thumb) { transition: none; }
 .timeline-tray__progress:has(input:disabled) .timeline-tray__progress-thumb { visibility: hidden; }
 
@@ -113,33 +89,28 @@
 .timeline-tray__peek-at { position: absolute; z-index: 4; top: -4px; bottom: 4px; width: 1px; background: var(--text-primary); pointer-events: none; }
 
 .timeline-tray__find {
-  flex: none;
+  grid-column: 4;
   display: inline-flex;
   align-items: center;
   gap: var(--sp-6);
-  height: 30px;
-  padding: 0 var(--sp-12);
-  border: var(--border-hairline);
-  border-radius: var(--radius-pill);
+  height: 32px;
+  padding: 0;
+  border: 0;
   background: transparent;
-  color: var(--text-primary);
+  color: var(--text-secondary);
   font-size: var(--fs-caption);
-  font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
 }
-.timeline-tray__find:hover { border-color: var(--text-primary); }
-.timeline-tray__strip:has(.timeline-tray__find) { container-type: inline-size; }
-@container (max-width: 420px) {
-  .timeline-tray__strip:has(.timeline-tray__find) .timeline-tray__meta { display: none; }
-}
+.timeline-tray__find:hover { color: var(--text-primary); }
 
 .timeline-tray__handle {
-  flex: none;
+  grid-column: 5;
   display: grid;
-  place-items: center;
+  place-items: center end;
   width: 32px;
   height: 32px;
+  padding: 0;
   border: 0;
   border-radius: 50%;
   background: transparent;
@@ -153,20 +124,14 @@
 .timeline-tray__arrow svg { rotate: -90deg; transition: rotate var(--dur-short) var(--ease-arrive); }
 .timeline-tray[data-open] .timeline-tray__arrow svg { rotate: 90deg; }
 
+/* While pictures are read or an answer runs, a stretch of ink passes along the line. */
 @media (prefers-reduced-motion: no-preference) {
-  .timeline-tray[data-open] .timeline-tray__panel { animation: timeline-tray-rise 0.35s var(--ease-arrive); }
-  /* While pictures are read or an answer runs, a run of ink passes along the dots. */
-  .timeline-tray:is([data-processing], [data-busy]) .timeline-tray__progress-track::after {
-    content: '';
-    position: absolute;
-    inset: 0;
-    background: linear-gradient(90deg, transparent 30%, var(--text-primary) 50%, transparent 70%) 150% 0 / 60% 100% no-repeat;
-    mask: radial-gradient(circle, #000 1.6px, transparent 2px) 0 50% / 6px 6px repeat-x;
+  .timeline-tray:is([data-processing], [data-busy]) .timeline-tray__progress-track {
+    background: linear-gradient(90deg, transparent 0 40%, var(--text-primary) 50%, transparent 60%) 150% 0 / 100% 100% no-repeat, var(--border-strong);
     animation: timeline-progress-scan 1.9s linear infinite;
   }
 }
-@keyframes timeline-tray-rise { from { opacity: 0; translate: 0 8px; } }
-@keyframes timeline-progress-scan { from { background-position: -150% 0; } to { background-position: 250% 0; } }
+@keyframes timeline-progress-scan { from { background-position: 100% 0, 0 0; } to { background-position: -100% 0, 0 0; } }
 @media (prefers-reduced-motion: reduce) {
   :is(.timeline-tray__progress-fill, .timeline-tray__progress-thumb, .timeline-tray__arrow svg) { transition: none; }
 }

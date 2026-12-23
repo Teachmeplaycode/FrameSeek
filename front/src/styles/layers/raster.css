@@ -1,0 +1,32 @@
+/* Layer 2, the raster: a dot stands for something not looked at yet (lib/layers.js).
+   Only on what stands for the film. The frames themselves stay clear. */
+
+/* Eight of nine dots light up in turn (components/DotSpinner.jsx). */
+:root[data-layers~='raster'] .dot-spinner {
+  --dot: 3.5px;
+  display: inline-grid;
+  grid-template-columns: repeat(3, var(--dot));
+  gap: 2px;
+  width: auto;
+  height: auto;
+  border: 0;
+  border-radius: 0;
+  animation: none;
+
+  & > i { display: block; width: var(--dot); height: var(--dot); border-radius: 50%; background: currentColor; opacity: 0.22; }
+  @media (prefers-reduced-motion: no-preference) {
+    & > i { animation: dot-spinner 0.96s steps(1) infinite; animation-delay: calc(var(--step, 0) * 0.12s - 0.96s); }
+  }
+}
+@keyframes dot-spinner {
+  0% { opacity: 1; }
+  25% { opacity: 0.62; }
+  50% { opacity: 0.36; }
+  75% { opacity: 0.22; }
+}
+
+/* Where in the video it has looked (components/ReadMap.jsx). */
+:root[data-layers~='raster'] {
+  & .read-map__dot--rest { fill: var(--text-tertiary); opacity: 0.55; }
+  & .read-map__dot--seen, & .read-map__dot--now { fill: var(--text-primary); }
+}

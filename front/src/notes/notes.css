@@ -98,17 +98,17 @@
 .nb-block[data-type='mindmap'] { padding: 20px; }
 .nb-block[data-type='title'] { background: none; border-color: transparent; box-shadow: none; }
 .nb-block[data-type='title']:hover { border-color: transparent; box-shadow: none; }
-.nb-block[data-type='text'] { background: color-mix(in srgb, var(--mark-cite) 10%, var(--bg-surface)); border-color: color-mix(in srgb, var(--mark-cite) 35%, transparent); }
-.nb-block[data-selected] { outline: 2px solid var(--mark-replay); outline-offset: 2px; }
+.nb-block[data-type='text'] { background: color-mix(in srgb, var(--text-primary) 10%, var(--bg-surface)); border-color: color-mix(in srgb, var(--text-primary) 35%, transparent); }
+.nb-block[data-selected] { outline: 2px solid var(--text-primary); outline-offset: 2px; }
 .nb-block[data-editing] { cursor: default; z-index: 5; box-shadow: 0 14px 36px color-mix(in srgb, var(--text-primary) 16%, transparent); }
-.nb-block__tag { position: absolute; left: 0; top: -26px; padding: 2px 9px; border-radius: 6px; background: var(--mark-replay); color: #FFFFFF; white-space: nowrap; font-size: 11px; }
+.nb-block__tag { position: absolute; left: 0; top: -26px; padding: 2px 9px; border-radius: 6px; background: var(--bg-inverse); color: var(--text-inverse); white-space: nowrap; font-size: 11px; }
 .nb-block__delete {
   position: absolute; right: -10px; top: -10px; width: 24px; height: 24px; border-radius: 50%; border: 2px solid var(--bg-surface);
   background: var(--accent-error); color: #FFFFFF; font-size: 14px; line-height: 20px; cursor: pointer;
 }
 .nb-block__resize {
   position: absolute; right: -6px; bottom: -6px; width: 14px; height: 14px; border-radius: 4px;
-  background: var(--bg-surface); border: 2px solid var(--mark-replay); cursor: ew-resize;
+  background: var(--bg-surface); border: 2px solid var(--text-primary); cursor: ew-resize;
 }
 
 .nb-title h1 { margin: 0; font-size: 32px; line-height: 1.25; letter-spacing: -0.02em; }
@@ -125,7 +125,7 @@
 .nb-formulas { margin-top: 12px; display: flex; flex-direction: column; gap: 6px; }
 .nb-formula { padding: 6px 12px; border-radius: 8px; background: var(--bg-surface-alt); overflow-x: auto; }
 .nb-formula .katex-display { margin: 6px 0; }
-.nb-examples { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--mark-view); background: color-mix(in srgb, var(--mark-view) 7%, transparent); border-radius: 0 8px 8px 0; }
+.nb-examples { margin-top: 12px; padding: 10px 14px; border-left: 3px solid var(--text-primary); background: color-mix(in srgb, var(--text-primary) 7%, transparent); border-radius: 0 8px 8px 0; }
 .nb-examples ol { margin: 4px 0 0; padding-left: 1.3em; display: flex; flex-direction: column; gap: 4px; font-size: 14px; line-height: 1.65; }
 .nb-keywords { margin-top: 14px; padding-top: 10px; border-top: 1px dashed color-mix(in srgb, var(--text-primary) 8%, transparent); display: flex; flex-wrap: wrap; gap: 6px; }
 .nb-keywords span {
@@ -157,7 +157,7 @@
   font: inherit; font-size: 14px; color: var(--text-primary); background: var(--bg-surface-alt);
   border: 1px solid var(--border-default); border-radius: 6px; padding: 6px 8px; resize: vertical;
 }
-.nb-edit input:focus, .nb-edit textarea:focus { outline: 2px solid var(--mark-replay); outline-offset: 0; }
+.nb-edit input:focus, .nb-edit textarea:focus { outline: 2px solid var(--text-primary); outline-offset: 0; }
 .nb-edit__actions { display: flex; align-items: center; gap: 8px; justify-content: flex-end; }
 .nb-edit__actions .caption { margin-right: auto; }
 
@@ -249,8 +249,8 @@
   background: color-mix(in srgb, var(--text-primary) 1.5%, transparent);
 }
 .nb-doc-block[data-selected] {
-  border-color: var(--mark-replay);
-  background: color-mix(in srgb, var(--mark-replay) 2.5%, transparent);
+  border-color: var(--text-primary);
+  background: color-mix(in srgb, var(--text-primary) 2.5%, transparent);
 }
 .nb-doc-block[data-editing] {
   border-color: var(--text-primary);
@@ -299,8 +299,8 @@
   background: color-mix(in srgb, var(--text-primary) 1.5%, var(--bg-surface));
 }
 .nb-doc-block[data-type='text'] {
-  background: color-mix(in srgb, var(--mark-cite) 8%, var(--bg-surface));
-  border-color: color-mix(in srgb, var(--mark-cite) 25%, transparent);
+  background: color-mix(in srgb, var(--text-primary) 8%, var(--bg-surface));
+  border-color: color-mix(in srgb, var(--text-primary) 25%, transparent);
 }
 .nb-doc-append {
   align-self: center; margin-top: 8px; padding: 9px 18px; border-radius: 999px;

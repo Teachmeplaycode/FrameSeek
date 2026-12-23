@@ -202,10 +202,9 @@ export default function StepsTab({ video, onSeek = null, onStuck = null, onBusy 
               <li key={`${s.n}-${s.time}`} className="step-card">
                 <button type="button" className={`step-card__shot${s.mark ? ' step-card__shot--marked' : ''}`} onClick={() => onSeek?.(s.time)} aria-label={`回到 ${fmtClock(s.time)}`}>
                   <StepShot jobId={jobId} step={s} />
-                  <span className="step-card__no mono-sm">{s.n}</span>
                 </button>
                 <div className="step-card__body">
-                  <strong>{s.action}</strong>
+                  <strong><span className="step-card__no">{s.n}</span>{s.action}</strong>
                   {s.mark ? <span className="step-card__mark-label caption">图上框出：{s.mark.label}</span> : null}
                   {s.detail ? <span className="caption muted">{s.detail}</span> : null}
                   <span className="step-card__actions">

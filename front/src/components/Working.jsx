@@ -12,7 +12,7 @@ export default function Working({ label, hint = '' }) {
   }, [])
   const seconds = Math.round((now - started) / 1000)
   return (
-    <div className="working ink-panel" role="status" aria-live="polite">
+    <div className="working" role="status" aria-live="polite">
       <div className="working__head">
         <DotSpinner />
         <strong>{label}</strong>

@@ -91,11 +91,12 @@ img { display: block; }
 .tag { padding: 1px var(--sp-8); border-radius: var(--radius-pill); font-size: 12px; line-height: 1.5; }
 .tag--active { background: var(--accent-active); color: var(--text-on-accent); }
 
-.spinner-dot {
-  display: inline-block; flex: none; width: 10px; height: 10px;
-  border: 1.5px solid color-mix(in srgb, currentColor 26%, transparent); border-top-color: currentColor; border-radius: 50%;
+:is(.spinner-dot, .dot-spinner) {
+  display: inline-block; flex: none; width: 13px; height: 13px;
+  border: 1.5px solid color-mix(in srgb, currentColor 24%, transparent); border-top-color: currentColor; border-radius: 50%;
   animation: spin 0.9s linear infinite;
 }
+.dot-spinner > i { display: none; }
 @keyframes spin { to { transform: rotate(360deg); } }
 
 /* ---------- app shell ---------- */
@@ -268,7 +269,7 @@ img { display: block; }
 
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 0.01ms !important; animation-iteration-count: 1 !important; }
-  .spinner-dot { animation: none; }
+  :is(.spinner-dot, .dot-spinner) { animation: none; }
 }
 
 .viz-stamp { padding: 1px var(--sp-8); border: 1px solid currentColor; border-radius: var(--radius-pill); font-size: 12px; line-height: 1.5; white-space: nowrap; }

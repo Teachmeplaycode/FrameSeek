@@ -1,26 +1,21 @@
-.import-activity ul { display: grid; gap: var(--sp-8); margin: 0; padding: 0; list-style: none; }
+/* The videos and links a conversation was given, and how far each one is (components/ImportActivity.jsx). */
+.import-activity ul { margin: 0; padding: 0; list-style: none; }
 .import-activity__source {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
-  gap: var(--sp-10);
-  padding: var(--sp-12);
-  border: var(--border-hairline);
-  border-radius: var(--radius-md);
-  background: var(--bg-surface);
+  align-items: baseline;
+  gap: var(--sp-4) var(--sp-12);
+  padding: var(--sp-12) 0;
   color: var(--text-secondary);
   font-size: var(--fs-body-sm);
 }
-.import-activity__source > svg { flex: none; margin-top: 2px; }
-.import-activity__source-content { flex: 1 1 12rem; min-width: 0; display: grid; gap: var(--sp-4); }
-.import-activity__source-content strong {
-  color: var(--text-primary);
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
-}
+.import-activity__source + .import-activity__source { border-top: var(--border-hairline); }
+.import-activity li:first-child { padding-top: 0; }
+.import-activity__source > svg { flex: none; align-self: flex-start; margin-top: 3px; }
+.import-activity__source-content { display: grid; flex: 1 1 12rem; gap: 2px; min-width: 0; }
+.import-activity__source-content strong { overflow: hidden; color: var(--text-primary); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
 .import-activity__source-content .link-btn { justify-self: start; }
 .import-activity__details, .import-activity__status, .chat__answer-source { font-size: var(--fs-caption); }
 .import-activity__status { display: inline-flex; align-items: center; gap: var(--sp-6); }
 .import-activity__error, .import-activity__source[data-status='failed'] .import-activity__status { color: var(--accent-error); }
-.chat__answer-source { margin: 0 0 var(--sp-4) var(--sp-40); color: var(--text-secondary); overflow-wrap: anywhere; }
+.chat__answer-source { margin: 0 0 var(--sp-6); color: var(--text-secondary); overflow-wrap: anywhere; }

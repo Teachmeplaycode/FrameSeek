@@ -8,8 +8,8 @@ import WorkspaceRail from './components/WorkspaceRail'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
+import { useLayer } from './lib/layers'
 import { useStageClip } from './lib/useStageClip'
-import HomeTicker from './components/HomeTicker'
 import Wordmark from './components/Wordmark'
 import SnakeMark from './components/SnakeMark'
 import useMobileViewport from './lib/useMobileViewport'
@@ -79,6 +79,11 @@ const STEPS = [
 const CACHED_SOURCE = { state: 'cache' }
 // Frames sampled before chat may start while the rest keep arriving in the background.
 const EARLY_CHAT_FRAMES = 16
+const HOME_LINKS = [
+  { label: '求原图', href: 'https://ynvan.com/?ref=zhenxun', title: '只想下载视频、原图或做 GIF：免登录下载无水印视频、原图，转 GIF 和实况照片' },
+  { label: 'GitHub', href: 'https://github.com/Teachmeplaycode/MyTargetProject', title: 'GitHub 仓库' },
+  { label: 'B 站主页', href: 'https://space.bilibili.com/252073737', title: 'B 站主页' },
+]
 const WIPE_PIXEL_COUNT = 160
 const WIPE_PIXELS = Array.from({ length: WIPE_PIXEL_COUNT }, (_, index) => index)
 
@@ -93,6 +98,7 @@ function pixelDelay(index, reverse = false) {
 export default function App() {
   const mobile = useMobileViewport()
   const [stage, setStage] = useState('idle')
+  const [directorySlot, setDirectorySlot] = useState(null)
   const [importPanelKey, setImportPanelKey] = useState(0)
   const [conversationId, setConversationId] = useState(null)
   const lastConversation = useRef(null)
@@ -718,8 +724,9 @@ export default function App() {
 
   // Kept uploads can retry OCR too; the backend checks that the original source still exists.
   const canRetry = Boolean(video?.jobId)
-  const showSculpture = !inConversation && !chatLobby
   const homeScene = stage === 'idle' || stage === 'uploading'
+  const picture = useLayer('picture')
+  const showSculpture = !inConversation && !chatLobby && (picture || !homeScene)
   useStageClip(sculptureLayerRef, homeScene)
   const sculptureMode = stage === 'analyzing' || stage === 'ready' ? 'analyzing' : 'idle'
   const settledFrames = analysis.frames + (analysis.missing || 0)
@@ -813,6 +820,7 @@ export default function App() {
     <Suspense fallback={null}>
     <ChatStage
       key={viewKey || video?.videoId}
+      directorySlot={directorySlot}
       agentSessions={agentSessions}
       onOpenStudyQuiz={publicDemo || healthStatus !== 'ready' ? null : openStudyQuiz}
       conversationKey={conversationId || viewKey}
@@ -1007,6 +1015,13 @@ export default function App() {
           <p className="topbar__title" title={video.title}>{video.title}</p>
         ) : null}
         <div className="topbar__right">
+          {homeScene ? (
+            <nav className="home-links" aria-label="项目链接">
+              {HOME_LINKS.map(({ label, href, title }) => (
+                <a key={label} href={href} title={title} target="_blank" rel="noopener noreferrer">{label}</a>
+              ))}
+            </nav>
+          ) : null}
           {stage === 'idle' ? (
             <a className="btn btn--ghost btn--demo" href="https://www.bilibili.com/video/BV1CA4W6kEQP/"
               target="_blank" rel="noopener noreferrer" title="在新标签页打开 B 站项目演示">
@@ -1021,6 +1036,7 @@ export default function App() {
                   <IconPlus size={16} />
                 </button>
               ) : null}
+              {inConversation ? <div ref={setDirectorySlot} className="chat__directory" /> : null} {/* ChatStage puts its directory here */}
               {inConversation ? <button type="button" className="desktop-topbar__button desktop-topbar__bench bench__handle"
                 aria-expanded={workbenchOpen} aria-controls="bench-body" onClick={() => setWorkbenchOpen(!workbenchOpen)}>
                 <IconPanel side="right" size={17} /><span>工作台</span>
@@ -1123,7 +1139,6 @@ export default function App() {
         ) : null}
 
       </main>
-      {stage === 'idle' ? <HomeTicker /> : null}
 
         <div ref={wipeRef} className="wipe" aria-hidden="true">
           <div className="wipe__pixels">

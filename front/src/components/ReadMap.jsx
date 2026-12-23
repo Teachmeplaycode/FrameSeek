@@ -12,8 +12,9 @@ const toColumns = ([start, end], duration, columns) => {
 }
 
 /**
- * The whole video as a band of dots, one column per moment: faint where the agent has not looked,
- * solid where it has, lime where it is looking now. Drawn from the times the steps report.
+ * Where in the video the agent has looked, drawn from the times its steps report: a line for the whole
+ * film, inked where it has been read. The raster layer prints the same three stretches as dots, one
+ * column per moment (styles/layers/raster.css).
  */
 export default function ReadMap({ calls, duration }) {
   const ref = useRef(null)
@@ -21,7 +22,7 @@ export default function ReadMap({ calls, duration }) {
   const [columns, setColumns] = useState(0)
   useLayoutEffect(() => {
     const el = ref.current
-    const measure = () => setColumns(Math.floor(el.clientWidth / PITCH))
+    const measure = () => setColumns(Math.floor(el.getBoundingClientRect().width / PITCH))
     measure()
     const observer = new ResizeObserver(measure)
     observer.observe(el)
@@ -53,7 +54,7 @@ export default function ReadMap({ calls, duration }) {
             </pattern>
           ))}
         </defs>
-        <rect width={columns * PITCH} height={ROWS * PITCH} fill={`url(#${id}-rest)`} />
+        <rect className="read-map__rest" width={columns * PITCH} height={ROWS * PITCH} fill={`url(#${id}-rest)`} />
         {[...seen.values()].map((range) => bar(range, 'seen'))}
         {now.map((range) => bar(range, 'now'))}
       </svg>

@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 import gsap from 'gsap'
 import MessageBubble from '../components/MessageBubble'
 import ImportActivity from '../components/ImportActivity'
@@ -60,7 +61,7 @@ export default function ChatStage({
   onChapterHover = null, initialMessages, importActivity = null, notice = '', onRetryImport,
   onShowAccounts, selected, onClearSelection, onRemoveFrame, onPickFrames, onExtras = null, onCited = null,
   onBusy = null, replayRequest = null, clip = null, onClearClip = null, framesPanel = null, onOpenSession = null,
-  desktopLayout = false, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
+  desktopLayout = false, directorySlot = null, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
   workbenchEvidence = null, onWorkbenchBusyChange = null, agentSessions, conversationKey,
   onImportLinks = null, onUploadVideo = null, onInitialQuestionSent, onOpenStudyQuiz = null, picturePanel = null, pictureFocusKey = null,
 }) {
@@ -423,7 +424,7 @@ export default function ChatStage({
   return (
     <div className="chat-shell" data-desktop={desktop || undefined} data-running={running || undefined}>
     <div ref={chatRef} className="chat" data-turn-rail={!desktop && !compactDirectory && conversation.turns.length > 0 || undefined}>
-      {desktop ? (conversation.turns.length ? <div className="chat__directory">{directory}</div> : null) : directory}
+      {!desktop ? directory : directorySlot ? createPortal(directory, directorySlot) : null}
       <div className="chat__reading">
       <div ref={scrollRef} className="chat__scroll" onScroll={onScroll}
         onWheel={() => { navigationLockRef.current = false }} onTouchStart={() => { navigationLockRef.current = false }}

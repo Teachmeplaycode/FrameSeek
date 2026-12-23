@@ -1,0 +1,2 @@
+/* Layer 4, the motion: how things arrive (lib/layers.js). Nothing here takes longer than 350 ms where
+   someone waits for it, and nothing moves while the page is at rest. */

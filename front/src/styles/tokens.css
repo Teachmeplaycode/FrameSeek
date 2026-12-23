@@ -3,17 +3,21 @@
 /* Design tokens — single source of truth (design_2.md §1–§3, §12).
    Components must reference these variables, never raw hex / px values.
 
-   Paper, ink and one light. Pages are paper with large serif headings and thin rules; the picture
-   sits on an ink stage, printed as a raster of dots; lime marks the one primary action and a frame
-   that has been found. The raster belongs to pictures only: containers are smooth and plain. */
+   The base of the interface has five rules (what lies over it is in styles/layers):
+     one paper          every page is a single sheet; only what floats above it has a ground of its own
+     one ink            black type, greys only for what is secondary
+     lines, not boxes   hairlines set things apart
+     a stretch of ink   on a line says where you are: navigation, tabs, the timeline
+     one solid shape    per screen, for the main action */
 :root {
   /* The raster cell of the homepage picture. */
   --cell: 6px;
 
   /* §1.2 colors */
   --bg-canvas: #F7F7F4;
-  --bg-surface: #FFFFFF;
-  --bg-surface-alt: #EEEFEA;
+  --bg-surface: #F7F7F4;     /* the same sheet */
+  --bg-surface-alt: #ECEDE8;
+  --bg-float: #FFFFFF;       /* menus, dialogs, previews */
   --bg-inverse: #0F1311;
   --grid-line: #E3E5DF;
 
@@ -51,13 +55,6 @@
   --accent-processing: #9A5B00;
   --accent-error: #C5272D;
   --accent-success: #434B47;
-  /* frames the agent read on demand, marked on the timeline: slow-motion replay vs a closer look */
-  --mark-replay: #5B5BD6;
-  --text-on-replay: #FFFFFF;
-  --mark-view: #4B5550;
-  --mark-cite: #C8741A;   /* times the answers point at */
-  --mark-cut: #7D8781;    /* shot changes */
-  --mark-chapter: #6D7671; /* chapter bands on the timeline: a faint background tint, not a mark colour */
 
   --border-default: #DFE1DB;
   --border-strong: #B4BAB3;
@@ -100,8 +97,10 @@
   --sp-12: 12px;
   --sp-14: 14px; /* user bubble horizontal padding per §10 */
   --sp-16: 16px;
+  --sp-18: 18px;
   --sp-20: 20px;
   --sp-24: 24px;
+  --sp-28: 28px;
   --sp-32: 32px;
   --sp-40: 40px;
   --sp-48: 48px;
@@ -117,9 +116,11 @@
   --radius-lg: 16px;
   --radius-composer: 22px;
   --radius-stage: 28px;
+  --radius-bar: 26px;  /* the ink bar */
   --radius-pill: 999px;
 
   --border-hairline: 1px solid var(--border-default);
+  --stroke: 3px; /* the stretch of ink on a line */
   --border-strong-line: 1px solid var(--border-strong);
 
   /* Floating layers only; everything on the page sits flat. */
@@ -127,6 +128,7 @@
   --scrim: rgb(15 19 17 / 42%);
 
   --page-max-width: 1440px;
+  --anchor: 66.667%; /* where the second column of every page starts */
   --page-padding: 24px;
   --content-max-width: 960px;
   --chat-max-width: 880px; /* a reading column, as in Claude / Codex: long lines tire the eye */
@@ -145,8 +147,9 @@
 :root[data-theme='dark'] {
   color-scheme: dark;
   --bg-canvas: #0A0D0B;
-  --bg-surface: #131816;
-  --bg-surface-alt: #1D2320;
+  --bg-surface: #0A0D0B;
+  --bg-surface-alt: #1B211E;
+  --bg-float: #151A17;
   --bg-inverse: #EDF1EA;
   --grid-line: #1E2421;
 
@@ -168,12 +171,6 @@
   --accent-processing: #F2B24C;
   --accent-error: #FF7A78;
   --accent-success: #B4BCB6;
-  --mark-replay: #9C9AF6;
-  --text-on-replay: #0F1311;
-  --mark-view: #C3CBC5;
-  --mark-cite: #F0A04B;
-  --mark-cut: #8A968F;
-  --mark-chapter: #87928C;
 
   --border-default: #272E2A;
   --border-strong: #47514B;

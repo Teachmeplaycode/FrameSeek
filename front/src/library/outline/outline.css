@@ -29,7 +29,7 @@
 }
 .library-outline button:hover { background: color-mix(in srgb, var(--text-primary) 7%, transparent); }
 .library-outline button:disabled { opacity: .45; cursor: default; }
-.library-outline button:focus-visible { outline: 2px solid var(--mark-replay); }
+.library-outline button:focus-visible { outline: 2px solid var(--text-primary); }
 .outline-toolbar, .outline-row {
   display: flex;
   align-items: center;
@@ -91,9 +91,9 @@
   border: var(--border-hairline);
   border-radius: var(--radius-composer);
 }
-.outline-node[data-selected="true"] { border-color: var(--mark-replay); }
-.outline-node[data-over="true"] { outline: 2px solid var(--mark-replay); }
-.outline-node input { width: var(--sp-14); height: var(--sp-14); margin-inline: var(--sp-6); accent-color: var(--mark-replay); cursor: pointer; }
+.outline-node[data-selected="true"] { border-color: var(--text-primary); }
+.outline-node[data-over="true"] { outline: 2px solid var(--text-primary); }
+.outline-node input { width: var(--sp-14); height: var(--sp-14); margin-inline: var(--sp-6); accent-color: var(--text-primary); cursor: pointer; }
 .outline-node button:not(.outline-title) { color: var(--text-secondary); padding-inline: var(--sp-6); }
 .outline-node .outline-title { max-width: 15rem; overflow-wrap: anywhere; text-align: left; }
 .outline-node .outline-handle { cursor: grab; }

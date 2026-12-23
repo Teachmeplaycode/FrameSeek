@@ -12,7 +12,7 @@
   display: inline-flex; align-items: center; gap: var(--sp-6); cursor: pointer;
   background: transparent; border: 0; padding: 0; border-radius: var(--radius-md);
 }
-.note-preview .note-link { display: inline; overflow-wrap: anywhere; color: var(--mark-replay); text-decoration: underline; text-underline-offset: 3px; }
+.note-preview .note-link { display: inline; overflow-wrap: anywhere; color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
 .note-media { display: inline-block; max-width: 100%; vertical-align: middle; }
 .note-media :is(img,video,audio) { display: block; max-width: 100%; max-height: 62vh; border-radius: var(--radius-md); }
 .note-preview .note-media button,.note-preview .note-empty { padding: 6px 12px; background: var(--bg-canvas); }

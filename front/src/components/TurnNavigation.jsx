@@ -15,7 +15,7 @@ function TurnList({ conversation, activeKey, onJump }) {
       </label> : null}
       <button type="button" className="turn-directory__item" aria-current={turn.key === activeKey ? 'location' : undefined}
         onClick={() => onJump(turn.key)}>
-        <span className="turn-directory__number">{String(turn.number).padStart(2, '0')}</span>
+        <span className="turn-directory__number">{turn.number}</span>
         <span className="turn-directory__copy"><span className="turn-directory__question">{turn.title}</span>
           <span className="turn-directory__status">{turn.kind === 'clip' ? '视频片段' : turn.kind === 'replay' ? '手动慢放'
             : turn.status === 'running' ? '正在回答' : turn.status === 'error' ? '回答未完成' : '问答'}

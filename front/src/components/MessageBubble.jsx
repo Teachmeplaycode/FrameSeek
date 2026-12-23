@@ -203,6 +203,9 @@ function ManualReplay({ message, onTime, onStop }) {
 
 // onTime(seconds): a time in the answer was clicked; duration bounds which times count.
 // onRegenerate: reconnect an interrupted answer or ask again.
+// A question is set as a heading; one longer than this reads better as text.
+const LONG_QUESTION = 80
+
 export default function MessageBubble({ message, onStop, onTime = null, duration = null, onRegenerate = null, onOpenStudyQuiz = null, pictures = false, renderStudio = null, compactSources = false }) {
   if (message.role === 'user') {
     const command = commandFor(message.command || message.options?.command)
@@ -226,7 +229,7 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
           ) : null}
           {message.text ? <div className={command ? 'message-command__input' : undefined}>
             {command ? <span className="message-command__input-label">补充问题</span> : null}
-            <div className="bubble__text"><MathText text={message.text} /></div>
+            <div className="bubble__text" data-long={message.text.length > LONG_QUESTION || undefined}><MathText text={message.text} /></div>
           </div> : null}
           {message.options && (message.options.web === false || message.options.papers === false) ? (
             <div className="bubble__options mono-sm">
@@ -257,7 +260,6 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
   const [cites, setCites] = useCiteChips()
   return (
     <div className="msg msg--assistant" data-streaming={streaming || undefined}>
-      <div className="msg__by" aria-hidden="true"><SnakeMark state="static" /><span>帧寻</span></div>
       <div className={`bubble bubble--assistant${cites ? '' : ' bubble--cites-off'}`}>
         {parts.map((part, i) => (part.kind === 'observation' ? (
           <section key={part.id} className="answer-observation" aria-label={part.title}>

@@ -1,9 +1,8 @@
-/* The conversation workspace: rail, sidebar and top bar on paper; the conversation and the workbench
-   are white sheets laid on it. */
+/* The conversation workspace on wide screens: one sheet, divided by lines. The conversation keeps to
+   the first two thirds, the workbench is the last one: opening it moves nothing. */
 .app.app--desktop-chat {
   --desktop-topbar-height: 56px;
-  --sheet-radius: 20px;
-  --sheet-gap: var(--sp-8);
+  --conversation-gutter: clamp(24px, 3.2vw, 56px);
   position: relative;
   display: grid;
   grid-template: var(--desktop-topbar-height) minmax(0, 1fr) / 0 minmax(0, 1fr);
@@ -28,12 +27,13 @@
   grid-area: 1 / 2;
   position: relative;
   z-index: 12;
-  gap: var(--sp-8);
+  gap: var(--sp-4);
   min-width: 0;
   min-height: 0;
-  padding: 0 var(--sp-16) 0 var(--sp-8);
+  padding: 0 var(--sp-20) 0 calc(var(--conversation-gutter) - 10px);
   background: none;
   border: 0;
+  border-bottom: var(--border-hairline);
   border-radius: 0;
 }
 
@@ -50,18 +50,18 @@
   text-align: left;
 }
 
-.app--desktop-chat .topbar__right { gap: var(--sp-4); margin-left: auto; }
+.app--desktop-chat .topbar__right { gap: var(--sp-6); margin-left: auto; }
 
 .app--desktop-chat .topbar__right .evidence-badge {
   position: static;
-  margin-right: var(--sp-8);
+  margin-right: var(--sp-10);
   padding: 0;
   border: 0;
   background: none;
   box-shadow: none;
 }
 
-.app--desktop-chat .desktop-topbar__button {
+.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button) {
   position: static;
   display: inline-flex;
   flex-direction: row;
@@ -71,10 +71,11 @@
   width: auto;
   min-width: 36px;
   height: 36px;
+  min-height: 0;
   margin: 0;
   padding: 0 var(--sp-10);
-  border: 1px solid transparent;
-  border-radius: var(--radius-pill);
+  border: 0;
+  border-radius: var(--radius-sm);
   background: transparent;
   box-shadow: none;
   color: var(--text-secondary);
@@ -83,16 +84,12 @@
   transform: none;
   cursor: pointer;
 }
-.app--desktop-chat .desktop-topbar__button:is(:hover, :focus-visible) {
-  background: color-mix(in srgb, var(--text-primary) 7%, transparent);
-  color: var(--text-primary);
-}
-.app--desktop-chat .desktop-topbar__button:focus-visible {
+.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--text-primary); }
+.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button):focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
-.app--desktop-chat .desktop-topbar__bench { padding: 0 var(--sp-14); }
-.app--desktop-chat .desktop-topbar__bench[aria-expanded='true'] { border-color: var(--border-default); background: var(--bg-surface); color: var(--text-primary); }
+.app--desktop-chat .desktop-topbar__sidebar { padding: 0; }
 .app--desktop-chat .desktop-topbar__bench svg { transform: none; }
 .app--desktop-chat .desktop-topbar__bench .bench__busy { margin: 0 0 0 2px; }
 
@@ -100,22 +97,12 @@
   grid-area: 2 / 2;
   isolation: isolate;
   min-width: 0;
-  margin: 0 var(--sheet-gap) var(--sheet-gap) 0;
+  margin: 0;
   overflow: visible;
   border: 0;
   border-radius: 0;
   background: none;
   transition: none;
 }
-.app--desktop-chat:not([data-sidebar]) > .wireframe { margin-left: var(--sheet-gap); }
 .app--desktop-chat > .wireframe > .layer--chat { padding: 0; }
-.app--desktop-chat .chat-lobby {
-  border: var(--border-hairline);
-  border-radius: var(--sheet-radius);
-  background: var(--bg-surface);
-  overflow: auto;
-}
-
-@media (max-width: 1099px) {
-  .app--desktop-chat[data-sidebar] > .wireframe { margin-left: var(--sheet-gap); }
-}
+.app--desktop-chat .chat-lobby { overflow: auto; }

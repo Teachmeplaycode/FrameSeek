@@ -1,48 +1,28 @@
-/* The conversation on wide screens: one reading column on its sheet, the workbench on a sheet beside it. */
+/* The conversation on wide screens: the text on the left two thirds, the workbench in the last. */
 .chat-shell[data-desktop] {
   --conversation-width: 760px;
-  --conversation-gutter: clamp(16px, 2.4vw, 36px);
   gap: 0;
 }
 
-.chat-shell[data-desktop] > .chat {
-  position: relative;
-  gap: var(--sp-10);
-  padding-bottom: var(--sp-12);
-  border: var(--border-hairline);
-  border-radius: var(--sheet-radius, 20px);
-  background: var(--bg-surface);
-}
+.chat-shell[data-desktop] > .chat { position: relative; flex: none; width: var(--anchor); margin: 0; gap: 0; }
 .chat-shell[data-desktop] .chat__scroll {
-  padding: var(--sp-32) var(--conversation-gutter);
-  border-radius: calc(var(--sheet-radius, 20px) - 1px) calc(var(--sheet-radius, 20px) - 1px) 0 0;
-  scrollbar-gutter: stable both-edges;
+  padding: var(--sp-32) var(--conversation-gutter) var(--sp-40);
   overscroll-behavior-y: contain;
 }
-.chat-shell[data-desktop] .chat:has(> .chat__directory) .chat__scroll { padding-top: 64px; }
-.chat-shell[data-desktop] .chat__thread { max-width: var(--conversation-width); gap: var(--sp-40); }
+.chat-shell[data-desktop] .chat__thread { max-width: var(--conversation-width); margin: 0; }
 .chat-shell[data-desktop] :is(.composer, .chat__vision-note) {
-  width: min(var(--conversation-width), calc(100% - 2 * var(--conversation-gutter)));
-  max-width: 100%;
+  width: calc(100% - 2 * var(--conversation-gutter));
+  max-width: var(--conversation-width);
   min-width: 0;
-  margin: 0 auto;
+  margin: 0 var(--conversation-gutter);
   flex: none;
 }
+.chat-shell[data-desktop] .composer { padding-bottom: var(--sp-16); }
 .chat-shell[data-desktop] .msg--assistant { flex-direction: column; align-items: stretch; }
 .chat-shell[data-desktop] .chat__start[data-start='ask'] { display: none; } /* the question box is right below */
 
-/* The directory waits in the sheet's corner, clear of the reading column. */
-.chat__directory { position: absolute; z-index: 5; top: var(--sp-14); right: var(--sp-20); }
+/* The directory opens from the top bar (ChatStage puts its button there). */
 .chat__directory .turn-nav-entry { border: 0; }
-.chat__directory .turn-nav-entry__button {
-  min-height: 34px;
-  padding: 0 var(--sp-14);
-  border: var(--border-hairline);
-  border-radius: var(--radius-pill);
-  background: var(--bg-surface);
-  color: var(--text-secondary);
-}
-.chat__directory .turn-nav-entry__button:is(:hover, [aria-expanded='true']) { border-color: var(--border-strong); color: var(--text-primary); }
 .chat__directory .turn-nav-entry__button > span { font-variant-numeric: tabular-nums; }
 body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-directory--compact {
   inset: min(12dvh, 100px) auto auto 50%;
@@ -50,12 +30,14 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
   transform: translateX(-50%);
 }
 
-/* ---------- the workbench's sheet ---------- */
-.chat-shell[data-desktop] > .bench[data-open] { width: clamp(372px, 30vw, 460px); margin-left: var(--sheet-gap, 8px); }
+/* ---------- the workbench ---------- */
+.chat-shell[data-desktop] > .bench { position: absolute; inset: 0 0 0 auto; }
+.chat-shell[data-desktop] > .bench[data-open] { width: calc(100% / 3); }
 .chat-shell[data-desktop] .bench__evidence { flex: none; max-height: 46dvh; padding: var(--sp-12); overflow: auto; border-bottom: var(--border-hairline); }
 .chat-shell[data-desktop] .bench .source-player { position: static; inset: auto; width: 100%; padding: 0; border: 0; box-shadow: none; }
 
 @media (max-width: 1179px) {
+  .chat-shell[data-desktop] > .chat { flex: 1; width: auto; }
   .chat-shell[data-desktop] > .bench {
     position: fixed;
     inset: var(--desktop-topbar-height) 0 0 auto;
@@ -68,9 +50,8 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
     position: fixed;
     inset: var(--desktop-topbar-height) 0 0;
     z-index: 69;
-    background: rgb(15 19 17 / 32%);
+    background: var(--scrim);
   }
-  .chat-shell[data-desktop] .bench__body { border-width: 1px 0 0 1px; border-radius: var(--sheet-radius, 20px) 0 0 0; }
   .chat-shell[data-desktop] .bench__tabbar { flex: none; display: flex; align-items: center; padding-right: var(--sp-8); border-bottom: var(--border-hairline); }
   .chat-shell[data-desktop] .bench__tabbar .bench__tabs { flex: 1; min-width: 0; border: 0; }
   .chat-shell[data-desktop] .bench__close { flex: none; width: 36px; height: 36px; }

@@ -11,15 +11,14 @@ export const BRAND = {
 
 export const WORKSPACE_CONTENT = {
   // 帧寻 turns any long video into searchable, verifiable frame-level evidence.
-  title: ['以帧寻真，', '万物皆可寻'], // the full stop is drawn as a dot (home.css)
+  title: ['以帧寻真，', '万物皆可寻。'],
   subtitle: '以帧寻真，万物皆可寻——主动补看定位每一秒原帧证据',
   description: '导入任意长视频或录像，凭一句描述或一张截图主动补看，秒级定位可回看的原帧证据。',
-  descriptionAccent: '主动补看，秒级定位可回看的原帧证据',
-  sources: '支持 B 站、抖音、小红书、快手、视频号等平台的链接，也可以附上截图提问',
-  capabilities: [
-    { label: '操作步骤', title: '列出步骤', description: '按顺序列出每一步，标上时间，点一下回到那一秒。', task: '按顺序列出这个教程的操作步骤，每步标上时间', mark: '01' },
-    { label: '关键片段', title: '总结内容', description: '找到人物、产品和场景出现的时间点。', task: '总结这份内容的主题和主要观点', mark: '02' },
-    { label: '跨帧对照', title: '核查说法', description: '逐条核对视频里的说法，给出依据。', task: '核查这份内容中的主要说法，并给出依据', mark: '03' },
+  sources: '支持 B 站、抖音、小红书、快手、视频号，也可附上截图提问',
+  tasks: [ // the words in the introduction that fill the question
+    { label: '列出步骤', task: '按顺序列出这个教程的操作步骤，每步标上时间' },
+    { label: '总结内容', task: '总结这份内容的主题和主要观点' },
+    { label: '核查说法', task: '核查这份内容中的主要说法，并给出依据' },
   ],
   suggestions: [
     { title: '过程拆解', description: '拆解关键过程，解释前后衔接', question: '拆解视频的关键过程，解释前后衔接并标上时间' },

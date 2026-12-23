@@ -12,7 +12,7 @@ const clock = (s) => {
   return h ? `${h}:${mm}:${ss}` : `${mm}:${ss}`
 }
 const lines = (text) => (text || '').split('\n').map((l) => l.trim()).filter(Boolean)
-const BRANCH = ['var(--mark-replay)', 'var(--mark-view)', 'var(--mark-cite)', 'var(--mark-chapter)', 'var(--accent-success)', 'var(--accent-processing)']
+const BRANCH = ['var(--text-primary)', 'var(--text-tertiary)', 'var(--text-secondary)', 'var(--border-strong)'] // shades of one ink
 
 function Formula({ tex }) {
   return <div className="nb-formula"><MathFormula text={tex} display /></div>

@@ -1,4 +1,5 @@
-/* Workspace navigation: a narrow strip of paper, the current page as the one ink tile on it. */
+/* Workspace navigation: icons and words on the page. The current page is ink, and a stretch of ink on
+   the line beside it. */
 .workspace-shell {
   --workspace-rail-width: 76px;
   --workspace-rail-bottom: 0px;
@@ -19,7 +20,7 @@
   flex-direction: column;
   align-items: stretch;
   gap: var(--sp-4);
-  padding: var(--sp-12) var(--sp-8);
+  padding: var(--sp-10) 0;
   overflow-y: auto;
   scrollbar-width: none;
   background: var(--bg-canvas);
@@ -36,38 +37,21 @@
   gap: var(--sp-6);
   min-height: 60px;
   padding: var(--sp-4) 0;
-  color: var(--text-secondary);
+  color: var(--text-tertiary);
   background: transparent;
   border: 0;
-  border-radius: var(--radius-lg);
   cursor: pointer;
 }
-
-.workspace-rail__button:is(:hover, :focus-visible) {
-  color: var(--text-primary);
-  background: color-mix(in srgb, var(--text-primary) 6%, transparent);
-}
-.workspace-rail__footer .workspace-rail__button[aria-current='page'] {
-  color: var(--text-on-accent);
-  background: var(--accent-active);
-}
+.workspace-rail__button:is(:hover, :focus-visible, [aria-current='page']) { color: var(--text-primary); }
+.workspace-rail__button[aria-current='page'] .workspace-rail__label { font-weight: 600; }
 .workspace-rail__button:focus-visible {
   outline: 2px solid var(--border-focus);
-  outline-offset: -2px;
+  outline-offset: -4px;
+  border-radius: var(--radius-md);
 }
 
-.workspace-rail__nav {
-  position: relative;
-  display: flex;
-  flex-direction: column;
-  gap: var(--sp-6);
-}
-.workspace-rail__liquid { --liquid-radius: var(--radius-lg); }
-.workspace-rail__nav .workspace-rail__button { z-index: 1; }
-.workspace-rail__nav .workspace-rail__button[aria-current='page'] {
-  color: var(--text-on-accent);
-  background: transparent;
-}
+.workspace-rail__nav { position: relative; display: flex; flex-direction: column; gap: var(--sp-6); }
+.workspace-rail__liquid { --liquid-inset: 14px; }
 
 .workspace-rail__footer {
   margin-top: auto;
@@ -97,8 +81,8 @@
     display: grid;
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
-    gap: var(--sp-4);
-    padding: var(--sp-4) var(--sp-8) env(safe-area-inset-bottom, 0px);
+    gap: 0;
+    padding: 0 var(--sp-8) env(safe-area-inset-bottom, 0px);
     overflow: visible;
     border-inline-end: 0;
     border-top: var(--border-hairline);
@@ -109,8 +93,7 @@
   .workspace-rail__search,
   .workspace-rail__docs,
   .workspace-rail__theme { display: none; }
-  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { z-index: 1; min-height: 46px; gap: var(--sp-2); }
-  .workspace-rail__footer .workspace-rail__button[aria-current='page'] { background: transparent; }
+  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 55px; gap: 5px; padding: 0; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {
     height: calc(100dvh - var(--workspace-rail-bottom));
@@ -125,7 +108,7 @@ html[data-desktop='darwin'] .workspace-rail {
 
 html[data-desktop] .workspace-rail,
 html[data-desktop] .topbar,
-html[data-desktop] .desktop-sidebar__head,
+html[data-desktop] .desktop-sidebar__header,
 html[data-desktop] .nb-bar,
 html[data-desktop] .rc-bar {
   -webkit-app-region: drag;
@@ -133,7 +116,7 @@ html[data-desktop] .rc-bar {
 
 html[data-desktop] .workspace-rail :is(button, a, input, [role='button']),
 html[data-desktop] .topbar :is(button, a, input, textarea, select, [role='button'], [role='tab']),
-html[data-desktop] .desktop-sidebar__head :is(button, a, input, [role='button']),
+html[data-desktop] .desktop-sidebar__header :is(button, a, input, [role='button']),
 html[data-desktop] .nb-bar :is(button, a, input, select, [role='button']),
 html[data-desktop] .rc-bar :is(button, a, input, select, [role='button']) {
   -webkit-app-region: no-drag;
