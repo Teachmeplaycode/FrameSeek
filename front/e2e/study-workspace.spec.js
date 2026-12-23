@@ -1325,7 +1325,7 @@ test('study controls are ink without a fill in the dark theme, the main action i
   await expect(choice).toHaveCSS('color', DARK_INK)
   await expect(choice).toHaveCSS('font-weight', '600')
   await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('font-weight', '600')
-  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', DARK_INK)
+  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-image', /linear-gradient.*rgb\(204, 244, 63\)/)
   await page.screenshot({ path: test.info().outputPath('question-settings-dark.png'), animations: 'disabled' })
 })
 
@@ -2376,7 +2376,7 @@ test('long statements and code use a resizable focused workspace without losing 
   expect(await response.evaluate(el => el.scrollTop)).toBe(0)
   await capture('calculation')
   await choose('虚拟内存')
-  await expect(host).toHaveCount(0)
+  await expect(host).toBeVisible() // entered by hand above, so it stays until it is left by hand
   await expect(divider).toHaveCount(0)
   await capture('short')
   await choose('统计缺页')
