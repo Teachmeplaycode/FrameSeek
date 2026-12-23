@@ -1,10 +1,13 @@
 <script setup lang="ts">
 import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileSearch, LayoutGrid,
-  Maximize2, Menu, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
+  Maximize2, Menu, MessageCircleQuestion, Minimize2, RefreshCw, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work } from '../services/workbench/spec'
+import { requestStudyLogin } from '../frameSeekBridge'
+import { adaptQuestionWorkbench, type Draft } from '../services/workbench/api'
+import { canAdaptQuestion } from '../services/workbench/dynamicMode'
+import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work, type Workbench } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
 import RoundPanel from '../components/RoundPanel.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
@@ -42,13 +45,136 @@ const adding = ref(false)
 const resetting = ref(false)
 const resetCount = ref(0)
 const PracticeBoard = defineAsyncComponent(() => import('../components/workbench/PracticeBoard.vue'))
+const SheetPreview = defineAsyncComponent(() => import('../components/workbench/SheetPreview.vue'))
 
 const store = useReviewStore()
 const currentQuestion = computed(() => store.quizQuestions[store.activeQuestionIndex])
 const practice = computed(() => {
   const q = currentQuestion.value
-  return q?.type === 'short' && validWorkbench(q.workbench) ? { ...q.workbench, task: q.stem } : undefined
+  if (!q || !validWorkbench(q.workbench)) return undefined
+  if (q.dynamicAdapted) return q.workbench
+  return q.type === 'short' ? { ...q.workbench, task: q.stem } : undefined
 })
+const canDynamicCurrent = computed(() => Boolean(currentQuestion.value && canAdaptQuestion(currentQuestion.value)))
+const isDynamicActive = computed(() => Boolean(currentQuestion.value?.dynamicAdapted && validWorkbench(currentQuestion.value.workbench)))
+const dynamicDraft = ref<Draft>()
+const dynamicAdaptingId = ref('')
+const dynamicError = ref('')
+const dynamicSkipped = ref<Record<string, boolean>>({})
+const prefetchedSheets = new Map<string, Workbench>()
+let dynamicController: AbortController | undefined
+let prefetchController: AbortController | undefined
+
+function cancelDynamic() {
+  dynamicController?.abort()
+  dynamicController = undefined
+  dynamicDraft.value = undefined
+  dynamicAdaptingId.value = ''
+}
+function cancelPrefetch() {
+  prefetchController?.abort()
+  prefetchController = undefined
+}
+function prefetchNextDynamic() {
+  if (!store.quizConfig.enableDynamicUi || store.submitting || store.results.length) return
+  if (publicStudyMode() && !publicStudySignedIn()) return
+  const next = store.quizQuestions[store.activeQuestionIndex + 1]
+  if (!next || !canAdaptQuestion(next) || next.dynamicAdapted || dynamicSkipped.value[next.id]) return
+  if (prefetchedSheets.has(next.id) || store.answerWorkspaces[next.id]?.dynamicSheet) return
+  cancelPrefetch()
+  const round = store.quizQuestions
+  const controller = new AbortController()
+  prefetchController = controller
+  void adaptQuestionWorkbench(next, [], controller.signal).then((sheet) => {
+    if (controller.signal.aborted || round !== store.quizQuestions) return
+    prefetchedSheets.set(next.id, sheet)
+  }).catch(() => {}).finally(() => {
+    if (prefetchController === controller) prefetchController = undefined
+  })
+}
+
+async function adaptQuestion(question: typeof currentQuestion.value, { regenerate = false } = {}) {
+  if (!question || !canAdaptQuestion(question) || store.submitting) return
+  if (publicStudyMode() && !publicStudySignedIn()) {
+    requestStudyLogin()
+    return
+  }
+  const nextSkipped = { ...dynamicSkipped.value }
+  delete nextSkipped[question.id]
+  dynamicSkipped.value = nextSkipped
+  dynamicError.value = ''
+  const workspace = store.answerWorkspaces[question.id]
+  const cached = !regenerate ? (workspace?.dynamicSheet ?? prefetchedSheets.get(question.id)) : undefined
+  if (cached && validWorkbench(cached)) {
+    prefetchedSheets.delete(question.id)
+    const kinds = [...new Set([...(workspace?.dynamicTriedKinds ?? []), ...cached.blocks.map(b => b.kind)])]
+    await store.applyDynamicWorkbench(question.id, cached, kinds)
+    prefetchNextDynamic()
+    return
+  }
+  cancelDynamic()
+  const round = store.quizQuestions
+  const controller = new AbortController()
+  dynamicController = controller
+  dynamicAdaptingId.value = question.id
+  dynamicDraft.value = { blocks: [] }
+  const currentKinds = question.workbench?.blocks.map(b => b.kind) ?? []
+  const avoidKinds = regenerate ? [...new Set([...(workspace?.dynamicTriedKinds ?? []), ...currentKinds])] : []
+  try {
+    const sheet = await adaptQuestionWorkbench(question, avoidKinds, controller.signal, (next) => {
+      if (dynamicController === controller) dynamicDraft.value = next
+    })
+    if (controller.signal.aborted || round !== store.quizQuestions) return
+    const triedKinds = [...new Set([...avoidKinds, ...sheet.blocks.map(b => b.kind)])]
+    await store.applyDynamicWorkbench(question.id, sheet, triedKinds)
+    prefetchNextDynamic()
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      dynamicError.value = cause instanceof Error && !(cause instanceof TypeError)
+        ? cause.message : '暂时无法生成动态界面，已保留原题形式。'
+    }
+  } finally {
+    if (dynamicController === controller) cancelDynamic()
+  }
+}
+
+function exitDynamicCurrent() {
+  const q = currentQuestion.value
+  if (!q) return
+  cancelDynamic()
+  dynamicError.value = ''
+  dynamicSkipped.value = { ...dynamicSkipped.value, [q.id]: true }
+  if (q.dynamicAdapted) void store.restoreOriginalQuestion(q.id)
+}
+
+function toggleDynamicCurrent() {
+  const q = currentQuestion.value
+  if (!q || locked.value) return
+  if (dynamicAdaptingId.value === q.id || isDynamicActive.value) exitDynamicCurrent()
+  else void adaptQuestion(q)
+}
+
+watch(() => store.quizQuestions, () => {
+  cancelDynamic()
+  cancelPrefetch()
+  prefetchedSheets.clear()
+  dynamicSkipped.value = {}
+  dynamicError.value = ''
+})
+
+watch([() => currentQuestion.value?.id, () => store.quizConfig.enableDynamicUi], () => {
+  const q = currentQuestion.value
+  if (dynamicAdaptingId.value && dynamicAdaptingId.value !== q?.id) cancelDynamic()
+  dynamicError.value = ''
+  if (!q || !store.quizConfig.enableDynamicUi || store.results.length) return
+  if (q.dynamicAdapted) {
+    prefetchNextDynamic()
+    return
+  }
+  if (canAdaptQuestion(q) && !dynamicSkipped.value[q.id]) {
+    void adaptQuestion(q)
+  }
+}, { immediate: true })
 const practiceWork = computed(() => {
   const work = currentQuestion.value && store.answerWorkspaces[currentQuestion.value.id]?.practice
   return practice.value && validWork(work, practice.value) ? work : []
@@ -361,7 +487,7 @@ function onKey(event: KeyboardEvent) {
     return
   }
   const q = currentQuestion.value
-  if (!q || scratchOpen.value || isVisualOnlyQuestion(q) || orderedChoice(q)) return
+  if (!q || practice.value || dynamicAdaptingId.value === q.id || scratchOpen.value || isVisualOnlyQuestion(q) || orderedChoice(q)) return
   const key = event.key.toLowerCase()
   if (q.type === 'true_false') {
     if (key === '1' || key === 't' || key === 'y') {
@@ -398,6 +524,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   clearTimeout(advanceTimer)
   clearTimeout(prefetchTimer)
+  cancelDynamic()
+  cancelPrefetch()
 })
 </script>
 
@@ -438,6 +566,14 @@ onBeforeUnmount(() => {
         <div class="quiz-bar__actions">
           <button type="button" class="btn-ghost quiz-bar__answer" aria-haspopup="dialog"
             :disabled="locked || !currentQuestion" @click="answerOpen = true">查看答案</button>
+          <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn quiz-bar__dynamic"
+            :aria-pressed="isDynamicActive || dynamicAdaptingId === currentQuestion?.id"
+            :title="isDynamicActive ? '当前为 AI 动态交互界面，点击切回题库原题形式' : '由 AI 将本题动态转换为最合适的交互界面'"
+            :disabled="locked || currentChecking"
+            @click="toggleDynamicCurrent">
+            <Sparkles :size="15" aria-hidden="true" />
+            <span>{{ dynamicAdaptingId === currentQuestion?.id ? '适配中…' : isDynamicActive ? '动态界面' : '动态考法' }}</span>
+          </button>
           <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
           <button v-if="currentQuestion && !needsStatement" type="button" class="quiz-tool tutor-toggle-btn"
             :aria-pressed="tutorOpen" :aria-label="tutorLabel" :title="tutorLabel" @mousedown.prevent @click="tutorOpen = !tutorOpen">
@@ -472,21 +608,50 @@ onBeforeUnmount(() => {
         <button type="button" class="btn-dark btn-sm" @click="submit()">{{ pendingAi ? '交卷并用 AI 判题' : '仍然交卷' }}</button>
       </div>
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+      <div v-if="dynamicError" class="banner banner--error" role="alert">
+        <span>{{ dynamicError }}</span>
+        <button type="button" class="btn-ghost btn-sm" @click="adaptQuestion(currentQuestion)">重试动态界面</button>
+        <button type="button" class="btn-ghost btn-sm" @click="exitDynamicCurrent">使用原题作答</button>
+      </div>
       <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
     </div>
 
     <div ref="stage" class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
       <div class="quiz-stage__main">
         <CodeStatementRepair v-if="currentQuestion && needsStatement" :key="currentQuestion.id" :question="currentQuestion" />
+        <section v-else-if="currentQuestion && dynamicAdaptingId === currentQuestion.id && dynamicDraft" class="dynamic-adapting" aria-label="正在生成动态考法">
+          <div class="dynamic-adapting__bar">
+            <span class="muted small">原题：{{ currentQuestion.stem }}</span>
+            <button type="button" class="btn-ghost btn-sm" @click="exitDynamicCurrent">改用原题作答</button>
+          </div>
+          <SheetPreview :draft="dynamicDraft" />
+        </section>
         <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id + ':' + resetCount"
           v-model:scratch-open="scratchOpen" :question-id="currentQuestion.id"
-          :origin="`第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+          :origin="currentQuestion.dynamicAdapted ? `第 ${currentNumber} 题 · AI 动态考法` : `第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
           :view="store.answerWorkspaces[currentQuestion.id]?.practiceView"
           @view="setPractice"
           @busy="editingAnswerImage = $event" @change="setPractice">
           <template #status>
             <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" class="muted small" role="status">已在本机保存</span>
           </template>
+          <div v-if="currentQuestion.dynamicAdapted" class="dynamic-bar">
+            <details class="dynamic-origin">
+              <summary>查看题库原题</summary>
+              <p>{{ currentQuestion.stem }}</p>
+              <ul v-if="currentQuestion.options.length" class="dynamic-origin__options">
+                <li v-for="opt in currentQuestion.options" :key="opt.label">{{ opt.label }}. {{ opt.text }}</li>
+              </ul>
+            </details>
+            <div class="dynamic-bar__actions">
+              <button type="button" class="btn-ghost btn-sm" :disabled="locked || currentChecking" @click="adaptQuestion(currentQuestion, { regenerate: true })">
+                <RefreshCw :size="14" aria-hidden="true" /> 换种考法
+              </button>
+              <button type="button" class="btn-ghost btn-sm" :disabled="locked || currentChecking" @click="exitDynamicCurrent">
+                切回原题
+              </button>
+            </div>
+          </div>
           <div class="practice-grading">
             <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
             <template v-if="resetting">
@@ -550,6 +715,12 @@ onBeforeUnmount(() => {
             @submit="onEditorSubmit"
           >
             <template #grading>
+              <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn mobile-dynamic"
+                :aria-pressed="isDynamicActive || dynamicAdaptingId === currentQuestion?.id"
+                :disabled="locked || currentChecking" @click="toggleDynamicCurrent">
+                <Sparkles :size="14" aria-hidden="true" />
+                <span>{{ dynamicAdaptingId === currentQuestion?.id ? '适配中…' : isDynamicActive ? '动态界面' : '动态考法' }}</span>
+              </button>
               <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
               <QuestionActionMenu :question="currentQuestion" allow-rewrite compact />
             </template>
@@ -650,7 +821,7 @@ onBeforeUnmount(() => {
     </div>
 
     <!-- Beside a question that leaves room for it; the task boards, code and two-column questions fill the page. -->
-    <RoundPanel v-if="currentQuestion && !practice && !showWorkbench && !needsStatement && !tutorOpen"
+    <RoundPanel v-if="currentQuestion && !practice && dynamicAdaptingId !== currentQuestion.id && !showWorkbench && !needsStatement && !tutorOpen"
       :title="store.currentSet?.title ?? ''" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
       :answers="store.answers" :checks="instantMode ? store.instantChecks : {}" :done="isDone"
       :locked="locked" :submitting="store.submitting" @jump="jump" @submit="submit()" />
@@ -728,6 +899,19 @@ onBeforeUnmount(() => {
 .quiz-bar__status { gap: 18px; margin-left: 18px; font-variant-numeric: tabular-nums; }
 .quiz-bar__actions { margin-left: auto; }
 .quiz-bar__actions .quiz-mode-switch { margin-right: 14px; }
+.quiz-dynamic-btn { display: inline-flex; align-items: center; gap: 6px; height: var(--quiz-tool-size); margin-right: 10px; padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.quiz-dynamic-btn:not(:disabled):hover { color: var(--ink); }
+.quiz-dynamic-btn[aria-pressed='true'] { color: var(--signal-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--signal-mark); border-radius: 0; }
+:global(:root[data-frameseek-theme='dark'] .quiz-dynamic-btn[aria-pressed='true']) { color: var(--signal-lit); }
+.dynamic-adapting { display: grid; gap: 18px; max-width: 960px; }
+.dynamic-adapting__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.dynamic-adapting__bar > span { flex: 1 1 240px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dynamic-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 18px; padding: 8px 0 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.dynamic-bar__actions { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.dynamic-origin { flex: 1 1 220px; color: var(--muted); }
+.dynamic-origin summary { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.dynamic-origin p { margin: 8px 0 0; color: var(--ink); font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+.dynamic-origin__options { margin: 6px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; line-height: 1.65; }
 .tutor-dot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* Handing in is always there but is not the next step: a ring, not a solid shape. */
 .submit-btn { height: var(--quiz-tool-size); margin-left: 12px; padding: 0 16px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
@@ -735,7 +919,7 @@ onBeforeUnmount(() => {
 .quiz-progress { position: relative; height: 1px; background: var(--line); }
 .quiz-progress__fill { position: absolute; bottom: 0; left: 0; height: var(--stroke); background: var(--signal-ink); transition: width 0.24s var(--ease); }
 .quiz-controls .banner { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
-.drawer-mode, .quiz-page .mobile-grading, .quiz-bar .quiz-bar__answer { display: none; }
+.drawer-mode, .quiz-page .mobile-grading, .quiz-page .mobile-dynamic, .quiz-bar .quiz-bar__answer { display: none; }
 
 /* The sheet below it. */
 .quiz-stage { grid-area: 2 / 1; min-width: 0; min-height: 0; margin-bottom: env(safe-area-inset-bottom); padding: clamp(20px, 4vh, 44px) var(--gutter); overflow: auto; overscroll-behavior: contain; }
@@ -794,7 +978,8 @@ onBeforeUnmount(() => {
   .quiz-bar__status [role=status] { display: none; }
 }
 @media (max-width: 700px) {
-  .quiz-bar__status, .browse-label { display: none; }
+  .quiz-bar__status, .browse-label, .quiz-bar__dynamic { display: none; }
+  .quiz-page .mobile-dynamic { display: inline-flex; height: 34px; margin-right: 0; }
   .quiz-bar { padding-block: 6px; }
   .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 2px; }
   .submit-btn { margin-left: 4px; padding-inline: 14px; }

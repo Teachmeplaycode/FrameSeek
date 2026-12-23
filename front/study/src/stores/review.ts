@@ -1476,6 +1476,48 @@ export const useReviewStore = defineStore('review', {
       return this.persistQuizDraft()
     },
 
+    applyDynamicWorkbench(questionId: string, sheet: import('../services/workbench/spec').Workbench, triedKinds?: string[]) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      const prevWorkspace = this.answerWorkspaces[questionId] ?? {}
+      const sameSheet = prevWorkspace.dynamicSheet && JSON.stringify(prevWorkspace.dynamicSheet) === JSON.stringify(sheet)
+      this.quizQuestions.splice(index, 1, { ...current, workbench: sheet, dynamicAdapted: true })
+      const nextWorkspace: AnswerWorkspace = {
+        ...prevWorkspace,
+        dynamicSheet: sheet,
+        ...(triedKinds?.length ? { dynamicTriedKinds: triedKinds } : {}),
+        ...(sameSheet ? {} : { practice: undefined, practiceView: undefined, practiceReview: undefined }),
+      }
+      this.answerWorkspaces[questionId] = nextWorkspace
+      if (!sameSheet || !current.dynamicAdapted) {
+        delete this.answers[questionId]
+        delete this.instantChecks[questionId]
+        delete this.prefetchedReviews[questionId]
+      }
+      return this.persistQuizDraft()
+    },
+
+    restoreOriginalQuestion(questionId: string) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      if (!current.dynamicAdapted) return
+      const { workbench: _w, dynamicAdapted: _d, ...rest } = current
+      this.quizQuestions.splice(index, 1, rest)
+      const prevWorkspace = this.answerWorkspaces[questionId]
+      if (prevWorkspace) {
+        const { practice: _p, practiceView: _v, practiceReview: _r, ...kept } = prevWorkspace
+        this.answerWorkspaces[questionId] = kept
+      }
+      delete this.answers[questionId]
+      delete this.instantChecks[questionId]
+      delete this.prefetchedReviews[questionId]
+      return this.persistQuizDraft()
+    },
+
     setAnswer(questionId: string, value: string | string[], workspace?: Partial<AnswerWorkspace>) {
       if (this.submitting) return
       if (workspace) this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...workspace }

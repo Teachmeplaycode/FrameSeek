@@ -133,7 +133,7 @@
 .preview-sample--row { display: flex; align-items: center; gap: 12px; }
 
 /* ---------- 开始一轮练习 ---------- */
-.setup-card:has(> .question-composer) { width: min(100%, 900px); }
+.setup-card:has(> .question-composer) { width: 100%; }
 .setup-card__head p { margin-top: 10px; color: var(--muted); }
 .setup-card__head { margin-bottom: clamp(24px, 5vh, 44px); }
 .setup-block { display: grid; grid-template-columns: 150px minmax(0, 1fr); align-items: start; gap: 0 24px; padding: 20px 0; border-bottom: 1px solid var(--line); }

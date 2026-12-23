@@ -213,9 +213,14 @@ function isExpectedOption(label: string): boolean {
     <ReadingPassage v-if="type === 'reading' && props.result.question.passage?.trim()" :passage="props.result.question.passage" />
     <div class="question-stem-block">
       <h3 :class="{ 'reading-stem': type === 'reading' }">
-        <template v-if="type === 'code' || props.result.question.workbench">{{ props.result.question.stem }}</template>
+        <template v-if="props.result.question.dynamicAdapted && props.result.question.workbench">{{ props.result.question.workbench.title }} · {{ props.result.question.workbench.task }}</template>
+        <template v-else-if="type === 'code' || props.result.question.workbench">{{ props.result.question.stem }}</template>
         <MathText v-else :text="props.result.question.stem" :infer="Boolean(mathType)" />
       </h3>
+      <details v-if="props.result.question.dynamicAdapted" class="dynamic-origin">
+        <summary>查看题库原题</summary>
+        <p>{{ props.result.question.stem }}</p>
+      </details>
       <QuestionFigures :asset-ids="result.question.figureAssetIds" :asset-urls="figureUrls" />
       <details v-if="practiceMaterials">
         <summary>查看原题材料与模板</summary>

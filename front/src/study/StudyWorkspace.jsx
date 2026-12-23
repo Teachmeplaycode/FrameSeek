@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, uploadVideo } from '../api/client'
-import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconLink, IconPlus, IconSettings, IconStop, IconUpload } from '../components/Icons'
+import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconLink, IconPlus, IconSettings, IconSparkle, IconStop, IconUpload } from '../components/Icons'
 import StartTiles from '../components/StartTiles'
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
@@ -29,6 +29,7 @@ const MAX_FILE = 25 * 1024 * 1024
 const DOCUMENTS = '.txt,.md,.markdown,.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff'
 const FILES = `video/*,.mp4,.mov,.webm,.mkv,.m4v,${DOCUMENTS},.pptx`
 const QUESTION_KINDS = ['选择', '判断', '填空', '编程', '实操']
+const DYNAMIC_KINDS = ['节点', '快捷键', '参数', '曲线', '配对', '时间轴', '终端']
 // What can be asked for: a word in the terminal writes the whole request.
 const TOPICS = [
   ['Blender 几何节点', '出 5 道 Blender 几何节点的选择题，讲清每个节点的作用'],
@@ -40,6 +41,7 @@ const DRAWINGS = {
   sheet: ['┌───────┐     {A} ━━━━━ ', '│ ━━━━━ │     {B} ━━━   ', '│ ━━━   │ ──▶ {C} ━━━━━━', '│ ━━━━━ │     {D} ━━━━  ', '└───────┘             '],
   talk: ['{>} ━━━━━━━━━            ', '   ━━━━━━━━━━━━━ {[?]}   ', '{>} ━━━━━━               ', '   ━━━━━━━━━━ {[?]}      ', '   ━━━━━━━━━━━━━━━ {[?]} '],
   cards: ['     ┌──────────────┐ ', '   ┌─┴────────────┐ │ ', ' ┌─┴────────────┐ │ │ ', ' │      {██}      │ ├─┘ ', ' └──────────────┴─┘   '],
+  workbench: ['┌────┐     ┌────┐ ', '│ ━━ {o}├─▶─┤{o} ━━ │ ', '└────┘     └────┘ ', '', '[Ctrl+B]  ━{███}━ '],
   round: ['{██ ██ ██ ██ ██ ██ ██ ██}', '', '{██ ██ ██} ░░ ░░ ░░ ░░ ░░', '', '░░ ░░ ░░ ░░ ░░ ░░ ░░ ░░'],
 }
 const EMPTY_CONTEXT = { sources: [], material: null, topic: '', bankId: null, history: [] }
@@ -140,6 +142,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [modelSource, setModelSource] = useState(() => loadStudyPrefs().model)
   const [sourceMode, setSourceMode] = useState(() => loadStudyPrefs().sourceMode)
   const [allowVariants, setAllowVariants] = useState(() => Boolean(loadStudyPrefs().allowVariants))
+  const [dynamicUi, setDynamicUi] = useState(() => Boolean(loadStudyPrefs().dynamicUi))
   const [sourcesDialogOpen, setSourcesDialogOpen] = useState(false)
   const [models, setModels] = useState([])
   const [modelRefresh, setModelRefresh] = useState(0)
@@ -198,7 +201,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   ], [videos, bankTitle])
   const openSettings = () => {
     setSettingsReady(false)
-    setSettings({ preferences: { sources: sourceIds, types: questionTypes, model: modelSource, count, sourceMode }, sourceOptions, models })
+    setSettings({ preferences: { sources: sourceIds, types: questionTypes, model: modelSource, count, sourceMode, dynamicUi }, sourceOptions, models })
   }
   const countNumber = Number(count)
   const validCount = publicDemo || (Number.isInteger(countNumber) && countNumber >= 1 && countNumber <= 30)
@@ -389,11 +392,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setModelSource(preferences.model)
           setCount(preferences.count)
           if (preferences.sourceMode) setSourceMode(preferences.sourceMode)
+          if (typeof preferences.dynamicUi === 'boolean') setDynamicUi(preferences.dynamicUi)
           saveStudyPrefs({
             types: preferences.types,
             model: preferences.model,
             count: preferences.count,
             ...(preferences.sourceMode ? { sourceMode: preferences.sourceMode } : {}),
+            ...(typeof preferences.dynamicUi === 'boolean' ? { dynamicUi: preferences.dynamicUi } : {}),
           })
         }
         setSettings(null)
@@ -514,6 +519,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       setCount(prefs.count)
       setSourceMode(prefs.sourceMode)
       setAllowVariants(Boolean(prefs.allowVariants))
+      setDynamicUi(Boolean(prefs.dynamicUi))
     })
     const unsubModels = subscribeStudyModelsUpdated(() => setModelRefresh((value) => value + 1))
     return () => {
@@ -977,6 +983,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         ...(useWeb ? { topic: next.topic, web: true } : {}),
         instruction: instruction.slice(0, 3000),
         verify: true,
+        ...(dynamicUi ? { dynamic_ui: true } : {}),
         ...(sourceMode !== 'material_only' ? { source_mode: sourceMode } : {}),
         ...(sourceMode === 'prefer_authoritative' && allowVariants ? { allow_variants: true } : {}),
         ...(previousBank ? { previous_bank: previousBank, history: inherited.history } : {}),
@@ -1040,6 +1047,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   )
   const openImport = () => openPracticeView('open-import', {}, '正在打开导入')
   const openLibrary = () => openPracticeView('open-library', {}, '正在打开题库')
+  const openComposer = () => openPracticeView('open-composer', {}, '正在打开动态出题')
   const prefsSummary = useMemo(() => {
     const typesLabel = questionTypes.length
       ? (questionTypes.length <= 2
@@ -1049,8 +1057,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     const sourceTag = sourceMode === 'prefer_authoritative'
       ? (allowVariants ? '真题变式' : '权威题源')
       : ''
-    return [typesLabel, `${count} 题`, sourceTag].filter(Boolean).join(' · ')
-  }, [questionTypes, count, sourceMode, allowVariants])
+    return [typesLabel, `${count} 题`, dynamicUi ? '动态界面' : '', sourceTag].filter(Boolean).join(' · ')
+  }, [questionTypes, count, dynamicUi, sourceMode, allowVariants])
   const backToPractice = () => {
     setPracticeFrameOpen(false)
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
@@ -1106,6 +1114,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         else pickFile('material')
       } },
     ] : [
+      { name: '动态交互出题', description: '节点、参数、曲线与配对', drawing: DRAWINGS.workbench, disabled: !ready || busy, onClick: openComposer },
       { name: '导入资料出题', description: '讲义、课件或现成题库', drawing: DRAWINGS.sheet, disabled: !ready || busy, onClick: openImport },
       { name: '从历史对话出题', description: '用看过的视频来考自己', drawing: DRAWINGS.talk, 'aria-haspopup': 'dialog', onClick: openSettings },
       { name: '权威题源池 / Anki', description: '真题、母题和已有卡片', drawing: DRAWINGS.cards, 'aria-haspopup': 'dialog', onClick: () => setSourcesDialogOpen(true) },
@@ -1270,8 +1279,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             onDrop={(event) => { event.preventDefault(); addFile(event.dataTransfer.files[0]) }}>
             {!turns.length ? (
               <div className="term__head" aria-hidden="true">
-                <span className="term__name">practice</span>
-                <span className="term__tags">{QUESTION_KINDS.map((kind) => <span key={kind}>{kind}</span>)}</span>
+                <span className="term__name">{dynamicUi ? 'practice · dynamic' : 'practice'}</span>
+                <span className="term__tags">{(dynamicUi ? DYNAMIC_KINDS : QUESTION_KINDS).map((kind) => <span key={kind} data-on={dynamicUi || undefined}>{kind}</span>)}</span>
               </div>
             ) : null}
             <input ref={upload} type="file" accept={publicDemo ? DOCUMENTS : FILES} hidden
@@ -1357,6 +1366,20 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 <>
                   <button type="button" className="study-chat__tool" aria-label="出题设置" title={`出题设置（${prefsSummary}）`} aria-haspopup="dialog" disabled={busy} onClick={openSettings}>
                     <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{prefsSummary}</span>
+                  </button>
+                  <button
+                    type="button"
+                    className="study-chat__tool"
+                    aria-pressed={dynamicUi}
+                    title="动态生成式界面：根据不同领域资料自动匹配节点连线、快捷键、参数、曲线、配对、时间轴、终端等交互题型"
+                    disabled={busy}
+                    onClick={() => {
+                      const next = !dynamicUi
+                      setDynamicUi(next)
+                      saveStudyPrefs({ dynamicUi: next })
+                    }}
+                  >
+                    <IconSparkle size={15} /><span>动态界面</span>
                   </button>
                   <button type="button" className="study-chat__tool" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
                     onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} />联网</button>

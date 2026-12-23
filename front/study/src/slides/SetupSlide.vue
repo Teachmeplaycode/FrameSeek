@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { Play } from 'lucide-vue-next'
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import QuestionComposer from '../components/QuestionComposer.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
 import LiquidPill from '../components/LiquidPill.vue'
@@ -12,8 +12,14 @@ import { questionTypePickerOptions } from '../services/questions/typePickerOptio
 import { filterQuestionPool, practiceSectionLabel } from '../services/quiz/session'
 
 const store = useReviewStore()
-const composing = ref(!store.currentSet?.questions.length)
+const composing = ref(!store.currentSet?.questions.length || store.composerRequested)
 const hasBank = computed(() => !!store.currentSet?.questions.length)
+watch(() => store.composerRequested, (wanted) => {
+  if (wanted) {
+    composing.value = true
+    store.composerRequested = false
+  }
+}, { immediate: true })
 
 const allTypeOptions = questionTypePickerOptions(PRACTICE_QUESTION_TYPES)
 
@@ -168,6 +174,16 @@ function updateTypes(types: string[]) {
       <div v-if="!onlyVisualQuestions" class="setup-block">
         <label class="switch-row">
           <span>
+            <span class="field-label">AI 动态考法</span>
+            <span class="muted small">内容与题库原题一致，由 AI 动态调整为最适合的交互界面（节点、配对、排序、参数、曲线、快捷键、时间轴等）</span>
+          </span>
+          <input v-model="store.quizConfig.enableDynamicUi" type="checkbox" class="switch-input" />
+        </label>
+      </div>
+
+      <div v-if="!onlyVisualQuestions" class="setup-block">
+        <label class="switch-row">
+          <span>
             <span class="field-label">挖空默写</span>
             <span class="muted small">把部分简答题改成关键词填空，用来背定义</span>
           </span>
@@ -189,7 +205,8 @@ function updateTypes(types: string[]) {
         <dl>
           <div><dt>顺序</dt><dd>{{ activeMode?.label }}</dd></div>
           <div v-if="pickedTypes"><dt>题型</dt><dd>{{ pickedTypes }}</dd></div>
-          <div v-if="store.quizConfig.enableCloze && !onlyVisualQuestions"><dt>挖空</dt><dd>密度 {{ Math.round(store.quizConfig.clozeRatio * 100) }}%</dd></div>
+          <div v-if="store.quizConfig.enableDynamicUi && !onlyVisualQuestions"><dt>考法</dt><dd>AI 动态界面</dd></div>
+          <div v-if="store.quizConfig.enableCloze && !store.quizConfig.enableDynamicUi && !onlyVisualQuestions"><dt>挖空</dt><dd>密度 {{ Math.round(store.quizConfig.clozeRatio * 100) }}%</dd></div>
         </dl>
         <footer class="plate__actions">
           <button class="btn-dark btn-lg" type="button" :disabled="availableCount === 0" @click="store.startQuiz()">

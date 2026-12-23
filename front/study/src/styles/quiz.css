@@ -177,3 +177,12 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
   .quiz-card h2 { font-size: 19px; }
   .choice-grid.compact { column-gap: 20px; }
 }
+
+/* An exercise that was just put together moves from its preview to its place here (services/workbench/handover.ts). */
+:root[data-handover] :is(.preview .page, .practice-board) { view-transition-name: exercise; }
+::view-transition-group(exercise) { overflow: clip; background: var(--paper); animation-duration: 0.38s; animation-timing-function: var(--ease); }
+::view-transition-image-pair(exercise) { overflow: clip; }
+::view-transition-old(exercise) { animation-duration: 0.12s; }
+::view-transition-new(exercise) { animation-duration: 0.26s; }
+::view-transition-old(root) { animation-duration: 0.14s; }
+::view-transition-new(root) { animation-duration: 0.28s; }

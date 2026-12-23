@@ -30,7 +30,7 @@ export function gradeQuestion(question: QuizQuestion, userAnswer: string | strin
   if (isCodeReferenceOnly(question)) {
     return { question, userAnswer, expectedAnswer: '', score: 0, status: 'review', detail: '编程题面未补齐，暂不判分' }
   }
-  if (question.type === 'short' && question.workbench) {
+  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) {
     return { question, userAnswer, expectedAnswer: question.answer, score: 0, status: 'review',
       detail: hasAnyQuestionAnswer(question, userAnswer) ? (Array.isArray(userAnswer) ? '等待 AI 视觉评阅' : '等待 AI 静态评阅') : '未提交作答' }
   }
@@ -114,7 +114,7 @@ export function applyLanguageReview(result: GradedQuestion, review: LanguageRevi
 export function isScoreIncluded(result: GradedQuestion): boolean {
   const { question, codeResult } = result
   if (result.languageReview || result.correction?.scoreProtected || (result.correction && result.score > 0)) return true
-  if (question.type === 'short' && question.workbench) return false
+  if ((question.type === 'short' || question.dynamicAdapted) && question.workbench) return false
   if (isVisualOnlyQuestion(question)) return false
   if (isMathQuestionType(question.type)) return false
   if (question.type === 'code') return Boolean(codeResult?.total || result.codeReview)

@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { ArrowRight, Check, Circle, CircleDot, FileCode2, ListOrdered, Network, SquarePen, SquareTerminal, Table2, Terminal, Undo2 } from 'lucide-vue-next'
+import { ArrowRight, Check, Circle, SquareTerminal, Undo2 } from 'lucide-vue-next'
 import { isReference, type Block } from '../../services/workbench/spec'
 import { changeCell } from '../../services/workbench/interval'
 import IntervalTable from './IntervalTable.vue'
+import PracticeCurve from './PracticeCurve.vue'
 import PracticeFiles from './PracticeFiles.vue'
+import PracticeKeys from './PracticeKeys.vue'
+import PracticeMatch from './PracticeMatch.vue'
+import PracticeNodes from './PracticeNodes.vue'
+import PracticeParams from './PracticeParams.vue'
 import PracticeTerminal from './PracticeTerminal.vue'
 import PracticeTree from './PracticeTree.vue'
 import PracticeWriting from './PracticeWriting.vue'
@@ -12,7 +17,6 @@ const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'
 
 const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean; hideChart?: boolean }>()
 const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean]; toggleChart: [] }>()
-const icons = { files: FileCode2, table: Table2, terminal: Terminal, tree: Network, text: SquarePen, order: ListOrdered, select: CircleDot }
 const reference = computed(() => isReference(props.block))
 const blanks = computed(() => props.block.kind === 'table' ? props.block.rows.flat().flatMap((c, i) => c === null ? [i] : []) : [])
 const calculatorOpen = ref<boolean>()
@@ -54,7 +58,6 @@ function choose(i: number) {
 <template>
   <section class="pb" :class="'pb--' + block.kind" :aria-label="block.label">
     <header v-if="!omitTitle || blanks.length || reference">
-      <component :is="icons[block.kind]" :size="17" :stroke-width="1.8" aria-hidden="true" />
       <h3>{{ block.label }}</h3>
       <small v-if="reference">只读</small>
       <button v-else-if="block.kind === 'table' && block.interval" type="button" class="btn-ghost btn-sm"
@@ -67,6 +70,11 @@ function choose(i: number) {
     <PracticeFiles v-if="block.kind === 'files'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
     <PracticeTerminal v-else-if="block.kind === 'terminal'" :files="block.files" :cells="cells" :locked="locked" @change="emit('change', $event)" />
     <PracticeTree v-else-if="block.kind === 'tree'" :values="block.values" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeNodes v-else-if="block.kind === 'nodes'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeKeys v-else-if="block.kind === 'keys'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeParams v-else-if="block.kind === 'params'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeCurve v-else-if="block.kind === 'curve'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeMatch v-else-if="block.kind === 'match'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
 
     <IntervalTable v-else-if="block.kind === 'table' && block.interval" :block="block" :cells="cells" :locked="locked"
       :hidden="!!hideChart" :target="calculatorOpen ? cell : undefined" @select="selectCell" @edit="update" />
@@ -119,7 +127,6 @@ function choose(i: number) {
 /* One tool: its name, then what is to be filled in. */
 .pb { min-width: 0; }
 header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; min-height: 42px; }
-header > svg { display: none; }
 h3 { flex: 1; font-size: 15px; overflow-wrap: anywhere; }
 small { color: var(--faint); font-size: 13px; }
 .table-calc { padding: 8px 0; }

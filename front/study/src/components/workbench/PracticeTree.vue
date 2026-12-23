@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { Check, Plus, Undo2 } from 'lucide-vue-next'
+import { Plus } from 'lucide-vue-next'
 import { treePositions } from '../../services/workbench/spec'
+import ToolFrame from './ToolFrame.vue'
 
 const props = defineProps<{ values: number[]; cells: string[]; locked: boolean }>()
 const emit = defineEmits<{ change: [cells: string[]] }>()
@@ -24,6 +25,11 @@ const firstWrong = computed(() => {
   const expected = treePositions(props.values)
   return positions.value.findIndex((slot, index) => expected[index] !== slot)
 })
+
+const status = computed(() => check.value
+  ? firstWrong.value >= 0 ? `从 ${props.values[firstWrong.value]} 开始位置有误，请检查沿途的大小关系。`
+    : next.value !== undefined ? '已放置的节点位置正确' : '全部节点位置正确'
+  : next.value !== undefined ? `点击空位插入 ${next.value}` : '已完成插入，可以核对位置。')
 
 type Node = { x: number; y: number; path: string; label: string; value?: number }
 const plot = computed(() => {
@@ -58,11 +64,9 @@ const plot = computed(() => {
 </script>
 
 <template>
-  <div class="tree-tool">
+  <ToolFrame :status="status" :problem="check && firstWrong >= 0">
     <div class="sequence" aria-label="插入序列">
-      <span v-for="(value, i) in values" :key="value" :class="{ placed: i < positions.length, next: i === positions.length }">
-        <Check v-if="i < positions.length" :size="12" />{{ value }}
-      </span>
+      <span v-for="(value, i) in values" :key="value" :class="{ placed: i < positions.length, next: i === positions.length }">{{ value }}</span>
       <span class="count">{{ positions.length }} / {{ values.length }}</span>
     </div>
     <div ref="canvas" class="tree-area" aria-label="二叉搜索树画布">
@@ -75,47 +79,35 @@ const plot = computed(() => {
           <span v-if="node.value !== undefined" class="node" :class="{ wrong: check && firstWrong >= 0 && node.value === values[firstWrong] }"
             :aria-label="node.label + ' ' + node.value">{{ node.value }}</span>
           <button v-else class="slot" type="button" :disabled="locked" :title="node.label" :aria-label="`将 ${next} 放到 ${node.label}`"
-            @click="emit('change', [...positions, node.path])"><Plus :size="18" /></button>
+            @click="emit('change', [...positions, node.path])"><Plus :size="16" /></button>
         </div>
       </div>
     </div>
-    <div class="tree-actions">
-      <span role="status">
-        <template v-if="check && firstWrong >= 0">从 {{ values[firstWrong] }} 开始位置有误，请检查沿途的大小关系。</template>
-        <template v-else-if="check">{{ next !== undefined ? '已放置的节点位置正确' : '全部节点位置正确' }}</template>
-        <template v-else-if="next !== undefined">点击空位插入 <b>{{ next }}</b></template>
-        <template v-else>已完成插入，可以核对位置。</template>
-      </span>
-      <button type="button" class="btn-ghost btn-sm" :disabled="locked || positions.length < 2" @click="emit('change', positions.length > 2 ? positions.slice(0, -1) : [])">
-        <Undo2 :size="14" />撤销
-      </button>
-      <button type="button" class="btn-outline btn-sm" :disabled="locked || positions.length < 2" @click="check = true">核对位置</button>
-    </div>
-  </div>
+    <template #actions>
+      <button type="button" :disabled="locked || positions.length < 2" @click="emit('change', positions.length > 2 ? positions.slice(0, -1) : [])">撤销</button>
+      <button type="button" :disabled="locked || positions.length < 2" @click="check = true">核对位置</button>
+    </template>
+  </ToolFrame>
 </template>
 
 <style scoped>
-.sequence, .tree-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 22px; min-height: 48px; }
-.sequence span:not(.count) { display: flex; align-items: center; gap: 5px; color: var(--faint); font-size: 16px; font-variant-numeric: tabular-nums; }
-.sequence .count { margin-left: auto; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
-.sequence .placed:not(.count) { color: var(--ink); }
-.sequence .placed svg { display: none; }
-.sequence .placed:not(.count) { box-shadow: 0 2px 0 var(--ink); }
-.sequence .next:not(.count) { color: var(--ink); font-size: 21px; font-weight: 600; }
-.tree-area { display: grid; align-items: center; min-height: 240px; max-height: 51vh; padding: 20px 0; overflow: auto; border-block: 1px solid var(--line); }
+/* The numbers wait in a row and take their places on a dotted plane. */
+.sequence { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-height: 48px; padding: 6px 22px; border-bottom: 1px solid var(--line); color: var(--faint); }
+.sequence .count { margin-left: auto; }
+.sequence .placed { color: var(--ink); }
+.sequence .next { padding: 1px 9px 0; border-radius: 5px; background: var(--signal); color: var(--signal-on); }
+.tree-area { display: grid; align-items: center; min-height: 260px; max-height: 51vh; padding: 20px 0; overflow: auto; background: radial-gradient(var(--line) 1.2px, transparent 1.3px) 0 0 / 20px 20px; }
 .plot { position: relative; margin: auto; }
 .point { position: absolute; transform: translate(-50%, -50%); }
-.node, .slot { display: grid; place-items: center; width: 42px; height: 42px; border-radius: 50%; font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.node { background: var(--ink); color: var(--on-ink); }
-.node.wrong { background: var(--alert); }
-.slot { padding: 0; border: 1px solid var(--line-strong); background: var(--paper); color: var(--muted); }
-.slot:not(:disabled):hover { border-color: var(--ink); color: var(--ink); }
-line { stroke: var(--ink); stroke-width: 1.5; }
-line.empty { stroke: var(--line-strong); }
-.tree-actions { border-bottom: 1px solid var(--line); font-size: 14px; }
-.tree-actions span { margin-right: auto; }
-.tree-actions b { font-weight: 600; }
+.node, .slot { display: grid; place-items: center; width: 42px; height: 42px; border-radius: var(--radius); }
+.node { background: var(--wash); box-shadow: 0 0 0 1px var(--line-strong), 0 0 0 4px var(--paper); animation: land 0.24s var(--ease) backwards; }
+@keyframes land { from { scale: 0.6; opacity: 0; } }
+.node.wrong { background: var(--alert); color: var(--on-ink); }
+.slot { padding: 0; border: 0; background: var(--paper); box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--faint); }
+.slot:not(:disabled):is(:hover, :focus-visible) { box-shadow: inset 0 0 0 2px var(--signal-lit); color: var(--signal-lit); }
+line { stroke: var(--signal-lit); stroke-width: 2; }
+line.empty { stroke: var(--line-strong); stroke-dasharray: 2 5; }
 @media (max-width: 600px) {
-  .sequence, .tree-actions { gap: 2px 14px; }
+  .sequence { gap: 2px 14px; padding-inline: 16px; }
 }
 </style>

@@ -84,6 +84,7 @@ const types = ref([...props.settings.preferences.types])
 const model = ref(props.settings.preferences.model)
 const count = ref(props.settings.preferences.count)
 const sourceMode = ref<StudySourceMode>(props.settings.preferences.sourceMode || 'material_only')
+const dynamicUi = ref(Boolean(props.settings.preferences.dynamicUi))
 const availableSources = computed(() => new Set(props.settings.sourceOptions.map(({ id }) => id)))
 const activeSources = computed(() => sources.value.filter((id) => availableSources.value.has(id)))
 const historyCount = computed(() => activeSources.value.filter((id) => id !== BANK).length)
@@ -105,6 +106,9 @@ function apply() {
   }
   if (props.settings.preferences.sourceMode !== undefined || sourceMode.value !== 'material_only') {
     payload.sourceMode = sourceMode.value
+  }
+  if (props.settings.preferences.dynamicUi !== undefined || dynamicUi.value) {
+    payload.dynamicUi = dynamicUi.value
   }
   emit('apply', payload)
 }
@@ -150,6 +154,19 @@ function apply() {
           </label>
         </div>
       </fieldset>
+    </fieldset>
+
+    <fieldset class="study-quiz-settings__group">
+      <legend>答题形态</legend>
+      <div class="study-quiz-settings__models">
+        <label class="study-quiz-settings__choice study-quiz-settings__model">
+          <Sparkles :size="16" aria-hidden="true" />
+          <input v-model="dynamicUi" type="checkbox" aria-label="动态生成式界面" />
+          <span>动态生成式界面</span>
+          <small>按领域资料自动匹配节点、快捷键、参数、曲线、配对、时间轴等交互工具</small>
+          <Check class="study-quiz-settings__check" :size="15" aria-hidden="true" />
+        </label>
+      </div>
     </fieldset>
 
     <fieldset class="study-quiz-settings__group">

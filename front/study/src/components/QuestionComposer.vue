@@ -3,12 +3,14 @@ import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowRight, History, Loader2, Sparkles, X } from 'lucide-vue-next'
 import { requestStudyLogin } from '../frameSeekBridge'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { composeWorkbench } from '../services/workbench/api'
+import { composeWorkbench, type Draft } from '../services/workbench/api'
 import { examples } from '../services/workbench/examples'
+import { glance, handOver, still } from '../services/workbench/handover'
 import { forgetPractice, restorePractice, type PracticeItem } from '../services/workbench/history'
 import { practiceInQuiz } from '../services/workbench/round'
 import type { Work, Workbench } from '../services/workbench/spec'
 import { useReviewStore } from '../stores/review'
+import SheetPreview from './workbench/SheetPreview.vue'
 
 const props = defineProps<{ inRound?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -19,6 +21,8 @@ const prompt = ref('')
 const keepTask = ref(false)
 const busy = ref<'' | 'generate' | 'save'>('')
 const error = ref('')
+const draft = ref<Draft>()
+const shown = ref<string>() // the starter exercise under the pointer
 const records = ref<PracticeItem[]>([])
 const selected = ref('')
 const removing = ref(false)
@@ -61,6 +65,7 @@ async function remove() {
 function cancel() {
   controller?.abort()
   controller = undefined
+  draft.value = undefined
   busy.value = ''
 }
 function close() {
@@ -85,11 +90,18 @@ async function start(example?: Workbench, work: Work = []) {
   error.value = ''
   busy.value = example ? 'save' : 'generate'
   try {
-    const sheet = example ?? await composeWorkbench(prompt.value, keepTask.value, request.signal)
+    if (!example) draft.value = { blocks: [] }
+    const sheet = example ?? await composeWorkbench(prompt.value, keepTask.value, request.signal,
+      next => { if (controller === request) draft.value = next })
+    if (!example && !props.inRound && !request.signal.aborted && !still()) {
+      draft.value = { ...sheet, done: true }
+      await glance()
+    }
     if (request.signal.aborted) return
     if (round !== store.quizQuestions || bank !== store.currentSet) throw Error('当前练习已切换，未添加题目。')
     busy.value = 'save'
-    await practiceInQuiz(store, sheet, work, request.signal)
+    const open = () => practiceInQuiz(store, sheet, work, request.signal)
+    await (props.inRound ? open() : handOver(open))
     if (props.inRound && !request.signal.aborted) emit('close')
   } catch (cause) {
     if (!request.signal.aborted) {
@@ -127,13 +139,14 @@ async function start(example?: Workbench, work: Work = []) {
         </div>
       </div>
       <p v-if="error" class="banner banner--error" role="alert">{{ error }}</p>
-      <div class="starter">
-        <span class="muted small">试试例题</span>
-        <div class="examples">
-          <button v-for="example in examples" :key="example.id" type="button" class="chip"
-            :disabled="disabled" @click="start(example.sheet)">{{ example.label }}</button>
-        </div>
-      </div>
+      <dl class="starter" aria-label="试试例题">
+        <template v-for="group in (['专业软件', '计算机'] as const)" :key="group">
+          <dt>{{ group }}</dt>
+          <dd><button v-for="example in examples.filter(e => e.group === group)" :key="example.id" type="button" class="chip" :disabled="disabled"
+            @pointerenter="shown = example.id" @pointerleave="shown = undefined" @focus="shown = example.id" @blur="shown = undefined"
+            @click="start(example.sheet)">{{ example.label }}</button></dd>
+        </template>
+      </dl>
       <p class="muted small">{{ inRound ? '新题会加入本轮并保存到「' + store.currentSet?.title + '」，已写的答案会保留。' : '题目会存入本机题库，作答时可以继续加题。' }}</p>
       <p v-if="historyError" role="alert">旧草稿暂时无法读取。<button class="btn-ghost btn-sm" @click="loadRecords">重新读取</button></p>
       <div v-else-if="records.length" class="history">
@@ -160,11 +173,21 @@ async function start(example?: Workbench, work: Work = []) {
         </template>
       </div>
     </div>
+    <SheetPreview v-if="!inRound" class="composer-preview" :draft="draft" :example="shown" />
   </component>
 </template>
 
 <style scoped>
 .question-composer { min-width: 0; }
+section.question-composer { display: grid; grid-template-columns: minmax(0, 1fr); gap: 32px; }
+/* Where there is no room beside the request, the preview appears once there is something being written. */
+.composer-preview:not([data-writing]) { display: none; }
+@media (min-width: 1080px) {
+  section.question-composer { grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); gap: clamp(36px, 4vw, 72px); align-items: start; }
+  .composer-preview:not([data-writing]) { display: block; }
+}
+/* Below the request there is only one thing to look at while it is written. */
+@media (max-width: 1079px) { .question-composer:has([data-writing]) .prompt-box ~ * { display: none; } }
 dialog.question-composer { width: min(34rem, calc(100vw - 32px)); }
 .composer-body { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; }
 :is(header, .prompt-head, .actions) { display: flex; align-items: center; justify-content: space-between; gap: 6px 20px; }
@@ -178,10 +201,11 @@ dialog.question-composer { width: min(34rem, calc(100vw - 32px)); }
 .prompt-box.plate textarea { min-height: 150px; border-bottom-color: var(--line-strong); }
 .prompt-box.plate textarea:focus { border-bottom-color: var(--ink); }
 .prompt-box.plate .prompt-head label { font-size: 16.5px; }
-.starter { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 20px; }
-.examples { display: flex; flex-wrap: wrap; gap: 0 20px; }
-.examples .chip { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
-.examples .chip:not(:disabled):hover { text-decoration-color: currentColor; }
+.starter { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 20px; margin: 0; }
+.starter dt { color: var(--faint); font: 400 13.75px/36px var(--pixel); }
+.starter dd { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; }
+.starter .chip { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
+.starter .chip:not(:disabled):hover { text-decoration-color: currentColor; }
 .history { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
 .history > label { display: grid; gap: 2px; color: var(--muted); }
 .history > label > svg { display: none; }
