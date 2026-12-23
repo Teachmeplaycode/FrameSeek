@@ -173,3 +173,123 @@ def test_one_person_cannot_fill_the_disk_with_unfinished_uploads(site):
     kept = {f.name for f in (site.DATA_ROOT / "uploads").iterdir()}
     assert kept == set(ids[-parts.OPEN:])
     assert json.loads((site.DATA_ROOT / "uploads" / ids[-1] / "meta.json").read_text())["size"] == len(BODY)
+
+
+def test_retry_after_ack_does_not_change_a_complete_part(site):
+    client = guest(site)
+    upload = opened(client)
+    assert send(client, upload, 0).status_code == 200
+    send(client, upload, 0, b"cut off retry")
+    assert send(client, upload, 1).status_code == 200
+    assert send(client, upload, 2).status_code == 200
+    assert client.post("/api/videos", data={"upload_id": upload["id"]}).status_code == 200
+
+
+def test_in_progress_parts_survive_cleanup_and_different_parts_run_together(tmp_path, monkeypatch):
+    import asyncio
+
+    monkeypatch.setattr(parts, "PART", 4)
+    monkeypatch.setattr(parts, "OPEN", 1)
+    uploads = parts.Uploads(lambda: tmp_path, 100)
+    upload = uploads.open("me", "one", 8)
+
+    async def run():
+        async def slow():
+            yield b"ab"
+            old = time.time() - parts.KEEP - 10
+            os.utime(uploads.folder(upload), (old, old))
+            uploads.prune()
+            assert uploads.folder(upload).is_dir()
+            with pytest.raises(parts.HTTPException) as blocked:
+                uploads.open("me", "two", 8)
+            assert blocked.value.status_code == 409
+            with pytest.raises(parts.HTTPException) as busy:
+                uploads.drop(upload)
+            assert busy.value.status_code == 409
+            await uploads.write(upload, 1, other())
+            yield b"cd"
+
+        async def other():
+            yield b"efgh"
+
+        await asyncio.wait_for(uploads.write(upload, 0, slow()), 2)
+        assert uploads.data(upload).read_bytes() == b"abcdefgh"
+        async with uploads.lock(upload.id):
+            with pytest.raises(parts.HTTPException):
+                uploads.drop(upload)
+            with pytest.raises(parts.HTTPException):
+                uploads.open("me", "two", 8)
+        uploads.drop(upload)
+        assert not uploads.folder(upload).exists()
+
+    asyncio.run(run())
+
+
+def test_disk_space_rechecked_after_open_and_failed_marker_is_retryable(site, monkeypatch):
+    client = guest(site)
+    upload = opened(client)
+    with monkeypatch.context() as patch:
+        patch.setattr(parts, "SPARE", 1 << 60)
+        assert send(client, upload, 0).status_code == 507
+    with monkeypatch.context() as patch:
+        def full(*args, **kwargs):
+            raise OSError(parts.errno.ENOSPC, "full")
+        patch.setattr(parts.Path, "touch", full)
+        assert send(client, upload, 0).status_code == 507
+    assert client.get(f"/api/uploads/{upload['id']}").json()["have"] == []
+    assert send(client, upload, 0).status_code == 200
+
+
+def test_open_out_of_space_preserves_previous_upload(tmp_path, monkeypatch):
+    uploads = parts.Uploads(lambda: tmp_path, 100)
+    monkeypatch.setattr(parts, "OPEN", 1)
+    first = uploads.open("me", "one", 8)
+
+    def full(*args):
+        raise OSError(parts.errno.ENOSPC, "full")
+
+    monkeypatch.setattr(uploads, "_save", full)
+    with pytest.raises(parts.HTTPException) as failed:
+        uploads.open("me", "two", 8)
+    assert failed.value.status_code == 507
+    assert list(tmp_path.iterdir()) == [uploads.folder(first)]
+
+
+def test_guest_limit_must_be_positive(monkeypatch):
+    for invalid in ("", "invalid", "0", "-3"):
+        monkeypatch.setenv("GUESTS_PER_ADDRESS", invalid)
+        assert members.guests_per_address() == 3
+    monkeypatch.setenv("GUESTS_PER_ADDRESS", "30")
+    assert members.guests_per_address() == 30
+
+
+def test_concurrent_retries_commit_once_and_recover_receipt(tmp_path, monkeypatch):
+    import asyncio
+
+    uploads = parts.Uploads(lambda: tmp_path, 100)
+    upload = uploads.open("me", "one", 4)
+
+    async def run():
+        async def first():
+            yield b"ab"
+            await asyncio.sleep(0)
+            yield b"cd"
+
+        async def retry():
+            yield b"XXXX"
+
+        await asyncio.gather(uploads.write(upload, 0, first()), uploads.write(upload, 0, retry()))
+        assert uploads.data(upload).read_bytes() == b"abcd"
+
+    asyncio.run(run())
+    save = uploads._save
+
+    def out_of_inodes(item):
+        if (uploads.folder(item) / "have").exists():
+            raise OSError(parts.errno.ENOSPC, "full")
+        save(item)
+
+    monkeypatch.setattr(uploads, "_save", out_of_inodes)
+    uploads.finish(upload, "job")
+    assert uploads.get("me", upload.id).job_id == "job"
+    assert uploads.have(upload) == [0]
