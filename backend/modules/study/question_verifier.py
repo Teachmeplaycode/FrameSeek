@@ -194,7 +194,7 @@ def _question_materials(question: dict[str, Any]) -> list[dict[str, Any]]:
         return []
     if sheet.task != str(question.get("stem") or "").strip():
         return []
-    return sheet.model_dump()["blocks"]
+    return sheet.model_dump(exclude_none=True)["blocks"]
 
 
 def analyze_question_heuristics(

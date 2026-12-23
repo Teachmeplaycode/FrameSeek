@@ -2,7 +2,7 @@
 import { computed } from 'vue'
 import { photoOffset, PHOTO_LINE } from '../../services/editor/answerBlocks'
 import MathText from '../MathText.vue'
-import { practiceParts, type Workbench } from '../../services/workbench/spec'
+import { allBlocks, practiceParts, type Workbench } from '../../services/workbench/spec'
 
 const props = defineProps<{ sheet: Workbench; value?: string | string[] }>()
 const parts = computed(() => practiceParts(props.sheet, props.value))
@@ -10,7 +10,7 @@ const sections = computed(() => {
   let rest = parts.value.text
   const rows: { text: string; image?: string; label?: string }[] = []
   for (const { block, image } of parts.value.images) {
-    const label = props.sheet.blocks[block]!.label
+    const label = allBlocks(props.sheet)[block]!.label
     const heading = rest.indexOf('【' + label + '】\n')
     const marker = heading < 0 ? -1 : photoOffset(rest.slice(heading))
     const end = marker < 0 ? rest.length : heading + marker

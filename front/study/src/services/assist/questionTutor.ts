@@ -1,7 +1,7 @@
 import { publicStudyMode } from '../studyIdentity'
 import { ExplanationImageError } from '../questions/questionFigureFields'
 import { studyFetch } from '../studyFetch'
-import { materialText, supportsWorkbench } from '../workbench/spec'
+import { allBlocks, materialText, supportsWorkbench } from '../workbench/spec'
 import { isMathQuestionType, isMathImage, mathResponse } from '../questions/mathResponse'
 import { isChoiceQuestion } from '../questions/visualQuestion'
 import { parseRichTextBlocks } from '../questions/richTextBlocks'
@@ -135,7 +135,7 @@ export function listQuestionImageRefs(
     })
   }
   if (question.workbench && Array.isArray(userAnswer)) {
-    question.workbench.blocks.forEach((block, i) => {
+    allBlocks(question.workbench).forEach((block, i) => {
       const url = userAnswer[i + 2]
       if (block.kind === 'text' && url && isMathImage(url)) refs.push({ label: Array.from('学生作答图 · ' + block.label).slice(0, 60).join(''), url })
     })

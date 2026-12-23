@@ -5,12 +5,23 @@ export type ExerciseFile = { name: string; content: string; editable: boolean }
 export type FileBlock = { kind: 'files'; label: string; files: ExerciseFile[] }
 export type ShellBlock = { kind: 'terminal'; label: string; files: ExerciseFile[] }
 export type TreeBlock = { kind: 'tree'; label: string; values: number[] }
-export type TableBlock = { kind: 'table'; label: string; columns: string[]; rows: (string | null)[][] }
+export type Interval = {
+  key: string; length: string; start: string; unit: string; limit: number
+  initial?: Record<string, number>
+}
+export type TableBlock = { kind: 'table'; label: string; columns: string[]; rows: (string | null)[][]; interval?: Interval }
+export type TextBlock = { kind: 'text'; label: string; placeholder: string }
 export type Block = FileBlock | ShellBlock | TreeBlock | TableBlock
   | { kind: 'order' | 'select'; label: string; items: string[] }
-  | { kind: 'text'; label: string; placeholder: string }
+  | TextBlock
 
-export type Workbench = { title: string; task: string; layout: 'side' | 'top'; blocks: Block[] }
+export type Workbench = { title: string; task: string; layout: 'side' | 'top'; blocks: Block[]; followUp?: TextBlock }
+export type PracticeView = { hidden?: number[]; followOpen?: boolean }
+// The optional question always comes last, even when the layout changes. Never
+// index into work or the photo slots using a filtered list of visible blocks.
+export function allBlocks(sheet: Workbench): Block[] {
+  return sheet.followUp ? [...sheet.blocks, sheet.followUp] : sheet.blocks
+}
 // Indices belong to the frozen list of blocks. Input values never become part of a template.
 export type Work = string[][]
 export type SavedWorkbench = { sheet: Workbench; work: Work }
@@ -27,6 +38,35 @@ function shortText(value: unknown, max: number): value is string {
 
 function list(value: unknown, max: number, min = 1): value is unknown[] {
   return Array.isArray(value) && value.length >= min && value.length <= max
+}
+
+function validInterval({ columns, rows, interval: view }: TableBlock) {
+  if (!view || !(record(view, 'key length start limit unit') || record(view, 'key length start limit unit initial'))
+    || !shortText(view.unit, 12) || !Number.isInteger(view.limit) || view.limit < 2 || view.limit > 1_000_000
+    || columns.length > 6 || new Set(columns.map(c => c.trim())).size !== columns.length || rows.length < 2) return false
+  const refs = [view.key, view.length, view.start].map(c => columns.indexOf(c))
+  if (refs.includes(-1) || new Set(refs).size !== 3) return false
+  const [key, length, start] = refs
+  const names = new Set<string>()
+  const spans: [number, number][] = []
+  const initial = view.initial
+  if ('initial' in view && (!initial || typeof initial !== 'object' || Array.isArray(initial)
+    || Object.keys(initial).length !== rows.length)) return false
+  let total = 0
+  for (const row of rows) {
+    const name = row[key], size = row[length]
+    if (!shortText(name, 32) || name !== name.trim() || names.has(name) || !size || !/^[1-9][0-9]{0,6}$/.test(size)
+      || row[start] !== null || row.filter(c => c === null).length !== 1) return false
+    names.add(name)
+    total += Number(size)
+    if (initial) {
+      const pos = initial[name]
+      if (!Object.hasOwn(initial, name) || !Number.isInteger(pos) || pos < 0 || pos + Number(size) > view.limit) return false
+      spans.push([pos, pos + Number(size)])
+    }
+  }
+  spans.sort((a, b) => a[0] - b[0])
+  return total <= view.limit && (!initial || spans.some(([pos], i) => i > 0 && spans[i - 1][1] > pos))
 }
 
 export function isReference(b: Block) {
@@ -55,10 +95,12 @@ export function validBlock(input: unknown): input is Block {
       return true
     }
     case 'table': {
-      if (!record(value, 'kind label columns rows') || !list(value.columns, 10) || !list(value.rows, 20)) return false
+      if (!(record(value, 'kind label columns rows') || record(value, 'kind label columns rows interval'))
+        || !list(value.columns, 10) || !list(value.rows, 20)) return false
       const width = value.columns.length
       return value.columns.every(c => shortText(c, 60)) && value.rows.every(row => list(row, width, width)
         && row.every(c => c === null || (typeof c === 'string' && Array.from(c).length <= 200)))
+        && (!('interval' in value) || validInterval(value as TableBlock))
     }
     case 'tree':
       return record(value, 'kind label values') && list(value.values, 12, 2)
@@ -76,9 +118,12 @@ export function validBlock(input: unknown): input is Block {
 }
 
 export function validWorkbench(value: unknown): value is Workbench {
-  return record(value, 'title task layout blocks') && shortText(value.title, 70) && shortText(value.task, 4000)
+  return (record(value, 'title task layout blocks') || record(value, 'title task layout blocks followUp'))
+    && shortText(value.title, 70) && shortText(value.task, 4000)
     && (value.layout === 'side' || value.layout === 'top') && list(value.blocks, 7)
     && value.blocks.every(validBlock) && value.blocks.some(block => !isReference(block))
+    && (!('followUp' in value) || (validBlock(value.followUp) && value.followUp.kind === 'text'
+      && value.blocks.length < 7 && !value.blocks.some(b => b.label === (value.followUp as TextBlock).label)))
     && Array.from(JSON.stringify(value)).length <= 24_000
 }
 

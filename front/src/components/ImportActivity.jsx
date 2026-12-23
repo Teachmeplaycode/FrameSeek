@@ -5,7 +5,7 @@ import { hasSourceIssue, retryLabel, speechRetryable } from '../lib/importProgre
 import { screenStep, speechStep } from '../stages/AnalyzeHud'
 import '../styles/import-activity.css'
 
-function readStatus(source) {
+export function readStatus(source) {
   if (source.status === 'failed') return '解析未完成'
   if (source.status === 'resolving') return '解析链接'
   if (source.status === 'uploading') return source.upload ? `正在上传 ${Math.round(source.upload * 100)}%` : '正在上传'
