@@ -175,7 +175,8 @@ async def visitor(request: Request, call_next):
     if request.url.path.endswith("/api/health") or "/api/study/recall/" in request.url.path:
         response.headers["Cache-Control"] = "private, no-store"
     signed_in = any(c.startswith(f"{visitors.COOKIE}=") for c in response.headers.getlist("set-cookie"))
-    if fresh and not signed_in:  # signing in or out sets the id itself
+    # Never attach a visitor id to a static response shared by browsers or a CDN.
+    if fresh and not signed_in and not getattr(request.state, "public_asset", False):
         response.set_cookie(visitors.COOKIE, visitors.sign(who, key), max_age=visitors.MAX_AGE, path=visitors.cookie_path(),
                             httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return response

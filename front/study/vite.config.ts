@@ -1,9 +1,11 @@
 /// <reference types="vitest" />
+import { renderBuiltUrl } from '../scripts/asset-urls.ts'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
 // https://vite.dev/config/
 export default defineConfig({
+  experimental: { renderBuiltUrl },
   plugins: [vue()],
   base: './',
   worker: { format: 'es' },
