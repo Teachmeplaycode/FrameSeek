@@ -25,7 +25,7 @@
 .pics-bar__btn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
 .pics-strip { display: flex; flex: none; gap: var(--sp-6); margin: 0; padding: 0 0 var(--sp-6); overflow-x: auto; list-style: none; }
 .pics-strip li { position: relative; flex: none; padding-bottom: 7px; }
-.pics-strip li[data-on]::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: var(--stroke); background: var(--text-primary); }
+.pics-strip li[data-on]::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: var(--stroke); background: var(--signal-ink); }
 .pics-strip__thumb { position: relative; display: block; width: 58px; height: 58px; padding: 0; overflow: hidden; border: 0; border-radius: var(--radius-xs); background: var(--bg-surface-alt); cursor: pointer; }
 .pics-strip__thumb img { width: 100%; height: 100%; object-fit: cover; }
 .pics-strip__wait { display: block; width: 100%; height: 100%; background: var(--bg-surface-alt); }

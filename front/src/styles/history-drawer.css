@@ -23,7 +23,7 @@
 
 /* One conversation: a frame of its video, its name, what it holds. */
 .session-item { position: relative; display: flex; align-items: center; border-bottom: var(--border-hairline); }
-.session-item[data-current]::before { content: ''; position: absolute; inset: var(--sp-14) auto var(--sp-14) calc(-1 * var(--sp-32)); width: var(--stroke); background: var(--text-primary); }
+.session-item[data-current]::before { content: ''; position: absolute; inset: var(--sp-14) auto var(--sp-14) calc(-1 * var(--sp-32)); width: var(--stroke); background: var(--signal-ink); }
 .session-item__open { display: flex; flex: 1; align-items: flex-start; gap: var(--sp-16); min-width: 0; padding: var(--sp-14) 0; border: 0; background: none; color: inherit; text-align: left; cursor: pointer; }
 .session-item__cover { display: grid; flex: none; place-items: center; width: 88px; aspect-ratio: 16 / 9; overflow: hidden; border-radius: var(--radius-xs); background: var(--bg-surface-alt); color: var(--text-secondary); }
 .session-item__cover img { width: 100%; height: 100%; object-fit: cover; }

@@ -24,6 +24,7 @@
   height: calc(var(--liq-h, 0px) - 2 * var(--liquid-inset, 0px));
   transform: translate3d(calc(var(--liq-x, 0px) + var(--liq-w, 0px) - var(--stroke)), calc(var(--liq-y, 0px) + var(--liquid-inset, 0px)), 0);
 }
+:is(:root[data-theme='dark'], .ink) .liquid-goo__layer[data-axis='vertical'] .liquid-goo__blob { background: linear-gradient(var(--signal-1), var(--signal-2) 55%, var(--signal-3)); }
 @media (max-width: 760px) {
   /* The rail lies at the bottom, its line above it. */
   .workspace-rail__liquid .liquid-goo__blob { transform: translate3d(calc(var(--liq-x, 0px) + var(--liquid-inset)), 0, 0) !important; }

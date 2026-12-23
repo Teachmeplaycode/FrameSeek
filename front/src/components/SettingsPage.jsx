@@ -782,7 +782,7 @@ export default function SettingsPage({
         startedOnBackdrop.current = false
       }}>
       <div ref={frame} className="settings-frame">
-        <aside className="settings-rail">
+        <aside className="settings-rail ink">
           <h1 id="settings-title">设置</h1>
           <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
             const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]

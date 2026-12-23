@@ -166,6 +166,11 @@
   .composer__bar > .composer__action { flex: none; height: 38px; margin: 0; }
   .slash-menu__item { gap: var(--sp-8); }
   .slash-menu__key { min-width: 96px; }
+  .composer__command { padding-top: var(--sp-4); }
+  .composer__command + .composer__field { --term-line-pad: 4px; }
+  .command-chip { height: 44px; }
+  .command-chip__remove { width: 44px; height: 44px; }
+  .composer__instruction-toggle { min-width: 44px; min-height: 44px; }
 }
 
 .composer__links { display: flex; align-items: center; gap: var(--sp-8); padding: var(--sp-10) var(--term-pad) 0; color: var(--signal-lit); }

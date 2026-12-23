@@ -17,7 +17,7 @@
 .source-picker__row { display: flex; align-items: center; gap: var(--sp-4); }
 .source-picker__row > button:first-child { flex: 1; min-height: 46px; padding: var(--sp-6) var(--sp-12); border: 0; background: none; color: inherit; font: inherit; text-align: left; cursor: pointer; }
 .source-picker__row > button:first-child:enabled:hover strong { text-decoration: underline; text-underline-offset: 4px; }
-.source-picker__row button[aria-current] { box-shadow: inset var(--stroke) 0 0 var(--text-primary); }
+.source-picker__row button[aria-current] { border-left: var(--stroke) solid; border-image: var(--signal-ink) 1; }
 .source-picker__row strong { margin-right: auto; color: var(--text-primary); font-size: var(--fs-body-sm); }
 .source-picker__row > button > span:last-of-type { flex: none; max-width: 44%; }
 .source-picker__row button:disabled { cursor: default; }

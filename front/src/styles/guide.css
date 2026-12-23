@@ -20,7 +20,7 @@
 /* Where one is: a stretch of ink on the line of steps. */
 .guide__dots { display: flex; flex: 0 1 360px; }
 .guide__dot { position: relative; flex: 1; height: 32px; padding: 0; border: 0; background: linear-gradient(var(--border-strong), var(--border-strong)) center / 100% 1px no-repeat; cursor: pointer; }
-.guide__dot.is-on { background: linear-gradient(var(--text-primary), var(--text-primary)) center / 100% var(--stroke) no-repeat; }
+.guide__dot.is-on { background: var(--signal-ink) center / 100% var(--stroke) no-repeat; }
 .guide__nav { display: flex; gap: var(--sp-16); }
 .guide__nav .btn { justify-content: center; }
 .guide__nav .btn--dark { min-width: 112px; }
