@@ -196,6 +196,26 @@
 .term__word:disabled { color: var(--text-tertiary); cursor: default; }
 .term__word:disabled:hover { background: none; box-shadow: none; }
 
+/* The line at the foot of a sheet: what is open, how much of it there is, whether it is saved. */
+.status-line { display: flex; flex: none; align-items: center; gap: var(--sp-20); height: 36px; padding: 0 var(--sp-20); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; color: var(--text-tertiary); white-space: nowrap; }
+:root[data-theme='dark'] .status-line { border-top: var(--border-hairline); }
+.status-line button { font: inherit; }
+.status-line__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.status-line__state { color: var(--text-secondary); }
+.status-line__state::before { content: '[x] '; content: '[x] ' / ''; }
+.status-line__state[data-state='now'] { color: var(--signal-lit); }
+.status-line__state[data-state='now']::before { content: '[>] '; content: '[>] ' / ''; }
+.status-line__state[data-state='failed'] { color: var(--accent-processing); }
+.status-line__state[data-state='failed']::before { content: '[!] '; content: '[!] ' / ''; }
+.status-line .term__word:not(:disabled) { color: var(--text-primary); }
+.status-line kbd { font: inherit; color: var(--text-tertiary); }
+.status-line .term__word:not(:disabled):is(:hover, :focus-visible) { color: var(--signal-on); }
+.status-line .term__word:not(:disabled):is(:hover, :focus-visible) kbd { color: inherit; }
+@media (max-width: 759px) {
+  .status-line { gap: var(--sp-14); padding: 0 var(--sp-14); }
+  .status-line__path { visibility: hidden; }
+}
+
 /* A tool in a window of its own (a dialog on ink). */
 dialog.term { position: fixed; margin: auto; padding: 0; border: 0; box-shadow: 0 0 0 1px var(--border-default), var(--shadow-float); }
 dialog.term:not([open]) { display: none; }

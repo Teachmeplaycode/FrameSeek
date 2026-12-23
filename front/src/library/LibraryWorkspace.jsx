@@ -384,11 +384,11 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
           setMode('edit')
           setHistory(null)
         }} />}
-      {file && <footer className="lib-status ink">
-        <span className="lib-status__path">{file.path}</span>
+      {file && <footer className="status-line ink">
+        <span className="status-line__path">{file.path}</span>
         {markdown && <span>{size.sections} 节</span>}
         {!canvas && <span>{size.words.toLocaleString()} 字</span>}
-        <span className="lib-status__state" data-state={changed ? 'failed' : dirty ? 'now' : 'done'}>{changed ? '原文件已变' : busy ? '处理中' : dirty ? '未保存' : '已保存'}</span>
+        <span className="status-line__state" data-state={changed ? 'failed' : dirty ? 'now' : 'done'}>{changed ? '原文件已变' : busy ? '处理中' : dirty ? '未保存' : '已保存'}</span>
         <button type="button" className="term__word" aria-label="保存文件" disabled={busy || !dirty || changed} onClick={save}>保存 <kbd>{formatShortcut('S')}</kbd></button>
       </footer>}
     </div>

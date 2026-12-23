@@ -78,20 +78,6 @@ html[data-desktop='win32'] .lib-main > .lib-bar { padding-right: 148px; }
 
 .note-editor[data-mode='edit'] .lib-source { padding-inline: max(24px, calc(50% - 400px)); }
 
-.lib-status { display: flex; flex: none; align-items: center; gap: var(--sp-20); height: 36px; padding: 0 var(--sp-20); font: 400 13.75px/1 var(--font-pixel); font-synthesis: none; color: var(--text-tertiary); white-space: nowrap; }
-:root[data-theme='dark'] .lib-status { border-top: var(--border-hairline); }
-.lib-status__path { flex: 1; min-width: 0; overflow: hidden; line-height: 24px; text-overflow: ellipsis; }
-.lib-status__state { color: var(--text-secondary); }
-.lib-status__state::before { content: '[x] '; content: '[x] ' / ''; }
-.lib-status__state[data-state='now'] { color: var(--signal-lit); }
-.lib-status__state[data-state='now']::before { content: '[>] '; content: '[>] ' / ''; }
-.lib-status__state[data-state='failed'] { color: var(--accent-processing); }
-.lib-status__state[data-state='failed']::before { content: '[!] '; content: '[!] ' / ''; }
-.lib-status .term__word { line-height: 24px; }
-.lib-status .term__word:not(:disabled) { color: var(--text-primary); }
-.lib-status kbd { font: inherit; color: var(--text-tertiary); }
-.lib-status .term__word:not(:disabled):is(:hover, :focus-visible) kbd { color: inherit; }
-
 .lib-empty { max-width: 34em; margin: auto; padding: var(--sp-32); }
 .lib-empty h2 { margin: 0 0 var(--sp-12); font-family: var(--font-display); font-size: 30px; font-weight: 900; line-height: 1.35; }
 .lib-empty p { margin: 0; color: var(--text-secondary); font-size: 15px; line-height: 1.85; }
@@ -134,9 +120,6 @@ html[data-desktop='win32'] .lib-main > .lib-bar { padding-right: 148px; }
   .lib-main > .lib-bar { flex-wrap: wrap; height: auto; gap: 0 var(--sp-4); padding: var(--sp-8) var(--sp-12) 0 var(--sp-8); }
   .lib-path { display: block; }
   .lib-modes { order: 5; flex: 1 1 100%; justify-content: space-between; height: 42px; margin: var(--sp-4) 0 -1px var(--sp-8); }
-  .lib-status { gap: var(--sp-14); padding: 0 var(--sp-14); }
-  .lib-status__path { display: none; }
-  .lib-status__state { margin-left: auto; }
   .lib-reader article .md-h--1 { font-size: 28px; }
   html[data-desktop='win32'] .lib-main > .lib-bar { padding-top: 44px; padding-right: 6px; }
 }
