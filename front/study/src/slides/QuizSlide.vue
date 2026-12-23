@@ -105,13 +105,13 @@ const mobileQuiz = () => window.matchMedia?.('(max-width: 768px), (pointer: coar
 const autoExpand = computed(() => Boolean(currentQuestion.value && (showWorkbench.value || hasLongStatement(currentQuestion.value))))
 let manualFocus = false
 function setFocus(value: boolean) {
-  if (mobileQuiz()) manualFocus = true
+  manualFocus = true
   expanded.value = value
   if (!value) compact.value = false
 }
 // The host can also dismiss the focus dialog, e.g. with the system back button.
 watch(expanded, active => {
-  if (!active && autoExpand.value && mobileQuiz()) manualFocus = true
+  if (!active && autoExpand.value) manualFocus = true
 })
 watch([() => store.quizQuestions, () => currentQuestion.value?.id], ([questions], [previous]) => {
   if (questions !== previous) manualFocus = false
@@ -341,8 +341,16 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     setFocus(false)
   }
-  if (event.key === 'ArrowRight') store.nextQuestion()
-  if (event.key === 'ArrowLeft') store.previousQuestion()
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+    event.preventDefault()
+    goNext()
+    return
+  }
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    goPrevious()
+    return
+  }
   if (event.key === 'Enter' && instantMode.value && currentInstantResult.value) {
     if (event.composedPath().some((target) => target instanceof Element && target.matches(
       'button, a, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], summary',
@@ -403,7 +411,7 @@ onBeforeUnmount(() => {
           <Menu :size="17" aria-hidden="true" /><span>{{ compact ? '学习导航' : '收起导航' }}</span>
         </button>
         <nav aria-label="题目导航">
-          <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（← / ↑）" aria-keyshortcuts="ArrowLeft ArrowUp"
             :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
             <ChevronLeft aria-hidden="true" />
           </button>
@@ -416,7 +424,7 @@ onBeforeUnmount(() => {
             <span class="total">/ {{ total }}</span>
             <ChevronDown :size="14" aria-hidden="true" />
           </button>
-          <button type="button" class="quiz-tool quiz-bar__step" aria-label="下一题" title="下一题（→）" aria-keyshortcuts="ArrowRight"
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="下一题" title="下一题（→ / ↓）" aria-keyshortcuts="ArrowRight ArrowDown"
             :disabled="locked || isLastQuestion" @click="goNext">
             <ChevronRight aria-hidden="true" />
           </button>
@@ -808,7 +816,9 @@ onBeforeUnmount(() => {
   .quiz-bar button.quiz-bar__step { display: none; }
 }
 @media (max-width: 340px) {
+  .quiz-page { --gutter: 8px; }
   .browse-btn { gap: 2px; }
+  .browse-btn :is(strong, .total) { font-size: 13.75px; }
   .browse-btn svg:last-child { display: none; }
   .submit-btn { margin-left: 0; padding-inline: 9px; }
 }

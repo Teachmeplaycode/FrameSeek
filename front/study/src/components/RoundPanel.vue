@@ -79,7 +79,7 @@ const keys = computed(() => {
   if (!question) return []
   const answer = isChoiceQuestion(question) && question.options.length ? [`A–${question.options.at(-1)?.label ?? 'D'}`, '作答']
     : question.type === 'true_false' ? ['1 2', '对 错'] : undefined
-  return [...(answer ? [answer] : []), ['← →', '换题']]
+  return [...(answer ? [answer] : []), ['↑↓←→', '换题']]
 })
 
 watch(() => props.active, () => {
