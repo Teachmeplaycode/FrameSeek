@@ -101,11 +101,12 @@
     min-height: 0;
   }
 
-  /* Hide bottom navigation when the on-screen keyboard is open (an input/textarea inside the page is focused). */
-  .workspace-shell:has(.app :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']), textarea, [contenteditable='true']):focus) {
+  /* Hide bottom navigation when the on-screen keyboard is open so the input hugs the keyboard.
+     Use :focus-within on the composer container so tapping Send/toolbar buttons never shifts layout mid-tap. */
+  .workspace-shell:has(.composer__box:focus-within) {
     --workspace-rail-bottom: 0px;
   }
-  .workspace-shell:has(.app :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file']), textarea, [contenteditable='true']):focus) > .workspace-rail {
+  .workspace-shell:has(:is(.composer__box, .home-composer__box):focus-within) > .workspace-rail {
     display: none;
   }
 }

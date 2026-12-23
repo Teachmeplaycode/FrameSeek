@@ -89,11 +89,12 @@ export default function ChatStage({
       return { open: false, tab: 'chapters' }
     }
   })
-  const benchIsOpen = desktop ? workbenchOpen : bench.open
+  const controlledBench = typeof onWorkbenchOpenChange === 'function'
+  const benchIsOpen = controlledBench ? workbenchOpen : bench.open
   const setBenchOpen = useCallback((open) => {
-    if (desktop) onWorkbenchOpenChange?.(open)
+    if (controlledBench) onWorkbenchOpenChange(open)
     else setBench((b) => b.open === open ? b : { ...b, open })
-  }, [desktop, onWorkbenchOpenChange])
+  }, [controlledBench, onWorkbenchOpenChange])
   const setBenchTab = useCallback((tab) => {
     setBench((b) => b.tab === tab ? b : { ...b, tab })
     setBenchOpen(true)
@@ -448,7 +449,7 @@ export default function ChatStage({
   const chapterList = chapters?.status === 'done' ? chapters.chapters || [] : []
   const [busyTabs, setBusyTabs] = useState({}) // tabs with a job running: a pulsing dot on the tab and the handle
   const benchBusy = Boolean(chapters?.status === 'running' || busyTabs.steps || busyTabs.compare)
-  useEffect(() => { onWorkbenchBusyChange?.(desktop && benchBusy) }, [desktop, benchBusy, onWorkbenchBusyChange])
+  useEffect(() => { onWorkbenchBusyChange?.(benchBusy) }, [benchBusy, onWorkbenchBusyChange])
   const [stepsToNotes, setStepsToNotes] = useState(0) // bumped by 导入笔记 on the steps tab: the notes tab starts a note from them
   const conversation = {
     ...conversationSelection,
@@ -598,7 +599,7 @@ export default function ChatStage({
       </div>
     </div>
     <Workbench open={benchIsOpen} onOpenChange={setBenchOpen} tab={bench.tab} onTab={setBenchTab} panels={panels}
-      desktopLayout={desktop} evidence={workbenchEvidence}
+      desktopLayout={desktop} hideClosedHandle={!desktop && Boolean(onWorkbenchOpenChange)} evidence={workbenchEvidence}
       hide={[...(pictures ? ['monitor', 'chapters', 'steps', 'transcript'] : ['pictures']), ...(framesPanel ? [] : ['frames'])]}
       badges={{ chapters: chapters?.status === 'running' ? 'busy' : chapterList.length || null,
         steps: busyTabs.steps ? 'busy' : null }} />

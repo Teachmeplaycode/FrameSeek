@@ -25,7 +25,7 @@ export const workbenchOverlayQuery = (desktopLayout) => desktopLayout ? '(max-wi
 // hide: tab keys that don't apply (a picture set has no chapters).
 export default function Workbench({
   open, onOpenChange, tab, onTab, panels, badges = {}, hide = [],
-  desktopLayout = false, evidence = null,
+  desktopLayout = false, hideClosedHandle = false, evidence = null,
 }) {
   const tabsRef = useRef(null)
   const closeRef = useRef(null)
@@ -106,9 +106,9 @@ export default function Workbench({
       <aside className="bench" data-open={open || undefined} aria-label="工作台" aria-hidden={desktopLayout && !open || undefined}
         role={open && desktopOverlay ? 'dialog' : undefined} aria-modal={open && desktopOverlay || undefined}
         onKeyDown={keepFocusInOverlay}>
-        {!desktopLayout ? <button type="button" className="bench__handle" onClick={() => onOpenChange(!open)}
-          aria-expanded={open} aria-controls="bench-body" title={open ? '收起工作台' : '展开工作台'}>
-          <IconChevron size={12} />
+        {!desktopLayout && (!hideClosedHandle || open) ? <button type="button" className="bench__handle" onClick={() => onOpenChange(!open)}
+          aria-expanded={open} aria-controls="bench-body" aria-label={open ? '收起工作台' : '展开工作台'} title={open ? '收起工作台' : '展开工作台'}>
+          <IconChevron size={14} />
           <span className="bench__handle-label">工作台</span>
           {Object.values(badges).includes('busy') ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
         </button> : null}

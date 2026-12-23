@@ -1025,11 +1025,14 @@ export default function App() {
             <IconPanel size={17} />
           </button>
         ) : (
-          <div className="brand">
-            <SnakeMark className="brand__mark" state={brandMarkState} />
-            <Wordmark className="brand__name" />
-            {BRAND.product ? <span className="brand__sub">{BRAND.product}</span> : null}
-          </div>
+          <>
+            {mobile && inConversation && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
+            <div className="brand">
+              <SnakeMark className="brand__mark" state={brandMarkState} />
+              <Wordmark className="brand__name" />
+              {BRAND.product ? <span className="brand__sub">{BRAND.product}</span> : null}
+            </div>
+          </>
         )}
         {desktopLayout ? (desktopTitle ? (
           <h1 className="topbar__title desktop-topbar__title" title={desktopTitle}>{desktopTitle}</h1>
@@ -1072,6 +1075,34 @@ export default function App() {
                 {workbenchBusy ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
               </button> : null}
             </>
+          ) : mobile && inConversation ? (
+            <>
+              {!workbenchOpen ? (
+                <button type="button" className="btn btn--ghost topbar__bench bench__handle"
+                  aria-expanded={false} aria-controls="bench-body" onClick={() => setWorkbenchOpen(true)}>
+                  <IconPanel side="right" size={16} /><span>工作台</span>
+                  {workbenchBusy ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
+                </button>
+              ) : null}
+              <MoreMenu className="topbar__menu" label="更多操作">
+                <button type="button" role="menuitem" className="more-menu__item" onClick={() => setHistoryOpen(true)}>
+                  <IconHistory size={15} /> 历史会话
+                </button>
+                <button type="button" role="menuitem" className="more-menu__item" onClick={() => setPaletteOpen(true)}>
+                  <IconSearch size={15} /> 快捷搜索
+                </button>
+                {publicDemo ? (member?.user ? (
+                  <button type="button" role="menuitem" className="more-menu__item" onClick={() => setProfileOpen(true)}>
+                    <IconUser size={15} /> {member.user.name}
+                  </button>
+                ) : (
+                  <button type="button" role="menuitem" className="more-menu__item"
+                    onClick={(event) => setMemberDialog({ mode: 'login', entranceOrigin: captureWindowOrigin(event.currentTarget) })}>
+                    <IconUser size={15} /> 登录 / 注册
+                  </button>
+                )) : null}
+              </MoreMenu>
+            </>
           ) : (
             <>
               <button type="button" className="btn btn--ghost btn--search" onClick={() => setPaletteOpen(true)} aria-label="快捷搜索" title={`快捷搜索 (${formatShortcut('K')})`} aria-haspopup="dialog">
@@ -1082,7 +1113,7 @@ export default function App() {
               </button>
             </>
           )}
-          {publicDemo ? (member?.user ? (
+          {publicDemo && !(mobile && inConversation) ? (member?.user ? (
             <button type="button" className="btn btn--ghost btn--accounts member-chip" title="我的用量、平台账号和退出登录"
               onClick={() => setProfileOpen(true)} aria-haspopup="dialog">
               <IconUser size={14} /> {member.user.name}
@@ -1103,7 +1134,7 @@ export default function App() {
               ))}
             </MoreMenu>
           ) : null}
-          {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
+          {!desktopLayout && !(mobile && inConversation) && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
           {topTools}
         </div>
       </header>

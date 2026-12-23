@@ -241,7 +241,19 @@ dialog.sheet:not([open]) { display: none; }
   :is(.app--chat, .app--pictures) > .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg-canvas); border-bottom: var(--border-hairline); }
   :is(.app--chat, .app--pictures) > .wireframe { flex: 1 0 auto; min-height: 0; overflow: visible; }
   :is(.app--chat, .app--pictures) .layer--chat { position: static; inset: auto; display: flex; flex-direction: column; padding: 0; }
-  .topbar { flex-wrap: nowrap; gap: 6px; min-height: 48px; padding: 2px 16px; }
+  .topbar { flex-wrap: nowrap; gap: 4px; min-height: 48px; padding: 2px 16px; }
+  :is(.app--chat, .app--pictures) > .topbar { padding: 2px 8px; }
+  :is(.app--chat, .app--pictures) > .topbar > .brand { display: none; }
+  :is(.app--chat, .app--pictures) > .topbar > .btn--back {
+    flex: none;
+    justify-content: center;
+    gap: 0;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 0;
+  }
   .topbar .brand { flex: none; gap: 6px; }
   .topbar .brand__mark { width: 24px; height: 18px; }
   .brand__name { white-space: nowrap; }
@@ -252,7 +264,16 @@ dialog.sheet:not([open]) { display: none; }
   .topbar__title { flex: 1 1 0; margin: 0; padding: 0 4px; font-size: 15px; line-height: 1.3; text-align: left; }
   .topbar__right { gap: 2px; margin-left: auto; }
   .topbar__right .btn { justify-content: center; gap: 0; min-width: 44px; min-height: 44px; height: 44px; padding: 0; font-size: 0; } /* labels stay for screen readers */
+  .topbar__right .topbar__bench {
+    width: auto;
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
   .topbar__right .btn--more > span { font-size: var(--fs-body-sm); line-height: 1; }
+  .more-menu__item { min-height: 44px; }
   .btn--accounts__extra { display: none; }
   .layer--chat { padding: 0; }
   .overlay { padding: 0; align-items: end; }

@@ -135,11 +135,14 @@ function Footer({ message, onRegenerate }) {
     }
   }
   const fallback = done?.fallback?.to ? done.fallback : null
+  const summaryTail = done?.summary ? done.summary.split(' · ').slice(-2).join(' · ') : ''
+  const isTokenSummary = /token|输入|输出/i.test(summaryTail)
   return (
     <div className="msg-footer">
       {done ? (
         <span className="msg-footer__meta mono-sm">
-          {steps ? `${steps} 步 · ` : ''}{fmtElapsed(done.elapsedMs)}{done.summary ? ` · ${done.summary.split(' · ').slice(-2).join(' · ')}` : ''}
+          {steps ? `${steps} 步 · ` : ''}{fmtElapsed(done.elapsedMs)}
+          {summaryTail ? <span className={isTokenSummary ? 'msg-footer__tokens' : undefined}>{` · ${summaryTail}`}</span> : null}
         </span>
       ) : null}
       {fallback ? (
