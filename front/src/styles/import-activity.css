@@ -1,21 +1,17 @@
-/* The videos and links a conversation was given, and how far each one is (components/ImportActivity.jsx). */
-.import-activity ul { margin: 0; padding: 0; list-style: none; }
-.import-activity__source {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  gap: var(--sp-4) var(--sp-12);
-  padding: var(--sp-12) 0;
-  color: var(--text-secondary);
-  font-size: var(--fs-body-sm);
+/* The videos and links a conversation was given, and how far each one is (components/ImportActivity.jsx):
+   a log in a terminal window (styles/terminal.css). */
+.import-activity > .term__log { gap: var(--sp-14); padding-block: var(--sp-16) var(--sp-18); }
+.import-activity .import-activity__source { grid-template-columns: 32px minmax(0, 1fr) auto; }
+.import-activity__source-content { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; min-width: 0; color: var(--text-tertiary); }
+.import-activity__source-content strong { max-width: 100%; overflow: hidden; color: var(--text-primary); font-weight: 400; text-overflow: ellipsis; white-space: nowrap; }
+.import-activity__source-content > .term__bar { justify-self: stretch; margin: var(--sp-10) 0 var(--sp-2); }
+.import-activity__side { display: flex; flex-wrap: wrap; align-items: baseline; justify-content: flex-end; gap: 0 var(--sp-20); padding-left: var(--sp-20); }
+.import-activity__source[data-state='now'] .import-activity__status { color: var(--signal-lit); }
+.import-activity__source[data-state='failed']::before, .import-activity__error, .import-activity__source[data-state='failed'] .import-activity__status { color: var(--accent-processing); }
+.import-activity .term__word { color: var(--text-primary); }
+.import-activity .term__word:not(:disabled):is(:hover, :focus-visible) { color: var(--signal-on); }
+.chat__answer-source { margin: 0 0 var(--sp-6); color: var(--text-secondary); font-size: var(--fs-caption); overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .import-activity .import-activity__source { grid-template-columns: 32px minmax(0, 1fr); }
+  .import-activity__side { grid-column: 2; justify-content: flex-start; padding-left: 0; }
 }
-.import-activity__source + .import-activity__source { border-top: var(--border-hairline); }
-.import-activity li:first-child { padding-top: 0; }
-.import-activity__source > svg { flex: none; align-self: flex-start; margin-top: 3px; }
-.import-activity__source-content { display: grid; flex: 1 1 12rem; gap: 2px; min-width: 0; }
-.import-activity__source-content strong { overflow: hidden; color: var(--text-primary); font-size: 15px; font-weight: 600; text-overflow: ellipsis; white-space: nowrap; }
-.import-activity__source-content .link-btn { justify-self: start; }
-.import-activity__details, .import-activity__status, .chat__answer-source { font-size: var(--fs-caption); }
-.import-activity__status { display: inline-flex; align-items: center; gap: var(--sp-6); }
-.import-activity__error, .import-activity__source[data-status='failed'] .import-activity__status { color: var(--accent-error); }
-.chat__answer-source { margin: 0 0 var(--sp-6); color: var(--text-secondary); overflow-wrap: anywhere; }

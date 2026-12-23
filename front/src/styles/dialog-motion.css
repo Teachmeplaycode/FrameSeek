@@ -15,7 +15,7 @@
   :is(.study-chat, .kw, .bench__panel:not([hidden]), .settings-body > :not([hidden])) { animation: dialog-fade-in 180ms var(--ease-enter); }
 
   /* The lightbox and the drawers move their own panels. */
-  :is(.fc-shell__backdrop, .turn-directory__backdrop, .bench__backdrop, .desktop-sidebar-backdrop) { animation: dialog-fade-in var(--dur-micro) var(--ease-enter); }
+  :is(.turn-directory__backdrop, .bench__backdrop, .desktop-sidebar-backdrop) { animation: dialog-fade-in var(--dur-micro) var(--ease-enter); }
   .fc-shell__panel { animation: dialog-side-open var(--dur-micro) var(--ease-enter); }
   .picker[role='dialog']:not([data-window-origin]) > :is(.picker__head, .picker__hint, .picker__grid-wrap, .picker__foot),
   .skill-report[open] > .skill-report__body { animation: dialog-fade-in var(--dur-micro) var(--ease-enter); }

@@ -33,7 +33,7 @@ export default function BackupExport({ disabled, children, ...source }) {
   const { open, busy, error, dialog } = useBackupExport(source)
   return <>
     <button type="button" className="btn btn--ghost" onClick={open} disabled={disabled || busy}>{children}</button>
-    {error && <span role="alert" className="backup-error">{error}</span>}
+    {error && <span role="alert" className="field-error backup-error">{error}</span>}
     {dialog}
   </>
 }

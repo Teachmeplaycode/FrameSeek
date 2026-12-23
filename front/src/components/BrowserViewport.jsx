@@ -39,7 +39,7 @@ export default function BrowserViewport({ session, onStop }) {
   }, [last, expanded])
 
   const view = (
-    <div ref={expanded ? panelRef : null} className={`browser ${expanded ? 'browser--expanded' : ''}`} data-status={session.status}>
+    <div ref={expanded ? panelRef : null} className={`browser ink${expanded ? ' browser--expanded' : ''}`} data-status={session.status}>
       <div className="browser__bar">
         <IconLock size={12} />
         <span className="browser__url">{session.url}</span>
@@ -87,7 +87,7 @@ export default function BrowserViewport({ session, onStop }) {
   if (!expanded) return view
   return (
     <>
-      <div className="browser browser--placeholder">已展开为全屏视图</div>
+      <div className="browser browser--placeholder ink">已展开为全屏视图</div>
       {createPortal(<div className="overlay" onClick={(e) => e.target === e.currentTarget && setExpanded(null)}>{view}</div>, document.body)}
     </>
   )

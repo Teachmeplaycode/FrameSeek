@@ -22,12 +22,13 @@
   white-space: pre;
 }
 .md-quote { margin: 0 0 var(--sp-16); padding: var(--sp-2) 0 var(--sp-2) var(--sp-16); border-left: 2px solid var(--text-primary); color: var(--text-secondary); }
-/* What the agent noted while it watched. */
-.md-quote--cot { padding: var(--sp-12) var(--sp-16); border: 0; border-radius: var(--radius-md); background: var(--bg-surface-alt); font-size: 14.5px; line-height: 1.65; }
-.md-cot__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: var(--sp-4) var(--sp-10); }
-.md-cot__badge { color: var(--text-primary); font-family: var(--font-sans); font-size: var(--fs-body-sm); font-weight: 600; }
+/* What the agent noted while it watched: in the margin of the answer, under the name of the pass. */
+.md-quote--cot { padding-block: 0; border-left: 1px dashed var(--border-strong); font-size: 14.5px; line-height: 1.7; }
+.md-quote--cot[data-cot-kind='review'] { border-left-style: solid; }
+.md-cot__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 var(--sp-12); }
+.md-cot__badge { color: var(--text-primary); font: 400 13.75px/24px var(--font-pixel); font-synthesis: none; }
 .md-cot__lead { color: var(--text-primary); }
-.md-cot__sub { margin-top: var(--sp-4); }
+.md-cot__sub { margin-top: var(--sp-2); }
 .md-hr { margin: var(--sp-24) 0; border: 0; border-top: var(--border-hairline); }
 .md-table-wrap { margin: 0 0 var(--sp-16); overflow-x: auto; }
 .md-table { width: 100%; border-collapse: collapse; font-size: 14.5px; line-height: 1.65; }
