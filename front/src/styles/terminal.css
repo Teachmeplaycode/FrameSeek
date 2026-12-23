@@ -224,16 +224,16 @@ dialog.term::backdrop { background: var(--scrim); }
 .term__head > h2 { margin: 0; font: inherit; }
 .term__head > .icon-btn { width: 34px; height: 34px; }
 
-/* Shared command menu & chip for both homepage and chat terminals. */
-.term .composer__command { padding: var(--sp-12) var(--term-pad) 0; }
-.term .composer__command + .term__line { --term-line-pad: 10px; }
-.term .composer__command-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); min-width: 0; }
-.term .command-chip { display: inline-flex; align-items: center; gap: var(--sp-6); min-width: 0; height: 30px; }
-.term .command-chip__kind { color: var(--text-tertiary); }
-.term .command-chip strong { color: var(--signal-lit); font-weight: 400; white-space: nowrap; }
-.term .command-chip__remove { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
-.term .command-chip__remove:hover { color: var(--text-primary); }
-.term .slash-menu {
+/* Shared command menu & chip for both homepage and chat terminals (0-specificity :where so chat-composer.css overrides stay intact). */
+:where(.term) .composer__command { padding: var(--sp-12) var(--term-pad) 0; }
+:where(.term) .composer__command + .term__line { --term-line-pad: 10px; }
+:where(.term) .composer__command-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); min-width: 0; }
+:where(.term) .command-chip { display: inline-flex; align-items: center; gap: var(--sp-6); min-width: 0; height: 30px; }
+:where(.term) .command-chip__kind { color: var(--text-tertiary); }
+:where(.term) .command-chip strong { color: var(--signal-lit); font-weight: 400; white-space: nowrap; }
+:where(.term) .command-chip__remove { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+:where(.term) .command-chip__remove:hover { color: var(--text-primary); }
+:where(.term) .slash-menu {
   position: absolute;
   z-index: 12;
   right: 0;
@@ -252,15 +252,17 @@ dialog.term::backdrop { background: var(--scrim); }
   font-family: var(--font-sans);
   font-size: var(--fs-body-sm);
 }
-.term .slash-menu__item { display: flex; align-items: center; gap: var(--sp-10); width: 100%; min-height: 36px; padding: var(--sp-6) var(--sp-12); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-primary); text-align: left; cursor: pointer; }
-.term .slash-menu__item[data-active] { background: var(--bg-surface-alt); }
-.term .slash-menu__key { flex: none; display: inline-flex; align-items: center; gap: var(--sp-8); min-width: 102px; color: var(--text-primary); white-space: nowrap; }
-.term .slash-menu__hint { color: var(--text-secondary); font-size: var(--fs-caption); }
-.term .slash-menu__item[data-active] .slash-menu__key { color: var(--signal-lit); }
+:where(.term) .slash-menu__item { display: flex; align-items: center; gap: var(--sp-10); width: 100%; min-height: 36px; padding: var(--sp-6) var(--sp-12); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-primary); text-align: left; cursor: pointer; }
+:where(.term) .slash-menu__item[data-active] { background: var(--bg-surface-alt); }
+:where(.term) .slash-menu__key { flex: none; display: inline-flex; align-items: center; gap: var(--sp-8); min-width: 102px; color: var(--text-primary); white-space: nowrap; }
+:where(.term) .slash-menu__hint { color: var(--text-secondary); font-size: var(--fs-caption); }
+:where(.term) .slash-menu__item[data-active] .slash-menu__key { color: var(--signal-lit); }
 
 /* Phones: the switches in one row, the action under them over the whole width. */
 @media (max-width: 640px) {
   .term { --term-pad: 14px; --term-indent: 18px; font-size: 13.75px; line-height: 22px; }
+  :where(.term) .command-chip { height: 44px; }
+  :where(.term) .command-chip__remove { width: 44px; height: 44px; }
   .term__head { height: 32px; gap: var(--sp-10); }
   .term__tags { gap: var(--sp-10); }
   .term__line { --term-line-pad: 14px; font-size: 13.75px; line-height: 22px; }
