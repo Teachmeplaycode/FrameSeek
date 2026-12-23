@@ -76,13 +76,34 @@
   .term__line:has(> .term__input:placeholder-shown)::after { animation: term-caret 1.1s steps(1) infinite; }
 }
 @keyframes term-caret { 55% { opacity: 0; } }
+/* Or requests are typed into it, one after the other (components/PromptReel.jsx): the block follows them. */
+.term__reel {
+  position: absolute;
+  top: var(--term-line-pad, 20px);
+  right: var(--term-pad);
+  left: calc(var(--term-pad) + var(--term-indent));
+  height: 1lh;
+  overflow: hidden;
+  color: var(--text-tertiary);
+  white-space: nowrap;
+  pointer-events: none;
+  contain: layout paint;
+}
+.term__reel > b { color: var(--signal-lit); font-weight: 400; }
+.term__reel > b:not(:empty) { margin-right: 0.72em; }
+.term__reel > i { display: inline-block; width: 8px; height: calc(1lh - 6px); margin-left: 3px; vertical-align: -4px; background: var(--signal-lit); }
+.term__line:has(> .term__reel):has(> .term__input)::after { content: none; }
+.term__line:has(> .term__reel) > .term__input::placeholder { color: transparent; }
+.term__line:has(> .term__reel) > .term__input:placeholder-shown { padding-left: calc(var(--term-pad) + var(--term-indent)); caret-color: var(--signal-lit); }
+.term__line:focus-within > .term__reel > i { visibility: hidden; }
+@media (prefers-reduced-motion: no-preference) { .term__reel > i { animation: term-caret 1.1s steps(1) infinite; } }
 
-/* What it says back, and what it offers to complete. */
+/* What it says back, and words that can be pressed. */
 .term__out { margin: 0; padding: 0 var(--term-pad) 0 calc(var(--term-pad) + var(--term-indent)); color: var(--text-tertiary); }
 .term__notice { padding-top: var(--sp-16); color: var(--accent-processing); }
 .term__notice::before { content: '! '; }
 .term__notice ~ .term__line { --term-line-pad: 12px; }
-.term__offer { display: flex; flex-wrap: wrap; gap: 0 var(--sp-20); margin-top: calc(-1 * var(--sp-8)); padding-bottom: var(--sp-16); }
+.term__offer { display: flex; flex-wrap: wrap; gap: 0 var(--sp-20); }
 .term__word { padding: 0; border: 0; background: none; color: var(--text-secondary); white-space: nowrap; cursor: pointer; }
 .term__word:is(:hover, :focus-visible) { background: var(--signal-lit); color: var(--signal-on); outline: none; box-shadow: -5px 0 0 var(--signal-lit), 5px 0 0 var(--signal-lit); }
 
@@ -266,8 +287,6 @@ dialog.term::backdrop { background: var(--scrim); }
   .term__head { height: 32px; gap: var(--sp-10); }
   .term__tags { gap: var(--sp-10); }
   .term__line { --term-line-pad: 14px; font-size: 13.75px; line-height: 22px; }
-  .term__lead { display: none; }
-  .term__offer { gap: 4px var(--sp-14); margin-top: calc(-1 * var(--sp-4)); padding-bottom: var(--sp-12); }
   .term__foot { flex-wrap: wrap; justify-content: flex-start; gap: 2px var(--sp-14); min-height: 44px; padding: var(--sp-4) var(--sp-8) var(--sp-8) var(--term-pad); }
   .term__foot > p { flex: 1 1 100%; padding-block: var(--sp-6); }
   .term__run { flex: 1 0 100%; height: 40px; margin: var(--sp-4) 0 0 calc(var(--sp-8) - var(--term-pad)); }

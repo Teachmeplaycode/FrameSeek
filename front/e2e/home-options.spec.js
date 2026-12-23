@@ -34,6 +34,23 @@ test('home: pasted links are removable platform labels until the draft is sent',
   expect(mock.requests.filter(r => r.method === 'POST' && r.path === '/api/link-jobs')).toHaveLength(1)
 })
 
+test('home: the empty line shows what can be asked, rests while it has the focus, and → takes the request', async ({ page }) => {
+  await new MockApi(page).install()
+  await page.goto('/')
+  const input = page.getByRole('textbox', { name: '视频链接或问题' })
+  const reel = page.locator('.import-slide .term__reel')
+  await expect(reel).toHaveText('粘贴视频链接，或写下问题')
+  await expect(reel).toHaveText('寻物白色玻璃杯藏在哪几秒？', { timeout: 10_000 })
+  await input.focus()
+  await page.waitForTimeout(3000) // longer than a request stands
+  await expect(reel).toHaveText('寻物白色玻璃杯藏在哪几秒？')
+  await input.press('ArrowRight')
+  await expect(input).toHaveValue('白色玻璃杯藏在哪几秒？')
+  await expect(reel).toHaveCount(0)
+  await input.fill('')
+  await expect(reel).toHaveCount(1)
+})
+
 test('home: newlines and IME confirmation do not send the draft', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()

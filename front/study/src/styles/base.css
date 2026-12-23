@@ -10,19 +10,19 @@
 
 :root {
   color-scheme: light;
-  --paper: #F7F7F4;
-  --wash: #ECEDE8;        /* the row under the pointer, the first row of a table */
-  --float: #FFFFFF;       /* menus, dialogs, the picker */
+  --paper: #F5F3EF;
+  --wash: #EAE6DE;        /* the row under the pointer, the first row of a table */
+  --float: #FFFEFC;       /* menus, dialogs, the picker */
   --ink: #0F1311;
   --ink-hover: #2A312D;   /* the solid button under the pointer */
   --on-ink: #F5F7F2;
-  --muted: #4A524E;
-  --faint: #69716C;
-  --line: #DFE1DB;
-  --line-strong: #B4BAB3;
+  --muted: #524F48;
+  --faint: #6A655C;
+  --line: #DFDAD0;
+  --line-strong: #B8B1A4;
   --code: var(--ink);
   --alert: #C5272D;
-  --amber: #9A5B00;
+  --amber: #935700;
   --scrim: rgb(15 19 17 / 42%);
   --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(15 19 17 / 32%);
   /* The signal: lime to mint. What to press, where you are, what has just happened. */

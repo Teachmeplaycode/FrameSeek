@@ -4,16 +4,18 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>帧寻 FrameSeek</title>
+    <meta name="theme-color" content="#0A0D0B" />
     <link rel="icon" href="/brand/snake-mark.svg" type="image/svg+xml" />
     <script>
-      // Theme before first paint (see src/lib/theme.js).
+      // Theme before first paint (see src/lib/theme.js): dark unless another choice was made here.
+      document.documentElement.dataset.theme = 'dark'
       try {
         var c = localStorage.getItem('gongjing.theme')
-        var dark = c === 'dark' || (c !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-      } catch (e) {
-        document.documentElement.dataset.theme = 'light'
-      }
+        if (c === 'light' || (c === 'system' && !window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').content = '#F5F3EF'
+        }
+      } catch (e) {}
     </script>
   </head>
   <body>

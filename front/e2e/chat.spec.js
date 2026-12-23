@@ -401,33 +401,36 @@ test('the web demo: one click to try it as a guest', async ({ page }) => {
   await expect(page.locator('.member-chip')).toContainText('游客1234')
 })
 
-test('theme: follows the system, then light, then dark, and is remembered', async ({ page }) => {
-  await page.emulateMedia({ colorScheme: 'dark' })
-  await start(page)
+test('theme: dark on a first visit, then light, then the system, and is remembered', async ({ page }) => {
+  await page.emulateMedia({ colorScheme: 'light' })
+  await start(page, (mock) => { mock.theme = null })
   const html = page.locator('html')
+  const ground = page.locator('meta[name="theme-color"]')
   const rail = page.locator('.workspace-rail')
   const button = page.locator('.topbar .top-tools__theme')
-  await expect(html).toHaveAttribute('data-theme', 'dark') // system
-  await expect(button).toHaveAttribute('aria-label', '主题：跟随系统')
+  await expect(html).toHaveAttribute('data-theme', 'dark') // whatever the system prefers
+  await expect(button).toHaveAttribute('aria-label', '主题：深色')
+  await expect(ground).toHaveAttribute('content', '#0A0D0B')
   await expect(rail).toHaveCSS('background-color', 'rgb(10, 13, 11)')
   await expect(button).toHaveCSS('color', 'rgb(180, 188, 182)')
   await button.click()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(button).toHaveAttribute('aria-label', '主题：浅色')
-  await expect(rail).toHaveCSS('background-color', 'rgb(247, 247, 244)')
+  await expect(ground).toHaveAttribute('content', '#F5F3EF')
+  await expect(rail).toHaveCSS('background-color', 'rgb(245, 243, 239)')
   await page.mouse.move(0, 0)
   await button.evaluate((el) => el.blur())
-  await expect(button).toHaveCSS('color', 'rgb(74, 82, 78)')
+  await expect(button).toHaveCSS('color', 'rgb(82, 79, 72)')
   await expect(page.locator('body')).toHaveCSS('color', 'rgb(15, 19, 17)')
-  await button.click()
-  await expect(html).toHaveAttribute('data-theme', 'dark')
-  await expect(button).toHaveAttribute('aria-label', '主题：深色')
-  await page.emulateMedia({ colorScheme: 'light' })
+  await page.emulateMedia({ colorScheme: 'dark' })
   await page.reload()
-  await expect(html).toHaveAttribute('data-theme', 'dark') // the stored choice wins over the system
-  await expect(button).toHaveAttribute('aria-label', '主题：深色')
-  const ink = await page.evaluate(() => getComputedStyle(document.body).color)
-  expect(ink).toBe('rgb(237, 241, 234)')
+  await expect(html).toHaveAttribute('data-theme', 'light') // the stored choice wins over the system
+  await expect(ground).toHaveAttribute('content', '#F5F3EF')
+  await button.click()
+  await expect(button).toHaveAttribute('aria-label', '主题：跟随系统')
+  await expect(html).toHaveAttribute('data-theme', 'dark')
+  await page.emulateMedia({ colorScheme: 'light' })
+  await expect(html).toHaveAttribute('data-theme', 'light')
 })
 
 test('replayed and closer-look frames: on the timeline in their colours, enlargeable', async ({ page }) => {

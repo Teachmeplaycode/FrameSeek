@@ -14,16 +14,16 @@
   --cell: 6px;
 
   /* §1.2 colors */
-  --bg-canvas: #F7F7F4;
-  --bg-surface: #F7F7F4;     /* the same sheet */
-  --bg-surface-alt: #ECEDE8;
-  --bg-float: #FFFFFF;       /* menus, dialogs, previews */
+  --bg-canvas: #F5F3EF;      /* a pale grey yellow */
+  --bg-surface: #F5F3EF;     /* the same sheet */
+  --bg-surface-alt: #EAE6DE;
+  --bg-float: #FFFEFC;       /* menus, dialogs, previews */
   --bg-inverse: #0F1311;
-  --grid-line: #E3E5DF;
+  --grid-line: #E4E0D8;
 
   --text-primary: #0F1311;
-  --text-secondary: #4A524E;
-  --text-tertiary: #69716C;
+  --text-secondary: #524F48;
+  --text-tertiary: #6A655C;
   --text-inverse: #F5F7F2;
   --text-inverse-dim: color-mix(in srgb, var(--text-inverse) 68%, transparent);
 
@@ -58,12 +58,12 @@
 
   --accent-active: #0F1311;
   --accent-active-dim: #3A423E;
-  --accent-processing: #9A5B00;
+  --accent-processing: #935700;
   --accent-error: #C5272D;
   --accent-success: #434B47;
 
-  --border-default: #DFE1DB;
-  --border-strong: #B4BAB3;
+  --border-default: #DFDAD0;
+  --border-strong: #B8B1A4;
   --border-focus: #0F1311;
   --border-inverse: color-mix(in srgb, var(--text-inverse) 18%, transparent);
   --text-on-accent: #FFF;

@@ -10,6 +10,7 @@ import { fmtAgo, fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { PLATFORM_NAMES, linkPlatform, platformName } from '../lib/platforms'
 import { WORKSPACE_CONTENT } from '../config/workspace'
+import PromptReel from '../components/PromptReel'
 import StartTiles from '../components/StartTiles'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 import '../styles/terminal.css'
@@ -74,7 +75,7 @@ function Recent({ sessions, onOpen, onAll, onAsk }) {
   )
 }
 
-export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, covered = false, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+export default function ImportPanel({ compact = false, active = true, covered = false, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
   const [picPreviews, setPicPreviews] = useState([])
@@ -107,6 +108,7 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const [menuActive, setMenuActive] = useState(0)
   const inputRef = useRef(null)
   const draftRef = useRef(null)
+  const offered = useRef('') // the request typed into the empty line just now
   const samplingButtonRef = useRef(null)
   const samplingDialogRef = useRef(null)
   const samplingOrigin = useRef(null)
@@ -419,11 +421,17 @@ ${url}` : url} data-platform={source?.id || undefined}>
             ) : null}
             <div className="home-composer__prompt term__line">
               <span className="term__mark" aria-hidden="true">&gt;</span>
+              {mode === 'empty' && !draft && !selectedCommand ? <PromptReel lines={WORKSPACE_CONTENT.prompts} field={draftRef} offered={offered} /> : null}
               <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
-                placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : showDesktopDetails ? '粘贴任意视频链接，或输入 / 选择常用命令' : '粘贴视频链接，或写下问题'}
+                placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴视频链接，或写下问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
                 onKeyDown={(event) => {
+                  if (event.key === 'ArrowRight' && !draft && offered.current) { // as a shell completes what it suggests
+                    event.preventDefault()
+                    changeDraft(offered.current)
+                    return
+                  }
                   if (event.key === 'Backspace' && !draft && selectedCommand) {
                     event.preventDefault()
                     setSelectedCommand(null)
@@ -441,15 +449,6 @@ ${url}` : url} data-platform={source?.id || undefined}>
                   }
                 }} />
             </div>
-            {!task && !selectedCommand ? (
-              <p className="term__out term__offer">
-                <span className="term__lead">试试</span>
-                {WORKSPACE_CONTENT.tasks.map(({ label, task: words }) => (
-                  <button key={label} type="button" className="term__word" title={words}
-                    onClick={() => { changeDraft(words); draftRef.current?.focus() }}>{label}</button>
-                ))}
-              </p>
-            ) : null}
             <p id="import-link-hint" className={mode === 'empty' ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}</p>
           </div>
           {!compact && sessions.length ? (

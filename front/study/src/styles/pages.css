@@ -54,7 +54,7 @@
 .ocr-box.ignored { border-color: #69716C; border-style: dashed; background: rgb(247 247 244 / 60%); cursor: default; }
 .ocr-box--draft { border-style: dashed; background: none; pointer-events: none; }
 .ocr-box > span { position: absolute; top: -1.5px; left: -1.5px; min-width: 20px; padding: 0 5px; background: #0F1311; color: #F5F7F2; font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.ocr-box__resize { position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; padding: 0; border: 2px solid #F7F7F4; border-radius: 50%; background: #0F1311; cursor: nwse-resize; }
+.ocr-box__resize { position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; padding: 0; border: 2px solid var(--paper); border-radius: 50%; background: #0F1311; cursor: nwse-resize; }
 .ocr-box__ignore { position: absolute; top: 0; right: 0; height: 20px; padding: 0 7px; border: 0; background: #0F1311; color: #F5F7F2; font-size: 11px; }
 .question-visual { position: relative; width: 100%; margin: 0 0 16px; overflow: hidden; border-radius: var(--radius-xs); background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .question-visual img { position: absolute; display: block; max-width: none; object-fit: fill; user-select: none; }

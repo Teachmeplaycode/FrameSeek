@@ -355,7 +355,7 @@ button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; 
 button:hover:enabled { color: var(--ink); }
 .photo { margin: 12px 0; }
 .photo .photo-zoom { position: relative; justify-content: flex-start; max-width: 100%; border-radius: var(--radius-xs); overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
-.photo-zoom svg { position: absolute; top: 8px; right: 8px; box-sizing: content-box; padding: 5px; border-radius: 50%; background: #F7F7F4; color: #0F1311; }
+.photo-zoom svg { position: absolute; top: 8px; right: 8px; box-sizing: content-box; padding: 5px; border-radius: 50%; background: #F5F3EF; color: #0F1311; }
 .photo img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
 figcaption { display: flex; gap: 20px; }
 dialog { width: fit-content; max-width: 95vw; max-height: 92dvh; padding: 14px 18px 18px; }

@@ -1,6 +1,7 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, uploadVideo } from '../api/client'
 import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSettings, IconSparkle, IconStop, IconUpload } from '../components/Icons'
+import PromptReel from '../components/PromptReel'
 import StartTiles from '../components/StartTiles'
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
@@ -32,13 +33,15 @@ const FILES = `video/*,.mp4,.mov,.webm,.mkv,.m4v,${DOCUMENTS},.pptx`
 const NEEDS_ACCOUNT = /\.(pdf|png|jpe?g|webp|gif|bmp|tiff?)$/i
 const QUESTION_KINDS = ['选择', '判断', '填空', '编程', '实操']
 const DYNAMIC_KINDS = ['节点', '快捷键', '参数', '曲线', '配对', '时间轴', '终端']
-// What can be asked for: a word in the terminal writes the whole request.
-const TOPICS = [
-  ['Blender 几何节点', '出 5 道 Blender 几何节点的选择题，讲清每个节点的作用'],
-  ['CAD 图层与标注', '出 5 道 AutoCAD 图层与尺寸标注的题'],
-  ['操作系统死锁', '出 6 道操作系统死锁的题，难度中等'],
-  ['Python 编程', '出 3 道 Python 编程题，带样例'],
+// Typed into the empty terminal one after the other (components/PromptReel.jsx).
+const PROMPTS = [
+  { tag: '出题', text: '5 道 Blender 几何节点选择题' },
+  { tag: '实操', text: '连线、调参数，动手做一遍' },
+  { tag: '编程', text: '3 道 Python 题，带样例能运行' },
+  { tag: '讲义', text: '按这份 PDF 的重点出一套题' },
 ]
+const PUBLIC_PROMPTS = [{ text: '告诉我想练什么，或上传题库' }, ...PROMPTS]
+const LOCAL_PROMPTS = [{ text: '粘贴视频链接，或告诉我想练什么' }, ...PROMPTS]
 const DRAWINGS = {
   sheet: ['┌───────┐     {A} ━━━━━ ', '│ ━━━━━ │     {B} ━━━   ', '│ ━━━   │ ──▶ {C} ━━━━━━', '│ ━━━━━ │     {D} ━━━━  ', '└───────┘             '],
   talk: ['{>} ━━━━━━━━━            ', '   ━━━━━━━━━━━━━ {[?]}   ', '{>} ━━━━━━               ', '   ━━━━━━━━━━ {[?]}      ', '   ━━━━━━━━━━━━━━━ {[?]} '],
@@ -173,6 +176,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const uploadMode = useRef(null)
   const noteAttachment = useRef(null)
   const input = useRef(null)
+  const offered = useRef('') // the request typed into the empty line just now
   const latest = useRef(null)
   const request = useRef(null)
   const quizOpening = useRef(null)
@@ -1379,29 +1383,24 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             ) : null}
             <div className="term__line">
             <span className="term__mark" aria-hidden="true">&gt;</span>
+            {!turns.length && !busy && !draft && !file && !context.bankId ? <PromptReel lines={publicDemo ? PUBLIC_PROMPTS : LOCAL_PROMPTS} field={input} offered={offered} /> : null}
             <textarea ref={input} className="term__input" value={busy ? '' : draft} aria-label="练习要求" rows={1}
               placeholder={busy ? '' : publicDemo ? (file && !generate ? '直接发送整理原题，或输入出题要求…' : '告诉我想练什么，或上传题库…')
                 : context.bankId ? '想怎么调整这组题？' : '粘贴视频链接，或告诉我想练什么…'}
               maxLength={publicDemo ? 500 : undefined}
               disabled={busy} onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (event.key === 'ArrowRight' && !draft && offered.current) { // as a shell completes what it suggests
+                  event.preventDefault()
+                  setDraft(offered.current)
+                  return
+                }
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                   event.preventDefault()
                   event.currentTarget.form?.requestSubmit()
                 }
               }} />
             </div>
-            {!turns.length && !busy && !draft && !file ? (
-              <div className="term__out term__offer">
-                <span>试试</span>
-                {TOPICS.map(([label, request]) => (
-                  <button key={label} type="button" className="term__word" title={request} onClick={() => {
-                    setDraft(request)
-                    requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
-                  }}>{label}</button>
-                ))}
-              </div>
-            ) : null}
             {publicDemo && !busy && (file || generate) ? (
               <small className="study-chat__privacy term__help" aria-live="polite">
                 {syncNewBanks !== null && !hostedNote ? (

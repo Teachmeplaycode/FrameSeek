@@ -1115,7 +1115,6 @@ export default function App() {
           <ImportPanel
             key={importPanelKey}
             compact={chatLobby}
-            showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
             covered={Boolean(memberDialog || guideDialog || docsDialog || historyOpen || profileOpen || paletteOpen || envSetupOpen || backup || studyView)}
             sessions={sessions}

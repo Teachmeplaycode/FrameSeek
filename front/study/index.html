@@ -5,6 +5,10 @@
     <link rel="icon" type="image/svg+xml" href="/favicon.svg" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>题库复习</title>
+    <script>
+      // Inside the site: its theme from the first paint on. Later changes come as messages (src/frameSeekBridge.ts).
+      try { if (parent.document.documentElement.dataset.theme === 'dark') document.documentElement.dataset.frameseekTheme = 'dark' } catch (e) {}
+    </script>
   </head>
   <body title="">
     <div id="app"></div>
