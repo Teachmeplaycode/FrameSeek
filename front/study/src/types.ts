@@ -147,7 +147,10 @@ export type AnswerLayout = {
 // active draft so layout choices and scratch work cannot affect old attempts.
 export type AnswerWorkspace = {
   practice?: import('./services/workbench/spec').Work
+  practiceView?: import('./services/workbench/spec').PracticeView
   practiceReview?: LanguageReview
+  dynamicSheet?: import('./services/workbench/spec').Workbench
+  dynamicTriedKinds?: string[]
   table?: string[][]
   notes?: string
   notesImage?: string
@@ -301,6 +304,7 @@ export type QuizConfig = {
   sourceSections?: string[]
   enableCloze: boolean
   clozeRatio: number
+  enableDynamicUi?: boolean
   reviewMode: ReviewMode
 }
 
@@ -317,6 +321,7 @@ export type ClozePayload = {
 export type QuizQuestion = ParsedQuestion & {
   sourceType: QuestionType
   cloze?: ClozePayload
+  dynamicAdapted?: boolean
 }
 
 export type UserAnswer = {

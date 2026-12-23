@@ -573,6 +573,7 @@ async def health(request: Request, deep: int = 0):
         env = all_settings()
         payload["routing"] = routing_summary(env)
         payload["agent_mode"] = video_agent_mode(env)
+        payload["local_library_enabled"] = True
     return payload
 
 
@@ -1460,10 +1461,23 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
         if body.history and keep:
             history = store.history(session_id, source_id=job.id) if grouped else store.history(session_id)
         framed = store.framed(job.id) if keep else []  # read before the question is saved: it ends the run of hand replays
-        attached = [i for i in body.images[:ATTACH_MAX] if ATTACH_ID.fullmatch(i) and (DATA_DIR / job.id / "attachments" / f"{i}.jpg").is_file()]
+        attachment_sources = [job.id]
+        if grouped:
+            for candidate_id in (session_id, *store.children(session_id)):
+                if candidate_id not in attachment_sources:
+                    attachment_sources.append(candidate_id)
+        attached: list[tuple[str, str, Path]] = []
+        for i in body.images[:ATTACH_MAX]:
+            if not ATTACH_ID.fullmatch(i):
+                continue
+            for source_id in attachment_sources:
+                candidate_path = DATA_DIR / source_id / "attachments" / f"{i}.jpg"
+                if candidate_path.is_file():
+                    attached.append((source_id, i, candidate_path))
+                    break
         if keep:
             user = {"frames": frames or [], "images": [
-                {"id": i, "url": f"/api/link-jobs/{job.id}/attachments/{i}.jpg"} for i in attached],
+                {"id": i, "url": f"/api/link-jobs/{source_id}/attachments/{i}.jpg"} for source_id, i, _ in attached],
                 "web": body.web, "papers": body.papers,
                 **({"swarm": body.swarm} if body.swarm is not None else {}),
                 **({"command": body.command} if body.command else {}),
@@ -1491,7 +1505,7 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
             else:
                 agent_events = run_agent(job, client, question, frames=frames, history=history, decider=get_decider(),
                                          web=body.web, papers=body.papers, swarm=body.swarm, framed=framed,
-                                         images=[DATA_DIR / job.id / "attachments" / f"{i}.jpg" for i in attached],
+                                         images=[path for _, _, path in attached],
                                          **({"command": body.command} if body.command else {}))
                 checked_events = with_evidence(agent_events, job, question)
             async with aclosing(checked_events) as checked:

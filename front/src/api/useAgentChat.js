@@ -40,6 +40,17 @@ function createAgentSessions() {
     session.messages = fn(session.messages)
     notify(key)
   }
+  // A link may finish resolving while the same chat is answering an earlier question.
+  // Keep its original session identity, so removing the chat also discards queued work.
+  const whenIdle = (key, session, send) => {
+    if (sessions.get(key) !== session) return
+    if (!session.answer) return send()
+    const unsubscribe = subscribe(key, () => {
+      if (sessions.get(key) === session && session.answer) return
+      unsubscribe()
+      if (sessions.get(key) === session) send()
+    })
+  }
   const stop = async (key) => {
     const session = sessions.get(key)
     session?.replay?.abort()
@@ -85,7 +96,7 @@ function createAgentSessions() {
       notify(key)
     }
   }
-  return { open, subscribe, update, stop, remove, dispose,
+  return { open, subscribe, update, whenIdle, stop, remove, dispose,
     snapshot: (key, fallback) => sessions.get(key)?.messages ?? fallback,
     cancelReplay: (key) => sessions.get(key)?.replay?.abort() }
 }
@@ -187,13 +198,13 @@ export function submitAgentQuestion({
   if (!videoId) return null
   const frameIndices = selected.length ? selected.map((f) => f.index) : options.frameIndices || []
   const attachmentSourceId = options.attachmentSourceId || videoId
-  const hasAttachments = frameIndices.length || options.images?.length
+  const hasFrameAttachments = frameIndices.length > 0
   const scope = frameIndices.length ? { type: 'frames', frames: frameIndices } : { type: 'all' }
   const candidates = new Map(sources.filter((source) => source.id).map(({ id, title, duration, kind }) => [id, { id, title, duration, kind }]))
   const activeSource = candidates.get(videoId)
   candidates.set(videoId, { ...activeSource, id: videoId, title: video?.title || activeSource?.title, description: video?.description })
   const requestedIds = options.sourceIds?.length ? options.sourceIds : [videoId]
-  const ids = onlySource ? [onlySource] : hasAttachments ? [attachmentSourceId] : requestedIds
+  const ids = onlySource ? [onlySource] : hasFrameAttachments ? [attachmentSourceId] : requestedIds
   const targets = [...new Set(ids)].map((id) => candidates.get(id)).filter(Boolean)
   if (!targets.length) return null
   const session = agentSessions.open(conversationKey, initialMessages)
@@ -211,8 +222,8 @@ export function submitAgentQuestion({
     const apply = (fn) => update((list) => list.map((message) => message.id === answers[i].id ? fn(message) : message))
     const isPrimary = target.id === videoId
     const link = !isPrimary || Boolean(video?.jobId)
-    const getsAttachments = target.id === attachmentSourceId
-    const available = getsAttachments && frameIndices.length ? selected
+    const getsFrameAttachments = target.id === attachmentSourceId
+    const available = getsFrameAttachments && frameIndices.length ? selected
       : isPrimary ? frames.filter((f) => f.src && (!f.status || f.status === 'ok')) : []
     const request = {
       video_id: target.id,
@@ -222,11 +233,11 @@ export function submitAgentQuestion({
       question,
       ...(options.command ? { command: options.command } : {}),
       ...(options.command === QUIZ_COMMAND ? { question_count: options.questionCount ?? quizQuestionCount(question) } : {}),
-      scope: getsAttachments ? scope : { type: 'all' },
+      scope: getsFrameAttachments ? scope : { type: 'all' },
       web: options.web ?? true,
       papers: options.papers ?? true,
       ...(typeof options.swarm === 'boolean' ? { swarm: options.swarm } : {}),
-      images: getsAttachments ? (options.images || []).map((image) => image.id) : [],
+      images: (options.images || []).map((image) => image.id),
       frames: available.map(({ index, time }) => ({ index, time })),
       coverage: isPrimary && coverage ? { ok: coverage.ok, total: coverage.total, missing_ranges: coverage.missing_ranges } : undefined,
       video: target.title ? { title: target.title, description: target.description || '' } : undefined,

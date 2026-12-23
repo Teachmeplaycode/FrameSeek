@@ -1,7 +1,8 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
+import { formatModuleLoadError, formatStudyModuleError, isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
+import { submittedQuestion } from '../services/workbench/submission'
 import type {
   AnswerWorkspace,
   Attempt,
@@ -1472,7 +1473,49 @@ export const useReviewStore = defineStore('review', {
     updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
       if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
       this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
-      this.persistQuizDraft()
+      return this.persistQuizDraft()
+    },
+
+    applyDynamicWorkbench(questionId: string, sheet: import('../services/workbench/spec').Workbench, triedKinds?: string[]) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      const prevWorkspace = this.answerWorkspaces[questionId] ?? {}
+      const sameSheet = prevWorkspace.dynamicSheet && JSON.stringify(prevWorkspace.dynamicSheet) === JSON.stringify(sheet)
+      this.quizQuestions.splice(index, 1, { ...current, workbench: sheet, dynamicAdapted: true })
+      const nextWorkspace: AnswerWorkspace = {
+        ...prevWorkspace,
+        dynamicSheet: sheet,
+        ...(triedKinds?.length ? { dynamicTriedKinds: triedKinds } : {}),
+        ...(sameSheet ? {} : { practice: undefined, practiceView: undefined, practiceReview: undefined }),
+      }
+      this.answerWorkspaces[questionId] = nextWorkspace
+      if (!sameSheet || !current.dynamicAdapted) {
+        delete this.answers[questionId]
+        delete this.instantChecks[questionId]
+        delete this.prefetchedReviews[questionId]
+      }
+      return this.persistQuizDraft()
+    },
+
+    restoreOriginalQuestion(questionId: string) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      if (!current.dynamicAdapted) return
+      const { workbench: _w, dynamicAdapted: _d, ...rest } = current
+      this.quizQuestions.splice(index, 1, rest)
+      const prevWorkspace = this.answerWorkspaces[questionId]
+      if (prevWorkspace) {
+        const { practice: _p, practiceView: _v, practiceReview: _r, ...kept } = prevWorkspace
+        this.answerWorkspaces[questionId] = kept
+      }
+      delete this.answers[questionId]
+      delete this.instantChecks[questionId]
+      delete this.prefetchedReviews[questionId]
+      return this.persistQuizDraft()
     },
 
     setAnswer(questionId: string, value: string | string[], workspace?: Partial<AnswerWorkspace>) {
@@ -1626,7 +1669,8 @@ export const useReviewStore = defineStore('review', {
       const userAnswer = this.answers[questionId]
       if (userAnswer === undefined || answerTooLong(question, userAnswer)) return
       const sig = answerSignature(userAnswer)
-      const grade = gradeQuestion(question, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
+      const submitted = submittedQuestion(question, this.answerWorkspaces[questionId]?.practice)
+      const grade = gradeQuestion(submitted, userAnswer, this.codeSubmissions[questionId], this.codeReviews[questionId])
       const prefetched = this.prefetchedReviews[questionId]
       if (prefetched && prefetched.signature === sig) {
         applyLanguageReview(grade, prefetched.review, usesRuleBasedScore(grade))
@@ -1657,7 +1701,7 @@ export const useReviewStore = defineStore('review', {
           }
         } catch (error) {
           if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-          const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+          const message = formatStudyModuleError(error, '解析服务暂时不可用')
           this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `解析生成未完成：${message}` })
         } finally {
           delete this.checkingQuestions[questionId]
@@ -1679,7 +1723,7 @@ export const useReviewStore = defineStore('review', {
         if (question.workbench) this.updateWorkspace(questionId, { practiceReview: review })
       } catch (error) {
         if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-        const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+        const message = formatStudyModuleError(error, '判题服务暂时不可用')
         this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `AI 判题未完成：${message}` })
       } finally {
         delete this.checkingQuestions[questionId]
@@ -1699,7 +1743,7 @@ export const useReviewStore = defineStore('review', {
           await this.ensureQuestionExplanation(questionId)
         } catch (error) {
           if (this.attemptId === currentAttemptId) {
-            const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+            const message = formatStudyModuleError(error, '解析服务暂时不可用')
             target.detail = `解析生成未完成：${message}`
             this.results = [...this.results]
           }
@@ -1770,7 +1814,7 @@ export const useReviewStore = defineStore('review', {
         }
       } catch (error) {
         if (this.attemptId === currentAttemptId) {
-          const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+          const message = formatStudyModuleError(error, '判题服务暂时不可用')
           target.detail = `AI 判题未完成：${message}`
           this.results = [...this.results]
         }
@@ -1805,7 +1849,8 @@ export const useReviewStore = defineStore('review', {
           questionId,
           value,
         }))
-        const results = gradeQuiz(questions, answers, this.codeSubmissions, this.codeReviews)
+        const submitted = questions.map(q => submittedQuestion(q, this.answerWorkspaces[q.id]?.practice))
+        const results = gradeQuiz(submitted, answers, this.codeSubmissions, this.codeReviews)
         for (const grade of results) {
           const { question, userAnswer } = grade
           if (publicStudyMode() || question.type !== 'code' || !question.programming?.tests.length || grade.codeResult || typeof userAnswer !== 'string' || !userAnswer.trim()) continue
@@ -1835,7 +1880,7 @@ export const useReviewStore = defineStore('review', {
             Object.assign(grade, gradeQuestion(question, userAnswer, this.codeSubmissions[question.id], this.codeReviews[question.id]))
           } catch (cause) {
             if (this.quizQuestions !== questions) return
-            grade.detail = `AI 评判未完成：${cause instanceof Error ? cause.message : '请对照参考解自评'}`
+            grade.detail = `AI 评判未完成：${formatStudyModuleError(cause, '请对照参考解自评')}`
           }
         }
         const isCurrent = () => this.quizQuestions === questions && this.currentSet?.id === studySetId
@@ -1943,7 +1988,7 @@ export const useReviewStore = defineStore('review', {
                 result.detail = `${result.detail}（已保留更正前成绩）`
               }
             } else {
-              const message = review.reason instanceof Error ? review.reason.message : '判题服务暂时不可用'
+              const message = formatStudyModuleError(review.reason, '判题服务暂时不可用')
               result.detail = `AI 判题未完成：${message}`
             }
           })

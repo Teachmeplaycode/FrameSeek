@@ -1,7 +1,8 @@
-import type { Block, Work, Workbench } from './schema'
+import { allBlocks, type Block, type Work, type Workbench } from './schema'
 import type { LanguageReview } from '../../types'
 import { photoOffset, PHOTO_LINE, withoutEmptyCalculations } from '../editor/answerBlocks'
 import { isPreparedMathImage } from '../questions/mathPhoto'
+import { isSoftware, softwareAnswer, softwareMaterial, softwareProgress, validSoftwareWork } from './software'
 export * from './schema'
 
 export function validFeedback(input: unknown): input is LanguageReview {
@@ -14,15 +15,17 @@ export function validFeedback(input: unknown): input is LanguageReview {
 }
 
 export function validWork(value: unknown, sheet: Workbench): value is Work {
-  if (!Array.isArray(value) || value.length > sheet.blocks.length) return false
+  const blocks = allBlocks(sheet)
+  if (!Array.isArray(value) || value.length > blocks.length) return false
   return value.every((row, index) => {
-    const block = sheet.blocks[index]!
+    const block = blocks[index]!
     if (!Array.isArray(row) || row.length > 200 || !row.every(cell => typeof cell === 'string')) return false
     if (!row.length) return true
     if (block.kind === 'text') {
       return row[0]!.length <= 12_000 && (row.length === 1 || (row.length === 2 && isPreparedMathImage(row[1]!)))
     }
     if (row.some(cell => cell.length > 24_000)) return false
+    if (isSoftware(block)) return validSoftwareWork(block, row)
     switch (block.kind) {
       case 'tree':
         return row.length <= block.values.length && new Set(row).size === row.length
@@ -42,7 +45,7 @@ export function validWork(value: unknown, sheet: Workbench): value is Work {
 }
 
 export function changeBlock(sheet: Workbench, work: Work, index: number, value: string[]): Work {
-  return sheet.blocks.map((_, i) => index === i ? value : work[i] ?? [])
+  return allBlocks(sheet).map((_, i) => index === i ? value : work[i] ?? [])
 }
 
 export function treePositions(values: number[]) {
@@ -64,6 +67,7 @@ export function describeTree(values: number[], positions: string[]) {
 }
 
 export function blockProgress(block: Block, cells: string[]): [number, number] {
+  if (isSoftware(block)) return softwareProgress(block, cells)
   switch (block.kind) {
     case 'tree': return [Math.max(0, cells.length - 1), block.values.length - 1]
     case 'order': return [cells.length, block.items.length]
@@ -82,6 +86,7 @@ export function blockProgress(block: Block, cells: string[]): [number, number] {
 // The original starter and read-only panels are never counted as submitted work.
 export function blockAnswer(block: Block, cells: string[]): string {
   if (!cells.length) return ''
+  if (isSoftware(block)) return softwareAnswer(block, cells)
   switch (block.kind) {
     case 'text': {
       const text = withoutEmptyCalculations(cells[0] ?? '').trim()
@@ -105,7 +110,7 @@ export function blockAnswer(block: Block, cells: string[]): string {
 }
 
 export function answerText(sheet: Workbench, work: Work) {
-  return sheet.blocks.flatMap((block, i) => {
+  return allBlocks(sheet).flatMap((block, i) => {
     const value = blockAnswer(block, work[i] ?? [])
     return value ? [`【${block.label}】\n${value}`] : []
   }).join('\n\n')
@@ -115,13 +120,13 @@ export function answerText(sheet: Workbench, work: Work) {
 // format ['', text, image] with one slot for each block, including references.
 export function practiceAnswer(sheet: Workbench, work: Work): string | string[] {
   const text = answerText(sheet, work)
-  const photos = sheet.blocks.map((b, i) => b.kind === 'text' ? work[i]?.[1] ?? '' : '')
+  const photos = allBlocks(sheet).map((b, i) => b.kind === 'text' ? work[i]?.[1] ?? '' : '')
   return photos.some(Boolean) ? ['', text, ...photos] : text
 }
 
 export function practiceParts(sheet: Workbench, answer?: string | string[]) {
   const text = Array.isArray(answer) ? answer[1] ?? '' : answer ?? ''
-  const images = Array.isArray(answer) ? sheet.blocks.flatMap((b, block) => {
+  const images = Array.isArray(answer) ? allBlocks(sheet).flatMap((b, block) => {
     const image = answer[block + 2]
     return b.kind === 'text' && image && isPreparedMathImage(image) ? [{ block, image }] : []
   }) : []
@@ -130,11 +135,18 @@ export function practiceParts(sheet: Workbench, answer?: string | string[]) {
 
 export function materialText(sheet: Workbench) {
   return sheet.blocks.map(block => {
+    if (isSoftware(block)) return softwareMaterial(block)
     switch (block.kind) {
       case 'files':
       case 'terminal': return block.files.map(f => `${f.name}（${f.editable ? '待完成' : '已提供'}）\n${f.content}`).join('\n')
       case 'tree': return `二叉搜索树插入顺序 ${block.values.join('、')}`
-      case 'table': return [block.columns, ...block.rows].map(row => row.map(c => c ?? '___').join(' | ')).join('\n')
+      case 'table': {
+        const table = [block.columns, ...block.rows].map(row => row.map(c => c ?? '___').join(' | ')).join('\n')
+        const view = block.interval
+        if (!view) return table
+        const given = view.initial ? '，待纠正的起点 ' + Object.entries(view.initial).map(([k, v]) => k + ' = ' + v).join('、') : ''
+        return table + '\n范围 0–' + view.limit + ' ' + view.unit + given
+      }
       case 'order':
       case 'select': return block.label + '  ' + block.items.join('、')
       case 'text': return block.label

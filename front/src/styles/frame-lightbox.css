@@ -1,47 +1,21 @@
-/* Enlarged frame (FrameLightbox) */
-.lightbox {
-  position: fixed; inset: 0; z-index: 120; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--sp-24);
-  background: rgba(10, 10, 10, 0.78); cursor: zoom-out;
-}
-.lightbox__box {
-  position: relative; margin: 0; display: flex; flex-direction: column; gap: var(--sp-8);
-  width: min(1200px, 100%); min-width: 0; cursor: default;
-}
-/* Show the preview immediately, then replace it with the source frame. */
-.lightbox__viewport { min-width: 0; overflow: auto; max-height: calc(100vh - 140px); background: #000; border-radius: var(--radius-sm); }
-.lightbox__box img {
-  display: block; width: 100%; height: auto; max-height: calc(100vh - 140px); object-fit: contain;
-  border-radius: var(--radius-sm); background: #000;
-}
+/* One frame, large (components/FrameLightbox.jsx): a dark room in both themes, so its colours read true. */
+.lightbox { position: fixed; inset: 0; z-index: 120; display: grid; grid-template-columns: minmax(0, 1fr); place-items: center; padding: var(--sp-24); background: rgb(10 13 11 / 92%); cursor: zoom-out; }
+.lightbox__box { position: relative; display: flex; flex-direction: column; gap: var(--sp-14); width: min(1240px, 100%); min-width: 0; margin: 0; cursor: default; }
+/* The preview shows at once, the frame from the original replaces it. */
+.lightbox__viewport { min-width: 0; max-height: calc(100vh - 140px); overflow: auto; background: #000; }
+.lightbox__box img { display: block; width: 100%; height: auto; max-height: calc(100vh - 140px); object-fit: contain; background: #000; }
 .lightbox__viewport.is-native img { width: auto; max-width: none; max-height: none; }
-.lightbox__bar { display: flex; align-items: center; flex-wrap: wrap; gap: var(--sp-12); color: #FFFFFF; }
-.lightbox__quality { font-size: var(--fs-caption); color: rgba(255, 255, 255, 0.75); }
-.lightbox__count { color: rgba(255, 255, 255, 0.65); }
+.lightbox__bar { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-8) var(--sp-20); color: #fff; }
+.lightbox__tag { font-size: var(--fs-body-sm); font-weight: 600; }
+.lightbox__quality, .lightbox__count { color: rgb(255 255 255 / 68%); font-size: var(--fs-caption); }
 .lightbox__spacer { flex: 1; }
-.lightbox__tag {
-  padding: 1px var(--sp-8); border-radius: var(--radius-pill); font-size: var(--fs-caption);
-  background: var(--mark, rgba(255, 255, 255, 0.2)); color: #FFFFFF;
-}
-.lightbox__tag[data-kind='replay'] { color: var(--text-on-replay); }
-.lightbox__tag[data-kind='view'] { background: var(--brand-accent); color: var(--brand-accent-on); }
-.lightbox__btn {
-  display: inline-flex; align-items: center; gap: var(--sp-4); height: 30px; padding: 0 var(--sp-12);
-  border: 1px solid rgba(255, 255, 255, 0.3); border-radius: var(--radius-pill); background: transparent; color: #FFFFFF;
-  font-size: var(--fs-caption); cursor: pointer;
-}
-.lightbox__btn:hover { border-color: #FFFFFF; }
-.lightbox__btn:focus-visible, .lightbox__nav:focus-visible { outline: 2px solid #FFFFFF; outline-offset: 2px; }
-.lightbox__close { padding: 0; width: 30px; justify-content: center; }
-.lightbox__nav {
-  position: absolute; top: calc(50% - 40px); display: grid; place-items: center; width: 44px; height: 44px;
-  border: 0; border-radius: 50%; background: rgba(0, 0, 0, 0.55); color: #FFFFFF; cursor: pointer;
-}
-.lightbox__nav:hover { background: rgba(0, 0, 0, 0.8); }
+.lightbox__btn { display: inline-flex; align-items: center; min-height: 36px; padding: 0; border: 0; background: none; color: #fff; font-size: var(--fs-body-sm); text-decoration: underline; text-decoration-color: rgb(255 255 255 / 40%); text-underline-offset: 4px; cursor: pointer; }
+.lightbox__btn:hover { text-decoration-color: #fff; }
+:is(.lightbox__btn, .lightbox__nav):focus-visible { outline: 2px solid #fff; outline-offset: 3px; }
+.lightbox__close { justify-content: center; width: 36px; }
+.lightbox__nav { position: absolute; top: calc(50% - 46px); display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 50%; background: rgb(15 19 17 / 62%); color: #fff; cursor: pointer; }
+.lightbox__nav:hover { background: #0F1311; }
 .lightbox__nav--prev { left: var(--sp-12); }
 .lightbox__nav--prev svg { transform: rotate(180deg); }
 .lightbox__nav--next { right: var(--sp-12); }
-@media (max-width: 640px) {
-  .lightbox { padding: var(--sp-8); }
-  .lightbox__nav { width: 36px; height: 36px; }
-}
-
+@media (max-width: 640px) { .lightbox { padding: var(--sp-8); } }

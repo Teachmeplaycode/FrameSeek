@@ -11,7 +11,7 @@ const QWEN_KEYS_URL = 'https://platform.qianwenai.com/home/api-keys'
 
 const STEPS = [
   {
-    tag: '01 · 导入与提问',
+    tag: '导入与提问',
     title: '导入视频链接或本地文件，点击时间标签直跳原帧',
     image: 'step-home',
     caption: '帧寻首页 · 粘贴链接或上传本地视频，开启「蜂群」可并行扫描超长无字幕视频',
@@ -22,7 +22,7 @@ const STEPS = [
     ],
   },
   {
-    tag: '02 · 网页端账号与同步',
+    tag: '网页端账号与同步',
     title: '注册正式账号，多设备隔离保存与云端备份',
     image: 'step-auth',
     caption: '网页端账号弹窗 · 支持标准用户名/密码登录注册，也可先免注册游客体验',
@@ -33,7 +33,7 @@ const STEPS = [
     ],
   },
   {
-    tag: '03 · 本地端申请 API Key',
+    tag: '本地端申请 API Key',
     title: '本地桌面端快速上手：去千问 AI 平台申请 API Key',
     image: 'step-qwen-key',
     caption: '千问 AI 平台（platform.qianwenai.com）· 左侧「API Keys」或首页「创建 API Key」',
@@ -45,7 +45,7 @@ const STEPS = [
     link: { label: '前往千问 AI 平台申请 API Key ↗', href: QWEN_KEYS_URL },
   },
   {
-    tag: '04 · 填入配置并验证',
+    tag: '填入配置并验证',
     title: '在「设置 → 云端 API」填入密钥并测试连接',
     image: 'step-settings-api',
     caption: '帧寻设置页 · 支持千问 AI 平台、华为云 ModelArts MaaS、DeepSeek、OpenAI 与本地 Ollama',
@@ -75,7 +75,7 @@ export default function GuideDialog({ entranceOrigin, onClose, onStart, signedIn
 
   return createPortal(
     <div className="overlay guide-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <section ref={panel} className="guide guide--tutorial" role="dialog" aria-modal="true" aria-label="快速上手图文教程">
+      <section ref={panel} className="sheet guide guide--tutorial" role="dialog" aria-modal="true" aria-label="快速上手图文教程">
         <header className="guide__head">
           <div className="guide__head-left">
             <span className="guide__count">图文上手教程 · {step + 1}/{STEPS.length}</span>

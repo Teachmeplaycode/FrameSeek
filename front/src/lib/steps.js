@@ -1,3 +1,5 @@
+import { CLOCK_STAMP, toSeconds } from './format.js'
+
 // One-line descriptions of tool calls for the step list: what was done, to what, and the outcome.
 const clock = (s) => {
   const t = Math.max(0, Math.round(Number(s) || 0))
@@ -40,9 +42,33 @@ export function stepKind(call) {
   return 'think'
 }
 
+const seconds = (v) => {
+  if (v == null || v === '') return null
+  if (Number.isFinite(Number(v))) return Number(v)
+  const stamp = String(v).match(CLOCK_STAMP)
+  return stamp ? toSeconds(stamp[1]) : null
+}
+
+/** Where in the video a call looked, as [start, end] pairs in seconds: the frames its result lists,
+ *  else its stretch as reported, else (while it runs) as asked. Steps that read speech, text or the
+ *  web looked nowhere. */
+export function lookedAt(call) {
+  const p = call.input?.params || {}
+  const d = call.data || {}
+  if (call.tool === 'frames.select') { // one sampled frame per line: "F001  00:07"
+    return [...(call.stdout || '').matchAll(/^F\d+\s+([\d:.]+)/gm)].map((m) => seconds(m[1])).filter((t) => t != null).map((t) => [t, t])
+  }
+  if (stepKind(call) !== 'look') return []
+  const frames = (d.secs || []).filter(Number.isFinite)
+  if (frames.length) return frames.map((t) => [t, t])
+  const start = seconds(d.start ?? d.timestamp ?? p.start ?? p.start_sec ?? p.timestamp)
+  const end = seconds(d.end ?? p.end ?? p.end_sec ?? p.to_sec)
+  return start == null && end == null ? [] : [[start ?? end, end ?? start]]
+}
+
 /** The skill a call ran (backend modules/agent/skills.py), for its own block in the answer. */
 export const SKILL_NAMES = { 'skill.factcheck': '科普核查', 'skill.antifraud': '反诈识别', 'skill.recipe': '抄作业' }
-export const SKILL_GLYPHS = { 'skill.factcheck': 'spark', 'skill.antifraud': 'burst', 'skill.recipe': 'clover' }
+export const SKILL_GLYPHS = { 'skill.factcheck': 'search-check', 'skill.antifraud': 'shield-alert', 'skill.recipe': 'branch' }
 
 /** { verb, target, meta } for a call; `meta` is the outcome once known. */
 export function describeStep(call) {

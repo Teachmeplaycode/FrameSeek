@@ -217,7 +217,7 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
             <section className="related">
               <h4>B 站相关教程</h4>
               <p className="caption muted">B 站在这个视频旁边推荐的，按和标题的相近程度排。导入后会自动勾上。</p>
-              {importing ? <Working label={`正在解析：${importing.title.slice(0, 24)}`} hint="抓关键帧、转写语音，几分钟内好；好了会自动勾上，不用一直等在这里。" /> : null}
+              {importing ? <Working name="导入" label={`正在解析：${importing.title.slice(0, 24)}`} hint="抓关键帧、转写语音，几分钟内好；好了会自动勾上，不用一直等在这里。" /> : null}
               <ul className="related__list">
                 {related.items.map((it) => (
                   <li key={it.url} className="related__item">
@@ -236,17 +236,17 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
               </ul>
             </section>
           ) : null}
-          {busy ? <Working label="正在对照这几个教程" hint="没整理步骤的先整理，再把同一个操作对成一行。一般半分钟到一分钟。" /> : null}
+          {busy ? <Working name="对照" label="正在对照这几个教程" hint="没整理步骤的先整理，再把同一个操作对成一行。一般半分钟到一分钟。" /> : null}
           {checkState?.data ? (
-            <div className="compare-check" role="status" style={{ padding: '0.65rem 0.8rem', borderRadius: '8px', border: '1px solid var(--border-default)', marginBottom: '0.75rem', fontSize: 'var(--fs-body-sm)' }}>
+            <div className="compare-check" role="status">
               <strong>
                 {checkState.data.same === true ? `主题一致：${checkState.data.topic || '讲的是同一任务'}`
                   : checkState.data.same === false ? '提示：这几个教程可能不是同一个主题'
                     : '暂无法确定主题是否一致'}
               </strong>
-              {checkState.data.message ? <p className="caption muted" style={{ margin: '0.25rem 0 0' }}>{checkState.data.message}</p> : null}
+              {checkState.data.message ? <p className="caption muted">{checkState.data.message}</p> : null}
               {Array.isArray(checkState.data.items) && checkState.data.items.length ? (
-                <ul style={{ margin: '0.4rem 0 0', paddingLeft: '1.1rem' }}>
+                <ul>
                   {checkState.data.items.map((it) => (
                     <li key={it.url} className="caption muted">{it.title || it.url}：{it.about || it.error || '已读取'}</li>
                   ))}
@@ -256,7 +256,7 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
           ) : checkState?.error ? (
             <p className="caption muted" role="alert">{checkState.error}</p>
           ) : null}
-          <div style={{ display: 'flex', gap: '0.5rem', flexWrap: 'wrap', alignItems: 'center' }}>
+          <div className="compare-tab__go">
             <button type="button" className="btn btn--dark" onClick={start} disabled={busy || selectedCount < 2}>
               {busy ? '对照中…（可能要半分钟）' : selectedCount >= 2 ? `对照这 ${selectedCount} 个教程` : includeBase ? '先选一个教程' : '先选两个教程'}
             </button>

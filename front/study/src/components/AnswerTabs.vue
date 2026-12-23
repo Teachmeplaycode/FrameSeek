@@ -55,7 +55,7 @@ function navigate(event: KeyboardEvent) {
   <div class="answer-tabs" :class="{ 'answer-tabs--visited': visited }">
     <div ref="bar" class="answer-tabs__bar">
       <div class="answer-tabs__list" role="tablist" aria-label="作答区" @keydown="navigate">
-        <LiquidPill :watch="scratch" radius="999px" :blur="4" />
+        <LiquidPill :watch="scratch" />
         <button :id="id + '-answer'" ref="answerTab" type="button" role="tab"
           :aria-controls="id + '-paper'" :aria-selected="!scratch" :tabindex="scratch ? -1 : 0"
           :disabled="disabled" @click="select(false)">
@@ -70,6 +70,7 @@ function navigate(event: KeyboardEvent) {
         </button>
       </div>
       <span v-if="scratch" class="answer-tabs__notice">不交卷、不评分</span>
+      <slot v-else name="status" />
     </div>
     <div v-show="!scratch" :id="id + '-paper'" role="tabpanel" :aria-labelledby="id + '-answer'">
       <slot />
@@ -86,55 +87,15 @@ function navigate(event: KeyboardEvent) {
 <style scoped>
 .answer-tabs { min-width: 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
 .answer-tabs__bar, [role=tablist], [role=tab] { display: flex; align-items: center; }
-.answer-tabs__bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  justify-content: space-between;
-  gap: .5rem;
-  flex-wrap: wrap;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-solid);
-}
-.answer-tabs__list {
-  position: relative;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-.answer-tabs__list > :deep(.study-liquid) {
-  --study-liquid-bg: var(--ink);
-  --study-liquid-radius: 999px;
-}
-[role=tab] {
-  position: relative;
-  z-index: 1;
-  padding: 0 .8rem;
-  min-height: 34px;
-  gap: .4rem;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  border: none;
-  font-size: .875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color 160ms var(--study-ease), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
-}
-[role=tab]:not(:disabled):active { transform: scale(0.96); }
-[role=tab]:hover:not([aria-selected=true]) { color: var(--ink); }
-[role=tab][aria-selected=true] {
-  background: var(--ink);
-  color: var(--paper);
-}
-.answer-tabs__list:has(> .study-liquid) [role=tab][aria-selected=true] {
-  background: transparent;
-}
-.answer-tabs--visited > [role=tabpanel] { animation: fade 160ms var(--study-ease); }
-[role=tab]:focus-visible { outline-offset: -2px; }
-.answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
-.answer-tabs__notice { color: var(--muted); padding-block: .3rem; font-size: .78rem; }
-[role=tabpanel] { min-width: 0; padding: .9rem 3px 3px; margin-inline: -3px; overflow: auto; }
+.answer-tabs__bar { position: sticky; z-index: 3; top: 0; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.answer-tabs__list { position: relative; gap: 24px; margin-bottom: -1px; }
+[role=tab] { position: relative; gap: 8px; min-height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
+[role=tab] > svg { display: none; }
+[role=tab]:not(:disabled):hover { color: var(--ink); }
+[role=tab][aria-selected=true] { color: var(--ink); font-weight: 600; }
+[role=tab]:focus-visible { outline-offset: -3px; }
+.answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.answer-tabs__notice { color: var(--faint); font-size: 13px; }
+/* The panel scrolls, so the focus ring needs three pixels of its own. */
+[role=tabpanel] { min-width: 0; margin-left: -3px; padding: 14px 3px 3px; overflow: auto; }
 </style>

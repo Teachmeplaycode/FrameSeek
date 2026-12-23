@@ -12,6 +12,7 @@ const HOSTS = [
   [/(^|\.)(x\.com|twitter\.com)$/, 'x'], [/(^|\.)(youtube\.com|youtu\.be)$/, 'youtube'], [/(^|\.)tiktok\.com$/, 'tiktok'],
   [/(^|\.)instagram\.com$/, 'instagram'], [/(^|\.)ixigua\.com$/, 'ixigua'], [/(^|\.)acfun\.cn$/, 'acfun'],
   [/(^|\.)zhihu\.com$/, 'zhihu'], [/(^|\.)vimeo\.com$/, 'vimeo'], [/(^|\.)threads\.(net|com)$/, 'threads'],
+  [/(^|\.)(facebook\.com|fb\.watch)$/, 'facebook'],
 ]
 
 export const platformName = (id) => PLATFORM_NAMES[id] || id || ''

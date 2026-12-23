@@ -5,7 +5,7 @@ import { prefersReducedMotion } from './motion'
 // Light / dark theme. The choice ('system' | 'light' | 'dark') is a per-browser convenience in
 // localStorage; index.html applies it before first paint so the page never flashes the wrong theme.
 // Switching by hand reveals the new theme through a circle that grows from the button (View
-// Transitions: the old page is a snapshot, so the mask uncovers the real new page, sculpture included).
+// Transitions: the old page is a snapshot, so the mask uncovers the real new page, the film included).
 const KEY = 'gongjing.theme'
 const CHOICES = ['system', 'light', 'dark']
 export const THEME_LABEL = { system: '跟随系统', light: '浅色', dark: '深色' }

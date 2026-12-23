@@ -4,14 +4,16 @@ import { Eye, Loader2, RefreshCw, Sparkles } from 'lucide-vue-next'
 import { requestStudyLogin } from '../../frameSeekBridge'
 import { exceedsReviewLimit } from '../../services/quiz/answerLimits'
 import { publicStudyMode, publicStudySignedIn } from '../../services/studyIdentity'
-import { composeWorkbench, reviewWorkbench } from '../../services/workbench/api'
+import { composeWorkbench, reviewWorkbench, type Draft } from '../../services/workbench/api'
 import { persistPractice, type PracticeItem } from '../../services/workbench/history'
 import { recallPrompt, recallStyles, type RecallStyle } from '../../services/workbench/recallPractice'
 import { practiceAnswer, practiceParts, type Work } from '../../services/workbench/spec'
+import { submittedSheet } from '../../services/workbench/submission'
 import { createId } from '../../stores/reviewHelpers'
 import type { KnowledgePoint } from '../../types'
 import PracticeBoard from './PracticeBoard.vue'
 import PracticeAnswerView from './PracticeAnswerView.vue'
+import SheetPreview from './SheetPreview.vue'
 
 const props = defineProps<{ point: KnowledgePoint; disabled: boolean }>()
 const item = defineModel<PracticeItem>()
@@ -20,6 +22,7 @@ const signedOut = publicStudyMode() && !publicStudySignedIn()
 const style = ref<RecallStyle>('auto')
 const busy = ref<'' | 'compose' | 'review' | 'image'>('')
 const error = ref('')
+const draft = ref<Draft>()
 const saving = ref(false)
 const failed = ref(false)
 const preview = ref(false)
@@ -47,6 +50,7 @@ function change(work: Work) {
 function cancel() {
   controller?.abort()
   controller = undefined
+  draft.value = undefined
   busy.value = ''
 }
 onBeforeUnmount(cancel)
@@ -61,7 +65,8 @@ async function request(mode: 'compose' | 'review') {
   try {
     if (mode === 'compose') {
       const prompt = recallPrompt(props.point, style.value, item.value?.sheet.task)
-      const sheet = await composeWorkbench(prompt, false, request.signal)
+      draft.value = { blocks: [] }
+      const sheet = await composeWorkbench(prompt, false, request.signal, next => { if (controller === request) draft.value = next })
       if (request.signal.aborted) return
       revealed.value = false
       preview.value = false
@@ -69,7 +74,7 @@ async function request(mode: 'compose' | 'review') {
       await save({ id: createId('ai'), sheet, work: [], prompt: '复习「' + props.point.title + '」', keepTask: false })
     } else if (item.value && answer.value && !tooLong.value) {
       const submitted = item.value
-      const review = await reviewWorkbench(submitted.sheet, answer.value, request.signal)
+      const review = await reviewWorkbench(submittedSheet(submitted.sheet, submitted.work), answer.value, request.signal)
       if (request.signal.aborted || submitted !== item.value) return
       preview.value = false
       revealed.value = true
@@ -102,7 +107,9 @@ async function request(mode: 'compose' | 'review') {
     <p v-if="!item" class="note">根据当前知识点出一道题，答完再看要点。点击生成时才会将本条笔记发送给模型。</p>
     <p v-if="error" class="error-line" role="alert">{{ error }}</p>
     <p v-if="failed && item" class="error-line" role="alert">本次作答尚未保存，请先复制答案。<button class="btn-ghost btn-sm" @click="save(item)">重新保存</button></p>
-    <PracticeBoard v-if="item" :key="item.id" :sheet="item.sheet" :work="item.work" origin="知识点练习"
+    <SheetPreview v-if="draft" :draft="draft" />
+    <PracticeBoard v-else-if="item" :key="item.id" :sheet="item.sheet" :work="item.work" origin="知识点练习"
+      :view="item.view" @view="save({ ...item, view: $event })"
       :locked="disabled || (!!busy && busy !== 'image')" @busy="busy = $event ? 'image' : ''" @change="change">
       <div class="actions">
         <span v-if="!failed" class="note" role="status">{{ saving ? '保存中…' : '已保存，可在做题时继续练习' }}</span>
@@ -127,12 +134,13 @@ async function request(mode: 'compose' | 'review') {
 </template>
 
 <style scoped>
-.dynamic-recall { display: grid; gap: 14px; min-width: 0; grid-template-columns: minmax(0, 1fr); }
-.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
-.actions select { width: auto; min-height: 34px; padding: 5px 10px; border-radius: 8px; border: 1px solid var(--line-strong); font-size: 13px; background: var(--panel-solid); color: var(--ink); }
-.note { margin: 0 auto 0 0; font-size: 12.5px; color: var(--muted); line-height: 1.7; }
-.feedback { border-radius: 10px; padding: 14px 16px; background: var(--soft); overflow-wrap: anywhere; line-height: 1.7; font-size: 14px; }
-.feedback pre { white-space: pre-wrap; font: 13px/1.7 var(--mono); }
-.feedback summary { cursor: pointer; color: var(--blue); }
-.feedback p { white-space: pre-line; }
+.dynamic-recall { display: grid; grid-template-columns: minmax(0, 1fr); gap: 14px; min-width: 0; margin-top: 18px; }
+.actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; }
+.actions select { width: auto; min-height: 36px; font-size: 14px; }
+.note { margin: 0 auto 0 0; color: var(--muted); font-size: 14px; line-height: 1.7; }
+.feedback { padding-top: 14px; border-top: 1px solid var(--ink); font-size: 15px; line-height: 1.75; overflow-wrap: anywhere; }
+.feedback > strong { font-size: 19px; font-weight: 600; }
+.feedback p { margin-top: 8px; white-space: pre-line; }
+.feedback pre { font: 13px/1.75 var(--mono); white-space: pre-wrap; }
+.feedback summary { margin-top: 10px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
 </style>

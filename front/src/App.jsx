@@ -5,20 +5,19 @@ import TimelineTray from './components/TimelineTray'
 import BackButton from './components/BackButton'
 import ConversationSidebar from './components/ConversationSidebar'
 import WorkspaceRail from './components/WorkspaceRail'
+import TopTools from './components/TopTools'
+import MoreMenu from './components/MoreMenu'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
-import HeroOrnaments from './components/HeroOrnaments'
-import HomeTicker from './components/HomeTicker'
 import Wordmark from './components/Wordmark'
 import SnakeMark from './components/SnakeMark'
 import useMobileViewport from './lib/useMobileViewport'
-import DockNav from './components/DockNav'
 import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
 import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
-import { hostedLibrary } from './library/hosted'
+import { hostedLibrary, localBrowserLibrary } from './library/hosted'
 import {
   STUDY_NAV_EVENT,
   STUDY_NAV_PREFERENCE,
@@ -40,13 +39,12 @@ import EvidenceBadge from './components/EvidenceBadge'
 import { syncDefaultSwarm } from './components/Composer'
 import { EvidenceContext } from './lib/evidence'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
-import { DUR, EASE, prefersReducedMotion } from './lib/motion'
+import { EASE, prefersReducedMotion } from './lib/motion'
 import { captureWindowOrigin } from './lib/window-motion'
 import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
 import './styles/desktop-workspace.css'
 
-const SculptureCanvas = lazy(() => import('./components/SculptureCanvas'))
 const loadChatStage = () => import('./stages/ChatStage')
 const ChatStage = lazy(loadChatStage)
 const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
@@ -80,20 +78,15 @@ const STEPS = [
 const CACHED_SOURCE = { state: 'cache' }
 // Frames sampled before chat may start while the rest keep arriving in the background.
 const EARLY_CHAT_FRAMES = 16
-const WIPE_PIXEL_COUNT = 160
-const WIPE_PIXELS = Array.from({ length: WIPE_PIXEL_COUNT }, (_, index) => index)
-
-function pixelDelay(index, reverse = false) {
-  const columns = window.innerWidth <= 860 ? 10 : 16
-  const rows = Math.ceil(WIPE_PIXEL_COUNT / columns)
-  const x = index % columns
-  const y = Math.floor(index / columns)
-  return (reverse ? (columns - 1 - x) + (rows - 1 - y) : x + y) * 0.009
-}
-
+const HOME_LINKS = [
+  { label: '求原图', href: 'https://ynvan.com/?ref=zhenxun', title: '只想下载视频、原图或做 GIF：免登录下载无水印视频、原图，转 GIF 和实况照片' },
+  { label: 'GitHub', href: 'https://github.com/Teachmeplaycode/MyTargetProject', title: 'GitHub 仓库' },
+  { label: 'B 站主页', href: 'https://space.bilibili.com/252073737', title: 'B 站主页' },
+]
 export default function App() {
   const mobile = useMobileViewport()
   const [stage, setStage] = useState('idle')
+  const [directorySlot, setDirectorySlot] = useState(null)
   const [importPanelKey, setImportPanelKey] = useState(0)
   const [conversationId, setConversationId] = useState(null)
   const lastConversation = useRef(null)
@@ -173,6 +166,7 @@ export default function App() {
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
   const [visionEnabled, setVisionEnabled] = useState(true)
+  const [localLibraryEnabled, setLocalLibraryEnabled] = useState(false)
   const [backup, setBackup] = useState(null)
   const openBackup = file => setBackup({ file, scope: member?.studyScope })
   const [pendingNote, setPendingNote] = useState(null)
@@ -189,6 +183,7 @@ export default function App() {
     getHealth().then((health) => {
       setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
       setPublicDemo(Boolean(health?.public))
+      setLocalLibraryEnabled(Boolean(!health?.public && health?.local_library_enabled))
       setVisionEnabled(health?.vision !== false)
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
@@ -251,13 +246,15 @@ export default function App() {
   const [timelineTime, setTimelineTime] = useState(0)
   const [timelinePulse, setTimelinePulse] = useState(0)
   const [studyTarget, setStudyTarget] = useState(null)
-  const seekTimeline = (time) => {
-    setTimelineOpen(true)
+  const scrubTimeline = (time) => {
     setTimelineTime(time)
     setSeek({ time, key: Date.now() })
   }
+  const seekTimeline = (time) => {
+    setTimelineOpen(true)
+    scrubTimeline(time)
+  }
 
-  const sculptureLayerRef = useRef(null)
   const uiLayerRef = useRef(null)
   const slideRef = useRef(null)
   const maskRef = useRef(null)
@@ -266,6 +263,11 @@ export default function App() {
   const abortRef = useRef(null) // the currently visible timeline and sample
   const sessionRequestRef = useRef(null)
   const navigationRef = useRef(null)
+  const chatFallback = useRef(null)
+  const onChatFallback = useCallback((node) => {
+    chatFallback.current = node
+    if (!node) navigationRef.current?.resume()
+  }, [])
 
   useLayoutEffect(() => () => {
     abortRef.current?.abort()
@@ -285,38 +287,50 @@ export default function App() {
     setPictureFocus(null)
   }, [])
 
-  // Container refresh: pixel cells cover the workspace, `apply` swaps the content behind them at the
-  // peak, then the cells release diagonally like extracted video frames. The snake mark either flies
-  // to `snakeTo` (an {x, y} offset from the centre) or fades where it is.
-  const wipeThrough = useCallback((apply, snakeTo = null) => {
+  // Between two pages a clean sheet is laid over the old one; `apply` swaps the content behind it.
+  const wipeThrough = useCallback((apply) => {
     loadChatStage().catch(() => {})
-    navigationRef.current?.kill()
-    const wipe = wipeRef.current
-    if (prefersReducedMotion() || !wipe) {
+    if (navigationRef.current) {
+      navigationRef.current.kill()
+      navigationRef.current = null
+    }
+    const sheet = wipeRef.current
+    if (sheet) gsap.set(sheet, { clearProps: 'all' })
+    if (prefersReducedMotion() || !sheet) {
       apply()
       return Promise.resolve(true)
     }
-    const wipeSnake = wipe.querySelector('.wipe__snake')
-    const pixels = [...wipe.querySelectorAll('.wipe__pixel')]
     return new Promise((resolve) => {
+      let releaseTimer
+      let settled = false
       const finish = (completed) => {
-        navigationRef.current = null
+        if (settled) return
+        settled = true
+        clearTimeout(releaseTimer)
+        if (navigationRef.current === timeline) navigationRef.current = null
+        if (sheet) gsap.set(sheet, { clearProps: 'all' })
         resolve(completed)
       }
-      navigationRef.current = gsap.timeline({ onComplete: () => finish(true), onInterrupt: () => finish(false) })
-        .set(wipe, { display: 'block' })
-        .set(pixels, { scale: 0, transformOrigin: '50% 50%' })
-        .set(wipeSnake, { opacity: 0, scale: 0.84, x: 0, y: 6, rotation: 0 })
-        .to(pixels, { scale: 1.035, duration: 0.2, ease: EASE.enter, stagger: (index) => pixelDelay(index) }, 0)
-        .to(wipeSnake, { opacity: 1, scale: 1, x: 0, y: 0, rotation: 0, duration: 0.28, ease: EASE.enter }, 0.24)
-        .add(apply, 0.44)
-        .to(wipeSnake, snakeTo
-          ? { ...snakeTo, scale: 0.32, opacity: 0, duration: 0.42, ease: EASE.enter }
-          : { opacity: 0, scale: 0.7, duration: 0.24, ease: EASE.exit }, 0.56)
-        .to(pixels, { scale: 0, duration: 0.2, ease: EASE.exit, stagger: (index) => pixelDelay(index, true) }, 0.58)
-        .set(wipe, { display: 'none' })
-        .set(pixels, { clearProps: 'transform' })
-        .set(wipeSnake, { clearProps: 'all' })
+      const timeline = gsap.timeline({ onComplete: () => finish(true), onInterrupt: () => finish(false) })
+      navigationRef.current = timeline
+      timeline
+        .set(sheet, { display: 'block', opacity: 0 })
+        .to(sheet, { opacity: 1, duration: 0.16, ease: EASE.enter })
+        .addPause('>', () => {
+          // Commit the swap under full cover. A cold lazy chunk can outlast the
+          // entire animation; Suspense detaches the fallback when chat commits.
+          try {
+            flushSync(apply)
+          } catch (err) {
+            finish(false)
+            throw err
+          }
+          if (navigationRef.current !== timeline) return
+          if (!chatFallback.current) timeline.resume()
+          else releaseTimer = setTimeout(() => timeline.resume(), 5000)
+        })
+        .to(sheet, { opacity: 0, duration: 0.26, ease: EASE.move })
+        .set(sheet, { clearProps: 'all' })
     })
   }, [])
 
@@ -349,6 +363,7 @@ export default function App() {
     watchSource,
     displayJob,
     addConversationLinks,
+    addConversationVideos,
     retrySource,
     retryMissing,
     start,
@@ -374,7 +389,6 @@ export default function App() {
     setChapterRevision,
     onResetExtras,
     wipeThrough,
-    sculptureLayerRef,
     uiLayerRef,
     slideRef,
     maskRef,
@@ -473,27 +487,15 @@ export default function App() {
   }, [stage, chatLobby, historyOpen, paletteOpen, desktopLayout, sourceJob, refreshSessions])
 
   const enterChat = () => {
-    // The snake lands on the brand mark: the conversation is "inside" the workbench.
-    const brandBox = document.querySelector('.brand__mark')?.getBoundingClientRect()
-    const shellStyle = getComputedStyle(document.querySelector('.workspace-shell') || document.documentElement)
-    const railWidth = parseFloat(shellStyle.getPropertyValue('--workspace-rail-width')) || 0
-    const railBottom = parseFloat(shellStyle.getPropertyValue('--workspace-rail-bottom')) || 0
-    const wipeCenterX = railWidth + (window.innerWidth - railWidth) / 2
-    const wipeCenterY = (window.innerHeight - railBottom) / 2
-    const target = brandBox
-      ? {
-          x: brandBox.left + brandBox.width / 2 - wipeCenterX,
-          y: brandBox.top + brandBox.height / 2 - wipeCenterY,
-        }
-      : { x: -window.innerWidth * 0.44, y: -window.innerHeight * 0.46 }
     wipeThrough(() => {
       setAnalysis((a) => ({ ...a, index: true }))
       setStage('chat')
-    }, target)
+    })
   }
 
   // A source has its own timeline, while the conversation keeps its messages and attachments.
-  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false, askClip = false } = {}) => {
+  const openSession = async (id, at = null, withinConversation = false, { reload = null, direct = false, askClip = false, autoSignal = null } = {}) => {
+    if (autoSignal && (autoSignal.aborted || (sessionRequestRef.current && !sessionRequestRef.current.signal.aborted))) return
     setHistoryOpen(false)
     setSidebarDrawerOpen(false)
     sessionRequestRef.current?.abort()
@@ -516,6 +518,8 @@ export default function App() {
     sessionRequestRef.current = controller
     const { signal } = controller
     let saved
+    const cancelJump = () => controller.abort()
+    autoSignal?.addEventListener('abort', cancelJump, { once: true })
     try {
       if (!id && direct) {
         const recent = await refreshSessions({ signal, rethrow: true })
@@ -530,13 +534,17 @@ export default function App() {
     } catch (err) {
       if (signal.aborted) return
       sessionRequestRef.current = null
+      if (autoSignal) return false
       if (direct && id && err.status === 404) {
         if (lastConversation.current?.sourceId === id) lastConversation.current = null
         dropSessionLocal(id)
       }
       setSessionsError(err.message)
-      if (!direct && !chatLobby && (!desktopLayout || !dockedSidebar || !sidebarOpen)) setHistoryOpen(true)
-      return
+      if (!withinConversation && !direct && !chatLobby && (!desktopLayout || !dockedSidebar || !sidebarOpen)) setHistoryOpen(true)
+      return false
+    } finally {
+      autoSignal?.removeEventListener('abort', cancelJump)
+      if (signal.aborted && sessionRequestRef.current === controller) sessionRequestRef.current = null
     }
     if (signal.aborted) return
     if (reload && !reload.answering && !saved.active_runs?.length) {
@@ -547,7 +555,12 @@ export default function App() {
     const root = saved.session_id || (withinConversation ? conversationId : id)
     const same = root === conversationId
     const group = saved.sources?.length ? saved.sources : [saved]
-    const job = group.find((source) => source.job_id === (reload?.sourceId || id)) || saved
+    const target = group.find((source) => source.job_id === (reload?.sourceId || id))
+    if (withinConversation && (!same || !target)) {
+      sessionRequestRef.current = null
+      return false
+    }
+    const job = target || saved
     const openingSource = (source) => source.running || pendingEvidence(source.transcript) || pendingEvidence(visibleScreentext(source.screentext))
     const apply = () => {
       if (signal.aborted) return
@@ -610,6 +623,7 @@ export default function App() {
     }
     if (switching || reload || direct) apply()
     else wipeThrough(apply)
+    return true
   }
 
   useEffect(() => {
@@ -620,9 +634,10 @@ export default function App() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [])
 
-  const openChatSource = (id, at) => {
-    const inConversation = importActivity?.sources.some((source) => source.id === id)
-    openSession(id, at, inConversation)
+  const openChatSource = (id, at, autoSignal = null) => {
+    // The import promise may resolve before the new source has rendered.
+    const inConversation = Boolean(autoSignal) || importActivity?.sources.some((source) => source.id === id)
+    return openSession(id, at, inConversation, { autoSignal })
   }
 
   const removeSession = (id) => removeSavedSession(id, () => {
@@ -645,10 +660,8 @@ export default function App() {
     abortRef.current?.abort()
     if (!midWipe) {
       navigationRef.current?.kill()
-      gsap.set(wipeRef.current, { display: 'none', clearProps: 'transform' })
-      gsap.set(wipeRef.current?.querySelectorAll('.wipe__pixel'), { clearProps: 'transform' })
+      if (wipeRef.current) gsap.set(wipeRef.current, { clearProps: 'all' })
     }
-    if (sculptureLayerRef.current) gsap.set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
     restoreImport()
     setStage('idle')
     setConversationId(null)
@@ -662,7 +675,7 @@ export default function App() {
     onResetExtras()
   }
 
-  // Back one level behind the same pixel wipe as going forward: chat → timeline, anything else → import.
+  // Back one level under the same sheet as going forward: chat → timeline, anything else → import.
   const goBack = () => {
     sessionRequestRef.current?.abort()
     return wipeThrough(() => reset({ midWipe: true }))
@@ -718,9 +731,6 @@ export default function App() {
 
   // Kept uploads can retry OCR too; the backend checks that the original source still exists.
   const canRetry = Boolean(video?.jobId)
-  const showSculpture = !inConversation && !chatLobby
-  const homeScene = stage === 'idle' || stage === 'uploading'
-  const sculptureMode = stage === 'analyzing' || stage === 'ready' ? 'analyzing' : 'idle'
   const settledFrames = analysis.frames + (analysis.missing || 0)
   const isVerifying = stage === 'analyzing' && Boolean(analysis.total) && settledFrames >= analysis.total && !analysis.index
   const brandMarkState = importError
@@ -751,9 +761,9 @@ export default function App() {
   const timelineProcessing = importActivity?.sources.some((item) => ['uploading', 'resolving', 'reading'].includes(item.status)) || Boolean(video && !analysis.index)
   const timelineTray = desktopLayout && !pictures && (video || timelineProcessing) ? (
     <TimelineTray open={timelineOpen} onOpenChange={setTimelineOpen} processing={timelineProcessing} busy={chatBusy}
-      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} onSeek={seekTimeline} onFind={openFinder}>
+      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} cited={cited} onSeek={seekTimeline} onFind={openFinder}>
       <Suspense fallback={null}>
-        <TimelineSculpture inTray
+        <TimelineSculpture
           frames={frames}
           extras={extraFrames.filter((g) => !hiddenExtras.has(g.id))}
           onClearExtras={(kind) => setHiddenExtras((hidden) => new Set([...hidden, ...extraFrames.filter((g) => g.kind === kind).map((g) => g.id)]))}
@@ -779,7 +789,8 @@ export default function App() {
     </TimelineTray>
   ) : null
   const hosted = useMemo(() => hostedLibrary(member, () => switchMember(null, false)), [member, switchMember])
-  const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : window.frameSeekDesktop?.library
+  const localLib = useMemo(() => (localLibraryEnabled ? localBrowserLibrary() : null), [localLibraryEnabled])
+  const library = healthStatus !== 'ready' ? null : publicDemo ? hosted : (window.frameSeekDesktop?.library || localLib)
   const showKnowledge = library && studyView === 'knowledge' && !studyTarget?.legacyKnowledge && !studyTarget?.studySetId
   const openPractice = note => navigateWorkspace('practice', {
     target: { view: 'practice', note, studyScope: member?.studyScope, nonce: crypto.randomUUID() },
@@ -809,13 +820,17 @@ export default function App() {
       onDelete={async () => setSource(await deleteSource(video.jobId))} />
   ) : null
   const chatStage = video || stage === 'chat' ? (
-    <Suspense fallback={null}>
+    <Suspense fallback={<span hidden ref={onChatFallback} />}>
     <ChatStage
       key={viewKey || video?.videoId}
+      directorySlot={directorySlot}
       agentSessions={agentSessions}
       onOpenStudyQuiz={publicDemo || healthStatus !== 'ready' ? null : openStudyQuiz}
+      library={library}
+      onOpenLibraryNote={openNote}
       conversationKey={conversationId || viewKey}
       onImportLinks={conversationId ? addConversationLinks : null}
+      onUploadVideo={conversationId ? addConversationVideos : null}
       onInitialQuestionSent={() => updateActivity(conversationId, (activity) => activity && { ...activity, submitted: true })}
       desktopLayout={desktopLayout}
       timelineTray={timelineTray}
@@ -838,6 +853,10 @@ export default function App() {
       screentext={analysis.screentext}
       duration={meta?.duration}
       onSeek={pictures ? focusPicture : viewMoment}
+      time={timelineTime}
+      onScrub={scrubTimeline}
+      onToggleFrame={toggleFrame}
+      playable={source.state === 'original'}
       onPickFrames={() => { setTimelineOpen(true); setTimelinePulse(Date.now()) }}
       pictureFocusKey={pictureFocus?.key}
       picturePanel={pictures && video?.jobId ? (
@@ -935,6 +954,10 @@ export default function App() {
   if (sessionEnded) return <button type="button" className="btn" onClick={() => window.location.reload()}>
     账号已切换，重新加载
   </button>
+  const topTools = (
+    <TopTools themeChoice={themeChoice} onCycleTheme={cycleTheme} onOpenSearch={() => setPaletteOpen(true)}
+      onOpenDocs={(control) => setDocsDialog({ entranceOrigin: captureWindowOrigin(control) })} />
+  )
   return (
     <div className="workspace-shell">
     <WorkspaceRail
@@ -943,10 +966,6 @@ export default function App() {
       destinations={railDestinations}
       settingsOpen={Boolean(settingsTab)}
       onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
-      themeChoice={themeChoice}
-      onCycleTheme={cycleTheme}
-      onOpenDocs={(control) => setDocsDialog({ entranceOrigin: captureWindowOrigin(control) })}
-      onOpenSearch={() => setPaletteOpen(true)}
     />
     <div hidden={Boolean(studyView)} data-sidebar={desktopLayout && sidebarOpen || undefined}
       className={`app app--${stage === 'uploading' ? 'idle app--uploading' : stage}${mobileProcessing ? ' app--mobile-processing' : ''}${desktopLayout ? ' app--desktop-chat' : ''}`}>
@@ -1004,7 +1023,7 @@ export default function App() {
         ) : (stage === 'chat' || stage === 'pictures') && video?.title ? (
           <p className="topbar__title" title={video.title}>{video.title}</p>
         ) : null}
-        <DockNav className="topbar__right">
+        <div className="topbar__right">
           {stage === 'idle' ? (
             <a className="btn btn--ghost btn--demo" href="https://www.bilibili.com/video/BV1CA4W6kEQP/"
               target="_blank" rel="noopener noreferrer" title="在新标签页打开 B 站项目演示">
@@ -1019,6 +1038,7 @@ export default function App() {
                   <IconPlus size={16} />
                 </button>
               ) : null}
+              {inConversation ? <div ref={setDirectorySlot} className="chat__directory" /> : null} {/* ChatStage puts its directory here */}
               {inConversation ? <button type="button" className="desktop-topbar__button desktop-topbar__bench bench__handle"
                 aria-expanded={workbenchOpen} aria-controls="bench-body" onClick={() => setWorkbenchOpen(!workbenchOpen)}>
                 <IconPanel side="right" size={17} /><span>工作台</span>
@@ -1049,38 +1069,31 @@ export default function App() {
               <IconUser size={14} /> 登录 / 注册
             </button>
           )) : null}
+          {stage === 'idle' || stage === 'uploading' ? (
+            <MoreMenu className="home-links">
+              {HOME_LINKS.map(({ label, href, title }) => (
+                <a key={label} role="menuitem" className="more-menu__item" href={href} title={title} target="_blank" rel="noopener noreferrer">{label}</a>
+              ))}
+            </MoreMenu>
+          ) : null}
           {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
-        </DockNav>
+          {topTools}
+        </div>
       </header>
 
       <main className="wireframe" hidden={Boolean(mobileProcessing)}>
-        <span className="wireframe__tick wireframe__tick--tl" />
-        <span className="wireframe__tick wireframe__tick--tr" />
-        <span className="wireframe__tick wireframe__tick--bl" />
-        <span className="wireframe__tick wireframe__tick--br" />
-
-        {showSculpture ? (
-          <div ref={sculptureLayerRef} className="layer layer--sculpture">
-            {!mobile ? (
-              <>
-                {homeScene ? <HeroOrnaments /> : null}
-                <Suspense fallback={null}>
-                  <SculptureCanvas key={theme} mode={sculptureMode} complete={stage === 'ready'} align={homeScene ? 'side' : 'center'} glassRef={homeScene ? slideRef : null} />
-                </Suspense>
-              </>
-            ) : null}
-          </div>
-        ) : null}
-
         {/* Kept visible while uploading so the slide can open into the upload screen. */}
         <div ref={uiLayerRef} className={chatLobby ? 'layer layer--chat chat-lobby' : 'layer layer--ui'}
           hidden={!chatLobby && stage !== 'idle' && stage !== 'uploading'}>
-          {chatLobby && sessionsError && (!desktopLayout || !sidebarOpen) ? <p role="status">{sessionsError}</p> : null}
           <ImportPanel
             key={importPanelKey}
             compact={chatLobby}
             showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
+            sessions={sessions}
+            notice={sessionsError}
+            onOpenSession={openSession}
+            onShowSessions={() => setHistoryOpen(true)}
             onStart={start}
             slideRef={slideRef}
             externalError={importError}
@@ -1129,15 +1142,8 @@ export default function App() {
         ) : null}
 
       </main>
-      {stage === 'idle' ? <HomeTicker /> : null}
 
-        <div ref={wipeRef} className="wipe" aria-hidden="true">
-          <div className="wipe__pixels">
-            {WIPE_PIXELS.map((index) => <i key={index} className="wipe__pixel" data-accent={index % 47 === 18 || undefined} />)}
-          </div>
-          <SnakeMark className="wipe__snake" state="confirmed" framed />
-        </div>
-
+        <div ref={wipeRef} className="wipe" aria-hidden="true" />
 
       {picker && stage === 'chat' ? (
         <Suspense fallback={null}>
@@ -1227,7 +1233,7 @@ export default function App() {
     </div>
     {library && (libraryOpened || studyView === 'library') ? (
       <Suspense fallback={null}>
-        <LibraryWorkspace key={library.scope || 'local'} api={library} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
+        <LibraryWorkspace key={library.scope || 'local'} api={library} tools={topTools} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
           video={video} sessions={sessions} onOpen={openNote} onBackup={openBackup} onPractice={preparePractice}
           onAsk={({ jobId, time }) => {
             setStudyView(null)
@@ -1236,7 +1242,7 @@ export default function App() {
       </Suspense>
     ) : null}
     {showKnowledge && <Suspense fallback={null}>
-      <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
+      <KnowledgeWorkspace key={library.scope || 'local'} api={library} tools={topTools} sessions={sessions} onOpenNote={openNote}
         onNavigateStudy={(targetView) => targetView === 'quiz'
           ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
           : targetView === 'practice'
@@ -1260,7 +1266,7 @@ export default function App() {
       <Suspense fallback={null}>
         <StudyWorkspace key={member ? JSON.stringify([member.studyScope, member.user?.name, Boolean(member.user)]) : healthStatus}
           view={showKnowledge ? 'home' : workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
-          sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start}
+          sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start} tools={topTools}
           healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
           onSignIn={(control) => setMemberDialog({
             mode: 'login',

@@ -1,5 +1,5 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { IconClose, IconSearch } from './Icons'
+import { IconClose } from './Icons'
 import { searchGlobal } from '../api/client'
 import {
   buildCommandItems,
@@ -177,7 +177,7 @@ export default function CommandPalette({
   return (
     <dialog
       ref={dialogRef}
-      className="command-palette"
+      className="sheet command-palette term ink"
       aria-label="全局快捷搜索"
       onCancel={(e) => {
         e.preventDefault()
@@ -188,7 +188,6 @@ export default function CommandPalette({
       }}
     >
       <div className="command-palette__header">
-        <IconSearch className="command-palette__icon" size={16} />
         <input
           ref={inputRef}
           type="text"

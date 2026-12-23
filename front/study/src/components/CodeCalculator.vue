@@ -101,7 +101,7 @@ async function run() {
 </script>
 
 <template>
-  <section ref="panel" class="calc" :class="{ 'calc--inline': block }" :aria-label="block ? '可运行代码块' : '代码计算'" @keydown.stop>
+  <section ref="panel" class="calc ink pixel" :class="{ 'calc--inline': block }" :aria-label="block ? '可运行代码块' : '代码计算'" @keydown.stop>
     <header>
       <select :value="lang" aria-label="计算语言" :disabled="disabled || running" @change="switchLanguage">
         <option v-for="(info, key) in languages" :key="key" :value="key"
@@ -154,33 +154,36 @@ async function run() {
 </template>
 
 <style scoped>
-.calc { flex: none; min-width: 0; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 10px; margin: 10px; overflow: hidden; container: calc / inline-size; white-space: normal; }
-.calc--inline { margin: 8px 0; text-align: left; }
-.calc--inline:focus-within { border-color: var(--ink-soft); }
-.calc--inline :deep(.practice-code .cm-editor.cm-focused) { outline: none; }
-header, footer, button, .output, .output span { display: flex; align-items: center; gap: 5px; }
-header, footer { padding: 5px 8px; flex-wrap: wrap; background: var(--soft); }
-.calc > header { margin: 0; border-bottom: 1px solid var(--line); }
+/* A small terminal inside the answer. */
+.calc { flex: none; container: calc / inline-size; min-width: 0; margin: 12px 0; padding: 4px 18px; border-radius: var(--radius); white-space: normal; }
+.calc--inline { text-align: left; }
+.calc--inline:focus-within { box-shadow: 0 0 0 2px var(--line-strong); }
+header, footer, button, .output, .output span { display: flex; align-items: center; gap: 6px; }
+header, footer { flex-wrap: wrap; gap: 2px 16px; padding: 5px 0; }
+.calc > header { border-bottom: 1px solid var(--line); }
 footer { justify-content: flex-end; border-top: 1px solid var(--line); }
 .spacer { flex: 1; }
-button, select { border: 1px solid transparent; font: 500 12px/1.5 var(--sans); min-height: 30px; padding: 4px 8px; color: var(--ink); background: transparent; border-radius: 6px; }
-/* WebKit's native select ignores min-height and otherwise shrinks to 20px. */
-select { width: auto; height: 30px; background: var(--panel-solid); border-color: var(--line); max-width: 100%; }
-.run { color: var(--study-accent-ink, #fff); background: var(--study-accent, var(--blue)); }
-.insert { margin-left: auto; flex-shrink: 0; color: var(--ink); background: var(--panel-solid); border-color: var(--line-strong); }
-button:hover:enabled { border-color: var(--blue); }
-button:disabled { opacity: .45; }
-kbd { font: 11px var(--mono); opacity: .8; color: inherit; background: none; border: none; padding: 0; }
+button, select { min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: inherit; }
+select { width: auto; max-width: 100%; padding-right: 20px; background: var(--select-arrow); color: var(--ink); }
+select:is(:hover, :focus) { box-shadow: none; }
+select:focus-visible { outline: 2px solid var(--ink); }
+button:hover:enabled, .run, .insert { color: var(--ink); }
+.insert { flex-shrink: 0; margin-left: auto; }
+kbd { font-size: 11px; }
 .calc :deep(.cm-editor) { height: clamp(116px, 18vh, 185px); }
 .calc--inline :deep(.cm-editor) { height: auto; min-height: 80px; max-height: min(45vh, 320px); }
-.output { border-top: 1px solid var(--line); padding: 7px 10px 7px 14px; color: var(--muted); background: var(--soft); font: 12px/1.65 var(--sans); }
-.output-label { flex-shrink: 0; margin-right: 6px; }
-.output pre { min-width: 0; max-height: 8em; overflow: auto; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: 600 14px/1.55 var(--mono); color: var(--ink); }
-.output pre[role=alert] { color: var(--alert); font-size: 12px; font-weight: 400; }
+.output { padding: 8px 0; border-top: 1px solid var(--line); color: var(--faint); }
+.output-label { flex-shrink: 0; margin-right: 8px; }
+.output pre { min-width: 0; max-height: 8em; margin: 0; overflow: auto; color: var(--ink); font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
+.output pre[role=alert] { color: var(--alert); }
+@media (pointer: coarse) {
+  button, select { min-height: 38px; }
+}
 @container calc (max-width: 460px) {
   kbd, .suggest span { display: none; }
-  button, select { padding: 4px 5px; }
-  header, footer { gap: 3px; padding-inline: 5px; }
+  button, select { padding-left: 5px; padding-right: 5px; }
+  select { padding: 0 20px 0 0; }
+  header, footer { gap: 2px 4px; }
 }
 @container calc (max-width: 330px) {
   header select { max-width: 8em; }

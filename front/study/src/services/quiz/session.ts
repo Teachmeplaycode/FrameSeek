@@ -91,7 +91,7 @@ function needsReview(stat: QuestionReviewStat | undefined, questionId?: string, 
 }
 
 function shouldConvertToCloze(question: ParsedQuestion, config: QuizConfig, index: number): boolean {
-  if (!config.enableCloze) return false
+  if (!config.enableCloze || config.enableDynamicUi) return false
   if (isVisualOnlyQuestion(question)) return false
   if (question.type !== 'short' || question.workbench) return false
   if (question.answer.replace(/\s+/g, '').length < 18) return false

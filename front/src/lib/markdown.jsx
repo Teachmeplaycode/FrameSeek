@@ -92,7 +92,7 @@ function inlinePlain(text, ctx, keyBase) {
         out.push(<span key={key} className="ts-chip is-missing" title={`该结论缺少可回看的证据：${check.reason}`}>{m[5]}</span>)
       } else if (ctx.onTime && seconds <= (ctx.duration ?? Infinity) + 1) {
         out.push(
-          <button key={key} type="button" className="ts-chip" onClick={() => ctx.onTime(seconds)} title={ctx.seekTitle || '在时间轴上定位'}>
+          <button key={key} type="button" className="ts-chip" data-at={seconds} onClick={() => ctx.onTime(seconds)} title={ctx.seekTitle || '在时间轴上定位'}>
             {m[5]}
           </button>,
         )
@@ -126,7 +126,7 @@ function Evidence({ kind, rest, marker, ctx }) {
     return <span className={`${cls} is-missing`} title={`该结论缺少可回看的证据：${check?.reason || '没有可回看的时间点'}`}>{label}</span>
   }
   return (
-    <button type="button" className={cls} onClick={() => ctx.onTime(seconds)} title={`${KIND_TITLE[kind]} · ${ctx.seekTitle || '在时间轴上定位'}`}>
+    <button type="button" className={cls} data-at={seconds} onClick={() => ctx.onTime(seconds)} title={`${KIND_TITLE[kind]} · ${ctx.seekTitle || '在时间轴上定位'}`}>
       {label}
     </button>
   )
@@ -219,7 +219,7 @@ export function renderMarkdown(text, { onTime = null, onVideo = null, duration =
       return <p key={key} className={`md-h md-h--${Math.min(b.level, 3)}`}>{inline(b.text, ctx, key)}{end}</p>
     }
     if (b.kind === 'code') {
-      return <pre key={key} className="md-pre" data-lang={b.lang || undefined}><code>{b.lines.join('\n')}</code>{end}</pre>
+      return <pre key={key} className="md-pre ink" data-lang={b.lang || undefined}><code>{b.lines.join('\n')}</code>{end}</pre>
     }
     if (b.kind === 'hr') return <hr key={key} className="md-hr" />
     if (b.kind === 'quote') {
