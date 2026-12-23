@@ -52,7 +52,7 @@ export default function ChaptersPanel({ data = null, onSeek = null, embedded = f
       ) : null}
       {open && embedded && data.status === 'running' ? (
         <div className="steps-tab__working">
-          <Working label="正在生成章节目录" hint="先用已有画面和文字生成，语音与画面文字处理完成后会自动补充。" />
+          <Working name="章节" label="正在生成章节目录" hint="先用已有画面和文字生成，语音与画面文字处理完成后会自动补充。" />
         </div>
       ) : null}
       {open && data.summary ? <p className="chapters__overview body-sm">{data.summary}</p> : null}
@@ -66,12 +66,12 @@ export default function ChaptersPanel({ data = null, onSeek = null, embedded = f
                 onPointerEnter={() => onHover?.(i)} onPointerLeave={() => onHover?.(null)}
                 onFocus={() => onHover?.(i)} onBlur={() => onHover?.(null)}
                 title={`${c.title} ${fmtClock(c.start)}–${fmtClock(c.end)}`}>
-                <span className="chapters__no mono-sm">{i + 1}</span>
+                <span className="chapters__no">{String(i + 1).padStart(2, '0')}</span>
                 <span className="chapters__body">
                   <strong>{c.title}</strong>
                   <span className="chapters__summary">{c.summary}</span>
                 </span>
-                <span className="chapters__time mono-sm muted">{fmtClock(c.start)}–{fmtClock(c.end)}</span>
+                <span className="chapters__time">{fmtClock(c.start)}–{fmtClock(c.end)}</span>
               </button>
             </li>
           ))}

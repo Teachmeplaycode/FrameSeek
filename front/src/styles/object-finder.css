@@ -20,7 +20,7 @@ body:has(.object-finder[open]) { overflow: hidden; }
 .object-outline { position: absolute; outline: 2px solid #fff; outline-offset: -1px; box-shadow: 0 0 0 2px #0F1311; pointer-events: none; }
 .object-frame[role='button'] .object-outline { box-shadow: 0 0 0 2px #0F1311, 0 0 0 100vmax rgb(15 19 17 / 40%); }
 .object-frame__anchor { position: absolute; width: 12px; height: 12px; translate: -50% -50%; border-radius: 50%; background: #fff; box-shadow: 0 0 0 2px #0F1311; }
-.object-mat__hint { position: absolute; top: var(--sp-10); padding: var(--sp-4) var(--sp-12); border-radius: var(--radius-pill); background: #fff; color: #0F1311; font-size: var(--fs-body-sm); pointer-events: none; }
+.object-mat__hint { position: absolute; top: var(--sp-10); padding: var(--sp-4) var(--sp-12); border-radius: var(--radius-xs); background: #fff; color: #0F1311; font-size: var(--fs-body-sm); pointer-events: none; }
 .object-view__rail { margin-top: var(--sp-6); }
 .object-view__rail input { flex: 1; min-width: 0; accent-color: var(--text-primary); cursor: pointer; }
 .object-matches { display: flex; gap: var(--sp-10); padding: var(--sp-6) 0; overflow-x: auto; }

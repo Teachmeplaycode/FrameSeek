@@ -1,16 +1,17 @@
-/* The spoken words, line by line (components/TranscriptPanel.jsx). */
-.tx { padding: var(--sp-16) var(--sp-12) var(--sp-24); }
-.tx__empty { margin: 0; padding: var(--sp-8); color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: 1.7; }
-.tx__head { display: flex; align-items: center; gap: var(--sp-10); padding: 0 var(--sp-8) var(--sp-10); color: var(--text-secondary); }
-.tx__head > * { font-family: var(--font-sans); font-size: 12.5px; }
-.tx__list { margin: 0; padding: 0; list-style: none; }
-.tx__line { display: grid; grid-template-columns: 58px minmax(0, 1fr); gap: var(--sp-8); padding: var(--sp-6) var(--sp-8); border-radius: var(--radius-sm); }
-.tx__line:hover { background: color-mix(in srgb, var(--text-primary) 4%, transparent); }
-.tx__time { align-self: start; justify-self: start; padding: 3px 0; border: 0; background: none; color: var(--text-tertiary); font-variant-numeric: tabular-nums; cursor: pointer; }
-.tx__line:hover .tx__time, .tx__time:focus-visible { color: var(--text-primary); text-decoration: underline; text-underline-offset: 3px; }
-.tx__time:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; border-radius: 4px; }
+/* The spoken words, line by line (components/TranscriptPanel.jsx). The time of the sentence being said is
+   filled with the signal, as a time in an answer is under the pointer. */
+.tx { padding: var(--sp-16) var(--bench-pad, 20px) var(--sp-24); }
+.tx__empty { margin: 0; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: 1.7; }
+.tx__head { display: flex; align-items: center; gap: var(--sp-16); padding-bottom: var(--sp-10); border-bottom: 1px solid var(--border-strong); color: var(--text-tertiary); }
+.tx__head > * { font: 400 13.75px/20px var(--font-pixel); }
+.tx__list { margin: 0; padding: var(--sp-6) 0 0; list-style: none; }
+.tx__line { display: grid; grid-template-columns: 64px minmax(0, 1fr); align-items: baseline; padding: 5px 0; scroll-margin: 80px 0; }
+.tx__time { justify-self: start; padding: 1px 3px 2px; margin-left: -3px; border: 0; background: none; color: var(--text-tertiary); font: 400 13.75px/18px var(--font-pixel); cursor: pointer; }
+.tx__line:hover .tx__time { background: var(--signal-ink) 0 100% / 100% 2px no-repeat; color: var(--text-primary); }
+:is(.tx__line[data-said] .tx__time, .tx__time:hover, .tx__time:focus-visible) { background: var(--signal); color: var(--signal-on); }
+.tx__time:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .tx__body { min-width: 0; }
 .tx__text { margin: 0; font-size: 15px; line-height: 1.7; overflow-wrap: anywhere; }
-.tx__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: var(--sp-4) 0 2px; color: var(--text-secondary); font-family: var(--font-sans); font-size: 12.5px; }
-.tx__badge { padding: 0 var(--sp-8); border-radius: var(--radius-pill); background: var(--bg-surface-alt); color: var(--text-primary); }
+.tx__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: var(--sp-4) 0 2px; color: var(--text-secondary); font-family: var(--font-sans); font-size: 13px; }
+.tx__badge { padding: 0 var(--sp-6); border-radius: var(--radius-xs); background: var(--bg-surface-alt); color: var(--text-primary); }
 .tx__original { color: var(--text-secondary); }

@@ -1,10 +1,9 @@
-/* The bottom layer of the homepage (components/HomeBackdrop.jsx): it runs under everything on the page
-   and leaves room for the words. */
-.backdrop { position: absolute; inset: -68px 0 0; pointer-events: none; }
+/* The bottom layer of the homepage (components/HomeBackdrop.jsx): continuous kinetic ASCII ground
+   that leaves room for the words and terminal. */
+.backdrop { position: absolute; inset: -68px 0 0; pointer-events: none; overflow: hidden; }
 .backdrop > canvas { display: block; width: 100%; height: 100%; }
-.backdrop--calm { inset: 0; }
 
-/* Which slice is being read. */
+/* Active kinetic scene index and name, strictly on integer pixel-font sizes. */
 .backdrop__count {
   position: absolute;
   top: 100px;
@@ -21,20 +20,42 @@
 }
 .backdrop__count > b { grid-row: 1 / 3; font-size: 110px; font-weight: 400; line-height: 0.74; letter-spacing: -0.02em; }
 .backdrop__count > i { grid-area: 1 / 2; font-size: 16.5px; font-style: normal; }
-.backdrop__count > span { grid-area: 2 / 2; }
-/* A ruler along the foot of the page, one mark per slice. */
+.backdrop__count > span { grid-area: 2 / 2; color: var(--text-secondary); }
+
+/* Fine frame ruler along the foot of the page with smooth scan ribbon & scene progress. */
 .backdrop__ruler {
   position: absolute;
   right: 0;
   bottom: 0;
   left: 0;
   height: 7px;
-  background: linear-gradient(var(--border-strong) 0 0) 0 100% / var(--slice) 100% repeat-x;
-  background-image: linear-gradient(90deg, var(--border-strong) 1px, transparent 1px);
+  background-image:
+    linear-gradient(90deg, var(--border-strong) 1px, transparent 1px),
+    linear-gradient(90deg, var(--border-default) 1px, transparent 1px);
+  background-size: 96px 7px, 24px 4px;
+  background-position: 0 100%, 0 100%;
+  background-repeat: repeat-x;
 }
-.backdrop__ruler > i { position: absolute; bottom: 0; left: 0; width: calc(var(--slice) - 8px); height: 4px; background: var(--signal); transform: translateX(calc(var(--slice) * var(--head, 0))); }
+.backdrop__progress {
+  position: absolute;
+  bottom: 0;
+  left: 0;
+  width: var(--progress, 0%);
+  height: 1px;
+  background: var(--text-tertiary);
+  opacity: 0.45;
+}
+.backdrop__ruler > i {
+  position: absolute;
+  bottom: 0;
+  left: var(--focus, 14%);
+  width: clamp(64px, 11vw, 140px);
+  height: 4px;
+  background: var(--signal);
+  transform: translateX(-50%);
+}
 @media (max-width: 760px) {
-  .backdrop:not(.backdrop--calm) { top: -60px; }
+  .backdrop { top: -60px; }
   .backdrop__count { top: 78px; font-size: 16.5px; }
   .backdrop__count > b { font-size: 88px; }
   .backdrop__count > i { font-size: 11px; }

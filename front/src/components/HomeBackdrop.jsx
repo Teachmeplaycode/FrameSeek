@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { createField, rgb } from '../lib/asciiField'
+import { SCENES, createField, rgb } from '../lib/asciiField'
 import { createChoreography } from '../lib/backdrop'
 import { prefersReducedMotion } from '../lib/motion'
 import { token } from '../lib/tokens'
@@ -18,7 +18,9 @@ function drawMask(canvas, root, host, size, room) {
   ctx.translate(-origin.left, -origin.top)
   ctx.fillStyle = ctx.strokeStyle = '#fff'
   ctx.lineJoin = 'round'
-  const box = (r, x = room, y = room * 0.6) => { if (r.width > 0) ctx.fillRect(r.left - x, r.top - y, r.width + 2 * x, r.height + 2 * y) }
+  const box = (r, x = room, y = room * 0.6) => {
+    if (r.width > 0) ctx.fillRect(r.left - x, r.top - y, r.width + 2 * x, r.height + 2 * y)
+  }
   const range = document.createRange()
   const walker = document.createTreeWalker(root, NodeFilter.SHOW_TEXT)
   for (let node = walker.nextNode(); node; node = walker.nextNode()) {
@@ -47,21 +49,25 @@ function drawMask(canvas, root, host, size, room) {
   for (const el of root.querySelectorAll('.term, [data-solid]')) box(el.getBoundingClientRect(), room, room)
 }
 
-/** The bottom layer of the homepage (lib/backdrop.js says what happens in it), and, calmer and without
-    its count, of the page of a new conversation. */
+/** The living ASCII bottom layer of the homepage (lib/backdrop.js + lib/asciiField.js).
+    The conversation lobby (calm=true) stays clean without this animated background. */
 export default function HomeBackdrop({ active = true, quiet = false, calm = false }) {
   const hostRef = useRef(null)
   const canvasRef = useRef(null)
   const countRef = useRef(null)
+  const labelRef = useRef(null)
   const ofRef = useRef(null)
   const input = useRef({ active, quiet })
   input.current.active = active
   input.current.quiet = quiet
 
   useEffect(() => {
+    if (calm) return undefined
     const host = hostRef.current
     const canvas = canvasRef.current
+    if (!host || !canvas) return undefined
     const root = host.closest('.app')
+    if (!root) return undefined
     const still = prefersReducedMotion()
     let scene = null
     try {
@@ -71,32 +77,29 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
     }
     if (!scene) return undefined
     const play = createChoreography({ still })
-    const stage = { ready: false, dpr: 1, cell: [8, 14], centre: [0.62, 0.42], unit: 400, wide: 13 }
+    const stage = { ready: false, width: 0, dpr: 1, cell: [8, 14], centre: [0.51, 0.31], unit: 400 }
     const maskCanvas = document.createElement('canvas')
     let look = null
     let hand = null
     let raf = 0
     let last = 0
     let maskAt = 0
-    let drawn = ''
     let gone = false
+    let shownIndex = -1
 
     const readTheme = () => {
       const paper = document.documentElement.dataset.theme !== 'dark'
       look = {
         ink: rgb(token('--text-primary')),
         hot: [1, 2, 3].map((i) => rgb(token(paper ? `--signal-deep-${i}` : `--signal-${i}`))),
-        strength: (paper ? 0.27 : 0.25) * (calm ? 0.72 : 1),
-        fill: 0,
+        strength: paper ? 0.25 : 0.24,
       }
-      drawn = ''
     }
     const remask = () => {
       maskAt = 0
       if (gone || !stage.ready) return
-      drawMask(maskCanvas, root, host, scene.maskSize(stage), stage.cell[1] * 0.8)
+      drawMask(maskCanvas, root, host, scene.maskSize(stage), stage.cell[1] * 0.78)
       scene.setMask(maskCanvas)
-      drawn = ''
       wake()
     }
     const later = () => { if (!maskAt) maskAt = window.setTimeout(remask, 60) }
@@ -104,44 +107,60 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
       const { width, height } = host.getBoundingClientRect()
       stage.ready = width > 0 && height > 0
       if (!stage.ready) return
+      stage.width = width
       const phone = width < 640
       stage.dpr = Math.min(window.devicePixelRatio || 1, 2)
-      const w = Math.min(13, Math.max(phone ? 6.5 : 7.5, width / 170))
-      stage.cell = [Math.round(w * stage.dpr) / stage.dpr, Math.round(w * 1.75 * stage.dpr) / stage.dpr]
-      stage.wide = phone ? 10 : 13
-      stage.unit = Math.min(height * 0.44, width * (phone ? 0.62 : 0.36))
-      stage.centre = phone ? [0.62, 0.3] : [0.62, 0.42]
+      const w = Math.min(12.5, Math.max(phone ? 6.5 : 7.5, width / 172))
+      stage.cell = [Math.round(w * stage.dpr) / stage.dpr, Math.round(w * 1.72 * stage.dpr) / stage.dpr]
+      stage.unit = Math.min(height * 0.45, width * (phone ? 0.62 : 0.37))
+      stage.centre = phone ? [0.5, 0.3] : [0.51, 0.31]
       canvas.width = Math.round(width * stage.dpr)
       canvas.height = Math.round(height * stage.dpr)
-      play.resize(Math.round(width / (stage.cell[0] * stage.wide)))
-      host.style.setProperty('--slice', `${stage.cell[0] * stage.wide}px`)
-      told = -1
       remask()
     }
-    // The slice that is being read, for what lies on the page itself: the title, the count, the ruler.
-    let told = -1
-    const tell = (head) => {
-      if (head === told) return
-      told = head
-      const wide = stage.cell[0] * stage.wide
+
+    // Smoothly sweep the green highlight band across the hero title and bottom ruler.
+    const tell = (s) => {
+      const idx = s.phase === 'morph' ? s.next : Math.max(0, s.page)
+      if (idx !== shownIndex) {
+        shownIndex = idx
+        const meta = SCENES[idx % SCENES.length]
+        if (countRef.current) countRef.current.textContent = String(idx + 1).padStart(2, '0')
+        if (ofRef.current) ofRef.current.textContent = `/${String(SCENES.length).padStart(2, '0')}`
+        if (labelRef.current) labelRef.current.textContent = meta.label
+      }
+      const hostRect = host.getBoundingClientRect()
+      const band = Math.max(88, stage.width * 0.12)
+      const focusPx = s.focus * stage.width
       const title = root.querySelector('.magazine-hero__title')
       if (title) {
-        const x = head * wide + host.getBoundingClientRect().left - title.getBoundingClientRect().left
-        title.style.setProperty('--lit-from', `${x}px`)
-        title.style.setProperty('--lit-to', `${x + wide - stage.cell[0]}px`)
+        const x = focusPx + hostRect.left - title.getBoundingClientRect().left
+        title.style.setProperty('--lit-from', `${(x - band * 0.5).toFixed(1)}px`)
+        title.style.setProperty('--lit-to', `${(x + band * 0.5).toFixed(1)}px`)
       }
-      host.style.setProperty('--head', head)
-      if (countRef.current) countRef.current.textContent = String(head + 1).padStart(2, '0')
-      if (ofRef.current) ofRef.current.textContent = `/${play.state.count}`
+      host.style.setProperty('--focus', `${(s.focus * 100).toFixed(3)}%`)
+      host.style.setProperty('--progress', `${(s.progress * 100).toFixed(3)}%`)
     }
+
     const draw = (dt) => {
       const s = play.step(dt, { hand: input.current.active && !still ? hand : null, quiet: input.current.quiet })
-      const now = `${s.page}/${s.head}/${s.tick}/${s.slices.reduce((sum, v, i) => sum + v * (i + 1), 0).toFixed(2)}`
-      if (now === drawn) return
-      drawn = now
-      tell(s.head)
-      scene.render({ ...stage, ...look, from: s.page, to: s.next, slices: s.slices, tick: s.tick })
+      tell(s)
+      const quietDamp = 1 - 0.24 * s.quietMix
+      scene.render({
+        ...stage,
+        ...look,
+        strength: look.strength * quietDamp,
+        from: s.page,
+        to: s.next,
+        morph: s.morph,
+        origin: s.origin,
+        time: s.time,
+        scan: s.scan,
+        hand: s.hand,
+        handAlpha: s.handAlpha,
+      })
     }
+
     const tick = (now) => {
       raf = 0
       if (gone || stage.frozen) return
@@ -149,18 +168,32 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
       last = now
       if (!still && !document.hidden && stage.ready && input.current.active) raf = requestAnimationFrame(tick)
     }
+
     function wake() {
       if (raf || gone || !stage.ready || document.hidden || !look) return
       last = performance.now()
+      if (still) {
+        draw(0)
+        return
+      }
       raf = requestAnimationFrame(tick)
     }
 
-    // The slice under the pointer is read. A click on the empty page turns it.
-    const slice = (event) => Math.floor((event.clientX - host.getBoundingClientRect().left) / (stage.cell[0] * stage.wide))
+    // Hovering empty space opens a calm spotlight lens (never accelerates animation).
+    // Clicking empty space smoothly morphs to the next animated ASCII scene from the click point.
+    const point = (event) => {
+      const r = host.getBoundingClientRect()
+      if (r.width <= 0 || r.height <= 0) return null
+      return [(event.clientX - r.left) / r.width, (event.clientY - r.top) / r.height]
+    }
     const busy = 'a, button, input, textarea, .import-entry, [role="dialog"], dialog'
-    const onMove = (event) => { hand = event.pointerType === 'mouse' && !event.target?.closest?.(busy) ? Math.max(0, slice(event)) : null }
+    const onMove = (event) => {
+      hand = event.pointerType === 'mouse' && !event.target?.closest?.(busy) ? point(event) : null
+    }
     const onLeave = () => { hand = null }
-    const onClick = (event) => { if (!event.target?.closest?.(busy)) play.turn(Math.max(0, slice(event))) }
+    const onClick = (event) => {
+      if (!event.target?.closest?.(busy)) play.turn(point(event))
+    }
 
     readTheme()
     measure()
@@ -175,10 +208,19 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
     root.addEventListener('click', onClick)
     document.documentElement.addEventListener('pointerleave', onLeave)
     document.addEventListener('visibilitychange', wake)
-    document.fonts.load(`500 16px ${token('--font-mono')}`, '#').then(() => { if (!gone) { scene.resetGlyphs(); drawn = ''; wake() } })
+    document.fonts.load(`500 16px ${token('--font-mono')}`, '#').then(() => { if (!gone) { scene.resetGlyphs(); wake() } })
     document.fonts.ready.then(later)
     host.wake = wake
-    if (import.meta.env.DEV) window.__backdrop = { play, stage, step: draw, remask, seek: (fn) => { play.state.slices.fill(0); fn(play.state, look); drawn = ''; draw(0) } }
+    if (import.meta.env.DEV) {
+      window.__backdrop = {
+        play,
+        stage,
+        step: draw,
+        remask,
+        next: (origin) => { play.turn(origin); wake() },
+        seek: (fn) => { fn(play.state, look); draw(0) },
+      }
+    }
     return () => {
       gone = true
       cancelAnimationFrame(raf)
@@ -193,15 +235,24 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
       document.removeEventListener('visibilitychange', wake)
       scene.dispose()
     }
-  }, []) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [calm])
 
-  useEffect(() => { if (active) hostRef.current?.wake?.() }, [active, quiet])
+  useEffect(() => { if (!calm && active) hostRef.current?.wake?.() }, [calm, active, quiet])
+
+  if (calm) return null
 
   return (
-    <div ref={hostRef} className={`backdrop${calm ? ' backdrop--calm' : ''}`} data-backdrop="" aria-hidden="true">
+    <div ref={hostRef} className="backdrop" data-backdrop="" aria-hidden="true">
       <canvas ref={canvasRef} />
-      {calm ? null : <p className="backdrop__count" data-solid=""><b ref={countRef}>01</b><span ref={ofRef}>/14</span><i>切片</i></p>}
-      <div className="backdrop__ruler"><i /></div>
+      <p className="backdrop__count" data-solid="">
+        <b ref={countRef}>01</b>
+        <i ref={labelRef}>{SCENES[0].label}</i>
+        <span ref={ofRef}>{`/${String(SCENES.length).padStart(2, '0')}`}</span>
+      </p>
+      <div className="backdrop__ruler">
+        <span className="backdrop__progress" />
+        <i />
+      </div>
     </div>
   )
 }

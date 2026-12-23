@@ -1,35 +1,35 @@
 /* 笔记 in the workbench (components/bench/NotesTab.jsx): the note as it stands, then what to make it from. */
-.notes-tab__label { color: var(--text-secondary); font-size: 12.5px; font-weight: 500; }
-.notes-tab__done { display: grid; gap: var(--sp-14); padding: var(--sp-20) var(--bench-pad, 20px); }
+.notes-tab__label { color: var(--text-tertiary); font: 400 13.75px/20px var(--font-pixel); }
+.notes-tab__done { display: grid; gap: var(--sp-16); padding: var(--sp-20) var(--bench-pad, 20px); }
 .notes-tab__head { display: grid; gap: var(--sp-4); }
 .notes-tab__title { margin: 0; font-size: 20px; font-weight: 650; letter-spacing: -0.01em; line-height: 1.4; }
 .notes-tab__summary { display: -webkit-box; margin: 0; overflow: hidden; color: var(--text-secondary); font-size: var(--fs-body-sm); line-height: 1.7; -webkit-box-orient: vertical; -webkit-line-clamp: 3; }
 .notes-tab__stats { display: flex; flex-wrap: wrap; gap: var(--sp-4) var(--sp-20); color: var(--text-secondary); font-size: var(--fs-caption); }
-.notes-stat strong { color: var(--text-primary); font-size: 16px; font-weight: 600; font-variant-numeric: tabular-nums; }
-.notes-tab__toc { display: grid; border-top: var(--border-hairline); }
+.notes-stat strong { margin-right: 2px; color: var(--text-primary); font: 400 22px/28px var(--font-pixel); }
+.notes-tab__toc { display: grid; border-top: 1px solid var(--border-strong); }
 .notes-tab__sections { display: grid; margin: 0; padding: 0; counter-reset: section; list-style: none; font-size: var(--fs-body-sm); line-height: 1.5; }
 .notes-tab__sections li { display: flex; gap: var(--sp-12); padding: var(--sp-10) 0; border-bottom: var(--border-hairline); counter-increment: section; }
-.notes-tab__sections li::before { content: counter(section); flex: none; width: 1.4em; color: var(--text-tertiary); font-variant-numeric: tabular-nums; }
+.notes-tab__sections li::before { content: counter(section, decimal-leading-zero); flex: none; width: 20px; color: var(--text-tertiary); font: 400 13.75px/21px var(--font-pixel); }
 .notes-tab__toc-toggle { justify-self: start; min-height: 40px; padding: 0; border: 0; background: none; color: var(--text-secondary); font-size: var(--fs-caption); cursor: pointer; }
 .notes-tab__toc-toggle:hover { color: var(--text-primary); }
 .notes-tab__actions { display: grid; gap: var(--sp-8); }
-.notes-tab__exports { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-8); }
-.notes-tab__md-link { grid-column: 1 / -1; }
-.notes-tab .btn { justify-content: center; min-height: 40px; height: auto; padding-block: var(--sp-8); text-decoration: none; white-space: normal; }
+.notes-tab__exports { display: flex; flex-wrap: wrap; gap: 0 var(--sp-20); }
+.notes-tab .btn { min-height: 40px; height: auto; padding-block: var(--sp-8); white-space: normal; }
+.notes-tab .btn--dark { justify-content: center; }
+.notes-tab .btn--ghost { padding-inline: 0; }
 .notes-tab a.btn, .notes-tab a.btn:visited { color: var(--text-primary); }
 .notes-tab a.btn.btn--dark, .notes-tab a.btn.btn--dark:visited { color: var(--text-inverse); }
 
-.notes-tab__generation, .notes-source, .notes-history, .notes-revision { padding: var(--sp-20) var(--bench-pad, 20px); border-top: var(--border-hairline); }
-.notes-tab__generation { display: grid; gap: var(--sp-12); }
-.notes-tab__generation p, .notes-source p, .notes-revision p { margin: 0; line-height: 1.7; }
-.notes-tab__bar { position: relative; width: 100%; height: 10px; overflow: hidden; background: radial-gradient(circle, var(--border-strong) 1.2px, transparent 1.7px) 0 50% / 6px 6px; }
-.notes-tab__bar span { display: block; height: 100%; background: radial-gradient(circle, var(--text-primary) 1.9px, transparent 2.3px) 0 50% / 6px 6px; transition: width 0.4s ease; }
-.notes-tab__generation .notes-tab__bar:not([aria-valuenow]) span { width: 100%; opacity: 0.4; }
+.notes-tab__generation { flex: none; margin: var(--sp-16) var(--bench-pad, 20px); }
+.notes-source, .notes-history, .notes-revision { margin: 0 var(--bench-pad, 20px); padding: var(--sp-20) 0; border-top: var(--border-hairline); }
+.bench-idle + .notes-source { padding-top: var(--sp-8); border-top: 0; }
+.notes-source p, .notes-revision p { margin: 0; line-height: 1.7; }
 
 .notes-source { display: grid; gap: var(--sp-12); }
 .notes-source h4, .notes-revision h4 { margin: 0; font-size: 16px; font-weight: 600; }
-.notes-source > .btn, .notes-source__conversation > .btn { width: 100%; }
+.notes-source > .btn, .notes-source__conversation > .btn { justify-self: start; }
 .notes-source__conversation { display: grid; gap: var(--sp-10); min-width: 0; padding-top: var(--sp-16); border-top: var(--border-hairline); }
+.notes-source__conversation:only-child { padding-top: 0; border-top: 0; }
 .notes-source__heading { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--sp-8); }
 .notes-source__heading strong { font-weight: 600; }
 .notes-source__selection-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-16); }
@@ -58,11 +58,10 @@
 .notes-revision-preview .export-dialog__actions .btn { height: auto; min-height: 44px; padding-block: var(--sp-8); }
 
 .notes-history summary { display: flex; align-items: center; gap: var(--sp-8); min-height: 32px; font-size: var(--fs-body-sm); font-weight: 500; cursor: pointer; }
-.notes-qa-fold .btn { width: 100%; margin-top: var(--sp-10); }
+.notes-qa-fold .btn { margin-top: var(--sp-10); }
 .notes-history__item { display: flex; align-items: center; gap: var(--sp-12); padding: var(--sp-12) 0; border-top: var(--border-hairline); }
 .notes-history__item > span { flex: 1; display: grid; gap: var(--sp-4); min-width: 0; }
 .notes-history__item strong { font-size: var(--fs-body-sm); font-weight: 500; overflow-wrap: anywhere; }
 .notes-history__item small { color: var(--text-secondary); font-size: 12.5px; }
 .notes-tab > .bench__error { margin: var(--sp-12) var(--bench-pad, 20px); }
 @media (max-width: 760px) { .notes-source__instruction textarea { font-size: 16px; } }
-@media (prefers-reduced-motion: reduce) { .notes-tab__bar span { transition: none; } }

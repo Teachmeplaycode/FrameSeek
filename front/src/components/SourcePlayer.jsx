@@ -2,6 +2,7 @@ import React, { useEffect, useRef, useState } from 'react'
 import { IconClose } from './Icons'
 import { playbackCitation } from '../study/reviewVideo'
 import { mediaUrl } from '../api/client'
+import { PLAYING_EVENT } from '../lib/monitor'
 import '../styles/source-player.css'
 
 const LEAD = 1 // seconds of context before the cited moment
@@ -59,7 +60,7 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
   if (!request) return null
   const citation = onCite && playbackCitation(jobId, request.time, videoTitle)
   return (
-    <aside className="source-player" aria-label={`${label}，从 ${clock(request.time)} 播放`}>
+    <aside className="source-player ink" aria-label={`${label}，从 ${clock(request.time)} 播放`}>
       <header className="source-player__head">
         <span className="source-player__badge">回看原片</span>
         <span className="source-player__time mono-sm">{clock(request.time)} · 正在 {clock(now)}</span>
@@ -79,7 +80,11 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
             controls
             playsInline
             preload="metadata"
-            onTimeUpdate={(e) => setNow(e.currentTarget.currentTime)}
+            onTimeUpdate={(e) => {
+              const time = e.currentTarget.currentTime
+              setNow(time)
+              window.dispatchEvent(new CustomEvent(PLAYING_EVENT, { detail: { jobId, time } }))
+            }}
             onError={() => setFailed(true)}
             onWaiting={() => setLoading(true)}
             onSeeking={() => setLoading(true)}

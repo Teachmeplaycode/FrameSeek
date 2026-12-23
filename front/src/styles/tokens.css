@@ -117,10 +117,7 @@
   --radius-sm: 4px;
   --radius-md: 6px;
   --radius-lg: 8px;
-  --radius-composer: 8px;
-  --radius-stage: 10px;
-  --radius-term: 14px; /* a terminal */
-  --radius-pill: 999px;
+  --radius-term: 14px;  /* a window: terminals, the monitor, dialogs */
 
   --border-hairline: 1px solid var(--border-default);
   --stroke: 3px; /* the stretch of ink on a line */

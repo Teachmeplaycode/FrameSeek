@@ -1,4 +1,8 @@
-// What the monitor beside a conversation shows for a moment of the video (components/Monitor.jsx).
+// What stands beside a conversation for a moment of the video: the monitor (components/Monitor.jsx) and the
+// step cards (components/bench/StepsTab.jsx).
+
+// The original video is playing: { detail: { jobId, time } }, several times a second.
+export const PLAYING_EVENT = 'player:time'
 
 /** The sampled frame closest to a time, among those that have a picture. */
 export function frameAt(frames, time) {
@@ -9,12 +13,17 @@ export function frameAt(frames, time) {
   return best
 }
 
-/** Index of the chapter a time falls in, or -1. A gap belongs to the chapter before it. */
-export function chapterAt(chapters, time) {
+const lastAt = (list, time, startOf) => {
   let at = -1
-  chapters.forEach((chapter, i) => { if (chapter.start <= time) at = i })
+  list.forEach((item, i) => { if (startOf(item) <= time) at = i })
   return at
 }
+
+/** Index of the chapter a time falls in, or -1. A gap belongs to the chapter before it. */
+export const chapterAt = (chapters, time) => lastAt(chapters, time, (chapter) => chapter.start)
+
+/** Index of the step card a time belongs to; before the first step, the first. */
+export const stepAt = (steps, time) => Math.max(0, lastAt(steps, time + 0.5, (step) => step.time))
 
 /** The sentence being said at a time. After its end it stays for `hold` seconds, unless the next one starts. */
 export function lineAt(segments, time, hold = 4) {

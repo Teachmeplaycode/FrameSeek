@@ -22,12 +22,18 @@
 .composer__ghost kbd { margin-left: var(--sp-8); padding: 0 5px; border-radius: 3px; background: var(--bg-surface-alt); color: var(--text-secondary); font: inherit; }
 
 /* ---------- tools ---------- */
-.composer__bar { gap: var(--sp-16); min-width: 0; min-height: 52px; }
+.composer__bar { container: tools / inline-size; gap: var(--sp-16); min-width: 0; min-height: 52px; }
 .composer__tools { flex: 1; display: flex; align-items: center; gap: var(--sp-18); min-width: 0; overflow-x: auto; scrollbar-width: none; }
 .composer__tools::-webkit-scrollbar { display: none; }
+/* In a narrow window the words are enough. */
+@container tools (max-width: 620px) {
+  .composer__tools { gap: var(--sp-16); }
+  .composer__tools .chip-btn > svg { display: none; }
+}
 .composer__rule { flex: none; width: 1px; height: 16px; background: var(--border-default); }
 .composer__bar .chip-btn { flex: none; gap: 7px; height: 36px; padding: 0; color: var(--text-secondary); font: inherit; }
-.composer__bar .chip-btn:not(:disabled):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--text-primary); }
+.composer__bar .chip-btn:not(:disabled):is(:focus-visible, [aria-expanded='true']) { color: var(--text-primary); }
+@media (hover: hover) { .composer__bar .chip-btn:not(:disabled, [data-on]):hover { color: var(--text-primary); } }
 .composer__bar .chip-btn:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; border-radius: var(--radius-xs); }
 /* A switch that is on is lit. */
 .composer__bar .chip-btn::after { content: none; }
@@ -155,8 +161,8 @@
 @media (max-width: 640px) {
   .composer__bar { flex-wrap: nowrap; gap: var(--sp-8); padding: 0 var(--sp-8) 0 var(--sp-6); }
   .composer__tools { gap: 0; }
-  .composer__bar .chip-btn { justify-content: center; gap: 0; width: 38px; height: 38px; font-size: 0; }
-  .composer__bar .chip-btn svg { width: 19px; height: 19px; }
+  .composer__bar .chip-btn { justify-content: center; gap: 0; width: 34px; height: 44px; font-size: 0; }
+  .composer__bar .chip-btn > svg { display: block; width: 19px; height: 19px; }
   .composer__bar > .composer__action { flex: none; height: 38px; margin: 0; }
   .slash-menu__item { gap: var(--sp-8); }
   .slash-menu__key { min-width: 96px; }

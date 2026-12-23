@@ -217,7 +217,7 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
             <section className="related">
               <h4>B 站相关教程</h4>
               <p className="caption muted">B 站在这个视频旁边推荐的，按和标题的相近程度排。导入后会自动勾上。</p>
-              {importing ? <Working label={`正在解析：${importing.title.slice(0, 24)}`} hint="抓关键帧、转写语音，几分钟内好；好了会自动勾上，不用一直等在这里。" /> : null}
+              {importing ? <Working name="导入" label={`正在解析：${importing.title.slice(0, 24)}`} hint="抓关键帧、转写语音，几分钟内好；好了会自动勾上，不用一直等在这里。" /> : null}
               <ul className="related__list">
                 {related.items.map((it) => (
                   <li key={it.url} className="related__item">
@@ -236,7 +236,7 @@ export default function CompareTab({ video, onSeek = null, onOpenSession = null,
               </ul>
             </section>
           ) : null}
-          {busy ? <Working label="正在对照这几个教程" hint="没整理步骤的先整理，再把同一个操作对成一行。一般半分钟到一分钟。" /> : null}
+          {busy ? <Working name="对照" label="正在对照这几个教程" hint="没整理步骤的先整理，再把同一个操作对成一行。一般半分钟到一分钟。" /> : null}
           {checkState?.data ? (
             <div className="compare-check" role="status">
               <strong>

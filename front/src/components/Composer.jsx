@@ -4,6 +4,7 @@ import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconP
 import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
+import { useMedia } from '../lib/useMobileViewport'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
 import '../styles/terminal.css'
 import '../styles/chat-composer.css'
@@ -237,12 +238,14 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     }
   }
 
+  const phone = useMedia('(max-width: 640px)')
   const pills = !selectedCommand && !draft && !running && !blocked && onSuggest ? suggestions.slice(0, 4) : []
   const stuck = !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
-  const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '粘贴或拖入截图'].filter(Boolean).join('、')
+  const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '截图'].filter(Boolean).join('、')
   const placeholder = selectedCommand?.key === QUIZ_COMMAND ? '例如：出 3 道选择题，重点考操作顺序'
     : selectedCommand ? '补充你关注的问题（可选），直接发送也可以'
-    : attachmentHint ? `问点什么…  可${attachmentHint}，Enter 发送`
+    : phone ? `问点什么…${canImportLinks ? '  可粘贴视频链接' : ''}`
+    : attachmentHint ? `问点什么…  可以${attachmentHint}`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
   return (
     <div className="composer" onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}

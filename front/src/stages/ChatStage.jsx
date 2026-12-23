@@ -413,14 +413,14 @@ export default function ChatStage({
     ...(framesPanel ? { frames: <React.Suspense fallback={null}>{React.cloneElement(framesPanel, { onClose: () => setBenchOpen(false) })}</React.Suspense> } : {}),
     chapters: <ChaptersPanel data={chapters} onSeek={onSeek} embedded active={activeChapter}
       onSelect={onChapterSelect} onHover={onChapterHover} />,
-    steps: <StepsTab key={jobId} video={video} onSeek={onSeek} onBusy={(b) => setBusyTabs((t) => ({ ...t, steps: b }))}
+    steps: <StepsTab key={jobId} video={video} time={time} onScrub={onScrub} onSeek={onSeek} onBusy={(b) => setBusyTabs((t) => ({ ...t, steps: b }))}
       onStuck={(s, kind) => {
         if (kind === 'content') { setDraft(`第 ${s.n} 步「${s.action}」这里我没看懂，能展开讲讲吗？`); return }
         setCommand('卡点'); setDraft(`我做到第 ${s.n} 步「${s.action}」卡住了，下一步该怎么做？（可以附上截图）`)
       }}
       onToNotes={() => { setStepsToNotes((n) => n + 1); setBenchTab('notes') }} />,
     compare: <CompareTab key={comparisonVideo?.jobId} video={comparisonVideo} activeId={jobId} sources={sources} onImportLinks={onImportLinks} onSeek={onSeek} onOpenSession={navigation.open} onBusy={(b) => setBusyTabs((t) => ({ ...t, compare: b }))} />,
-    transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} onSeek={onSeek} />,
+    transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} time={time} onSeek={onSeek} />,
     notes: <NotesTab video={video} messages={primaryMessages} conversation={conversation} stepsToNotes={stepsToNotes} />,
   }
 

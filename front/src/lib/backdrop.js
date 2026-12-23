@@ -1,84 +1,111 @@
-// The choreography of the ground of the homepage (lib/asciiField.js draws it, components/HomeBackdrop.jsx
-// hosts it): a page of film lies in slices, and a head reads it slice by slice. After the last one the
-// next page is written over it, each slice a moment after the one beside it.
+// The choreography of the homepage ASCII field (lib/asciiField.js draws it,
+// components/HomeBackdrop.jsx hosts it): continuous organic motion across 8 animated scenes,
+// with smooth decode-wave transitions and a gentle ambient scan ribbon.
 //
-// Plain arithmetic, without a page or a clock. Nothing here ever runs faster because somebody touches it:
-// a pointer only says which slice is read.
-import { MOST, PAGES } from './asciiField.js'
+// Pointer interaction NEVER speeds up the animation: hovering only opens a calm optical
+// spotlight lens, and clicking empty space smoothly morphs to the next scene from the click point.
+import { PAGES, SCENES } from './asciiField.js'
 
-export const DWELL = 0.62 // seconds on each slice
-const STRIDE = 0.045 // on the way to the pointer
-const WRITE = 0.95 // one slice of the next page
-const LAG = 0.07 // between two slices
-const REST = 1.6 // before the first slice of a new page
-const AWAY = 2.4 // the head stays where the pointer left it
-const TICK = 0.16
+const HOLD = 12.0      // seconds each animated scene plays before auto-morphing
+const INTRO = 0.95     // initial sweep-in duration
+const MORPH = 1.35     // scene-to-scene decode wave duration
+const SCAN_PERIOD = 9.2
 
 const clamp = (v) => Math.min(1, Math.max(0, v))
-const ease = (v) => { const t = clamp(v); return t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2 }
+const ease = (v) => {
+  const t = clamp(v)
+  return t < 0.5 ? 4 * t ** 3 : 1 - (2 - 2 * t) ** 3 / 2
+}
 
-export function createChoreography({ count = 14, still = false } = {}) {
-  const slices = new Float32Array(MOST * 4)
-  // It starts as an empty page (-1) that is written at once.
-  const s = { count, page: still ? 0 : -1, next: still ? 1 : 0, phase: still ? 'read' : 'turn', t: 0, head: 0, origin: 0, wait: 0, time: 0, tick: 0, slices }
-
-  const turn = (origin = s.head) => {
-    if (s.phase === 'turn' || still) return
-    s.phase = 'turn'
-    s.t = 0
-    s.origin = origin
+export function createChoreography({ still = false } = {}) {
+  const s = {
+    count: PAGES,
+    page: still ? 0 : -1,
+    next: still ? 1 : 0,
+    phase: still ? 'play' : 'morph',
+    morphDur: still ? MORPH : INTRO,
+    t: 0,
+    morph: still ? 0 : 0,
+    origin: [0.16, 0.28],
+    time: still ? 3.2 : 0.6,
+    scan: still ? 0.36 : 0.14,
+    scanPhase: still ? 0.36 : 0.14,
+    hand: [0.5, 0.5],
+    handAlpha: 0,
+    focus: still ? 0.36 : 0.14,
+    progress: still ? 0.36 : 0,
+    quietMix: 0,
   }
-  const far = () => Math.max(s.origin, s.count - 1 - s.origin)
-  const light = (dt) => {
-    for (let i = 0; i < MOST; i += 1) {
-      const read = i === s.head
-      const lit = slices[i * 4 + 1]
-      slices[i * 4] = s.phase === 'turn' ? ease((s.t - Math.abs(i - s.origin) * LAG) / WRITE) : 0
-      slices[i * 4 + 1] = read ? 1 : clamp(lit - dt * 3.4)
-      slices[i * 4 + 2] = read ? 1 : clamp(slices[i * 4 + 2] - dt * 0.45)
+
+  const activeScene = () => {
+    const idx = s.phase === 'morph' ? s.next : Math.max(0, s.page)
+    return SCENES[idx % PAGES]
+  }
+
+  const turn = (origin = null) => {
+    if (still) return
+    if (s.phase === 'morph') {
+      // Finish current morph cleanly if user clicks mid-transition.
+      s.page = s.next
+      s.next = (s.page + 1) % PAGES
     }
+    s.phase = 'morph'
+    s.morphDur = MORPH
+    s.t = 0
+    s.morph = 0
+    s.origin = origin ? [clamp(origin[0]), clamp(origin[1])] : [0.18, 0.32]
   }
-  if (still) s.head = Math.floor(count * 0.36)
-  light(0)
 
   return {
     state: s,
     turn,
-    resize(next) {
-      s.count = Math.max(1, Math.min(MOST, next))
-      s.head = still ? Math.floor(s.count * 0.36) : Math.min(s.head, s.count - 1)
-      slices.fill(0)
-      light(0)
-    },
-    /** hand: the slice under the pointer, or null. quiet: someone is writing, so nothing moves. */
+    scene: activeScene,
+    /** hand: normalized [x, y] under pointer, or null. quiet: user is typing, so soften calmly. */
     step(dt, { hand = null, quiet = false } = {}) {
       if (still) return s
-      s.time += dt
-      s.tick = Math.floor(s.time / TICK) % 24
-      if (s.phase === 'turn') {
+
+      // Smoothly soften motion speed & emphasis while typing without jarring stops.
+      const quietTarget = quiet ? 1 : 0
+      s.quietMix += (quietTarget - s.quietMix) * Math.min(1, dt * 4.0)
+      const pace = 1.0 - 0.55 * s.quietMix
+
+      // Global animation clock: strictly unaffected by pointer movement.
+      s.time += dt * pace
+
+      // Smooth continuous ambient scan wave (gentle ping-pong across 0.06..0.94).
+      s.scanPhase = (s.scanPhase + (dt * pace) / SCAN_PERIOD) % 1
+      const tri = s.scanPhase < 0.5 ? s.scanPhase * 2.0 : 2.0 - s.scanPhase * 2.0
+      s.scan = 0.06 + 0.88 * ease(tri)
+
+      // Smooth damped pointer lens (never accelerates time).
+      const alphaTarget = hand ? 1 : 0
+      s.handAlpha += (alphaTarget - s.handAlpha) * Math.min(1, dt * 6.5)
+      if (hand) {
+        const follow = Math.min(1, dt * 11.0)
+        s.hand[0] += (clamp(hand[0]) - s.hand[0]) * follow
+        s.hand[1] += (clamp(hand[1]) - s.hand[1]) * follow
+      }
+      s.focus = s.scan * (1 - s.handAlpha) + s.hand[0] * s.handAlpha
+
+      if (s.phase === 'morph') {
         s.t += dt
-        if (s.t >= WRITE + far() * LAG) {
-          s.phase = 'read'
+        const raw = clamp(s.t / s.morphDur)
+        s.morph = ease(raw)
+        s.progress = raw
+        if (s.t >= s.morphDur) {
+          s.phase = 'play'
           s.page = s.next
           s.next = (s.page + 1) % PAGES
-          s.t = -REST
-          if (hand == null) s.head = 0
+          s.t = 0
+          s.morph = 0
+          s.progress = 0
         }
+      } else {
+        if (!quiet) s.t += dt
+        s.progress = clamp(s.t / HOLD)
+        if (s.t >= HOLD) turn([0.14, 0.24])
       }
-      if (hand != null) {
-        s.wait += dt
-        while (s.wait >= STRIDE && s.head !== hand) { s.head += Math.sign(hand - s.head); s.wait -= STRIDE }
-        if (s.head === hand) s.wait = 0
-        if (s.phase === 'read') s.t = -AWAY
-      } else if (s.phase === 'read' && !quiet) {
-        s.t += dt
-        if (s.t >= DWELL) {
-          s.t -= DWELL
-          if (s.head >= s.count - 1) turn(0)
-          else s.head += 1
-        }
-      }
-      light(dt)
+
       return s
     },
   }

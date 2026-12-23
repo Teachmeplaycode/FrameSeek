@@ -52,6 +52,7 @@ function useAgentEye(message) {
 export default function Monitor({ jobId, frames, duration, time, cited = NOTHING, chapters = NOTHING, transcript, message,
   selected, playable = false, onSeek, onPlay, onToggle, onChapterSelect }) {
   const [pointed, setPointed] = useState(null)
+  const [scrubbing, setScrubbing] = useState(false) // the pointer is on the picture: its place there is the time
   const [zoom, setZoom] = useState(null)
   const [ratio, setRatio] = useState(16 / 9)
   const listRef = useRef(null)
@@ -72,7 +73,7 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const number = frame ? shown.indexOf(frame) + 1 : 0
   const isCited = cited.some((c) => Math.abs(c.time - moment) < 0.5)
   const attached = selected.some((f) => f.index === frame?.index)
-  const state = pointed != null ? '预览' : eye ? '正在看' : isCited ? '回答引用' : '当前画面'
+  const state = pointed != null ? '预览' : eye ? 'Agent 正在看' : isCited ? '回答引用' : '当前画面'
 
   useEffect(() => {
     listRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
@@ -82,6 +83,7 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const scrub = (event) => {
     if (event.pointerType !== 'mouse' || !span) return
     const box = event.currentTarget.getBoundingClientRect()
+    setScrubbing(true)
     peekTimeline(Math.min(1, Math.max(0, (event.clientX - box.left) / box.width)) * span)
   }
   const enlarge = (event) => setZoom({ at: Math.max(0, shown.indexOf(frameAt(shown, moment))), entranceOrigin: captureWindowOrigin(event.currentTarget) })
@@ -94,11 +96,11 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
           <span className="monitor__state" aria-live="off">{state}</span>
         </header>
         <button type="button" className="monitor__picture" style={{ '--ratio': ratio }} aria-label={`放大 ${fmtClock(frame.time)} 的画面`}
-          onPointerMove={scrub} onPointerLeave={() => peekTimeline(null)} onClick={enlarge}>
+          onPointerMove={scrub} onPointerLeave={() => { setScrubbing(false); peekTimeline(null) }} onClick={enlarge}>
           <img src={frame.src} alt="" draggable="false" key={eye && pointed == null ? frame.src : 'film'}
             onLoad={({ currentTarget: image }) => { if (image.naturalHeight) setRatio(image.naturalWidth / image.naturalHeight) }} />
           <i /><i /><i /><i />
-          {pointed != null && span ? <span className="monitor__needle" style={{ left: `${(moment / span) * 100}%` }} /> : null}
+          {scrubbing && pointed != null ? <span className="monitor__needle" style={{ left: `${(moment / span) * 100}%` }} /> : null}
         </button>
         <div className="monitor__reading">
           <strong className="monitor__time">{fmtClock(moment)}</strong>

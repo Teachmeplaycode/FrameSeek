@@ -431,20 +431,17 @@ ${url}` : url} data-platform={source?.id || undefined}>
 
   if (compact) {
     return (
-      <>
-        <Suspense fallback={null}><HomeBackdrop active={active} quiet={Boolean(draft)} calm /></Suspense>
-        <div className="chat-lobby__scroll">
-          <section className="chat-lobby__import" aria-label="新会话素材">
-            <div className="chat-lobby__hero">
-              <h2 className="chat-lobby__title">开始新的视频分析</h2>
-              <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
-            </div>
-            {entry}
-            <Recent sessions={sessions} onOpen={onOpenSession} onAll={onShowSessions}
-              onAsk={(question) => { changeDraft(question); draftRef.current?.focus() }} />
-          </section>
-        </div>
-      </>
+      <div className="chat-lobby__scroll">
+        <section className="chat-lobby__import" aria-label="新会话素材">
+          <div className="chat-lobby__hero">
+            <h2 className="chat-lobby__title">开始新的视频分析</h2>
+            <p className="chat-lobby__subtitle">粘贴任意视频链接，或拖入本地视频与图片，一键整理图文与知识卡片</p>
+          </div>
+          {entry}
+          <Recent sessions={sessions} onOpen={onOpenSession} onAll={onShowSessions}
+            onAsk={(question) => { changeDraft(question); draftRef.current?.focus() }} />
+        </section>
+      </div>
     )
   }
   return (

@@ -3,7 +3,7 @@ import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { applyNoteRevision, discardNoteDraft, generateNotes, getNotes, getSteps, notesExportUrl, notesImageUrl, restoreNoteRevision } from '../../api/client'
 import PreviewDialog from '../PreviewDialog'
 import ExportDialog from '../ExportDialog'
-import { IconBook } from '../Icons'
+import BenchIdle from './BenchIdle'
 import MathText from '../MathText'
 import { captureWindowOrigin } from '../../lib/window-motion'
 import '../../styles/conversation-notes.css'
@@ -162,18 +162,18 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
           <a className="btn btn--ghost notes-tab__md-link" href={notesExportUrl(jobId)} download>导出 Markdown（含图）</a>
         </div>
       </div>
-    </div> : !running ? <div className="bench__idle">
-      <IconBook size={28} /><h3>生成笔记</h3>
-      <p className="body-sm muted">整理整段视频，或选取聊过的问题，生成带时间点和画面的主题笔记。生成后可以编辑正文、批注和排版。</p>
-    </div> : null}
-    {running ? <div className="notes-tab__generation" role="status" aria-live="polite">
-      <strong>{note ? '正在准备修订稿…' : '正在整理笔记…'}</strong>
-      <div className="notes-tab__bar" role="progressbar" aria-label="笔记生成进度" {...(progress.total ? { 'aria-valuemin': 0, 'aria-valuemax': progress.total, 'aria-valuenow': progress.done || 0 } : {})}>
+    </div> : !running ? <BenchIdle name="笔记" title="生成笔记" action="整理整段视频" onAction={canGenerate ? () => start('video') : null}
+      note={stepCount && withSteps ? `带上 ${stepCount} 张步骤卡` : '算一次提问'}>
+      生成带时间点和画面的主题笔记，之后可以编辑正文、批注和排版。
+    </BenchIdle> : null}
+    {running ? <section className="notes-tab__generation term ink" role="status" aria-live="polite">
+      <header className="term__head"><span className="term__name">笔记</span><span>{progress.total ? `${progress.done || 0}/${progress.total}` : '准备中'}</span></header>
+      <ol className="term__log"><li data-state="now">{note ? '正在准备修订稿…' : '正在整理笔记…'}</li></ol>
+      <div className="term__bar" role="progressbar" aria-label="笔记生成进度" {...(progress.total ? { 'aria-valuemin': 0, 'aria-valuemax': progress.total, 'aria-valuenow': progress.done || 0 } : {})}>
         <span style={progress.total ? { width: `${Math.min(100, ((progress.done || 0) / progress.total) * 100)}%` } : undefined} />
       </div>
-      <p className="caption muted">{generation.message || '正在整理已有画面和文字…'}{progress.total ? ` · ${progress.done || 0}/${progress.total}` : ''}</p>
-      {note ? <p className="caption muted">当前笔记仍可查看；修订完成后由你确认应用。</p> : null}
-    </div> : null}
+      <p className="term__note">{generation.message || '正在整理已有画面和文字…'}{note ? ' 当前笔记仍可查看；修订完成后由你确认应用。' : ''}</p>
+    </section> : null}
     {failure ? <p className="bench__error" role="alert">{failure}{note ? ' 当前笔记已保留。' : ''}</p> : null}
     {error ? <p className="bench__error" role="alert">{error}</p> : null}
     {draft ? <section className="notes-revision" aria-label="待确认修订">
@@ -186,10 +186,10 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       </div><p className="caption muted">应用后保留旧版，包括正文、批注与排版。</p>
     </section> : null}
     <section className="notes-source" aria-label="笔记来源">
-      <h4>整理内容</h4>
+      <h4>{note ? '重新整理' : '也可以这样整理'}</h4>
       {stepCount ? <label className="notes-source__steps"><input type="checkbox" checked={withSteps} onChange={(e) => setWithSteps(e.target.checked)} />
         把已整理的 {stepCount} 张步骤卡作为素材</label> : null}
-      <button type="button" className="btn btn--ghost" disabled={!canGenerate} onClick={() => start('video')}>{note ? '重新整理整段视频' : '整理整段视频'}</button>
+      {note ? <button type="button" className="btn btn--ghost" disabled={!canGenerate} onClick={() => start('video')}>重新整理整段视频</button> : null}
       <div className="notes-source__conversation">
         <div className="notes-source__heading"><strong>根据对话{note ? '更新' : '整理'}</strong><span className="caption muted">已选 {chosenCount} 轮</span></div>
         <p className="caption muted">选择讨论过的问题，让笔记围绕你的关注点展开。</p>
