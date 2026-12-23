@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref } from 'vue'
 import { ArrowRight, History, Loader2, Sparkles, X } from 'lucide-vue-next'
 import { requestStudyLogin } from '../frameSeekBridge'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
@@ -8,9 +8,14 @@ import { examples } from '../services/workbench/examples'
 import { glance, handOver, still } from '../services/workbench/handover'
 import { forgetPractice, restorePractice, type PracticeItem } from '../services/workbench/history'
 import { practiceInQuiz } from '../services/workbench/round'
+import { whenIdle } from '../services/whenIdle'
 import type { Work, Workbench } from '../services/workbench/spec'
 import { useReviewStore } from '../stores/review'
-import SheetPreview from './workbench/SheetPreview.vue'
+
+// The answer area it plays through brings every kind of exercise with it (0.9 MB of scripts). The page is
+// ready without it: it is fetched once there is nothing else to do, and only where it has room, or when
+// a question is being written into it.
+const SheetPreview = defineAsyncComponent(() => import('./workbench/SheetPreview.vue'))
 
 const props = defineProps<{ inRound?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
@@ -77,7 +82,24 @@ onMounted(() => {
   if (root.value instanceof HTMLDialogElement) root.value.showModal()
   void loadRecords()
 })
-onBeforeUnmount(cancel)
+const roomy = globalThis.matchMedia?.('(min-width: 1080px)')
+const settled = ref(false)
+const preview = computed(() => !props.inRound && (settled.value || !!draft.value))
+let callOff = () => {}
+function settle() {
+  callOff()
+  if (roomy?.matches && !settled.value) callOff = whenIdle(() => { settled.value = true })
+}
+onMounted(() => {
+  if (props.inRound || (navigator as Navigator & { connection?: { saveData?: boolean } }).connection?.saveData) return
+  settle()
+  roomy?.addEventListener('change', settle)
+})
+onBeforeUnmount(() => {
+  cancel()
+  callOff()
+  roomy?.removeEventListener('change', settle)
+})
 
 async function start(example?: Workbench, work: Work = []) {
   if (disabled.value) return
@@ -173,7 +195,7 @@ async function start(example?: Workbench, work: Work = []) {
         </template>
       </div>
     </div>
-    <SheetPreview v-if="!inRound" class="composer-preview" :draft="draft" :example="shown" />
+    <SheetPreview v-if="preview" class="composer-preview" :draft="draft" :example="shown" />
   </component>
 </template>
 
@@ -202,7 +224,7 @@ dialog.question-composer { width: min(34rem, calc(100vw - 32px)); }
 .prompt-box.plate textarea:focus { border-bottom-color: var(--ink); }
 .prompt-box.plate .prompt-head label { font-size: 16.5px; }
 .starter { display: grid; grid-template-columns: auto minmax(0, 1fr); align-items: baseline; gap: 0 20px; margin: 0; }
-.starter dt { color: var(--faint); font: 400 13.75px/36px var(--pixel); }
+.starter dt { color: var(--faint); font: 400 var(--pixel-size)/36px var(--pixel-text); }
 .starter dd { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; }
 .starter .chip { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
 .starter .chip:not(:disabled):hover { text-decoration-color: currentColor; }

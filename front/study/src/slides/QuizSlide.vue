@@ -929,7 +929,7 @@ onBeforeUnmount(() => {
 .quiz-nav-toggle:hover { color: var(--ink); }
 .browse-btn { gap: 5px; height: var(--quiz-tool-size); padding: 0 4px; border: 0; background: none; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
 .browse-btn > svg:first-child { display: none; }
-.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel); }
+.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel-text); }
 .browse-btn .total { margin-left: 2px; word-spacing: -5px; }
 .browse-label { margin-right: 4px; }
 .browse-btn .total, .browse-btn svg:last-child { color: var(--faint); }
@@ -1017,7 +1017,7 @@ onBeforeUnmount(() => {
 .practice-review__label { color: var(--faint); font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; }
 .practice-review__issues { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .practice-review__issue { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
-.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel); }
+.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel-text); }
 .practice-review__issue-body { display: grid; gap: 6px; min-width: 0; }
 .practice-review__quote { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .practice-review__reason { color: var(--ink); font-size: 14px; line-height: 1.7; }
@@ -1090,8 +1090,8 @@ onBeforeUnmount(() => {
   .quiz-page:has(.instant-check-bar) .quiz-mobile-nav__next { background: none; box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
   .instant-check-bar .btn-dark, .instant-feedback__next { width: 100%; }
   .instant-feedback { gap: 12px; margin-top: 18px; padding-top: 12px; }
-  .instant-feedback__badge { font-size: 15.5px; }
-  .instant-feedback__block > p { font-size: 14px; line-height: 1.65; }
+  .instant-feedback__badge { font-size: 16.5px; }
+  .instant-feedback__block > p { font-size: 15.5px; line-height: 1.7; }
   .instant-feedback__head { scroll-margin-block: 58px min(7rem, 16dvh); }
 }
 @media (max-width: 360px) {

@@ -71,17 +71,20 @@
   white-space: nowrap;
   color: var(--text-primary);
 }
-/* The slice that is being read lights the letters it goes through (HomeBackdrop.jsx sets where it is). */
+/* The slice that is being read lights the letters it goes through: a window that slides over a second,
+   green copy of the title, which slides the other way (HomeBackdrop.jsx moves both, with transforms). */
 .magazine-hero__title { position: relative; }
-.magazine-hero__lit {
+.magazine-hero__lit { position: absolute; top: 0; bottom: 0; left: 0; width: 0; overflow: clip; will-change: transform; }
+.magazine-hero__copy {
   position: absolute;
-  inset: 0;
-  background: var(--signal-ink) fixed;
+  top: 0;
+  bottom: 0;
+  left: 0;
+  background: var(--signal-ink) var(--lit-at, 0 0) / 100vw 100vh;
   background-clip: text;
   -webkit-background-clip: text;
   color: transparent;
-  overflow: clip;
-  clip-path: inset(0 calc(100% - var(--lit-to, 0px)) 0 var(--lit-from, 0px));
+  will-change: transform;
 }
 
 /* The second column of the page starts at two thirds of its width. */

@@ -142,7 +142,7 @@ label svg { display: none; }
 .rows p { grid-column: 1 / -1; padding: 20px 0; color: var(--muted); font-size: 14px; }
 /* Numbers: frames as on the answer sheet (RoundPanel.vue): answered ones filled, the current one lit. */
 .numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.7rem, 1fr)); align-content: start; gap: 4px; }
-.numbers button { position: relative; height: 2.7rem; padding: 0; place-items: center; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); font: 400 13.75px/1 var(--pixel); }
+.numbers button { position: relative; height: 2.7rem; padding: 0; place-items: center; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); font: 400 var(--pixel-size)/1 var(--pixel-text); }
 .numbers button:not([aria-current]):hover { box-shadow: inset 0 0 0 1px var(--muted); color: var(--ink); }
 .numbers button.done { background: var(--wash); box-shadow: none; color: var(--ink); }
 .numbers button svg { display: none; }

@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { Play } from 'lucide-vue-next'
+import { Play, Upload } from 'lucide-vue-next'
 import { computed, ref, watch } from 'vue'
 import QuestionComposer from '../components/QuestionComposer.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
@@ -88,6 +88,11 @@ const pickedTypes = computed(() => {
   return typeOptions.value.filter((option) => picked.has(option.value)).map((option) => option.label).join('、')
 })
 
+function openImport() {
+  store.importMode = 'questions'
+  store.openStation('import')
+}
+
 function setCount(value: number) {
   store.quizConfig.count = Math.max(1, Math.min(value, availableCount.value))
 }
@@ -119,13 +124,18 @@ function updateTypes(types: string[]) {
 <template>
   <section class="setup-page">
     <div v-if="composing" class="setup-card">
-      <header class="setup-card__head">
-        <h1>开始一轮练习</h1>
-        <p class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
+      <header class="setup-card__head page-head">
+        <div>
+          <h1>开始一轮练习</h1>
+          <p class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
+        </div>
+        <div class="page-head__actions">
+          <button v-if="!hasBank" class="btn-outline" type="button" @click="store.openLibrary()">从题库选题</button>
+          <button class="btn-dark" type="button" :disabled="store.importing || store.submitting" @click="openImport"><Upload :size="16" aria-hidden="true" />导入文件</button>
+        </div>
       </header>
       <QuestionComposer />
       <button v-if="hasBank" class="btn-ghost" type="button" @click="composing = false">返回当前题库选题</button>
-      <button v-else class="btn-ghost" type="button" @click="store.openLibrary()">从题库选题</button>
     </div>
     <div v-else class="setup-card">
       <header class="setup-card__head">

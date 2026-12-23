@@ -9,7 +9,8 @@ history shows wherever the person signs in. Signing out gives the browser a fres
 Each account has a plan, and a plan allows so many questions, links and uploads a day (Beijing
 time). New accounts are on `free`; names in OWNER_ACCOUNTS are on `owner` (no limits). For a demo
 anyone can start a guest account with one click (`guest`: a generated name, no password, kept by
-this browser only), at most GUESTS_PER_ADDRESS a day from one address.
+this browser only), at most GUESTS_PER_ADDRESS (default 3) a day from one address. A school or an
+exhibition hall is one address for everybody in it, so a public site sets that higher.
 PLAN_LIMITS overrides the numbers, e.g. {"free": {"questions": 20}}. The value "unlimited"
 keeps the daily counters but removes each plan's caps, independently of the site spend budget.
 
@@ -59,6 +60,14 @@ PLANS = {
 }
 KINDS = {"questions": "提问", "imports": "解析链接", "uploads": "上传文件"}
 GUESTS_PER_ADDRESS = 3  # guest accounts one address may start a day (a cleared cookie is a new guest)
+
+
+def guests_per_address() -> int:
+    try:
+        return int(os.environ.get("GUESTS_PER_ADDRESS", "")) or GUESTS_PER_ADDRESS
+    except ValueError:
+        return GUESTS_PER_ADDRESS
+
 
 PROVIDERS = {
     "github": {
@@ -422,7 +431,7 @@ class Members:
             raise HTTPException(409, "已经登录了")
         day_ago, seen = time.time() - 86400, self.guests[address(request)]
         seen[:] = [t for t in seen if t > day_ago]
-        if len(seen) >= GUESTS_PER_ADDRESS:
+        if len(seen) >= guests_per_address():
             raise HTTPException(429, "这个网络今天的游客体验次数用完了，注册一个账号继续用吧")
         seen.append(time.time())
         return self._signed_in(request, self.users.create(self.users.free_name(f"游客{secrets.randbelow(9000) + 1000}"), plan="guest"))

@@ -4,6 +4,7 @@ import { COMMANDS } from '../lib/commands'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
+import { forgetImportDraft, readImportDraft } from '../lib/importDraft'
 import { linkFrameUrl, resolveLink } from '../api/client'
 import { fmtAgo, fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
@@ -73,17 +74,19 @@ function Recent({ sessions, onOpen, onAll, onAsk }) {
   )
 }
 
-export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, covered = false, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
   const [picPreviews, setPicPreviews] = useState([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(readImportDraft)
   const [attachedLinks, setAttachedLinks] = useState([])
   const [resolvedMeta, setResolvedMeta] = useState({})
   const resolvedRef = useRef(new Set())
   const [sampling, setSamplingState] = useState(loadSampling)
   const [swarm, setSwarmState] = useState(() => Boolean(loadSwitches().swarm))
   const [samplingOpen, setSamplingOpen] = useState(false)
+
+  useEffect(forgetImportDraft, [])
 
   useEffect(() => {
     const onSync = (event) => setSwarmState(Boolean((event.detail || loadSwitches()).swarm))
@@ -246,6 +249,33 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setPics(nextPics)
     draftRef.current?.focus({ preventScroll: true })
   }
+  // A file may be let go anywhere on the page; without this the browser would leave the page to open it.
+  const acceptRef = useRef(accept)
+  acceptRef.current = accept
+  useEffect(() => {
+    if (!active) return undefined
+    const withFiles = (event) => event.dataTransfer?.types?.includes('Files')
+    const over = (event) => {
+      if (!withFiles(event)) return
+      event.preventDefault()
+      if (!covered) setDragging(true)
+    }
+    const leave = (event) => { if (!event.relatedTarget) setDragging(false) }
+    const drop = (event) => {
+      if (!withFiles(event)) return
+      event.preventDefault()
+      setDragging(false)
+      if (!covered) acceptRef.current(event.dataTransfer.files)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [active, covered])
   const paste = (event) => {
     const pastedImages = [...(event.clipboardData?.files || [])].filter(isImage)
     const pastedLinks = extractLinks(event.clipboardData?.getData('text/plain') || '')
@@ -307,9 +337,6 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
         <div
           ref={slideRef}
           className={`import-slide home-composer__box term ink${dragging ? ' is-dragging' : ''}${mode !== 'empty' ? ' has-file' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); accept(event.dataTransfer.files) }}
         >
           <input ref={inputRef} type="file" accept="video/*,.mkv,.m4v,image/*" multiple hidden
             onChange={(event) => { accept(event.target.files); event.target.value = '' }} />
@@ -505,11 +532,13 @@ ${url}` : url} data-platform={source?.id || undefined}>
   }
   return (
     <section className="magazine-hero">
-      <Suspense fallback={null}><HomeBackdrop active={active} quiet={Boolean(draft)} /></Suspense>
+      <Suspense fallback={null}><HomeBackdrop active={active && !covered && !samplingOpen} quiet={Boolean(draft)} /></Suspense>
       <div className="home-intro" data-exit>
         <h1 className="magazine-hero__title">
           {WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}
-          <span className="magazine-hero__lit" data-backdrop="" aria-hidden="true">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
+          <span className="magazine-hero__lit" data-backdrop="" aria-hidden="true">
+            <span className="magazine-hero__copy">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
+          </span>
         </h1>
         <p className="magazine-hero__description">{WORKSPACE_CONTENT.description}</p>
       </div>

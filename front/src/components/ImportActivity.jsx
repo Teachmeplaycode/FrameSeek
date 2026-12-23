@@ -1,6 +1,6 @@
 import React from 'react'
 import { linkPlatform, platformName } from '../lib/platforms'
-import { hasSourceIssue, retryLabel, speechRetryable } from '../lib/importProgress'
+import { hasSourceIssue, retryLabel, speechRetryable, uploadDetail } from '../lib/importProgress'
 import { screenStep, speechStep } from '../stages/AnalyzeHud'
 import '../styles/terminal.css'
 import '../styles/import-activity.css'
@@ -8,7 +8,11 @@ import '../styles/import-activity.css'
 export function readStatus(source) {
   if (source.status === 'failed') return '解析未完成'
   if (source.status === 'resolving') return '解析链接'
-  if (source.status === 'uploading') return source.upload ? `正在上传 ${Math.round(source.upload * 100)}%` : '正在上传'
+  if (source.status === 'uploading') {
+    if (source.waiting) return '网络断开，恢复后自动继续'
+    if (source.upload >= 1) return '正在读取文件'
+    return source.upload ? `正在上传 ${Math.floor(source.upload * 100)}%` : '正在上传'
+  }
   if (source.status === 'done') return hasSourceIssue(source) ? '部分内容未完成' : '解析完成'
   if (source.detail) return source.detail
   if (!source.framesDone) return source.kind === 'images' ? '读取图片' : '读取关键帧'
@@ -34,6 +38,7 @@ export default function ImportActivity({ sources, primaryId, onOpen, onShowAccou
           const speech = speechError ? '' : speechStep(source.transcript).value
           const screen = screenError ? '' : screenStep(source.screentext).value
           const stats = [
+            source.status === 'uploading' && uploadDetail(source),
             source.total > 0 && `${source.kind === 'images' ? '图片' : '画面'} ${source.ok}/${source.total}${source.missing ? ` · 缺失 ${source.missing}` : ''}`,
             source.kind !== 'images' && speech && `语音 ${speech}`,
             screen && `画面文字 ${screen}`,

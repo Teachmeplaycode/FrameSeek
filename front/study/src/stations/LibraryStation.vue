@@ -6,8 +6,10 @@ import BankSyncStatus from '../components/BankSyncStatus.vue'
 import { useAccountBanks } from '../stores/accountBanks'
 import type { BankEntry } from '../services/db/accountBanks'
 import BackupBank from '../components/BackupBank.vue'
+import FileDrop from '../components/FileDrop.vue'
 import ImportNotices from '../components/ImportNotices.vue'
 import ImportOrganizationStatus from '../components/ImportOrganizationStatus.vue'
+import { takeFiles } from '../services/importers/intake'
 import { isPracticeQuestion } from '../services/questions/questionTypes'
 import { QUESTION_TYPE_LABELS } from '../services/questions/visualQuestion'
 import {
@@ -234,6 +236,13 @@ function openImport() {
   else store.goTo(0)
 }
 
+/** Files put down on the empty shelf: the import page takes them over, it shows how far they are. */
+function importHere(files: File[]) {
+  if (locked.value) return
+  store.importMode = 'questions'
+  takeFiles(store, files)
+}
+
 function triggerArchiveImport() {
   if (locked.value) return
   openError.value = ''
@@ -320,7 +329,7 @@ async function submitEdit() {
         <p class="muted">{{ banks.length }} 个题库 · {{ totalQuestions }} 道题</p>
       </div>
       <input ref="archiveInput" type="file" accept=".json,application/json" hidden @change="onArchiveFileChange" />
-      <div v-if="banks.length || account?.loading" class="page-head__actions">
+      <div class="page-head__actions">
         <button class="btn-outline" type="button" :disabled="locked" aria-label="导入题库包" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" /><span>导入题库包</span><small>题库包</small></button>
         <button class="btn-dark" type="button" :aria-label="requestPractice ? '导入资料' : '导入文件'" @click="openImport"><Upload :size="16" aria-hidden="true" /><span>{{ requestPractice ? '导入资料' : '导入文件' }}</span><small>导入</small></button>
       </div>
@@ -538,17 +547,11 @@ async function submitEdit() {
     </template>
 
     <p v-else-if="account?.loading" class="muted" role="status">正在读取账号题库…</p>
-    <div v-else class="empty-panel plate plate--wide ink">
-      <div class="plate__main">
-        <h2 class="plate__title pixel">还没有题库</h2>
-        <p v-if="account && !account.message" class="muted">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
-        <p v-else class="muted">{{ requestPractice ? '从学习练习导入资料，或根据视频生成题库。' : '上传现成题库，或从讲义、笔记生成练习。' }}</p>
-        <div class="plate__actions">
-          <button class="btn-dark" type="button" :aria-label="requestPractice ? '导入资料' : '导入文件'" @click="openImport"><Upload :size="16" aria-hidden="true" />{{ requestPractice ? '导入资料' : '导入文件' }}</button>
-          <button class="btn-outline" type="button" :disabled="locked" aria-label="导入题库包" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" />导入题库包</button>
-        </div>
-      </div>
-      <div class="plate__sum pixel"><p class="plate__figure"><strong>0</strong><span>道题</span></p></div>
+    <div v-else class="library-empty">
+      <h2>还没有题库</h2>
+      <p class="muted">上传现成题库，或从讲义、笔记生成练习。</p>
+      <FileDrop :busy="store.importing" mode="questions" @files="importHere" />
+      <p v-if="account && !account.message" class="muted small">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
     </div>
 
     <dialog
@@ -599,8 +602,9 @@ async function submitEdit() {
 <style scoped>
 .page-head__actions small { display: none; }
 .today__banks { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 24px; margin-top: 14px; }
-.empty-panel.plate { min-height: 280px; border: 0; }
-.empty-panel .muted { max-width: 34em; }
+.library-empty { display: grid; gap: 6px; }
+.library-empty .file-drop { margin-top: 14px; }
+.library-empty > .small { max-width: 46em; margin-top: 10px; }
 .daily-chip { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; }
 .daily-chip__title { max-width: 14rem; overflow: hidden; color: var(--ink); font-size: 14px; text-decoration: underline; text-decoration-color: var(--line-strong); text-overflow: ellipsis; text-underline-offset: 5px; white-space: nowrap; }
 .daily-chip:hover:not(:disabled) .daily-chip__title { text-decoration-color: currentColor; }
@@ -676,8 +680,6 @@ async function submitEdit() {
 .library-dialog__delete { background: var(--alert); color: var(--float); }
 .library-dialog__delete:not(:disabled):hover { background: color-mix(in srgb, var(--alert) 86%, var(--ink)); }
 
-/* One solid button: while a round waits for you today, importing is a word. */
-.library-page:has(.plate .btn-dark) .page-head__actions .btn-dark { height: 40px; margin: 0; padding: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
 @media (max-width: 720px) {
   /* The heading already counts the questions. */
   .library-page > .plate .plate__figure { display: none; }

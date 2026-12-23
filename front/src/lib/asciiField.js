@@ -1,7 +1,12 @@
-// The living ASCII ground of the homepage: full-page kinetic characters rendered in a single
-// WebGL2 pass. Flat, crisp, continuously alive across 8 distinct animated scenes (waves, twin koi,
-// optical aperture, topographic silk, binary dipole flow, origami wings, film timeline, Truchet
-// pulse lattice). lib/backdrop.js drives time, scene morphs, smooth scan ribbon, and pointer lens.
+// The living ASCII ground of the homepage: full-page kinetic characters, drawn with WebGL2. Flat, crisp,
+// continuously alive across 8 distinct animated scenes (waves, twin koi, optical aperture, topographic
+// silk, binary dipole flow, origami wings, film timeline, Truchet pulse lattice). lib/backdrop.js drives
+// time, scene morphs, smooth scan ribbon, and pointer lens; lib/pace.js how often and how finely.
+//
+// What it costs: a scene is worked out for each character (some 12,000 on a laptop), in the vertex
+// shader, and a character that stays blank draws nothing. Worked out for each pixel, as it once was, the
+// koi alone kept a laptop's graphics chip busy and the whole page stuttered. Each scene is a program of
+// its own, compiled before its turn and never waited for, so opening the page is not held up either.
 const GLYPHS = " .:-=+*#%@/\\|_01oOx<>[]^~'"
 const N = GLYPHS.length
 const code = (ch) => {
@@ -22,19 +27,17 @@ export const SCENES = [
 ]
 export const PAGES = SCENES.length
 
-const VERTEX = `#version 300 es
-void main() { gl_Position = vec4(vec2((gl_VertexID << 1) & 2, gl_VertexID & 2) * 2.0 - 1.0, 0.0, 1.0); }`
-
-const FIELD = `#version 300 es
+const HEAD = `#version 300 es
 precision highp float;
-uniform sampler2D uGlyphs;
+precision highp int;
+precision highp sampler2D;
 uniform sampler2D uMask;        // where words, icons, and solid cards stand
+uniform int uColumns;           // characters in a row
 uniform vec2 uRes;              // device pixels
 uniform vec2 uCell;             // device pixels per character
 uniform vec2 uCentre;           // 0..1 focal centre
 uniform float uUnit;            // device pixels per logical unit
-uniform int uFrom;
-uniform int uTo;
+uniform int uPart;              // 0: this scene alone; 1: the one that leaves; 2: the one that comes
 uniform float uMorph;           // 0..1 transition wave progress
 uniform vec2 uOrigin;           // 0..1 transition wave origin
 uniform float uTime;            // continuous seconds (never sped up by pointer)
@@ -43,7 +46,8 @@ uniform vec3 uHand;             // xy: 0..1 pointer, z: 0..1 lens presence
 uniform float uStrength;        // base ink opacity
 uniform vec3 uInk;
 uniform vec3 uHot[3];
-out vec4 colour;
+out vec2 vAt;                   // place on the sheet of characters
+flat out vec4 vInk;             // colour of the whole character, premultiplied
 
 const float PI = 3.14159265;
 const float TAU = 6.28318530;
@@ -52,10 +56,6 @@ float hash(vec2 p) {
   uvec2 q = uvec2(ivec2(p) + 4096) * uvec2(1597334673u, 3812015801u);
   uint n = (q.x ^ q.y) * 1597334673u;
   return (float(n >> 8) + 0.5) / 16777216.0;
-}
-
-float glyph(float k, vec2 c) {
-  return texture(uGlyphs, vec2((clamp(k, 0.0, ${N - 1}.0) + c.x) / ${N}.0, c.y)).r;
 }
 
 float angleGlyph(float a) {
@@ -71,14 +71,11 @@ float sdSegment(vec2 p, vec2 a, vec2 b) {
   float h = clamp(dot(pa, ba) / max(dot(ba, ba), 1e-5), 0.0, 1.0);
   return length(pa - ba * h);
 }
-
-vec2 koiPos(float s, float phase) {
-  float a = s * 0.44 + phase;
-  return vec2(1.16 * sin(a) + 0.16 * cos(a * 2.0), 0.44 * sin(a * 2.0) + 0.02);
-}
+`
 
 // Each scene returns vec3(glyphIndex, strength, accent).
-vec3 sceneWave(vec2 q, vec2 id, float t) {
+const BODIES = [
+`vec3 sceneWave(vec2 q, vec2 id, float t) {
   vec2 c1 = vec2(0.56 * cos(t * 0.52), 0.36 * sin(t * 0.68));
   vec2 c2 = vec2(-0.64 * cos(t * 0.41 + 1.3), 0.42 * cos(t * 0.57));
   vec2 c3 = vec2(0.18 * sin(t * 0.33), -0.52 * cos(t * 0.45));
@@ -106,6 +103,11 @@ vec3 sceneWave(vec2 q, vec2 id, float t) {
     return vec3(w > 0.15 ? ${code(':')} : ${code('.')}, 0.55 + 0.25 * w, 0.0);
   }
   return vec3(0.0);
+}
+#define SCENE sceneWave`,
+`vec2 koiPos(float s, float phase) {
+  float a = s * 0.44 + phase;
+  return vec2(1.16 * sin(a) + 0.16 * cos(a * 2.0), 0.44 * sin(a * 2.0) + 0.02);
 }
 
 vec3 sceneKoi(vec2 q, vec2 id, float t) {
@@ -189,8 +191,8 @@ vec3 sceneKoi(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneLens(vec2 q, vec2 id, float t) {
+#define SCENE sceneKoi`,
+`vec3 sceneLens(vec2 q, vec2 id, float t) {
   float r = length(q);
   float a = atan(q.y, q.x);
   float breath = 0.06 * sin(t * 1.15);
@@ -244,8 +246,8 @@ vec3 sceneLens(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneRidge(vec2 q, vec2 id, float t) {
+#define SCENE sceneLens`,
+`vec3 sceneRidge(vec2 q, vec2 id, float t) {
   float bestCrest = 9.0;
   float bestSlope = 0.0;
   float bestGlow = 0.0;
@@ -283,8 +285,8 @@ vec3 sceneRidge(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneDipole(vec2 q, vec2 id, float t) {
+#define SCENE sceneRidge`,
+`vec3 sceneDipole(vec2 q, vec2 id, float t) {
   vec2 p1 = vec2(0.72 * cos(t * 0.58), 0.46 * sin(t * 0.58));
   vec2 p2 = -p1;
   vec2 d1 = q - p1;
@@ -318,8 +320,8 @@ vec3 sceneDipole(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneWings(vec2 q, vec2 id, float t) {
+#define SCENE sceneDipole`,
+`vec3 sceneWings(vec2 q, vec2 id, float t) {
   // Buoyant drifting geometric origami bird / kinetic moth.
   vec2 drift = vec2(0.26 * sin(t * 0.48), 0.16 * cos(t * 0.78) - 0.04);
   vec2 p = q - drift;
@@ -392,8 +394,8 @@ vec3 sceneWings(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneFilm(vec2 q, vec2 id, float t) {
+#define SCENE sceneWings`,
+`vec3 sceneFilm(vec2 q, vec2 id, float t) {
   // Multi-track kinetic NLE / FrameSeek timeline bands scrolling at parallax speeds.
   float trackH = 7.0;
   float track = floor(id.y / trackH);
@@ -444,8 +446,8 @@ vec3 sceneFilm(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
-
-vec3 sceneLattice(vec2 q, vec2 id, float t) {
+#define SCENE sceneFilm`,
+`vec3 sceneLattice(vec2 q, vec2 id, float t) {
   // Living Truchet labyrinth with traveling signal pulses along connected arcs.
   vec2 g = q / 0.48 + vec2(t * 0.14, -t * 0.09);
   vec2 cell = floor(g);
@@ -478,52 +480,42 @@ vec3 sceneLattice(vec2 q, vec2 id, float t) {
   }
   return vec3(0.0);
 }
+#define SCENE sceneLattice`,
+]
 
-vec3 evaluateScene(int k, vec2 q, vec2 id, float t) {
-  if (k < 0) return vec3(0.0);
-  if (k == 0) return sceneWave(q, id, t);
-  if (k == 1) return sceneKoi(q, id, t);
-  if (k == 2) return sceneLens(q, id, t);
-  if (k == 3) return sceneRidge(q, id, t);
-  if (k == 4) return sceneDipole(q, id, t);
-  if (k == 5) return sceneWings(q, id, t);
-  if (k == 6) return sceneFilm(q, id, t);
-  return sceneLattice(q, id, t);
-}
-
+const MAIN = `
 void main() {
-  vec2 p = vec2(gl_FragCoord.x, uRes.y - gl_FragCoord.y);
-  vec2 id = floor(p / uCell);
+  gl_Position = vec4(2.0, 2.0, 2.0, 1.0); // off the page, until there is something to draw
+  vAt = vec2(0.0);
+  vInk = vec4(0.0);
+  int cell = gl_VertexID >> 2; // four corners each
+  vec2 id = vec2(float(cell % uColumns), float(cell / uColumns));
+  // Words, icons, terminal box and solid panels stand free so legibility stays crisp.
+  if (texelFetch(uMask, min(ivec2(id), textureSize(uMask, 0) - 1), 0).r >= 0.3) return;
   vec2 uv = ((id + 0.5) * uCell) / uRes;
   vec2 q = ((id + 0.5) * uCell - uCentre * uRes) / uUnit;
 
   // Radial/diagonal decode wavefront for smooth scene morphing.
   float aspect = uRes.x / max(uRes.y, 1.0);
-  vec2 delta = (uv - uOrigin) * vec2(aspect, 1.0);
-  float dist = length(delta);
-  float maxDist = length(vec2(aspect, 1.0)) + 0.15;
-  float front = uMorph * (maxDist + 0.32) - 0.14;
+  float band = 1.0;
+  if (uPart != 0) {
+    float dist = length((uv - uOrigin) * vec2(aspect, 1.0));
+    float maxDist = length(vec2(aspect, 1.0)) + 0.15;
+    band = uMorph * (maxDist + 0.32) - 0.14 - dist;
+    if (uPart == 1 ? band >= 0.0 : band < 0.0) return;
+  }
 
   vec3 res;
   float decodeGlow = 0.0;
-  if (uMorph <= 0.001) {
-    res = evaluateScene(uFrom, q, id, uTime);
-  } else if (uMorph >= 0.999) {
-    res = evaluateScene(uTo, q, id, uTime);
+  if (uPart == 2 && band < 0.14) {
+    // Crisp Endfield-style decode shimmer along the moving wavefront.
+    float kTick = floor(uTime * 18.0);
+    float rnd = hash(id + kTick * 13.0);
+    float edgeChar = band < 0.045 ? ${code('+')} : floor(1.0 + rnd * 15.0);
+    decodeGlow = 1.0 - band / 0.14;
+    res = vec3(edgeChar, 1.25, 0.95 * decodeGlow);
   } else {
-    float band = front - dist;
-    if (band >= 0.14) {
-      res = evaluateScene(uTo, q, id, uTime);
-    } else if (band < 0.0) {
-      res = evaluateScene(uFrom, q, id, uTime);
-    } else {
-      // Crisp Endfield-style decode shimmer along the moving wavefront.
-      float kTick = floor(uTime * 18.0);
-      float rnd = hash(id + kTick * 13.0);
-      float edgeChar = band < 0.045 ? ${code('+')} : floor(1.0 + rnd * 15.0);
-      decodeGlow = 1.0 - band / 0.14;
-      res = vec3(edgeChar, 1.25, 0.95 * decodeGlow);
-    }
+    res = SCENE(q, id, uTime);
   }
 
   // Soft continuous ambient scan ribbon gliding across the viewport.
@@ -541,9 +533,7 @@ void main() {
       res = vec3(${code('+')}, 0.9, 0.9 * uHand.z);
     }
   }
-
-  // Mask out words, icons, terminal box and solid panels so legibility stays crisp.
-  float room = 1.0 - step(0.3, texture(uMask, (id + 0.5) / vec2(textureSize(uMask, 0))).r);
+  if (res.x < 0.5) return; // a blank
 
   // PPT lime-to-mint vertical gradient.
   float along = uv.y;
@@ -554,10 +544,22 @@ void main() {
   float hotMix = clamp(res.z * 0.92 + scanRibbon * 0.62 + lens * 0.86 + decodeGlow * 0.94, 0.0, 1.0);
   float lift = 1.0 + scanRibbon * 0.62 + lens * 0.78 + decodeGlow * 0.72;
   float ink = min(0.86, res.y * uStrength * lift * mix(1.0, 2.05, res.z));
-  float a = glyph(res.x, fract(p / uCell)) * ink * room;
-  vec3 rgbCol = mix(uInk, hot, hotMix);
-  colour = vec4(rgbCol * a, a);
+  vInk = vec4(mix(uInk, hot, hotMix), 1.0) * ink;
+
+  vec2 corner = vec2(float(gl_VertexID & 1), float((gl_VertexID >> 1) & 1));
+  vec2 at = (id + corner) * uCell / uRes * 2.0 - 1.0;
+  gl_Position = vec4(at.x, -at.y, 0.0, 1.0);
+  vAt = vec2((clamp(res.x, 0.0, ${N - 1}.0) + corner.x) / ${N}.0, corner.y);
 }`
+
+const PIXEL = `#version 300 es
+precision mediump float;
+uniform sampler2D uGlyphs;
+in vec2 vAt;
+flat in vec4 vInk;
+out vec4 colour;
+void main() { colour = vInk * texture(uGlyphs, vAt).r; }`
+
 
 /** '#6CE880' or 'rgb(108, 232, 128)' as three numbers from 0 to 1. */
 export function rgb(value) {
@@ -570,23 +572,56 @@ export function rgb(value) {
 export function createField(canvas, { font }) {
   const gl = canvas.getContext('webgl2', { alpha: true, premultipliedAlpha: true, antialias: false, powerPreference: 'low-power' })
   if (!gl || gl.isContextLost()) return null
-  const program = gl.createProgram()
-  const shaders = []
-  for (const [type, source] of [[gl.VERTEX_SHADER, VERTEX], [gl.FRAGMENT_SHADER, FIELD]]) {
-    const shader = gl.createShader(type)
-    gl.shaderSource(shader, source)
-    gl.compileShader(shader)
-    if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS) && !gl.isContextLost()) {
-      throw new Error(gl.getShaderInfoLog(shader))
-    }
-    gl.attachShader(program, shader)
-    shaders.push(shader)
+  // Lets a program be compiled beside the page; without it the first use of a scene waits for it.
+  const parallel = gl.getExtension('KHR_parallel_shader_compile')
+  const shader = (type, source) => {
+    const made = gl.createShader(type)
+    gl.shaderSource(made, source)
+    gl.compileShader(made)
+    return made
   }
-  gl.linkProgram(program)
-  gl.useProgram(program)
+  const pixel = shader(gl.FRAGMENT_SHADER, PIXEL)
+  const programs = new Array(PAGES).fill(null) // { program, vertex, at: uniform locations once it is ready }
+  const prepare = (page) => {
+    if (programs[page]) return programs[page]
+    const program = gl.createProgram()
+    const vertex = shader(gl.VERTEX_SHADER, HEAD + BODIES[page] + MAIN)
+    gl.attachShader(program, vertex)
+    gl.attachShader(program, pixel)
+    gl.linkProgram(program)
+    programs[page] = { program, vertex, at: null }
+    return programs[page]
+  }
+  const ready = (page) => {
+    const entry = prepare(page)
+    if (entry.at) return true
+    if (parallel && !gl.getProgramParameter(entry.program, parallel.COMPLETION_STATUS_KHR)) return false
+    if (!gl.getProgramParameter(entry.program, gl.LINK_STATUS)) {
+      if (gl.isContextLost()) return false
+      throw new Error(gl.getShaderInfoLog(entry.vertex) || gl.getShaderInfoLog(pixel) || gl.getProgramInfoLog(entry.program))
+    }
+    const found = new Map()
+    entry.at = (name) => {
+      if (!found.has(name)) found.set(name, gl.getUniformLocation(entry.program, name))
+      return found.get(name)
+    }
+    return true
+  }
+  // Two triangles for each character, all in one draw: no attributes, the vertex number says it all.
   const vao = gl.createVertexArray()
+  const corners = gl.createBuffer()
   gl.bindVertexArray(vao)
+  gl.bindBuffer(gl.ELEMENT_ARRAY_BUFFER, corners)
+  let cells = 0
+  const reserve = (count) => {
+    if (count <= cells) return
+    const list = new Uint32Array(count * 6)
+    for (let i = 0, v = 0; i < list.length; i += 6, v += 4) list.set([v, v + 1, v + 2, v + 2, v + 1, v + 3], i)
+    gl.bufferData(gl.ELEMENT_ARRAY_BUFFER, list, gl.STATIC_DRAW)
+    cells = count
+  }
   gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1)
+  gl.clearColor(0, 0, 0, 0)
   const textures = []
   for (const unit of [0, 1]) {
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -601,11 +636,6 @@ export function createField(canvas, { font }) {
       [gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE],
     ]) gl.texParameteri(gl.TEXTURE_2D, key, value)
     gl.texImage2D(gl.TEXTURE_2D, 0, gl.R8, 1, 1, 0, gl.RED, gl.UNSIGNED_BYTE, new Uint8Array([0]))
-  }
-  const at = new Map()
-  const uniform = (name) => {
-    if (!at.has(name)) at.set(name, gl.getUniformLocation(program, name))
-    return at.get(name)
   }
   const upload = (unit, image) => {
     gl.activeTexture(gl.TEXTURE0 + unit)
@@ -626,8 +656,36 @@ export function createField(canvas, { font }) {
     glyphs = `${w}x${h}`
   }
   const cell = (view) => view.cell.map((v) => Math.max(3, Math.round(v * view.dpr)))
+  const drawScene = (page, part, view, w, h) => {
+    const { program, at } = programs[page]
+    const columns = Math.ceil(canvas.width / w)
+    const count = columns * Math.ceil(canvas.height / h)
+    reserve(count)
+    gl.useProgram(program)
+    gl.uniform1i(at('uGlyphs'), 0)
+    gl.uniform1i(at('uMask'), 1)
+    gl.uniform1i(at('uColumns'), columns)
+    gl.uniform2f(at('uRes'), canvas.width, canvas.height)
+    gl.uniform2f(at('uCell'), w, h)
+    gl.uniform2f(at('uCentre'), ...view.centre)
+    gl.uniform1f(at('uUnit'), view.unit * view.dpr)
+    gl.uniform1i(at('uPart'), part)
+    gl.uniform1f(at('uMorph'), view.morph)
+    gl.uniform2f(at('uOrigin'), view.origin[0], view.origin[1])
+    gl.uniform1f(at('uTime'), view.time)
+    gl.uniform1f(at('uScan'), view.scan)
+    gl.uniform3f(at('uHand'), view.hand[0], view.hand[1], view.handAlpha)
+    gl.uniform1f(at('uStrength'), view.strength)
+    gl.uniform3f(at('uInk'), ...view.ink)
+    gl.uniform3fv(at('uHot'), view.hot.flat())
+    gl.drawElements(gl.TRIANGLES, count * 6, gl.UNSIGNED_INT, 0)
+  }
 
   return {
+    /** Starts compiling a scene, to have it ready when its turn comes. */
+    prepare,
+    /** Whether a scene can be drawn without waiting. */
+    ready,
     /** Size of the mask, one pixel per character, and mask pixels per CSS pixel. */
     maskSize(view) {
       const [w, h] = cell(view)
@@ -635,33 +693,31 @@ export function createField(canvas, { font }) {
     },
     setMask(image) { upload(1, image) },
     resetGlyphs() { glyphs = '' },
+    /** Draws one frame. False when a scene it needs is still being compiled: what was drawn last stays. */
     render(view) {
+      if (gl.isContextLost()) return false
+      // The scene that leaves and the one that comes share the page; at either end only one is left.
+      const parts = view.morph <= 0.001 ? [[view.from, 0]]
+        : view.morph >= 0.999 ? [[view.to, 0]] : [[view.from, 1], [view.to, 2]]
+      const needed = parts.filter(([page]) => page >= 0)
+      if (!needed.every(([page]) => ready(page))) return false
       const [w, h] = cell(view)
       if (glyphs !== `${w}x${h}`) drawGlyphs(w, h)
       gl.viewport(0, 0, canvas.width, canvas.height)
-      gl.uniform1i(uniform('uGlyphs'), 0)
-      gl.uniform1i(uniform('uMask'), 1)
-      gl.uniform2f(uniform('uRes'), canvas.width, canvas.height)
-      gl.uniform2f(uniform('uCell'), w, h)
-      gl.uniform2f(uniform('uCentre'), ...view.centre)
-      gl.uniform1f(uniform('uUnit'), view.unit * view.dpr)
-      gl.uniform1i(uniform('uFrom'), view.from)
-      gl.uniform1i(uniform('uTo'), view.to)
-      gl.uniform1f(uniform('uMorph'), view.morph)
-      gl.uniform2f(uniform('uOrigin'), view.origin[0], view.origin[1])
-      gl.uniform1f(uniform('uTime'), view.time)
-      gl.uniform1f(uniform('uScan'), view.scan)
-      gl.uniform3f(uniform('uHand'), view.hand[0], view.hand[1], view.handAlpha)
-      gl.uniform1f(uniform('uStrength'), view.strength)
-      gl.uniform3f(uniform('uInk'), ...view.ink)
-      gl.uniform3fv(uniform('uHot'), view.hot.flat())
-      gl.drawArrays(gl.TRIANGLES, 0, 3)
+      gl.clear(gl.COLOR_BUFFER_BIT)
+      for (const [page, part] of needed) drawScene(page, part, view, w, h)
+      return true
     },
     dispose() {
       if (gl.isContextLost()) return
       for (const tex of textures) gl.deleteTexture(tex)
-      for (const sh of shaders) gl.deleteShader(sh)
-      gl.deleteProgram(program)
+      for (const entry of programs) {
+        if (!entry) continue
+        gl.deleteShader(entry.vertex)
+        gl.deleteProgram(entry.program)
+      }
+      gl.deleteShader(pixel)
+      gl.deleteBuffer(corners)
       gl.deleteVertexArray(vao)
     },
   }

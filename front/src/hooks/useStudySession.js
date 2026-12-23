@@ -14,16 +14,19 @@ export function studyScope(health) {
   return typeof scope === 'string' && /^[\x21-\x7e]+$/.test(scope) ? scope : null
 }
 
+/** Tell the other tabs that someone signed in or out. */
+export function announceMemberChange() {
+  const channel = memberChannel()
+  channel?.postMessage({ type: 'changed' })
+  channel?.close()
+}
+
 // Keep only the destination across an account change. Never carry over a
 // previous account's conversation, study set, draft or in-flight frame request.
 export function reloadForMemberChange(view, announce = true) {
   rememberConversation(null)
   if (view) window.history.replaceState({ ...window.history.state, frameSeekStudyView: view }, '')
-  if (announce) {
-    const channel = memberChannel()
-    channel?.postMessage({ type: 'changed' })
-    channel?.close()
-  }
+  if (announce) announceMemberChange()
   window.location.reload()
 }
 

@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, uploadVideo } from '../api/client'
-import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconLink, IconPlus, IconSettings, IconSparkle, IconStop, IconUpload } from '../components/Icons'
+import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSettings, IconSparkle, IconStop, IconUpload } from '../components/Icons'
 import StartTiles from '../components/StartTiles'
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
@@ -28,6 +28,8 @@ const DEFAULT_STUDY_MODEL = 'frameseek'
 const MAX_FILE = 25 * 1024 * 1024
 const DOCUMENTS = '.txt,.md,.markdown,.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff'
 const FILES = `video/*,.mp4,.mov,.webm,.mkv,.m4v,${DOCUMENTS},.pptx`
+// Read on the server, so only for somebody who is signed in.
+const NEEDS_ACCOUNT = /\.(pdf|png|jpe?g|webp|gif|bmp|tiff?)$/i
 const QUESTION_KINDS = ['选择', '判断', '填空', '编程', '实操']
 const DYNAMIC_KINDS = ['节点', '快捷键', '参数', '曲线', '配对', '时间轴', '终端']
 // What can be asked for: a word in the terminal writes the whole request.
@@ -125,7 +127,7 @@ export default function StudyWorkspace(props) {
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady, tools = null }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, resume = null, onResumed, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady, tools = null }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -160,9 +162,12 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
   const [backgroundReady, setBackgroundReady] = useState(null)
+  const [sendWhenReady, setSendWhenReady] = useState(false)
+  const [dropping, setDropping] = useState(false)
   const [pendingPracticeRequest, setPendingPracticeRequest] = useState(null)
   const frameHost = useRef(null)
   const submitLatest = useRef(null)
+  const addLatest = useRef(null)
   const iframe = useRef(null)
   const upload = useRef(null)
   const uploadMode = useRef(null)
@@ -171,7 +176,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const latest = useRef(null)
   const request = useRef(null)
   const quizOpening = useRef(null)
-  const frameStartup = useRef(null)
+  const frameWaiters = useRef(new Set())
   const pending = useRef(new Map())
   const jobs = useRef(new Map())
   const end = useRef(null)
@@ -180,7 +185,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
   const frameVisible = active && showFrame && !settingsOpen
-  latest.current = { onOpenPractice, onNavigateStudy, onOpenNote, onBackupBank, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
+  // What has been written or chosen and not sent stays through a sign-in, whichever button asked for it.
+  const signIn = (control, next = null) => onSignIn?.(control, next || (file || draft.trim() ? { file, draft, mode: webImportMode } : null))
+  latest.current = { onOpenPractice, onNavigateStudy, onOpenNote, onBackupBank, onOpenSettings, signIn, active, frameVisible, draft, file, sourceIds, unsaved }
   useEffect(() => {
     if (!frameVisible) setReview(null)
   }, [frameVisible])
@@ -246,6 +253,23 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     })
   }, [post])
 
+  // The study app may still be on its way: what was asked for waits for it instead of being refused.
+  const frameReady = useCallback((signal) => new Promise((resolve, reject) => {
+    if (ready) return resolve()
+    setMounted(true)
+    const done = (error) => {
+      clearTimeout(timer)
+      frameWaiters.current.delete(done)
+      signal.removeEventListener('abort', cancel)
+      if (error) reject(error)
+      else resolve()
+    }
+    const cancel = () => done(signal.reason)
+    const timer = setTimeout(() => done(new Error('学习工作台还没有加载好，请检查网络后重试。')), 60_000)
+    signal.addEventListener('abort', cancel, { once: true })
+    frameWaiters.current.add(done)
+  }), [ready])
+
   useEffect(() => {
     onQuizOpenerReady?.()
   }, [onQuizOpenerReady])
@@ -259,22 +283,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     const { signal } = controller
     quizOpening.current = controller
     try {
-      if (!ready) {
-        setMounted(true)
-        await new Promise((resolve, reject) => {
-          const finish = (error) => {
-            clearTimeout(timer)
-            signal.removeEventListener('abort', cancel)
-            frameStartup.current = null
-            if (error) reject(error)
-            else resolve()
-          }
-          const cancel = () => finish(signal.reason)
-          const timer = setTimeout(() => finish(new Error('学习工作台打开超时，请重试。')), 20_000)
-          signal.addEventListener('abort', cancel, { once: true })
-          frameStartup.current = () => finish()
-        })
-      }
+      await frameReady(signal)
       const local = await callFrame('open-set', { setId: `set_video_${persistId}`, allowMissing: true }, signal)
       if (local.missing) {
         const response = await fetch(apiUrl(url), { signal })
@@ -291,7 +300,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     } finally {
       quizOpening.current = null
     }
-  }, [ready, publicDemo, callFrame])
+  }, [frameReady, publicDemo, callFrame])
 
   useEffect(() => () => quizOpening.current?.abort(), [view, conversationId, sourceId])
 
@@ -341,7 +350,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           // A native modal frame would make the main site's login form inert.
           post({ type: 'exit-quiz-focus' })
           setQuizExpanded(false)
-          latest.current.onSignIn?.()
+          const files = Array.isArray(message.files) ? message.files.filter((item) => item instanceof File) : null
+          latest.current.signIn(null, files && {
+            files, mode: message.mode === 'material' ? 'material' : 'questions', banks: message.banks === true,
+            name: files.length > 1 ? `${files[0].name} 等 ${files.length} 个文件` : files[0]?.name,
+          })
         }
         if (message.type === 'ready' || message.type === 'ai-import-changed') {
           setWebImportAi(signedIn && message.aiImportEnabled === true)
@@ -380,7 +393,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         setQuizCompact(false)
         setQuizExpanded(false)
         setReady(true)
-        frameStartup.current?.()
+        for (const done of [...frameWaiters.current]) done()
       }
       if (message.type === 'quiz-settings-opened') setSettingsReady(true)
       if (message.type === 'quiz-model-settings-saved') setModelRefresh((value) => value + 1)
@@ -705,6 +718,43 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     input.current?.focus({ preventScroll: true })
   }
 
+  // Several at once are several banks: the import page takes them one after the other.
+  const addFiles = (incoming, mode = null) => {
+    const files = Array.from(incoming || [])
+    if (files.length > 1 && !busy && !files.some(isVideoFile)) {
+      return openPracticeView('open-import', { files, mode: mode || 'questions' }, '正在打开导入')
+    }
+    addFile(files[0], mode)
+  }
+  addLatest.current = addFiles
+
+  // A file may be let go anywhere on this page, not only on the terminal.
+  const writing = active && view === 'practice' && !practiceFrameOpen && !settingsOpen
+  useEffect(() => {
+    if (!writing) return undefined
+    const over = (event) => {
+      if (!event.dataTransfer?.types.includes('Files')) return
+      event.preventDefault()
+      setDropping(true)
+    }
+    const leave = (event) => { if (!event.relatedTarget) setDropping(false) }
+    const drop = (event) => {
+      setDropping(false)
+      if (!event.dataTransfer?.files.length) return
+      event.preventDefault()
+      addLatest.current(event.dataTransfer.files)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      setDropping(false)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [writing])
+
   const pickFile = (mode = null) => {
     uploadMode.current = mode
     upload.current?.click()
@@ -815,8 +865,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       setError('请在「对话」中解析视频链接，或在这里直接上传文档。')
       return
     }
-    if (generate && !signedIn) {
-      onSignIn(input.current)
+    if (!signedIn && (generate || NEEDS_ACCOUNT.test(file?.name))) {
+      // Kept until they are in, then sent by itself (`resume`).
+      signIn(input.current, { file, draft: message, mode: webImportMode, send: true, name: file?.name || message.slice(0, 24) })
       return
     }
     if (hostedNote && (!studyScope || hostedNote.studyScope !== studyScope || !onOpenNote)) {
@@ -1016,6 +1067,27 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }
   submitLatest.current = submit
 
+  // Signing in has put this account's study space in place of the visitor's. What they had chosen and
+  // asked for comes along (App.jsx keeps it) and goes on by itself.
+  useEffect(() => {
+    if (!resume || !signedIn || !studyScope) return
+    onResumed()
+    if (resume.files) {
+      openPracticeView('open-import', { files: resume.files, mode: resume.mode }, resume.files.length ? '正在继续导入' : '正在打开导入')
+      return
+    }
+    setFile(resume.file || null)
+    setDraft(resume.draft || '')
+    setWebImportMode(resume.mode || null)
+    setSendWhenReady(Boolean(resume.send))
+  }, [resume, signedIn, studyScope])
+
+  useEffect(() => {
+    if (!sendWhenReady || !canSubmit || busy) return
+    setSendWhenReady(false)
+    submitLatest.current?.({ preventDefault() {}, nativeEvent: {} })
+  }, [sendWhenReady, canSubmit, busy])
+
   useEffect(() => {
     if (!pendingPracticeRequest) return
     if (draft.trim() !== pendingPracticeRequest.instruction) return
@@ -1032,9 +1104,15 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const openPracticeView = (type, data, status) => {
     void execute(async (signal) => {
       setProgress(status)
+      if (!ready) {
+        // Something happens at once: the frame says itself that it is still loading.
+        suppressNextNavigateRef.current = 'practice'
+        setPracticeFrameOpen(true)
+        await frameReady(signal)
+      }
       const reply = await callFrame(type, data, signal)
       if (reply?.cancelled) return
-      suppressNextNavigateRef.current = 'practice'
+      if (ready) suppressNextNavigateRef.current = 'practice'
       setPracticeFrameOpen(true)
       if (view !== 'practice') onNavigateStudy?.('practice')
     })
@@ -1104,21 +1182,19 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     onNavigateStudy?.(target)
   }, [view, ready, post, onNavigateStudy])
 
+  // Where a file goes, right under the title: the first thing people look for on this page.
+  const guides = publicDemo ? [
+    { name: '导入现成题库', icon: IconUpload, disabled: busy, onClick: openImport },
+    // A visitor chooses the file first and is asked to sign in when it is sent.
+    { name: '根据资料出题', icon: IconBook, disabled: busy, onClick: () => file ? setWebImportMode('material') : pickFile('material') },
+  ] : [
+    { name: '导入资料出题', icon: IconUpload, disabled: busy, onClick: openImport },
+    { name: '从历史对话出题', icon: IconHistory, 'aria-haspopup': 'dialog', onClick: openSettings },
+    { name: '权威题源池 / Anki', icon: IconBook, 'aria-haspopup': 'dialog', onClick: () => setSourcesDialogOpen(true) },
+  ]
   // Other ways to begin, shown under the terminal while nothing has been asked yet.
   const starts = [
-    ...(publicDemo ? [
-      { name: '导入现成题库', description: 'Word、PDF 或图片，保留原题', drawing: DRAWINGS.sheet, disabled: !ready || busy, onClick: openImport },
-      { name: '根据资料出题', description: '讲义、课件和笔记都可以', drawing: DRAWINGS.cards, disabled: !ready || busy, onClick: (event) => {
-        if (!signedIn) return onSignIn(event.currentTarget)
-        if (file) setWebImportMode('material')
-        else pickFile('material')
-      } },
-    ] : [
-      { name: '动态交互出题', description: '节点、参数、曲线与配对', drawing: DRAWINGS.workbench, disabled: !ready || busy, onClick: openComposer },
-      { name: '导入资料出题', description: '讲义、课件或现成题库', drawing: DRAWINGS.sheet, disabled: !ready || busy, onClick: openImport },
-      { name: '从历史对话出题', description: '用看过的视频来考自己', drawing: DRAWINGS.talk, 'aria-haspopup': 'dialog', onClick: openSettings },
-      { name: '权威题源池 / Anki', description: '真题、母题和已有卡片', drawing: DRAWINGS.cards, 'aria-haspopup': 'dialog', onClick: () => setSourcesDialogOpen(true) },
-    ]),
+    { name: '动态交互出题', description: '节点、参数、曲线与配对', drawing: DRAWINGS.workbench, disabled: busy, onClick: openComposer },
     { name: '接着做题', description: '打开题库，继续上一轮', drawing: DRAWINGS.round, disabled: busy, onClick: () => handleModeSwitch('quiz') },
   ]
 
@@ -1135,7 +1211,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       ) : <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>}
       {!signedIn ? (
         <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
-          onClick={(event) => onSignIn(event.currentTarget)}>登录</button>
+          onClick={(event) => signIn(event.currentTarget)}>登录</button>
       ) : null}
     </div>
   ) : null
@@ -1195,7 +1271,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             <div className="study-workspace__loading" role="status">
               {frameTimedOut ? (
                 <>
-                  <span>学习工作台加载超时，请重试。</span>
+                  <span className="study-workspace__spinner" aria-hidden="true" />
+                  <span>网络较慢，学习工作台还在加载。</span>
                   <button
                     type="button"
                     className="btn btn--ghost study-workspace__retry"
@@ -1247,8 +1324,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           </header>
           {!showFrame && notice}
           {publicDemo && frameTimedOut ? (
-            <div className="study-chat__error" role="alert">
-              学习工作台加载超时。
+            <div className="study-chat__error" role="status">
+              网络较慢，题库还在加载。
               <button type="button" className="btn btn--ghost" onClick={() => { setFrameTimedOut(false); setFrameKey(k => k + 1) }}>重新加载</button>
             </div>
           ) : null}
@@ -1262,6 +1339,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                   <p>{!publicDemo ? '粘贴视频链接即可开始解析。想练一练，可以加上“出几道题”，也可以上传讲义或题库。'
                     : signedIn ? '上传 DOC 或 DOCX 保留原题。AI 可补充答案建议和解析，也可按主题或讲义出题。'
                       : '上传 DOC 或 DOCX 保留原题。登录后可用 AI 补充答案建议和解析，或按主题出题。'}</p>
+                  <div className="study-chat__guides">
+                    {guides.map(({ name, icon: Icon, ...button }) => (
+                      <button key={name} type="button" className="study-chat__guide" {...button}><Icon size={17} />{name}</button>
+                    ))}
+                  </div>
                 </div>
               ) : null}
               {turns.map((turn, index) => (
@@ -1274,15 +1356,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               <div ref={end} />
             </div>
           </div>
-          <form className="study-chat__composer term ink" onSubmit={(event) => { followEnd.current = true; submit(event) }}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => { event.preventDefault(); addFile(event.dataTransfer.files[0]) }}>
+          <form className="study-chat__composer term ink" data-dropping={dropping || undefined} onSubmit={(event) => { followEnd.current = true; submit(event) }}>
             {!turns.length ? (
               <div className="term__head" aria-hidden="true">
                 <span className="term__name">{dynamicUi ? 'practice · dynamic' : 'practice'}</span>
                 <span className="term__tags">{(dynamicUi ? DYNAMIC_KINDS : QUESTION_KINDS).map((kind) => <span key={kind} data-on={dynamicUi || undefined}>{kind}</span>)}</span>
               </div>
             ) : null}
+            {dropping ? <p className="study-chat__drop" role="status"><IconUpload size={18} />松开鼠标，添加文件</p> : null}
             <input ref={upload} type="file" accept={publicDemo ? DOCUMENTS : FILES} hidden
               onChange={(event) => { addFile(event.target.files?.[0], uploadMode.current); event.target.value = '' }} />
             {file && !busy ? (

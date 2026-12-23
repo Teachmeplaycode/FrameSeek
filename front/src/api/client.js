@@ -1,4 +1,5 @@
 import { mockAgentRun } from './mock'
+import { PARTS_FROM, persist, sendParts } from './uploadParts'
 
 // When VITE_API_BASE is set the UI talks to the real backend; otherwise it runs on mocks.
 const API_BASE = import.meta.env.VITE_API_BASE
@@ -7,41 +8,119 @@ const API_BASE = import.meta.env.VITE_API_BASE
 const errorText = (body) => body?.message || (typeof body?.detail === 'object' ? body.detail?.message : body?.detail)
 const errorCode = (body) => body?.code || (typeof body?.detail === 'object' ? body.detail?.code : undefined)
 
-/**
- * Upload a local video to the backend, which then samples frames and transcribes it like a link.
- * Resolves to the same job snapshot as createLinkJob. XHR, for upload progress.
- */
-export function uploadVideo(file, { task = '', sampling = null, sessionId = null, sourceOrder = null, onProgress, signal } = {}) {
+// A request that did not get through: on the site that is the line, on one's own machine a server that isn't running.
+const ownMachine = () => /^(localhost|127\.|\[::1\])/.test(globalThis.location?.hostname || 'localhost')
+const unreachable = (service) => Object.assign(
+  new Error(ownMachine() ? `无法连接${service}，请确认后端已启动` : '网络连接中断，请检查网络后重试'), { offline: true },
+)
+const unavailable = (service) => (ownMachine() ? `${service}未启动或暂时不可用` : '服务器暂时没有响应，请稍后再试')
+// The gateway's own answers while the server restarts, and a body that was cut off: worth trying again.
+const passing = (status) => [400, 408, 425, 502, 503, 504].includes(status)
+
+/** One request with a body, by XHR for its progress. `patience`: ms without any progress that count as a lost line. */
+function sendBody(method, path, body, { onProgress, signal, patience = 0 } = {}) {
   return new Promise((resolve, reject) => {
     signal?.throwIfAborted()
     const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${API_BASE || ''}/api/videos`)
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
-    xhr.onload = () => {
-      let body = null
-      try {
-        body = JSON.parse(xhr.responseText)
-      } catch {
-        body = null
-      }
-      if (xhr.status < 300 && body) return resolve(body)
-      const err = new Error(errorText(body) || (xhr.status >= 500 ? '分析服务未启动或暂时不可用' : `上传失败（HTTP ${xhr.status}）`))
-      err.code = errorCode(body)
-      return reject(err)
+    let timer = 0
+    const lost = () => reject(unreachable('分析服务'))
+    const watch = () => {
+      if (!patience) return
+      clearTimeout(timer)
+      timer = setTimeout(() => { lost(); xhr.abort() }, patience)
     }
-    xhr.onerror = () => reject(new Error('无法连接分析服务，请确认后端已启动'))
+    const abort = () => xhr.abort()
+    xhr.open(method, `${API_BASE || ''}${path}`)
+    xhr.upload.onprogress = (event) => { watch(); if (event.lengthComputable) onProgress?.(event.loaded, event.total) }
+    xhr.onload = () => {
+      let answer = null
+      try {
+        answer = JSON.parse(xhr.responseText)
+      } catch {
+        answer = null
+      }
+      if (xhr.status < 300 && answer) return resolve(answer)
+      const message = errorText(answer) || (xhr.status >= 500 ? unavailable('分析服务') : `上传失败（HTTP ${xhr.status}）`)
+      return reject(Object.assign(new Error(message), { code: errorCode(answer), status: xhr.status, final: !passing(xhr.status) }))
+    }
+    xhr.onerror = lost
     xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'))
-    const onAbort = () => xhr.abort()
-    xhr.onloadend = () => signal?.removeEventListener('abort', onAbort)
-    signal?.addEventListener('abort', onAbort, { once: true })
-    const form = new FormData()
-    form.append('file', file)
-    form.append('task', task)
-    if (sampling) form.append('sampling', JSON.stringify(sampling))
-    if (sessionId) form.append('session_id', sessionId)
-    if (Number.isInteger(sourceOrder) && sourceOrder >= 0) form.append('source_order', String(sourceOrder))
-    xhr.send(form)
+    xhr.onloadend = () => {
+      clearTimeout(timer)
+      signal?.removeEventListener('abort', abort)
+    }
+    signal?.addEventListener('abort', abort, { once: true })
+    watch()
+    xhr.send(body)
   })
+}
+
+/** Wait some seconds, or until the browser is online again or its page is looked at again. */
+const pauseUntilOnline = (signal) => (seconds) => new Promise((resolve, reject) => {
+  const settle = (done) => () => {
+    clearTimeout(timer)
+    window.removeEventListener('online', back)
+    document.removeEventListener('visibilitychange', seen)
+    signal?.removeEventListener('abort', stop)
+    done()
+  }
+  const back = settle(resolve)
+  const stop = settle(() => reject(signal.reason))
+  const seen = () => { if (document.visibilityState === 'visible') back() }
+  const timer = setTimeout(back, (navigator.onLine === false ? 600 : seconds) * 1000)
+  window.addEventListener('online', back)
+  document.addEventListener('visibilitychange', seen)
+  signal?.addEventListener('abort', stop, { once: true })
+})
+
+// `ticket.id` is the upload on the server; the caller keeps the ticket, and with it what has arrived already.
+async function openUpload(file, ticket, signal) {
+  if (ticket.id) {
+    try {
+      return await linkRequest(`/api/uploads/${ticket.id}`, { signal })
+    } catch (err) {
+      if (err.code !== 'upload_gone') throw err
+    }
+  }
+  const upload = await linkRequest('/api/uploads', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ name: file.name, size: file.size }), signal,
+  })
+  ticket.id = upload.id
+  return upload
+}
+
+/**
+ * Upload a local video to the backend, which then samples frames and transcribes it like a link.
+ * Resolves to the same job snapshot as createLinkJob. With a `ticket` (an empty object, kept by the caller) a
+ * large file goes in parts, and calling again with the same ticket goes on where the line broke.
+ */
+export async function uploadVideo(file, { task = '', sampling = null, sessionId = null, sourceOrder = null, ticket = null, onProgress, onWait, signal } = {}) {
+  const form = new FormData()
+  form.append('task', task)
+  if (sampling) form.append('sampling', JSON.stringify(sampling))
+  if (sessionId) form.append('session_id', sessionId)
+  if (Number.isInteger(sourceOrder) && sourceOrder >= 0) form.append('source_order', String(sourceOrder))
+  try {
+    if (!ticket || file.size <= PARTS_FROM) {
+      form.append('file', file)
+      return await sendBody('POST', '/api/videos', form, { signal, onProgress: (sent, all) => onProgress?.(sent / all) })
+    }
+    const again = { pause: pauseUntilOnline(signal), onWait, signal }
+    const upload = await persist(() => openUpload(file, ticket, signal), again)
+    await sendParts(upload, file.size, {
+      ...again,
+      onProgress,
+      send: (index, from, to, part) => sendBody('PUT', `/api/uploads/${upload.id}/${index}`, file.slice(from, to), { ...part, patience: 45_000 }),
+    })
+    form.append('upload_id', upload.id)
+    return await persist(() => sendBody('POST', '/api/videos', form, { signal }), again)
+  } catch (err) {
+    // A file picked from a cloud drive, or changed since: the browser reports that as a lost line, too.
+    if (err.offline && !await file.slice(0, 1).arrayBuffer().then(() => true, () => false)) {
+      throw new Error('读不到这个文件了，它可能被移动、改过，或还在云盘里。请先存到本机，再重新选择')
+    }
+    throw err
+  }
 }
 
 const RECONNECT_DELAYS = [150, 450, 1200]
@@ -194,7 +273,7 @@ async function linkRequest(path, init = {}) {
     response = await fetch(`${LINK_BASE}${path}`, init)
   } catch (err) {
     if (err.name === 'AbortError') throw err
-    throw new Error('无法连接解析服务，请确认后端已启动')
+    throw unreachable('解析服务')
   }
   let body = null
   try {
@@ -203,9 +282,10 @@ async function linkRequest(path, init = {}) {
     body = null
   }
   if (!response.ok) {
-    const err = new Error(errorText(body) || (response.status >= 500 ? '解析服务未启动或暂时不可用' : `请求失败（HTTP ${response.status}）`))
+    const err = new Error(errorText(body) || (response.status >= 500 ? unavailable('解析服务') : `请求失败（HTTP ${response.status}）`))
     err.code = errorCode(body)
     err.status = response.status
+    err.final = !passing(response.status)
     err.retryable = body?.retryable ?? body?.detail?.retryable
     throw err
   }
@@ -217,29 +297,10 @@ async function linkRequest(path, init = {}) {
  * sampling or speech, the text on each picture read once. Same snapshot as createLinkJob.
  */
 export function uploadImages(files, { task = '', onProgress, signal } = {}) {
-  return new Promise((resolve, reject) => {
-    signal?.throwIfAborted()
-    const xhr = new XMLHttpRequest()
-    xhr.open('POST', `${API_BASE || ''}/api/images`)
-    xhr.upload.onprogress = (e) => e.lengthComputable && onProgress?.(e.loaded / e.total)
-    xhr.onload = () => {
-      let body = null
-      try {
-        body = JSON.parse(xhr.responseText)
-      } catch {
-        body = null
-      }
-      if (xhr.status < 300 && body) return resolve(body)
-      return reject(Object.assign(new Error(errorText(body) || `上传失败（HTTP ${xhr.status}）`), { code: errorCode(body) }))
-    }
-    xhr.onerror = () => reject(new Error('无法连接分析服务，请确认后端已启动'))
-    xhr.onabort = () => reject(new DOMException('aborted', 'AbortError'))
-    signal?.addEventListener('abort', () => xhr.abort(), { once: true })
-    const form = new FormData()
-    for (const f of files) form.append('files', f)
-    form.append('task', task)
-    xhr.send(form)
-  })
+  const form = new FormData()
+  for (const f of files) form.append('files', f)
+  form.append('task', task)
+  return sendBody('POST', '/api/images', form, { signal, onProgress: (sent, all) => onProgress?.(sent / all) })
 }
 
 /** Resolve a link's metadata (title, duration, parts) without starting frame sampling. */

@@ -2,24 +2,21 @@
 import { accountBanksEnabled, publicStudyMode } from './services/studyIdentity'
 import { writeLocal } from './services/db/browserStorage'
 import { usePublicRepair } from './services/importers/publicRepair'
-import { watch, computed, defineAsyncComponent, h, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
+import { watch, computed, defineAsyncComponent, onMounted, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import { tryAgain, ViewFailed, ViewLoading } from './components/viewStatus'
+import { takeFiles } from './services/importers/intake'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
 
 // Keep the import page and the settings dialog synchronous. The host expects
 // the settings dialog to be available as soon as the bridge acknowledges it.
 function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
-  return defineAsyncComponent({
-    loader,
-    timeout: 15_000,
-    loadingComponent: () => h('p', { class: 'banner', role: 'status' }, '正在加载学习页面…'),
-    errorComponent: () => h('p', { class: 'banner banner--error', role: 'alert' }, '学习页面加载失败，请检查网络后刷新页面。'),
-  })
+  return defineAsyncComponent({ loader, timeout: 60_000, loadingComponent: ViewLoading, errorComponent: ViewFailed, onError: tryAgain })
 }
 
 const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
@@ -52,6 +49,29 @@ const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'b
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
 
 const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+
+// A file let go beside the box must not take the browser away from the page. On the shelf and on the
+// import page it counts as put into the box; elsewhere nothing happens.
+function overFiles(event: DragEvent) {
+  if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+}
+function dropFiles(event: DragEvent) {
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  const taken = event.defaultPrevented
+  if (files.length) event.preventDefault()
+  if (taken || !files.length || store.importing || store.submitting || quizSettings.value) return
+  if (view.value === 'library') store.importMode = 'questions'
+  else if (view.value !== 'import' && view.value !== 'home') return
+  takeFiles(store, files)
+}
+onMounted(() => {
+  window.addEventListener('dragover', overFiles)
+  window.addEventListener('drop', dropFiles)
+})
+onUnmounted(() => {
+  window.removeEventListener('dragover', overFiles)
+  window.removeEventListener('drop', dropFiles)
+})
 </script>
 
 <template>

@@ -4,7 +4,8 @@ import type { previewBackup } from './services/db/bankSync'
 import { getStoredStudySet, saveImportedStudySet } from './services/db/indexedDb'
 import { accountBanksEnabled, getStudyScope, publicStudySignedIn } from './services/studyIdentity'
 import { formatModuleLoadError } from './services/moduleLoadError'
-import { frameSeekBase } from './services/recallApi'
+import { CHANNEL, postStudyMessage } from './services/hostMessages'
+import { takeFiles } from './services/importers/intake'
 import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
 import { aiRequest } from './services/importers/aiImporter'
 import { isPracticeQuestion } from './services/questions/questionTypes'
@@ -13,11 +14,12 @@ import { parseQuestions } from './services/parser/questionParser'
 import type { useReviewStore } from './stores/review'
 import type { AiSettings, ImportedText, ParsedQuestion, StudySet } from './types'
 
+export { requestStudyLogin } from './services/hostMessages'
+
 function canSync(scope: string | undefined) {
   return scope !== undefined && scope === getStudyScope() && (!scope || publicStudySignedIn())
 }
 
-const CHANNEL = 'frameseek-study'
 const PUBLIC_COMMANDS = new Set([
   'preview-bank', 'restore-bank', 'discard-bank', 'set-bank-sync',
   'navigate', 'open-set', 'open-library', 'open-import', 'open-composer', 'public-import', 'cancel-public-import', 'set-ai-import',
@@ -242,18 +244,6 @@ async function existingQuestionBank(imported: ImportedText): Promise<ImportedTex
   }
   const questions = parseQuestions(imported.text).filter((question) => isStructuredQuestion(question, hasSection))
   return questions.length ? { ...imported, questions } : undefined
-}
-
-function postStudyMessage(message: Record<string, unknown>) {
-  const scope = getStudyScope()
-  if (window.parent === window || scope === undefined) return
-  window.parent.postMessage({ channel: CHANNEL, ...message, ...(scope && { study_scope: scope }) }, window.location.origin)
-}
-
-export function requestStudyLogin() {
-  if (!getStudyScope()) return
-  if (window.parent !== window) postStudyMessage({ type: 'request-login' })
-  else window.location.assign(`${frameSeekBase()}/?login=study`)
 }
 
 export function useFrameSeekBridge(store: ReviewStore) {
@@ -569,9 +559,14 @@ export function useFrameSeekBridge(store: ReviewStore) {
       if (message.type === 'open-import' || message.type === 'open-library') {
         savedPractice = null
         inExternalView = false
-        if (scope && message.type === 'open-import') store.importMode = 'questions'
+        if (scope && message.type === 'open-import') {
+          store.importMode = message.mode === 'material' && publicStudySignedIn() ? 'material' : 'questions'
+        }
         store.openStation(message.type === 'open-library' ? 'library' : 'import')
         send({ type: 'open-result', requestId, ok: true })
+        const files = Array.isArray(message.files) ? message.files.filter((file: unknown): file is File => file instanceof File) : []
+        // As if they had been put into the box on the page: the bank opens by itself when it is done.
+        if (message.type === 'open-import' && files.length) takeFiles(store, files)
         return
       }
       if (message.type === 'open-composer') {

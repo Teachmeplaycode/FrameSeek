@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { isDynamicModuleLoadError } from '../services/moduleLoadError'
-import { requestStudyLogin } from '../frameSeekBridge'
+import { requestStudyImport, requestStudyLogin } from '../services/hostMessages'
+import { needsAccount, takeFiles, waitingFiles } from '../services/importers/intake'
 import { computed, onMounted, watch } from 'vue'
 import { ArrowRight, BrainCircuit, Check, Loader2, Minus, Plus, Swords, X } from 'lucide-vue-next'
 import FileDrop from '../components/FileDrop.vue'
@@ -60,8 +61,20 @@ const stages = computed(() => {
 
 const recent = computed(() => store.recentSets.slice(0, 5))
 
+// Chosen by a visitor, but they need an account. After the sign-in the import goes on by itself.
+const waiting = waitingFiles
+const forVisitors = computed(() => materialMode.value ? [] : waiting.value.filter((file) => !needsAccount(file)))
+function signInForFiles() {
+  requestStudyImport(waiting.value, store.importMode, store.recentSets.length > 0)
+}
+function importForVisitors() {
+  const files = forVisitors.value
+  waiting.value = []
+  takeFiles(store, files)
+}
+
 function setMode(mode: ImportMode) {
-  if (publicStudyMode() && mode === 'material' && !publicStudySignedIn()) return requestStudyLogin()
+  if (publicStudyMode() && mode === 'material' && !publicStudySignedIn()) return requestStudyImport([], mode, store.recentSets.length > 0)
   store.importMode = mode
   if (!publicStudyMode() && mode === 'material') store.aiImportEnabled = true
 }
@@ -136,6 +149,17 @@ onMounted(() => {
           <button v-else-if="!publicStudySignedIn()" type="button" class="mini-command" @click="requestStudyLogin">登录使用 AI</button>
         </div>
 
+        <section v-if="waiting.length" class="import-waiting" aria-label="等待登录的文件">
+          <h2>登录后继续导入</h2>
+          <p class="muted">PDF 和图片要上传到站点解析，需要先登录。文件已经选好，登录后会自动继续，不用重新选择。</p>
+          <ul><li v-for="(file, index) in waiting" :key="index">{{ file.name }}</li></ul>
+          <div class="import-batch__actions">
+            <button type="button" class="btn-dark" @click="signInForFiles">登录并继续</button>
+            <button v-if="forVisitors.length" type="button" class="btn-outline" @click="importForVisitors">先导入不用登录的 {{ forVisitors.length }} 个文件</button>
+            <button type="button" class="btn-ghost" @click="waiting = []">重新选择</button>
+          </div>
+        </section>
+
         <section v-if="showBatch" class="import-batch" aria-label="批量导入">
           <div class="import-batch__heading">
             <div role="status" aria-live="polite">
@@ -179,7 +203,7 @@ onMounted(() => {
           <progress v-else aria-label="处理进度" />
           <button v-if="!showBatch" type="button" class="btn-ghost" :disabled="store.importCancelRequested" @click="batch.length ? store.cancelFileImports() : store.cancelAiImport()"><X :size="15" /> {{ store.importCancelRequested ? '正在取消…' : '取消' }}</button>
         </div>
-        <FileDrop v-else-if="!store.importing || !showBatch" :busy="store.importing" :mode="store.importMode" @files="store.importFiles" />
+        <FileDrop v-else-if="!waiting.length && (!store.importing || !showBatch)" :busy="store.importing" :mode="store.importMode" @files="takeFiles(store, $event)" />
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
           <label v-if="accountBanksEnabled()" class="check"><input v-model="store.syncNewBanks" type="checkbox" /> 同步新题库到账号，手机可直接练习</label>
@@ -287,4 +311,7 @@ onMounted(() => {
 .import-batch__notice, .import-batch__error { grid-column: 1 / -1; }
 .import-batch__error { font-size: 13px; overflow-wrap: anywhere; }
 .import-batch__actions { justify-content: flex-start; }
+.import-waiting { display: grid; gap: 14px; margin-top: 24px; padding-bottom: 22px; border-bottom: 1px solid var(--line); }
+.import-waiting p { max-width: 40em; }
+.import-waiting ul { display: grid; gap: 4px; max-height: 200px; margin: 0; padding: 0; overflow-y: auto; list-style: none; font-weight: 600; overflow-wrap: anywhere; }
 </style>

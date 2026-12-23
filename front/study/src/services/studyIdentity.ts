@@ -52,11 +52,20 @@ export async function verifyStudyIdentity(): Promise<boolean> {
   return !expired
 }
 
-/** Subscribe before the first health check so an account change during startup cannot get lost. */
+const pause = (ms: number) => new Promise(done => setTimeout(done, ms))
+
+/** Subscribe before the first health check so an account change during startup cannot get lost.
+ *
+ * Coming back to the page (a file picker closes, a click in the bar above the frame) is checked without
+ * covering it: the identity is pinned, everything stored or sent carries its scope, and the server refuses
+ * a foreign one. So a slow or lost answer costs nothing, least of all an import that is under way. The page
+ * is covered until the answer is in only where another account may already be signed in: after a message
+ * from another tab, when the browser brings back an old page, and where tabs cannot tell each other. */
 export async function startStudySession(
   mount: () => () => void,
   unavailable: () => void,
   reload = () => window.location.reload(),
+  pauses = [700, 2000],
 ) {
   if (base === undefined) { mount(); return }
   const listeners = new AbortController()
@@ -65,27 +74,36 @@ export async function startStudySession(
   let unmount: (() => void) | undefined
   let checking = false
   let checkAgain = false
+  let covered = false
   const stop = () => {
     listeners.abort()
     members?.close()
   }
   const conceal = (hidden: boolean) => {
+    covered = hidden
     // Cover dialogs teleported outside #app as well as the current quiz.
     document.body.inert = hidden
     document.body.style.visibility = hidden ? 'hidden' : ''
   }
-  const refresh = async (accountEvent = false) => {
+  // On a poor line an answer gets lost now and then: ask again before giving up.
+  const verify = async () => {
+    for (const wait of pauses) {
+      try { return await verifyStudyIdentity() } catch { await pause(wait) }
+    }
+    return verifyStudyIdentity()
+  }
+  const refresh = async ({ accountEvent = false, cover = false } = {}) => {
     if (signal.aborted) return
+    if (cover && unmount) conceal(true)
     if (checking) {
       checkAgain ||= accountEvent
       return
     }
     checking = true
-    if (unmount) conceal(true)
     try {
       do {
         checkAgain = false
-        if (!await verifyStudyIdentity()) {
+        if (!await verify()) {
           if (!accountEvent && !checkAgain) members?.postMessage({ type: 'changed' })
           stop()
           unmount?.()
@@ -95,6 +113,8 @@ export async function startStudySession(
         accountEvent ||= checkAgain
       } while (checkAgain)
     } catch {
+      // Nobody was announced: the page stays, the next return to it asks again.
+      if (unmount && !covered) return
       expired = true
       stop()
       unmount?.()
@@ -106,18 +126,19 @@ export async function startStudySession(
     }
     unmount ??= mount()
     if (!publicStudyMode()) stop()
-    conceal(publicStudyMode() && document.hidden)
+    conceal(!members && publicStudyMode() && document.hidden)
   }
   try {
     members = new BroadcastChannel('frameseek-member')
-    members.onmessage = event => { if (event.data?.type === 'changed') void refresh(true) }
+    members.onmessage = event => { if (event.data?.type === 'changed') void refresh({ accountEvent: true, cover: true }) }
   } catch { /* Restricted browsers still recheck on focus and page restoration. */ }
-  const resume = () => { if (!document.hidden) void refresh() }
+  const resume = () => { if (!document.hidden) void refresh({ cover: !members }) }
   window.addEventListener('focus', resume, { signal })
-  window.addEventListener('pageshow', event => { if (event.persisted) resume() }, { signal })
+  window.addEventListener('online', resume, { signal })
+  window.addEventListener('pageshow', event => { if (event.persisted) void refresh({ cover: true }) }, { signal })
   document.addEventListener('visibilitychange', () => {
-    if (document.hidden) conceal(true)
-    else resume()
+    if (!document.hidden) resume()
+    else if (!members) conceal(true)
   }, { signal })
   await refresh()
 }

@@ -16,7 +16,7 @@ import useMobileViewport from './lib/useMobileViewport'
 import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
-import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
+import useStudySession, { announceMemberChange, reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
 import { hostedLibrary, localBrowserLibrary } from './library/hosted'
 import {
   STUDY_NAV_EVENT,
@@ -41,6 +41,7 @@ import { EvidenceContext } from './lib/evidence'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
 import { EASE, prefersReducedMotion } from './lib/motion'
 import { captureWindowOrigin } from './lib/window-motion'
+import { keepImportDraft } from './lib/importDraft'
 import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
 import './styles/desktop-workspace.css'
@@ -76,6 +77,9 @@ const STEPS = [
   { n: '03', label: '对话分析', stages: ['chat', 'pictures'] }, // pictures: an image post's page, straight from import
 ]
 const CACHED_SOURCE = { state: 'cache' }
+const memberFrom = (health) => ({
+  user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true,
+})
 // Frames sampled before chat may start while the rest keep arriving in the background.
 const EARLY_CHAT_FRAMES = 16
 const HOME_LINKS = [
@@ -173,6 +177,8 @@ export default function App() {
   const [libraryOpened, setLibraryOpened] = useState(false)
   const unsavedNote = useRef(false)
   const [sessionEnded, setSessionEnded] = useState(false)
+  // What a visitor wanted to send or import in the study pages when signing in was asked for.
+  const [studyResume, setStudyResume] = useState(null)
   const switchMember = useCallback((view, announce) => {
     // A canceled navigation must never expose the old account's in-memory draft.
     flushSync(() => setSessionEnded(true))
@@ -188,7 +194,7 @@ export default function App() {
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
       if (health?.public) {
-        setMember({ user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true })
+        setMember(memberFrom(health))
         if (resume) setStudyView(resume)
       }
       let seen = false
@@ -367,6 +373,8 @@ export default function App() {
     retrySource,
     retryMissing,
     start,
+    waitingImport,
+    setWaitingImport,
     resetImportMedia,
   } = useVideoImport({
     mobile,
@@ -397,6 +405,25 @@ export default function App() {
     sessionRequestRef,
     navigationRef,
   })
+
+  // Signing in reloads the page, so that nothing of one account stays on screen for the next. A visitor
+  // who was signed out leaves no account behind: on the start pages they keep the page and the video
+  // they had chosen, and an import they had asked for goes on by itself (useVideoImport).
+  // The study pages start anew in the account's own space and are handed what was waiting (`studyResume`).
+  const onStartPage = (stage === 'idle' || chatLobby) && !libraryOpened
+  const signedIn = async () => {
+    const health = !member?.user && (waitingImport || onStartPage) ? await getHealth().catch(getHealth).catch(() => null) : null
+    if (!health?.user) {
+      switchMember(studyView)
+      return
+    }
+    flushSync(() => {
+      setMember(memberFrom(health))
+      setMemberDialog(null)
+    })
+    announceMemberChange()
+    refreshSessions()
+  }
 
   useEffect(() => {
     if (conversationId && video?.jobId) {
@@ -1090,6 +1117,7 @@ export default function App() {
             compact={chatLobby}
             showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
+            covered={Boolean(memberDialog || guideDialog || docsDialog || historyOpen || profileOpen || paletteOpen || envSetupOpen || backup || studyView)}
             sessions={sessions}
             notice={sessionsError}
             onOpenSession={openSession}
@@ -1216,7 +1244,8 @@ export default function App() {
       {memberDialog ? (
         <Suspense fallback={null}>
           <MemberDialog mode={memberDialog.mode} reason={memberDialog.reason} entranceOrigin={memberDialog.entranceOrigin} oauth={member?.oauth || []}
-            onDone={() => switchMember(studyView)} onClose={() => setMemberDialog(null)} />
+            importing={memberDialog.importing} onDone={signedIn} onLeave={() => keepImportDraft(waitingImport || {})}
+            onClose={() => { setWaitingImport(null); setStudyResume(null); setMemberDialog(null) }} />
         </Suspense>
       ) : null}
       <HistoryDrawer
@@ -1268,11 +1297,17 @@ export default function App() {
           view={showKnowledge ? 'home' : workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
           sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start} tools={topTools}
           healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
-          onSignIn={(control) => setMemberDialog({
-            mode: 'login',
-            reason: STUDY_LOGIN_HINT,
-            entranceOrigin: captureWindowOrigin(control),
-          })}
+          onSignIn={(control, next = null) => {
+            setStudyResume(next)
+            setMemberDialog({
+              mode: 'login',
+              // Somebody who has just chosen a first file has no banks to save.
+              reason: next?.banks === false ? '' : STUDY_LOGIN_HINT,
+              entranceOrigin: captureWindowOrigin(control),
+              importing: next?.name && { lead: next.file || next.files ? '已选好' : '已记下', name: next.name, then: '登录后自动继续' },
+            })
+          }}
+          resume={studyResume} onResumed={() => setStudyResume(null)}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
           onBackupBank={openBackup}
           onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}

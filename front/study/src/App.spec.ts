@@ -24,9 +24,11 @@ it('opens the embedded library without preview assets and reports a failed page 
     expect(loadPreview).not.toHaveBeenCalled()
 
     store.unlockTo(1)
-    await vi.waitFor(() => expect(wrapper.get('[role="alert"]').text()).toContain('学习页面加载失败'))
+    // Part of a page can get lost on a poor line, so it is asked for again before that is said.
+    await vi.waitFor(() => expect(wrapper.get('[role="alert"]').text()).toContain('学习页面加载失败'), { timeout: 5000 })
+    expect(wrapper.get('[role="alert"] button').text()).toBe('重新加载')
     expect(errorHandler).toHaveBeenCalledOnce()
-    expect(loadPreview).toHaveBeenCalledOnce()
+    expect(loadPreview).toHaveBeenCalled()
 
     store.openLibrary()
     await vi.waitFor(() => expect(wrapper.get('.library-page h1').text()).toBe('我的题库'))
