@@ -1,6 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { Bot, Undo2, X } from 'lucide-react'
+import { Bot, X } from 'lucide-react'
 import { apiUrl, fetchSource, getLinkJob } from '../../api/client'
 import { listNoteMistakes } from '../knowledge/recall'
 import { available, reviews, runTool, tools, updateReview, videoText } from './tools.mjs'
@@ -33,7 +33,7 @@ function Preview({ result, pending, onRun, onDiscard, onSource }) {
       {!result.items.length && <p role="status">没有匹配结果。</p>}
       {result.items.map((item, i) => <div className="na-source" key={i}>
         <div><strong>{item.label}</strong><small>{item.excerpt}</small></div>
-        <button type="button" disabled={pending} onClick={() => onSource(item)}>
+        <button type="button" className="term__word" disabled={pending} onClick={() => onSource(item)}>
           {item.practice ? '去出题' : item.retry ? '再练' : item.days != null ? '安排 ' + item.days + ' 天后复习' :
             item.ref.mapOffset != null ? '在导图中定位' : '查看原文'}
         </button>
@@ -49,16 +49,16 @@ function Preview({ result, pending, onRun, onDiscard, onSource }) {
       {result.after && <pre className="na-after">+ {result.after}</pre>}
     </> : <>
       <strong>移动预览 · 已选 {chosen.rows.length} 篇</strong>
-      {result.rows.map(row => <label key={row.documentId}>
+      {result.rows.map(row => <label key={row.documentId} className="term__check">
         <input type="checkbox" disabled={pending} checked={!skip.includes(row)}
           onChange={e => setSkip(e.target.checked ? skip.filter(x => x !== row) : [...skip, row])}/>
-        {row.path} → {row.to}
+        <span>{row.path} → {row.to}</span>
       </label>)}
     </>}
     <div className="na-actions">
-      <button type="button" disabled={pending} onClick={onDiscard}>取消</button>
-      <button type="button" className="na-primary" disabled={pending || (!edit && !chosen.rows.length)}
-        onClick={() => onRun(chosen)}>{edit ? '确认保存' : '确认移动'}</button>
+      <button type="button" className="term__word" disabled={pending} onClick={onDiscard}>取消</button>
+      <button type="button" className="term__run" disabled={pending || (!edit && !chosen.rows.length)}
+        onClick={() => onRun(chosen)}><span>{edit ? '确认保存' : '确认移动'}</span></button>
     </div>
   </section>
 }
@@ -159,13 +159,13 @@ function Panel({ api, file, video, disabled, onClose, onOpen, onPractice, onRetr
     active.current?.abort()
     onClose()
   }
-  return <dialog ref={dialog} className="note-agent" aria-label="笔记助手" onCancel={e => { e.preventDefault(); close() }}
+  return <dialog ref={dialog} className="note-agent term ink" aria-label="笔记助手" onCancel={e => { e.preventDefault(); close() }}
     onKeyDown={e => e.stopPropagation()}>
-    <header><Bot size={19}/><strong>笔记助手</strong>
-      <button type="button" aria-label="关闭助手" disabled={pending === 'writing'} onClick={close}><X size={16}/></button>
+    <header className="term__head"><strong className="term__name">笔记助手</strong>
+      <span className="note-agent__file">{file?.path || '打开笔记后可以用更多工具'}</span>
+      <button type="button" className="icon-btn" aria-label="关闭助手" disabled={pending === 'writing'} onClick={close}><X size={16}/></button>
     </header>
-    <small>{file?.path || '检索授权目录，打开笔记后可使用更多工具'}</small>
-    <form onSubmit={submit}>
+    <form className="term__form" onSubmit={submit}>
       <select aria-label="助手工具" value={name} disabled={!!pending} onChange={e => {
         clear()
         setName(e.target.value)
@@ -184,24 +184,25 @@ function Panel({ api, file, video, disabled, onClose, onOpen, onPractice, onRetr
       })}
       <div className="na-actions">
         <small>{ai ? '仅发送输入的要求给模型。写入前需确认。' : '直接调用工具，无需模型。'}</small>
-        <button className="na-primary" disabled={!!pending || disabled} type="submit">
-          {pending === 'writing' ? '保存中…' : pending ? '处理中…' : '继续'}
+        <button className="term__run" disabled={!!pending || disabled} type="submit">
+          <span>{pending === 'writing' ? '保存中…' : pending ? '处理中…' : '继续'}</span>
         </button>
       </div>
     </form>
-    {disabled && <p role="alert">笔记已变化，请关闭后重新核对。</p>}
-    {error && <p role="alert">{error}</p>}
-    {status && <p role="status">{status}</p>}
+    {pending && <div className="term__bar" aria-hidden="true"><span/></div>}
+    {disabled && <p className="term__problem" role="alert">笔记已变化，请关闭后重新核对。</p>}
+    {error && <p className="term__problem" role="alert">{error}</p>}
+    {status && <p className="note-agent__status" role="status">{status}</p>}
     {result && <Preview result={result} pending={!!pending || disabled} onRun={commit} onDiscard={clear} onSource={source}/>}
-    {undo && !result && <button type="button" disabled={!!pending || disabled} onClick={() => commit(undo, true)}>
-      <Undo2 size={15}/>撤销上次{undo.kind === 'edit' ? '修改 · ' + undo.path : '移动 · ' + undo.rows.length + ' 篇'}
+    {undo && !result && <button type="button" className="note-agent__undo term__word" disabled={!!pending || disabled} onClick={() => commit(undo, true)}>
+      撤销上次{undo.kind === 'edit' ? '修改 · ' + undo.path : '移动 · ' + undo.rows.length + ' 篇'}
     </button>}
     {!!scheduled.length && <section>
       <strong>本篇复习安排 · 仅此设备和版本</strong>
       {scheduled.map(row => <div className="na-source" key={row.id}>
         <div>{new Date(row.due).toLocaleDateString()} · 第 {file.text.replace(/\r\n?/g, '\n').slice(0, row.ref.ranges[0][0]).split('\n').length} 行</div>
-        <button type="button" disabled={!!pending || disabled} onClick={() => source(row)}>复习</button>
-        <button type="button" disabled={!!pending || disabled} onClick={() => source({ ...row, removeId: row.id })}>移除</button>
+        <button type="button" className="term__word" disabled={!!pending || disabled} onClick={() => source(row)}>复习</button>
+        <button type="button" className="term__word" disabled={!!pending || disabled} onClick={() => source({ ...row, removeId: row.id })}>移除</button>
       </div>)}
     </section>}
   </dialog>
@@ -212,8 +213,8 @@ export default function NoteAgent(props) {
   const [undo, setUndo] = useState(null)
   const scope = props.api.scope || ''
   return <>
-    <button className="lib-icon" aria-label="笔记助手" title="笔记助手" disabled={props.disabled}
-      onClick={() => setOpen(true)}><Bot size={17}/></button>
+    <button type="button" className="icon-btn" aria-label="笔记助手" title="笔记助手" disabled={props.disabled}
+      onClick={() => setOpen(true)}><Bot size={18}/></button>
     {open && createPortal(<Panel key={scope} {...props} undo={undo?.scope === scope ? undo.value : null}
       setUndo={value => setUndo({ scope, value })} onClose={() => setOpen(false)}/>, document.body)}
   </>

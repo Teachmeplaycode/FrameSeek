@@ -89,13 +89,13 @@
 /* What it is doing: one line for each part, [x] done, [>] running, [ ] waiting, [!] stopped. */
 .term__log { display: grid; gap: var(--sp-4); margin: 0; padding: var(--sp-16) var(--term-pad) var(--sp-14); list-style: none; }
 .term__log > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); color: var(--text-tertiary); }
-.term__log > li::before { content: '[ ]'; }
+.term__log > li::before { content: '[ ]'; content: '[ ]' / ''; }
 .term__log > li[data-state='done'] { color: var(--text-secondary); }
-.term__log > li[data-state='done']::before { content: '[x]'; }
+.term__log > li[data-state='done']::before { content: '[x]'; content: '[x]' / ''; }
 .term__log > li[data-state='now'] { color: var(--text-primary); }
-.term__log > li[data-state='now']::before { content: '[>]'; color: var(--signal-lit); }
+.term__log > li[data-state='now']::before { content: '[>]'; content: '[>]' / ''; color: var(--signal-lit); }
 .term__log > li[data-state='failed'] { color: var(--accent-error); }
-.term__log > li[data-state='failed']::before { content: '[!]'; }
+.term__log > li[data-state='failed']::before { content: '[!]'; content: '[!]' / ''; }
 /* How far it is: cells that fill. Without a measure a few of them run along the line. */
 .term__bar { height: 6px; margin: 0 var(--term-pad); overflow: clip; background: var(--border-strong); mask: repeating-linear-gradient(90deg, #000 0 6px, transparent 6px 9px); }
 .term__bar > span { display: block; height: 100%; background: var(--signal); transition: width 0.4s var(--ease-step); }
@@ -165,15 +165,41 @@
 .term__range:not(:disabled):hover::-webkit-slider-thumb { background: var(--signal-lit); }
 .term__range:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .term__check { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); color: var(--text-primary); cursor: pointer; }
-.term__check::before { content: '[ ]'; color: var(--text-secondary); }
-.term__check:has(:checked)::before { content: '[x]'; color: var(--signal-lit); }
+.term__check::before { content: '[ ]'; content: '[ ]' / ''; color: var(--text-secondary); }
+.term__check:has(:checked)::before { content: '[x]'; content: '[x]' / ''; color: var(--signal-lit); }
 .term__check:has(:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 4px; }
 .term__check input { position: absolute; width: 24px; height: 24px; margin: 0; opacity: 0; cursor: inherit; }
 /* An explanation to read is not pixel type. */
 .term__help { color: var(--text-tertiary); font: 400 13px/1.65 var(--font-sans); }
 
+/* A form in a window: every field is a line to write on. */
+.term__form { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-16); min-width: 0; margin: 0; padding: var(--sp-18) var(--term-pad) var(--sp-20); border: 0; }
+.term__form > p { margin: 0; color: var(--text-secondary); }
+.term__field { display: grid; gap: var(--sp-2); min-width: 0; color: var(--text-tertiary); }
+:is(.term__field, .term__form) > :is(input:not([type='checkbox'], [type='radio'], [type='file']), select, textarea) {
+  width: 100%; min-width: 0; min-height: 38px; padding: 0; border: 0; border-bottom: 1px solid var(--border-strong); border-radius: 0; outline: none;
+  background: none; color: var(--text-primary); caret-color: var(--signal-lit);
+}
+:is(.term__field, .term__form) > textarea { padding: var(--sp-6) 0; resize: vertical; }
+:is(.term__field, .term__form) > select { padding-right: 24px; appearance: none; background: var(--select-arrow); font: inherit; }
+:is(.term__field, .term__form) > :is(input, select, textarea):focus { border-bottom-color: var(--signal-lit); box-shadow: 0 1px 0 var(--signal-lit); }
+:is(.term__field, .term__form) > :is(input, textarea)::placeholder { color: var(--text-tertiary); opacity: 1; }
+.term option { background: var(--bg-float); color: var(--text-primary); }
+/* One of a list: the whole line is pressed. */
+.term__choice { display: flex; gap: var(--sp-16); width: 100%; padding: var(--sp-6) var(--sp-8); border: 0; background: none; color: var(--text-primary); text-align: start; cursor: pointer; }
+.term__choice::before { content: '>'; content: '>' / ''; flex: none; margin-right: calc(-1 * var(--sp-6)); color: var(--signal-lit); }
+.term__choice:is(:hover, :focus-visible) { background: var(--signal-lit); color: var(--signal-on); outline: none; }
+.term__choice:is(:hover, :focus-visible)::before { color: inherit; }
+.term__choice > span:first-of-type { flex: 1; min-width: 0; }
+.term__problem { margin: 0; color: var(--accent-processing); }
+.term__problem::before { content: '! '; content: '! ' / ''; }
+.term__word:disabled { color: var(--text-tertiary); cursor: default; }
+.term__word:disabled:hover { background: none; box-shadow: none; }
+
 /* A tool in a window of its own (a dialog on ink). */
-dialog.term { position: fixed; }
+dialog.term { position: fixed; margin: auto; padding: 0; border: 0; box-shadow: 0 0 0 1px var(--border-default), var(--shadow-float); }
+dialog.term:not([open]) { display: none; }
+dialog.term::backdrop { background: var(--scrim); }
 .term > .term__head:has(> .icon-btn) { height: 44px; padding-right: var(--sp-6); }
 .term__head > h2 { margin: 0; font: inherit; }
 .term__head > .icon-btn { width: 34px; height: 34px; }

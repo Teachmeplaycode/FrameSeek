@@ -223,6 +223,9 @@
   --border-focus: #63FFA7;
   --border-hairline: 1px solid var(--border-default);
   --border-strong-line: 1px solid var(--border-strong);
+  --select-arrow:
+    linear-gradient(45deg, transparent 50%, var(--text-secondary) 50%) calc(100% - 7px) 52% / 5px 5px no-repeat,
+    linear-gradient(135deg, var(--text-secondary) 50%, transparent 50%) calc(100% - 2px) 52% / 5px 5px no-repeat;
   --diff-added: #1F3320;
   --diff-removed: #3F2021;
 
