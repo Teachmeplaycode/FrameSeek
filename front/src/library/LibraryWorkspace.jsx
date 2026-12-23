@@ -44,7 +44,7 @@ function readingRange(article, range, excerpt, draft) {
 
 const message = error => String(error.message || '无法操作文件').replace(/^(?:.*?Error:\s*)?(?:[A-Z_]+ )?/, '')
 
-export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef, video, sessions, onOpen, onAsk, onBackup }) {
+export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef, video, sessions, onOpen, onAsk, onBackup, tools = null }) {
   const [file, setFile] = useState(null)
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState(null)
@@ -347,6 +347,7 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
           {!canvas && <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy}
             onMouseDown={event => event.preventDefault()} onClick={() => practice()}><BookPlus size={16}/><span>{mode === 'map' ? '整篇出题' : '出题'}</span></button>}
         </>}
+        {tools}
       </div>
       {changed && <div className="lib-notice" role="alert">{api.hosted ? '其他页面已更新这篇笔记。' : '磁盘上的版本已变化。'}请先复制要保留的草稿，再重新读入。</div>}
       {error && <div className="lib-notice" role="alert">{error}<button onClick={() => setError('')}>关闭</button></div>}

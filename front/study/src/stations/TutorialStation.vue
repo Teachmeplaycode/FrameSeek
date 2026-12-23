@@ -251,7 +251,7 @@ function exportMarkdown() {
         <button v-if="store.hasKnowledge" type="button" class="tutorial-action-btn" @click="store.openStation('recite')">
           <Layers :size="14" /> 背诵卡片
         </button>
-        <button type="button" class="tutorial-action-btn tutorial-action-btn--primary" :disabled="!store.enabledQuestions.length" @click="store.openPractice()">
+        <button type="button" class="btn-dark" :disabled="!store.enabledQuestions.length" @click="store.openPractice()">
           <Play :size="13" /> 整套练习
         </button>
       </div>
@@ -410,7 +410,7 @@ function exportMarkdown() {
 
     <div v-else class="tutorial-empty">
       <p>还没有可整理的教程内容，请先导入视频或文档生成题库。</p>
-      <button type="button" class="tutorial-action-btn tutorial-action-btn--primary" @click="store.openLibrary()">返回题库</button>
+      <button type="button" class="btn-dark" @click="store.openLibrary()">返回题库</button>
     </div>
 
     <button
@@ -438,8 +438,6 @@ function exportMarkdown() {
 .tutorial-action-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; white-space: nowrap; }
 .tutorial-action-btn > svg { display: none; }
 .tutorial-action-btn:not(:disabled):hover { text-decoration-color: currentColor; }
-.tutorial-action-btn--primary { padding: 0 22px; border-radius: var(--pill); background: var(--ink); color: var(--on-ink); text-decoration: none; }
-.tutorial-action-btn--primary:not(:disabled):hover { background: var(--ink-hover); }
 .tutorial-page > .banner { padding-top: 16px; }
 .tutorial-main { min-width: 0; }
 .tutorial-toc-mobile { display: none; }

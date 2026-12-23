@@ -96,7 +96,7 @@ export default function StudyWorkspace(props) {
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady, tools = null }) {
   const active = Boolean(LABELS[view])
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
@@ -1140,6 +1140,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               </div>
             ) : null}
             {showFrame && syncNewBanks === null && notice}
+            {showFrame && !settingsOpen && !focusOpen ? tools : null}
           </div>
           {(!ready || (settingsOpen && !settingsReady)) && showFrame ? (
             <div className="study-workspace__loading" role="status">
@@ -1192,6 +1193,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
               ) : null}
               <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>
+              {tools}
             </div>
           </header>
           {!showFrame && notice}

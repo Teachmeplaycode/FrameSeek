@@ -5,6 +5,8 @@ import TimelineTray from './components/TimelineTray'
 import BackButton from './components/BackButton'
 import ConversationSidebar from './components/ConversationSidebar'
 import WorkspaceRail from './components/WorkspaceRail'
+import TopTools from './components/TopTools'
+import MoreMenu from './components/MoreMenu'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
@@ -933,6 +935,10 @@ export default function App() {
   if (sessionEnded) return <button type="button" className="btn" onClick={() => window.location.reload()}>
     账号已切换，重新加载
   </button>
+  const topTools = (
+    <TopTools themeChoice={themeChoice} onCycleTheme={cycleTheme} onOpenSearch={() => setPaletteOpen(true)}
+      onOpenDocs={(control) => setDocsDialog({ entranceOrigin: captureWindowOrigin(control) })} />
+  )
   return (
     <div className="workspace-shell">
     <WorkspaceRail
@@ -941,10 +947,6 @@ export default function App() {
       destinations={railDestinations}
       settingsOpen={Boolean(settingsTab)}
       onOpenSettings={(tab, control) => openSettings(tab || 'model', null, control)}
-      themeChoice={themeChoice}
-      onCycleTheme={cycleTheme}
-      onOpenDocs={(control) => setDocsDialog({ entranceOrigin: captureWindowOrigin(control) })}
-      onOpenSearch={() => setPaletteOpen(true)}
     />
     <div hidden={Boolean(studyView)} data-sidebar={desktopLayout && sidebarOpen || undefined}
       className={`app app--${stage === 'uploading' ? 'idle app--uploading' : stage}${mobileProcessing ? ' app--mobile-processing' : ''}${desktopLayout ? ' app--desktop-chat' : ''}`}>
@@ -1003,13 +1005,6 @@ export default function App() {
           <p className="topbar__title" title={video.title}>{video.title}</p>
         ) : null}
         <div className="topbar__right">
-          {stage === 'idle' || stage === 'uploading' ? (
-            <nav className="home-links" aria-label="项目链接">
-              {HOME_LINKS.map(({ label, href, title }) => (
-                <a key={label} href={href} title={title} target="_blank" rel="noopener noreferrer">{label}</a>
-              ))}
-            </nav>
-          ) : null}
           {stage === 'idle' ? (
             <a className="btn btn--ghost btn--demo" href="https://www.bilibili.com/video/BV1CA4W6kEQP/"
               target="_blank" rel="noopener noreferrer" title="在新标签页打开 B 站项目演示">
@@ -1055,7 +1050,15 @@ export default function App() {
               <IconUser size={14} /> 登录 / 注册
             </button>
           )) : null}
+          {stage === 'idle' || stage === 'uploading' ? (
+            <MoreMenu className="home-links">
+              {HOME_LINKS.map(({ label, href, title }) => (
+                <a key={label} role="menuitem" className="more-menu__item" href={href} title={title} target="_blank" rel="noopener noreferrer">{label}</a>
+              ))}
+            </MoreMenu>
+          ) : null}
           {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
+          {topTools}
         </div>
       </header>
 
@@ -1211,7 +1214,7 @@ export default function App() {
     </div>
     {library && (libraryOpened || studyView === 'library') ? (
       <Suspense fallback={null}>
-        <LibraryWorkspace key={library.scope || 'local'} api={library} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
+        <LibraryWorkspace key={library.scope || 'local'} api={library} tools={topTools} unsavedRef={unsavedNote} target={studyTarget} active={studyView === 'library'}
           video={video} sessions={sessions} onOpen={openNote} onBackup={openBackup} onPractice={preparePractice}
           onAsk={({ jobId, time }) => {
             setStudyView(null)
@@ -1220,7 +1223,7 @@ export default function App() {
       </Suspense>
     ) : null}
     {showKnowledge && <Suspense fallback={null}>
-      <KnowledgeWorkspace key={library.scope || 'local'} api={library} sessions={sessions} onOpenNote={openNote}
+      <KnowledgeWorkspace key={library.scope || 'local'} api={library} tools={topTools} sessions={sessions} onOpenNote={openNote}
         onNavigateStudy={(targetView) => targetView === 'quiz'
           ? navigateWorkspace('practice', { target: { view: 'practice', openQuiz: true, nonce: crypto.randomUUID() } })
           : targetView === 'practice'
@@ -1244,7 +1247,7 @@ export default function App() {
       <Suspense fallback={null}>
         <StudyWorkspace key={member ? JSON.stringify([member.studyScope, member.user?.name, Boolean(member.user)]) : healthStatus}
           view={showKnowledge ? 'home' : workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
-          sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start}
+          sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start} tools={topTools}
           healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
           onSignIn={(control) => setMemberDialog({
             mode: 'login',

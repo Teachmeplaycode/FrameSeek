@@ -6,11 +6,13 @@ import StudyFilter from './StudyFilter.vue'
 import { codeLanguageOptions } from './studyOptions'
 import CodeRunPanel from './CodeRunPanel.vue'
 import CodeReviewPanel from './CodeReviewPanel.vue'
+import MathText from './MathText.vue'
 import QuestionFigures from './QuestionFigures.vue'
 import QuestionReferenceLink from './QuestionReferenceLink.vue'
 import { useReviewStore } from '../stores/review'
 import { readLocal, writeLocal } from '../services/db/browserStorage'
 import { runCode } from '../services/judge/codeJudge'
+import { programmingStatement } from '../services/questions/programmingStatement'
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { formatShortcut } from '../services/platform'
 import type { AssistStatus } from '../services/judge/inlineCodeCompletion'
@@ -79,14 +81,7 @@ function onFormatted(changed: boolean) {
   formatTimer = setTimeout(() => { formatNote.value = '' }, 2400)
 }
 const tests = computed(() => props.question.programming?.tests ?? [])
-const statement = computed(() => {
-  const { stem } = props.question
-  // Only lift an isolated heading. Preserve code, indentation and every line of the task.
-  const title = stem.match(/^([\p{L}\p{N}][\p{L}\p{N} ·—-]{1,79})\r?\n\s*\n(?=\S)/u)
-  return title
-    ? { title: title[1], body: stem.slice(title[0].length) }
-    : { title: '题目描述', body: stem }
-})
+const statement = computed(() => programmingStatement(props.question))
 const samples = computed(() => tests.value.filter((test) => test.public))
 const canSubmit = computed(() => Boolean(source.value.trim()) && !busy.value && !props.locked)
 const displayResult = computed(() => panel.value ?? props.submission?.result)
@@ -153,9 +148,13 @@ async function execute(mode: 'run' | 'submit') {
       </header>
       <h2>{{ statement.title }}</h2>
       <div class="question-stem-block">
-        <p class="programming-stem">{{ statement.body }}</p>
+        <div class="programming-stem">
+          <template v-for="(part, i) in statement.parts" :key="i">
+            <h3 v-if="part.label">{{ part.label }}</h3>
+            <MathText :text="part.text" :infer="false" />
+          </template>
+        </div>
         <QuestionFigures :asset-ids="question.figureAssetIds" :asset-urls="store.assetUrls" />
-        <QuestionReferenceLink v-if="question.reference" :source="question.reference" />
       </div>
       <section v-for="(sample, i) in samples" :key="i" class="programming-sample">
         <h3>样例 {{ i + 1 }}</h3>
@@ -167,6 +166,7 @@ async function execute(mode: 'run' | 'submit') {
       <p v-if="!web && samples.length && samples.length === tests.length" class="sample-note muted small">提交仅核对所列样例。</p>
       <p v-if="!web && handwritten && !tests.length" class="programming-hint programming-hint--handwritten">手写题模式：不用写 import / #include，运行时会自动补上用到的常用库（pandas、numpy、scikit-learn、matplotlib 等）。</p>
       <p v-if="!web && !tests.length" class="programming-hint">这题没有标准输入输出用例。写完后点「AI 评判」：先在沙箱里运行你的代码，再对照题目逐条检查；交卷时没评过的也会自动评判。</p>
+      <QuestionReferenceLink v-if="question.reference" class="programming-source" :source="question.reference" />
       <button type="button" class="btn-dark programming-open-editor" @click="showCode">开始写代码</button>
     </section>
 
@@ -280,9 +280,9 @@ async function execute(mode: 'run' | 'submit') {
 .console-controls { flex: 1; flex-wrap: wrap; align-items: center; }
 .programming-actions, .programming-input-toolbar { gap: 4px 20px; min-width: 0; }
 .programming-actions { margin-inline-start: auto; }
-.programming-workbench :is(.programming-input-toolbar, .programming-actions) button { height: var(--quiz-tool-size, 34px); min-height: 0; font-size: 16.5px; }
-.programming-assist :deep(.study-filter) { font-size: 16.5px; }
-.programming-actions .btn-dark { padding: 0 18px; }
+.programming-workbench :is(.programming-input-toolbar, .programming-actions) button { height: var(--quiz-tool-size, 34px); min-height: 0; font-size: 13.75px; }
+.programming-assist :deep(.study-filter) { font-size: 13.75px; }
+.programming-actions .btn-dark { padding: 0 14px; }
 .console-panel { display: grid; gap: 14px; min-width: 0; }
 .console-panel:has(> *) { margin-top: 10px; padding-top: 12px; border-top: 1px solid var(--line); }
 .console-panel .field { margin-top: 0; }

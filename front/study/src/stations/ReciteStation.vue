@@ -510,7 +510,7 @@ onBeforeUnmount(() => {
       </dl>
 
       <footer class="recite-sheet__foot">
-        <button type="button" class="recite-btn recite-btn--primary" @click="buildQueue">
+        <button type="button" class="btn-dark" @click="buildQueue">
           <RotateCcw :size="14" /> 再练一轮
         </button>
         <button type="button" class="recite-btn" @click="store.openStation('graph')">
@@ -729,7 +729,7 @@ onBeforeUnmount(() => {
         <!-- Spiral Stage 1 Actions -->
         <template v-if="mode === 'spiral' && activeSpiralItem?.stage === 'learn'">
           <template v-if="!revealed">
-            <button type="button" class="recite-btn recite-btn--primary" @click="reveal">
+            <button type="button" class="btn-dark" @click="reveal">
               <Eye :size="15" /> 查看要点
             </button>
             <button
@@ -770,7 +770,7 @@ onBeforeUnmount(() => {
         <!-- Spiral Stage 2 (Cloze) Actions -->
         <template v-else-if="mode === 'spiral' && activeSpiralItem?.stage === 'cloze'">
           <template v-if="!clozeChecked">
-            <button type="button" class="recite-btn recite-btn--primary" @click="submitClozeCheck">
+            <button type="button" class="btn-dark" @click="submitClozeCheck">
               <Check :size="15" /> 核对填空
             </button>
             <button
@@ -786,7 +786,7 @@ onBeforeUnmount(() => {
             </button>
           </template>
           <template v-else>
-            <button type="button" class="recite-btn recite-btn--primary" @click="continueAfterCloze">
+            <button type="button" class="btn-dark" @click="continueAfterCloze">
               {{ clozeAllCorrect ? '掌握，下一张' : '记住了，隔 2 张重填' }} <ArrowRight :size="14" />
             </button>
           </template>
@@ -795,7 +795,7 @@ onBeforeUnmount(() => {
         <!-- Pure Flash / Write Actions -->
         <template v-else>
           <template v-if="!revealed">
-            <button type="button" class="recite-btn recite-btn--primary" @click="reveal">
+            <button type="button" class="btn-dark" @click="reveal">
               <Eye :size="15" /> {{ mode === 'flash' ? '翻开核对' : '核对原文' }}
             </button>
             <button
@@ -825,7 +825,7 @@ onBeforeUnmount(() => {
     <div v-else class="recite-sheet recite-sheet--empty plate ink">
       <h2 class="plate__title pixel">当前题库尚未归纳知识点</h2>
       <p class="recite-done__desc">先在题库或图文教程中归纳知识点，再选择动态练习、螺旋记忆、闪卡或默写。</p>
-      <button type="button" class="recite-btn recite-btn--primary" @click="store.openLibrary()">返回题库</button>
+      <button type="button" class="btn-dark" @click="store.openLibrary()">返回题库</button>
     </div>
 
     <p v-if="point && !done && mode !== 'dynamic'" class="recite-shortcuts">
@@ -911,8 +911,6 @@ onBeforeUnmount(() => {
 .recite-sheet__foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: 28px; }
 .recite-btn { display: inline-flex; align-items: center; gap: 7px; height: 42px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 15px; font-weight: 500; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
 .recite-btn:not(:disabled):hover { text-decoration-color: currentColor; }
-.recite-btn--primary { padding: 0 24px; border-radius: var(--pill); background: var(--ink); color: var(--on-ink); text-decoration: none; }
-.recite-btn--primary:not(:disabled):hover { background: var(--ink-hover); }
 .recite-btn--quiet { color: var(--muted); font-weight: 400; text-decoration: none; }
 /* How well it went: columns that hang from a line of ink. */
 .recite-choice-grid, .recite-rating-grid, .recite-tally { display: grid; width: 100%; margin: 0; gap: 0 28px; }

@@ -1,8 +1,6 @@
 import React, { useEffect, useRef, useState } from 'react'
 import LiquidIndicator from './LiquidIndicator'
-import { IconBook, IconSearch, IconSettings, IconTheme, Icon } from './Icons'
-import { THEME_LABEL } from '../lib/theme'
-import { formatShortcut } from '../lib/platform'
+import { IconSettings, Icon } from './Icons'
 import '../styles/workspace-rail.css'
 
 const MOBILE_RAIL_QUERY = '(max-width: 760px)'
@@ -13,10 +11,6 @@ export default function WorkspaceRail({
   destinations,
   settingsOpen = false,
   onOpenSettings,
-  themeChoice = 'system',
-  onCycleTheme,
-  onOpenDocs,
-  onOpenSearch,
 }) {
   const railRef = useRef(null)
   const navRef = useRef(null)
@@ -35,7 +29,6 @@ export default function WorkspaceRail({
     return () => media.removeEventListener('change', update)
   }, [])
 
-  const themeLabel = `主题：${THEME_LABEL[themeChoice] || '跟随系统'}`
   const activeKnown = destinations.some((item) => item.id === active)
   const liquidKey = `${active}:${destinations.map((d) => d.id).join(',')}:${mobile ? (settingsOpen ? 'settings' : 'nav') : 'desk'}`
 
@@ -68,43 +61,6 @@ export default function WorkspaceRail({
         ))}
       </div>
       <div className="workspace-rail__footer">
-        {onOpenSearch ? (
-          <button
-            type="button"
-            className="workspace-rail__button workspace-rail__search"
-            title={`快捷搜索 (${formatShortcut('K')})`}
-            aria-label="快捷搜索"
-            onClick={onOpenSearch}
-          >
-            <IconSearch size={24} className="workspace-rail__icon" />
-            <span className="workspace-rail__label">搜索</span>
-          </button>
-        ) : null}
-        {onOpenDocs ? (
-          <button
-            type="button"
-            className="workspace-rail__button workspace-rail__docs"
-            title="使用文档"
-            aria-label="使用文档"
-            aria-haspopup="dialog"
-            onClick={(e) => onOpenDocs(e.currentTarget)}
-          >
-            <IconBook size={24} className="workspace-rail__icon" />
-            <span className="workspace-rail__label">文档</span>
-          </button>
-        ) : null}
-        {onCycleTheme ? (
-          <button
-            type="button"
-            className="workspace-rail__button workspace-rail__theme btn--theme"
-            title={`${themeLabel}（点击切换）`}
-            aria-label={themeLabel}
-            onClick={(e) => onCycleTheme(e.currentTarget)}
-          >
-            <IconTheme size={24} className="workspace-rail__icon" />
-            <span className="workspace-rail__label">{THEME_LABEL[themeChoice] || '主题'}</span>
-          </button>
-        ) : null}
         <button
           type="button"
           className="workspace-rail__button workspace-rail__settings"

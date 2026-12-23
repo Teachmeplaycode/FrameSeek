@@ -32,5 +32,5 @@ function toggle(event: KeyboardEvent) {
 button { position: relative; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
 button:not(:disabled):hover { color: var(--ink); }
 button[aria-checked=true] { color: var(--ink); font-weight: 600; }
-button[aria-checked=true]::after { content: ''; position: absolute; right: 0; bottom: 2px; left: 0; height: 2px; background: currentColor; }
+button[aria-checked=true]::after { content: ''; position: absolute; right: 0; bottom: 2px; left: 0; height: 2px; background: var(--signal-ink); }
 </style>

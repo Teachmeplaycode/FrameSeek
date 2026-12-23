@@ -10,7 +10,7 @@
 .quiz-tool:not(:disabled):hover { background: var(--wash); color: var(--ink); }
 .quiz-tool:focus-visible { outline-offset: -2px; }
 .quiz-tool[aria-pressed='true'] { color: var(--ink); }
-.quiz-tool[aria-pressed='true']::after { content: ''; position: absolute; right: 9px; bottom: 1px; left: 9px; height: 2px; background: currentColor; }
+.quiz-tool[aria-pressed='true']::after { content: ''; position: absolute; right: 9px; bottom: 1px; left: 9px; height: 2px; background: var(--signal-ink); }
 
 /* ---------- the question ---------- */
 .quiz-card { container-type: inline-size; min-width: 0; }
@@ -27,13 +27,14 @@
 :is(.trust-badge--needs_review, .trust-reference-note) { color: var(--amber); }
 .trust-reference-note { font-size: 13px; }
 
-/* Choices: rows between hairlines. The chosen letter is a full disc. */
+/* Choices: rows between hairlines, each with its key. The chosen one is lit. */
 .choice-grid { display: grid; }
 .choice-grid button { display: flex; align-items: flex-start; gap: 16px; min-height: 58px; padding: 14px 0; border: 0; border-bottom: 1px solid var(--line); background: none; color: var(--ink); font-size: 16px; line-height: 30px; text-align: left; overflow-wrap: anywhere; }
-.choice-grid button > :is(span, svg):first-child { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border: 1px solid var(--line-strong); border-radius: 50%; font-size: 14px; font-weight: 600; line-height: 1; }
+.choice-grid button > :is(span, svg):first-child { display: grid; flex: none; place-items: center; width: 30px; height: 30px; border-radius: var(--radius-sm); box-shadow: inset 0 0 0 1px var(--line-strong); font: 400 16.5px/1 var(--pixel); }
 .choice-grid button > svg:first-child { padding: 7px; stroke-width: 2.4; }
-.choice-grid button:not(:disabled, .selected):hover > :is(span, svg):first-child { border-color: var(--ink); }
-.choice-grid button.selected > :is(span, svg):first-child { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+.choice-grid button:not(:disabled, .selected):hover > :is(span, svg):first-child { box-shadow: inset 0 0 0 1px var(--ink); }
+.choice-grid button.selected { font-weight: 600; }
+.choice-grid button.selected > :is(span, svg):first-child { background: var(--signal); box-shadow: none; color: var(--signal-on); }
 .choice-grid button:focus-visible { outline-offset: -2px; }
 .choice-grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); column-gap: clamp(24px, 5cqi, 56px); }
 .blank-list { display: grid; gap: 8px; max-width: 640px; }
@@ -55,7 +56,7 @@
 .code-editor-host .cm-editor { height: clamp(260px, 42dvh, 460px); }
 :is(.code-editor-host, .practice-code) .cm-editor { background: none; color: var(--code); }
 :is(.code-editor-host, .practice-code) .cm-editor.cm-focused { outline: none; }
-:is(.code-editor-host, .practice-code) .cm-scroller { font: 16.5px/27px var(--pixel); }
+:is(.code-editor-host, .practice-code) .cm-scroller { font: 13.75px/22px var(--pixel); }
 :is(.code-editor-host, .practice-code) .cm-content { padding: 14px 0; caret-color: var(--ink); }
 :is(.code-editor-host, .practice-code) .cm-content .cm-placeholder { color: var(--faint); }
 :is(.code-editor-host, .practice-code) .cm-gutters { border: 0; background: var(--paper); color: var(--faint); }
@@ -64,12 +65,12 @@
 :is(.code-editor-host, .practice-code) .cm-focused .cm-activeLine { background: color-mix(in srgb, var(--ink) 4%, transparent); }
 :is(.code-editor-host, .practice-code) .cm-focused .cm-activeLineGutter { color: var(--ink); }
 /* A block for a caret; the letter under it turns over. */
-:is(.code-editor-host, .practice-code) .cm-cursor { width: 10.5px; margin: 0; border: 0; background: var(--ink); mix-blend-mode: difference; }
+:is(.code-editor-host, .practice-code) .cm-cursor { width: 8px; margin: 0; border: 0; background: var(--ink); mix-blend-mode: difference; }
 :is(.code-editor-host, .practice-code) .cm-editor :is(.cm-selectionBackground, .cm-content ::selection) { background: color-mix(in srgb, var(--ink) 16%, transparent) !important; color: inherit; }
 :is(.code-editor-host, .practice-code) .cm-focused .cm-matchingBracket { background: none; box-shadow: 0 2px 0 var(--ink); }
 .code-ghost-text { color: var(--faint); font-style: italic; pointer-events: none; }
-.code-answer { max-width: 100%; margin: 0; overflow: auto; font: 16.5px/27px var(--pixel); white-space: pre; tab-size: 4; }
-pre.code-answer.ink { padding: 14px 18px; border-radius: 12px; }
+.code-answer { max-width: 100%; margin: 0; overflow: auto; font: 13.75px/22px var(--pixel); white-space: pre; tab-size: 4; }
+pre.code-answer.ink { padding: 14px 18px; border-radius: 10px; }
 textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
 
 .programming-workbench { display: grid; min-width: 0; background: var(--paper); }
@@ -77,7 +78,10 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
 .programming-problem { overflow: auto; overscroll-behavior: contain; }
 .programming-problem header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
 .programming-problem header .mono { display: none; }
-.programming-stem { font-size: 16px; line-height: 1.8; overflow-wrap: anywhere; white-space: pre-wrap; }
+.programming-stem { font-size: 16px; line-height: 1.8; }
+.programming-stem > .study-math-text { display: block; }
+.programming-stem > .study-math-text--rich { display: flex; }
+.programming-stem h3 { margin: 22px 0 2px; font-size: 14px; }
 .programming-sample { margin-top: 24px; }
 :is(.programming-sample, .programming-console__output) h3 { font-size: 14px; }
 .programming-hint { margin-top: 24px; color: var(--muted); font-size: 14px; }
@@ -98,7 +102,7 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
 .auto-imports-note code { margin-right: 10px; color: var(--ink); font-size: 12.5px; }
 :is(.programming-tabs, .programming-open-editor) { display: none; }
 /* What goes in and out of a program: small displays beside the task … */
-.programming-sample pre { padding: 11px 16px; border-radius: 12px; }
+.programming-sample .code-case-fields pre { padding: 10px 16px; border-radius: 10px; background: var(--paper); line-height: 22px; }
 /* … and one entry to a line in the terminal. */
 .pixel :is(h3, code, .programming-stdin, .auto-imports-note, .programming-format-note, .setup-hint, .error-line) { font-size: inherit; line-height: inherit; }
 .pixel .code-run-result :is(header, header strong, summary, span, pre, p) { font-size: inherit; line-height: inherit; }

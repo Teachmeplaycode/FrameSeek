@@ -140,19 +140,17 @@ label svg { display: none; }
 .rows button { display: grid; align-items: center; width: 100%; border: 0; background: none; color: var(--ink); }
 .rows button:focus-visible { outline-offset: -3px; }
 .rows p { grid-column: 1 / -1; padding: 20px 0; color: var(--muted); font-size: 14px; }
-/* Numbers: answered ones are ink with a stroke below, open ones pale, the current one a disc. */
+/* Numbers: frames as on the answer sheet (RoundPanel.vue): answered ones filled, the current one lit. */
 .numbers { display: grid; grid-template-columns: repeat(auto-fill, minmax(2.7rem, 1fr)); align-content: start; gap: 4px; }
-.numbers button { position: relative; height: 2.7rem; padding: 0; place-items: center; border-radius: 50%; color: var(--faint); font-size: 15px; font-variant-numeric: tabular-nums; }
-.numbers button:not([aria-current]):hover { background: var(--wash); color: var(--ink); }
-.numbers button.done { color: var(--ink); font-weight: 600; }
+.numbers button { position: relative; height: 2.7rem; padding: 0; place-items: center; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line); color: var(--faint); font: 400 13.75px/1 var(--pixel); }
+.numbers button:not([aria-current]):hover { box-shadow: inset 0 0 0 1px var(--muted); color: var(--ink); }
+.numbers button.done { background: var(--wash); box-shadow: none; color: var(--ink); }
 .numbers button svg { display: none; }
-.numbers button.done::after { content: ''; position: absolute; bottom: 7px; left: 50%; width: 14px; height: 2px; background: currentColor; transform: translateX(-50%); }
-.numbers button[aria-current] { justify-self: center; width: 2.7rem; background: var(--ink); color: var(--on-ink); font-weight: 600; }
-.numbers button[aria-current]:focus-visible { outline-color: currentColor; }
+.numbers button[aria-current] { background: var(--signal); box-shadow: none; color: var(--signal-on); }
 .list button { grid-template-columns: 28px minmax(0, 1fr) 18px; gap: 10px; padding: 12px 0; border-bottom: 1px solid var(--line); text-align: left; }
 .list button:hover { background: var(--wash); }
 .list button { position: relative; }
-.list button[aria-current]::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--ink); }
+.list button[aria-current]::after { content: ''; position: absolute; bottom: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--signal-ink); }
 .list .num { color: var(--faint); font-variant-numeric: tabular-nums; }
 .list button[aria-current] .num { color: var(--ink); font-weight: 600; }
 .summary { display: grid; gap: 2px; font-size: 14px; line-height: 1.6; }

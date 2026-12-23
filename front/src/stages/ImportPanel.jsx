@@ -33,12 +33,14 @@ function isVideo(file) {
   return file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 }
 
-// A picture for each of the first questions, drawn in characters (pixel type, 24 to a row).
+// A picture for each of the first questions, drawn in characters (pixel type, 24 to a row); what it is
+// about stands in braces and is lit.
 const STARTS = [
-  ['[1]──┐', '     ├──[2]──┐', '     │       ├──[3]', '     │       │', '═════╧═══════╧══════▶'],
-  ['        █', '  ▂     █  ▄', '  █ ▄ ▂ █  █   ▂ ▆', '▂ █ █ █ █▆ █ ▄ █ █ ▂', '────────▲───────────'],
-  ['┌───────────────────┐', '│ ██  ━━━━━━━━━━━━  │', '│     ━━━━━━━       │', '│ ██  ━━━━━━━━━━    │', '└───────────────────┘'],
-]
+  ['· · · · · · · · · · · ·', '· · · · · {┌    ┐}· · · ·', '· · · · ·   {██}  · · · ·', '· · · · · {└    ┘}· · · ·', '· · · · · · · · · · · ·'],
+  ['[1]──┐', '     ├──{[2]}──┐', '     │       ├──[3]', '     │       │', '═════╧═══════╧══════▶'],
+  ['        {█}', '  ▂     {█}  ▄', '  █ ▄ ▂ {█}  █   ▂ ▆', '▂ █ █ █ {█}▆ █ ▄ █ █ ▂', '────────{▲}───────────'],
+  ['┌───────────────────┐', '│ {██}  ━━━━━━━━━━━━  │', '│     ━━━━━━━       │', '│ {██}  ━━━━━━━━━━    │', '└───────────────────┘'],
+].map((rows) => rows.join('\n').split(/[{}]/))
 
 /** Under the terminal of a new conversation: what was looked at last, or what to begin with. */
 function Recent({ sessions, onOpen, onAll, onAsk }) {
@@ -49,7 +51,7 @@ function Recent({ sessions, onOpen, onAll, onAsk }) {
         {WORKSPACE_CONTENT.suggestions.map(({ title, description, question }, i) => (
           <li key={title}>
             <button type="button" onClick={() => onAsk(question)} title={question}>
-              <span className="recent__frame ink"><pre aria-hidden="true">{STARTS[i].join('\n')}</pre></span>
+              <span className="recent__frame ink"><pre aria-hidden="true">{STARTS[i].map((part, n) => n % 2 ? <mark key={n}>{part}</mark> : part)}</pre></span>
               <span className="recent__title">{title}</span>
               <span className="recent__meta">{description}</span>
             </button>

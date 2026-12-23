@@ -79,7 +79,7 @@ function References({ data, course, sessions, onRemove, onPlay }) {
   </section>
 }
 
-export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onOpenBank, onPractice, onNavigateStudy }) {
+export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onOpenBank, onPractice, onNavigateStudy, tools = null }) {
   const [data, setData] = useState(initial)
   const [courseId, setCourseId] = useState('')
   const [nodeId, setNodeId] = useState('')
@@ -179,6 +179,7 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
       <StudyModeSwitch active="knowledge" onChange={onNavigateStudy} />
       <button onClick={() => onOpenBank()} title="打开原有题库图谱和记忆曲线"><Network size={16} />题库图谱</button>
       <button title="刷新知识库" aria-label="刷新知识库" disabled={busy} onClick={refresh}><RefreshCw size={16} /></button>
+      {tools}
     </header>
     <div className="kw-toolbar">
       {course && <>

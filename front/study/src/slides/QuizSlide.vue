@@ -6,6 +6,7 @@ import {
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
+import RoundPanel from '../components/RoundPanel.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { hasLongStatement } from '../services/quiz/answerLayout'
@@ -639,6 +640,12 @@ onBeforeUnmount(() => {
       </div>
     </div>
 
+    <!-- Beside a question that leaves room for it; the task boards, code and two-column questions fill the page. -->
+    <RoundPanel v-if="currentQuestion && !practice && !showWorkbench && !needsStatement && !tutorOpen"
+      :title="store.currentSet?.title ?? ''" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
+      :answers="store.answers" :checks="instantMode ? store.instantChecks : {}" :done="isDone"
+      :locked="locked" :submitting="store.submitting" @jump="jump" @submit="submit()" />
+
     <footer v-if="total > 0" class="quiz-mobile-nav" aria-label="移动端题目导航">
       <button type="button" class="btn-ghost quiz-mobile-nav__btn" :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
         <ChevronLeft :size="18" aria-hidden="true" />
@@ -704,7 +711,8 @@ onBeforeUnmount(() => {
 .quiz-nav-toggle:hover { color: var(--ink); }
 .browse-btn { gap: 5px; height: var(--quiz-tool-size); padding: 0 4px; border: 0; background: none; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
 .browse-btn > svg:first-child { display: none; }
-.browse-btn strong { font-size: 16px; font-weight: 600; }
+.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel); }
+.browse-btn .total { margin-left: 2px; word-spacing: -5px; }
 .browse-label { margin-right: 4px; }
 .browse-btn .total, .browse-btn svg:last-child { color: var(--faint); }
 .browse-btn:enabled:hover .total, .browse-btn:enabled:hover svg:last-child { color: var(--ink); }
@@ -713,21 +721,26 @@ onBeforeUnmount(() => {
 .quiz-bar__actions .quiz-mode-switch { margin-right: 14px; }
 .tutor-dot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
 /* Handing in is always there but is not the next step: a ring, not a solid shape. */
-.submit-btn { height: var(--quiz-tool-size); margin-left: 12px; padding: 0 18px; background: none; box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); font-size: 14px; }
-.submit-btn:not(:disabled):hover { background: var(--ink); color: var(--on-ink); }
+.submit-btn { height: var(--quiz-tool-size); margin-left: 12px; padding: 0 16px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
+.submit-btn:not(:disabled):hover { background: none; box-shadow: inset 0 0 0 1px var(--ink); }
 .quiz-progress { position: relative; height: 1px; background: var(--line); }
-.quiz-progress__fill { position: absolute; bottom: 0; left: 0; height: var(--stroke); background: var(--ink); transition: width 0.24s var(--ease); }
+.quiz-progress__fill { position: absolute; bottom: 0; left: 0; height: var(--stroke); background: var(--signal-ink); transition: width 0.24s var(--ease); }
 .quiz-controls .banner { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
 .drawer-mode, .quiz-page .mobile-grading, .quiz-bar .quiz-bar__answer { display: none; }
 
 /* The sheet below it. */
 .quiz-stage { grid-area: 2 / 1; min-width: 0; min-height: 0; margin-bottom: env(safe-area-inset-bottom); padding: clamp(20px, 4vh, 44px) var(--gutter); overflow: auto; overscroll-behavior: contain; }
 .quiz-page:has(> .question-tutor--sidebar) .quiz-stage { padding-right: 24px; }
+@media (min-width: 1080px) {
+  .quiz-page:has(.answer-layout--side) > .round-panel { display: none; }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-stage { padding-right: 24px; }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-bar__status > :first-child { display: none; }
+}
 .quiz-page .quiz-stage:has(.answer-layout--side), .quiz-page--code .quiz-stage.quiz-stage { padding: 0; }
 .quiz-stage__main { container: quiz-stage / inline-size; min-width: 0; height: 100%; }
 .quiz-stage__main:has(.quiz-card--pinned) { container-type: size; }
 /* Two thirds of the page, not of what a side panel leaves: opening the panel moves no text. */
-.quiz-stage__main > .quiz-card { width: min(100%, max((100vw - 2 * var(--gutter)) * 0.66667, 660px)); max-width: 960px; }
+.quiz-stage__main > .quiz-card { width: min(100%, max((100vw - 2 * var(--gutter)) * 0.66667, 660px)); max-width: 1080px; }
 .quiz-stage__main > .quiz-card:has(.answer-layout--side) { width: 100%; max-width: none; padding: 20px var(--gutter); }
 .quiz-stage__main > .practice-board { max-width: 1600px; }
 .quiz-stage__main > .code-repair { width: min(48rem, 100%); }

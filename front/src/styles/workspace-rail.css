@@ -90,9 +90,6 @@
 
   .workspace-rail__nav,
   .workspace-rail__footer { display: contents; }
-  .workspace-rail__search,
-  .workspace-rail__docs,
-  .workspace-rail__theme { display: none; }
   .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 55px; gap: 5px; padding: 0; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {
