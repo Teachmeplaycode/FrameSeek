@@ -132,12 +132,21 @@ def test_wires_that_cannot_exist_are_left_out_instead_of_refusing_the_exercise()
 
 
 def test_pairs_never_stand_in_matching_order_and_look_the_same_in_draft_and_result(post):
-    pairs = {"kind": "match", "label": "配对", "left": ["LINE", "CIRCLE", "TRIM"], "right": ["画直线", "画圆", "修剪", "删除"]}
+    pairs = {"kind": "match", "label": "配对", "left": ["LINE", "CIRCLE", "TRIM"], "right": ["画直线", "画圆", "修剪"]}
     sheet = {**SHEET, "blocks": [pairs]}
     events = post(replies(json.dumps(sheet, ensure_ascii=False)), {"prompt": "AutoCAD 命令"})
     shown = [data["block"] for event, data in events if event == "piece" and "block" in data]
     assert shown == events[-1][1]["blocks"]
     assert sorted(shown[0]["right"]) == sorted(pairs["right"]) and shown[0]["right"] != pairs["right"]
+
+
+def test_generated_match_retries_when_extra_unmatched_right_nodes_appear(post):
+    extra = {**SHEET, "blocks": [{"kind": "match", "label": "配对", "left": ["LINE", "CIRCLE"], "right": ["画直线", "画圆", "多余干扰项"]}]}
+    clean = {**SHEET, "blocks": [{"kind": "match", "label": "配对", "left": ["LINE", "CIRCLE"], "right": ["画直线", "画圆"]}]}
+    events = post(replies(json.dumps(extra, ensure_ascii=False), json.dumps(clean, ensure_ascii=False)), {"prompt": "AutoCAD 命令"})
+    assert [e for e, _ in events if e == "again"]
+    assert events[-1][0] == "result"
+    assert len(events[-1][1]["blocks"][0]["right"]) == len(events[-1][1]["blocks"][0]["left"]) == 2
 
 
 def test_the_students_own_exercise_keeps_its_wires_and_order(post):
@@ -150,7 +159,7 @@ def test_the_students_own_exercise_keeps_its_wires_and_order(post):
 
 
 def test_adapt_request_streams_playable_workbench_and_strips_followup(post):
-    pairs = {"kind": "match", "label": "状态与触发条件", "left": ["就绪→运行", "运行→阻塞"], "right": ["获得CPU", "等待IO", "时间片用完"]}
+    pairs = {"kind": "match", "label": "状态与触发条件", "left": ["就绪→运行", "运行→阻塞", "运行→就绪"], "right": ["获得CPU", "等待IO", "时间片用完"]}
     raw = {**SHEET, "title": "进程状态转换", "task": "将状态转换与触发事件配对", "blocks": [pairs],
            "followUp": {"kind": "text", "label": "附加追问", "placeholder": "不要保留"}}
     model = replies(json.dumps(raw, ensure_ascii=False))

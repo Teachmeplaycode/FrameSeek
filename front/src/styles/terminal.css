@@ -86,12 +86,12 @@
 .term__word { padding: 0; border: 0; background: none; color: var(--text-secondary); white-space: nowrap; cursor: pointer; }
 .term__word:is(:hover, :focus-visible) { background: var(--signal-lit); color: var(--signal-on); outline: none; box-shadow: -5px 0 0 var(--signal-lit), 5px 0 0 var(--signal-lit); }
 
-/* What it is doing: one line for each part, [x] done, [>] running, [ ] waiting, [!] stopped. */
+/* What it is doing: one line for each part, [✓] done, [>] running, [ ] waiting, [!] stopped. */
 .term__log { display: grid; gap: var(--sp-4); margin: 0; padding: var(--sp-16) var(--term-pad) var(--sp-14); list-style: none; }
 .term__log > li { display: grid; grid-template-columns: 32px minmax(0, 1fr); color: var(--text-tertiary); }
 .term__log > li::before { content: '[ ]'; content: '[ ]' / ''; }
 .term__log > li[data-state='done'] { color: var(--text-secondary); }
-.term__log > li[data-state='done']::before { content: '[x]'; content: '[x]' / ''; }
+.term__log > li[data-state='done']::before { content: '[✓]'; content: '[✓]' / ''; color: var(--signal-lit); }
 .term__log > li[data-state='now'] { color: var(--text-primary); }
 .term__log > li[data-state='now']::before { content: '[>]'; content: '[>]' / ''; color: var(--signal-lit); }
 .term__log > li[data-state='failed'] { color: var(--accent-error); }
@@ -166,7 +166,7 @@
 .term__range:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .term__check { position: relative; display: grid; grid-template-columns: 32px minmax(0, 1fr); color: var(--text-primary); cursor: pointer; }
 .term__check::before { content: '[ ]'; content: '[ ]' / ''; color: var(--text-secondary); }
-.term__check:has(:checked)::before { content: '[x]'; content: '[x]' / ''; color: var(--signal-lit); }
+.term__check:has(:checked)::before { content: '[✓]'; content: '[✓]' / ''; color: var(--signal-lit); }
 .term__check:has(:focus-visible) { outline: 2px solid var(--border-focus); outline-offset: 4px; }
 .term__check input { position: absolute; width: 24px; height: 24px; margin: 0; opacity: 0; cursor: inherit; }
 /* An explanation to read is not pixel type. */
@@ -202,7 +202,7 @@
 .status-line button { font: inherit; }
 .status-line__path { flex: 1; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
 .status-line__state { color: var(--text-secondary); }
-.status-line__state::before { content: '[x] '; content: '[x] ' / ''; }
+.status-line__state::before { content: '[✓] '; content: '[✓] ' / ''; color: var(--signal-lit); }
 .status-line__state[data-state='now'] { color: var(--signal-lit); }
 .status-line__state[data-state='now']::before { content: '[>] '; content: '[>] ' / ''; }
 .status-line__state[data-state='failed'] { color: var(--accent-processing); }
@@ -224,13 +224,49 @@ dialog.term::backdrop { background: var(--scrim); }
 .term__head > h2 { margin: 0; font: inherit; }
 .term__head > .icon-btn { width: 34px; height: 34px; }
 
+/* Shared command menu & chip for both homepage and chat terminals. */
+.term .composer__command { padding: var(--sp-12) var(--term-pad) 0; }
+.term .composer__command + .term__line { --term-line-pad: 10px; }
+.term .composer__command-head { display: flex; align-items: center; justify-content: space-between; gap: var(--sp-8); min-width: 0; }
+.term .command-chip { display: inline-flex; align-items: center; gap: var(--sp-6); min-width: 0; height: 30px; }
+.term .command-chip__kind { color: var(--text-tertiary); }
+.term .command-chip strong { color: var(--signal-lit); font-weight: 400; white-space: nowrap; }
+.term .command-chip__remove { display: grid; place-items: center; flex: none; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--text-secondary); cursor: pointer; }
+.term .command-chip__remove:hover { color: var(--text-primary); }
+.term .slash-menu {
+  position: absolute;
+  z-index: 12;
+  right: 0;
+  bottom: calc(100% + var(--sp-10));
+  left: 0;
+  max-height: min(360px, 50vh);
+  margin: 0;
+  padding: var(--sp-6);
+  overflow-y: auto;
+  overscroll-behavior: contain;
+  list-style: none;
+  border: var(--border-hairline);
+  border-radius: var(--radius-lg);
+  background: var(--bg-float);
+  box-shadow: var(--shadow-float);
+  font-family: var(--font-sans);
+  font-size: var(--fs-body-sm);
+}
+.term .slash-menu__item { display: flex; align-items: center; gap: var(--sp-10); width: 100%; min-height: 36px; padding: var(--sp-6) var(--sp-12); border: 0; border-radius: var(--radius-md); background: none; color: var(--text-primary); text-align: left; cursor: pointer; }
+.term .slash-menu__item[data-active] { background: var(--bg-surface-alt); }
+.term .slash-menu__key { flex: none; display: inline-flex; align-items: center; gap: var(--sp-8); min-width: 102px; color: var(--text-primary); white-space: nowrap; }
+.term .slash-menu__hint { color: var(--text-secondary); font-size: var(--fs-caption); }
+.term .slash-menu__item[data-active] .slash-menu__key { color: var(--signal-lit); }
+
 /* Phones: the switches in one row, the action under them over the whole width. */
 @media (max-width: 640px) {
-  .term { --term-pad: 16px; --term-indent: 20px; }
-  .term__line { font-size: 16.5px; line-height: 27px; } /* below 16px a phone zooms into the field */
+  .term { --term-pad: 14px; --term-indent: 18px; font-size: 13.75px; line-height: 22px; }
+  .term__head { height: 32px; gap: var(--sp-10); }
+  .term__tags { gap: var(--sp-10); }
+  .term__line { --term-line-pad: 14px; font-size: 13.75px; line-height: 22px; }
   .term__lead { display: none; }
-  .term__foot { flex-wrap: wrap; justify-content: space-between; gap: 0 var(--sp-12); padding: var(--sp-4) var(--sp-8) var(--sp-8) var(--term-pad); }
-  .term__foot > :nth-last-child(2) { margin-right: var(--sp-8); }
+  .term__offer { gap: 4px var(--sp-14); margin-top: calc(-1 * var(--sp-4)); padding-bottom: var(--sp-12); }
+  .term__foot { flex-wrap: wrap; justify-content: flex-start; gap: 2px var(--sp-14); min-height: 44px; padding: var(--sp-4) var(--sp-8) var(--sp-8) var(--term-pad); }
   .term__foot > p { flex: 1 1 100%; padding-block: var(--sp-6); }
-  .term__run { flex: 1 0 100%; height: 46px; margin: var(--sp-4) 0 0 calc(var(--sp-8) - var(--term-pad)); }
+  .term__run { flex: 1 0 100%; height: 40px; margin: var(--sp-4) 0 0 calc(var(--sp-8) - var(--term-pad)); }
 }

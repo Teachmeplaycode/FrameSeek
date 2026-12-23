@@ -133,9 +133,16 @@ function Evidence({ kind, rest, marker, ctx }) {
 }
 // Lines → blocks: { kind: 'p' | 'h' | 'li' | 'code' | 'table' | 'quote' | 'hr', ... }. Consecutive plain lines form one paragraph.
 const FENCE = /^\s*```\s*([\w+-]*)\s*$/
-const ROW = /^\s*\|(.*)\|\s*$/
+const UNVERIFIED_TAIL = /\s*[（(]未证实[）)]\s*$/
+const ROW = /^\s*\|(.*)\|\s*(?:[（(]未证实[）)]\s*)?$/
 const RULE_ROW = /^\s*\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?\s*$/
-const cells = (line) => line.trim().replace(/^\|/, '').replace(/\|$/, '').split('|').map((c) => c.trim())
+const cells = (line) => {
+  const unverified = UNVERIFIED_TAIL.test(line)
+  const core = line.replace(UNVERIFIED_TAIL, '').trim().replace(/^\|/, '').replace(/\|$/, '')
+  const cols = core.split('|').map((c) => c.trim())
+  if (unverified && cols.length) cols[cols.length - 1] = cols[cols.length - 1] ? `${cols[cols.length - 1]}（未证实）` : '（未证实）'
+  return cols
+}
 
 function blocks(text) {
   const result = []

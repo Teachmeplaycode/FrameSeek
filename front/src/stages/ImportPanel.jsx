@@ -1,5 +1,6 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSliders, IconSwarm } from '../components/Icons'
+import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { CommandIcon, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSlashCommand, IconSliders, IconSwarm } from '../components/Icons'
+import { COMMANDS } from '../lib/commands'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
@@ -97,6 +98,10 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   }
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
+  const [selectedCommand, setSelectedCommand] = useState(null)
+  const [manualMenu, setManualMenu] = useState(false)
+  const [menuDismissed, setMenuDismissed] = useState(false)
+  const [menuActive, setMenuActive] = useState(0)
   const inputRef = useRef(null)
   const draftRef = useRef(null)
   const samplingButtonRef = useRef(null)
@@ -107,6 +112,19 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const task = withoutLinks(draft)
   const hasVideoSource = Boolean(file || links.length)
   const questionAttachments = hasVideoSource ? pics : []
+  const slash = !selectedCommand ? /^\/(\S*)$/.exec(task) : null
+  const commandQuery = slash?.[1] || ''
+  const commandMatches = useMemo(() => COMMANDS.filter((c) => c.key.includes(commandQuery)), [commandQuery])
+  const menuOpen = (manualMenu || Boolean(slash)) && commandMatches.length > 0 && !menuDismissed
+  const pickCommand = (cmd) => {
+    setSelectedCommand(cmd)
+    if (slash) setDraft(links.join(' '))
+    setManualMenu(false)
+    setMenuDismissed(false)
+    setMenuActive(0)
+    clearError()
+    draftRef.current?.focus({ preventScroll: true })
+  }
 
   useEffect(() => {
     if (!hasVideoSource || !pics.length) {
@@ -256,6 +274,9 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   }
   const changeDraft = (text) => {
     setDraft(text)
+    setMenuActive(0)
+    setMenuDismissed(false)
+    setManualMenu(false)
     clearError()
     if (file && extractLinks(text).length) setFile(null)
   }
@@ -268,10 +289,13 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
       setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`)
       return
     }
+    const effectiveTask = selectedCommand
+      ? (task ? `${selectedCommand.text}\n${task}` : selectedCommand.text)
+      : task
     const trigger = event?.currentTarget
-    if (mode === 'images') onStart({ images: pics, task, trigger })
-    else if (mode === 'file') onStart({ file, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
-    else if (links.length) onStart({ links, task, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
+    if (mode === 'images') onStart({ images: pics, task: effectiveTask, trigger })
+    else if (mode === 'file') onStart({ file, task: effectiveTask, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
+    else if (links.length) onStart({ links, task: effectiveTask, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
     else {
       setError('请先粘贴视频链接，或用「＋」上传视频或图片')
       draftRef.current?.focus()
@@ -296,6 +320,19 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
             </span>
           </div>
           <div className="import-slide__body home-composer__body">
+            {menuOpen ? (
+              <ul id="home-task-menu" className="slash-menu" role="listbox" aria-label="常用任务">
+                {commandMatches.map((c, i) => (
+                  <li key={c.key} role="option" aria-selected={i === menuActive}>
+                    <button type="button" className="slash-menu__item" data-active={i === menuActive || undefined}
+                      onPointerMove={() => setMenuActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickCommand(c)}>
+                      <span className="slash-menu__key mono-sm"><CommandIcon name={c.icon} size={14} />/{c.key}</span>
+                      <span className="slash-menu__hint">{c.hint}</span>
+                    </button>
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             {notice ? <p className="term__out term__notice" role="status">{notice}</p> : null}
             {links.length || file || pics.length ? (
               <ul className="home-composer__attachments" aria-label="已添加内容">
@@ -338,20 +375,46 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 ) : null}
               </ul>
             ) : null}
+            {selectedCommand ? (
+              <div className="composer__command">
+                <div className="composer__command-head">
+                  <span className="command-chip">
+                    <CommandIcon name={selectedCommand.icon} size={14} />
+                    <span className="command-chip__kind">{selectedCommand.kind === 'skill' ? '技能' : '任务'}</span>
+                    <strong>/{selectedCommand.key}</strong>
+                    <button type="button" className="command-chip__remove" aria-label={`移除 /${selectedCommand.key}`}
+                      onClick={() => { setSelectedCommand(null); draftRef.current?.focus({ preventScroll: true }) }}>
+                      <IconClose size={12} />
+                    </button>
+                  </span>
+                </div>
+              </div>
+            ) : null}
             <div className="home-composer__prompt term__line">
               <span className="term__mark" aria-hidden="true">&gt;</span>
               <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
-                placeholder={hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : showDesktopDetails ? '粘贴任意视频链接，或写下你的问题' : '粘贴视频链接，或写下问题'}
+                placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : showDesktopDetails ? '粘贴任意视频链接，或输入 / 选择常用命令' : '粘贴视频链接，或写下问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
                 onKeyDown={(event) => {
+                  if (event.key === 'Backspace' && !draft && selectedCommand) {
+                    event.preventDefault()
+                    setSelectedCommand(null)
+                    return
+                  }
+                  if (menuOpen) {
+                    if (event.key === 'ArrowDown') { event.preventDefault(); setMenuActive((i) => (i + 1) % commandMatches.length); return }
+                    if (event.key === 'ArrowUp') { event.preventDefault(); setMenuActive((i) => (i - 1 + commandMatches.length) % commandMatches.length); return }
+                    if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); pickCommand(commandMatches[Math.min(menuActive, commandMatches.length - 1)]); return }
+                    if (event.key === 'Escape') { event.preventDefault(); setMenuDismissed(true); setManualMenu(false); return }
+                  }
                   if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                     event.preventDefault()
                     submit(event)
                   }
                 }} />
             </div>
-            {!task ? (
+            {!task && !selectedCommand ? (
               <p className="term__out term__offer">
                 <span className="term__lead">试试</span>
                 {WORKSPACE_CONTENT.tasks.map(({ label, task: words }) => (
@@ -395,6 +458,12 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 </button>
               </>
             ) : null}
+            <button type="button" className="home-composer__tool home-composer__command"
+              data-on={menuOpen || Boolean(selectedCommand) || undefined}
+              aria-label="常用任务" aria-expanded={menuOpen} aria-controls="home-task-menu" title="常用任务命令"
+              onClick={() => { setManualMenu(!menuOpen); setMenuDismissed(menuOpen); setMenuActive(0); draftRef.current?.focus({ preventScroll: true }) }}>
+              <IconSlashCommand size={15} /> <span>命令</span>
+            </button>
             <button type="button" className="import-control__submit home-composer__send term__run" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
               <span>{sendLabel}</span><span className="home-composer__go" aria-hidden="true">↵</span>

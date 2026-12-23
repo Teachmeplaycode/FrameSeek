@@ -675,11 +675,44 @@ onBeforeUnmount(() => {
             </template>
           </div>
           <section v-if="instantMode && currentInstantResult && !currentChecking" ref="feedbackHead"
-            class="instant-feedback card" aria-live="polite">
-            <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
-            <p :role="currentInstantResult.languageReview ? 'status' : 'alert'">{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}<template v-if="!currentInstantResult.languageReview"> 已保留原题和作答。</template></p>
-            <p v-for="(issue, i) in currentInstantResult.languageReview?.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
-            <details v-if="currentExpectedAnswer"><summary>查看参考作法</summary><pre>{{ currentExpectedAnswer }}</pre></details>
+            class="instant-feedback instant-feedback--practice card"
+            :class="`instant-feedback--${currentInstantResult.status}`"
+            aria-live="polite">
+            <header class="instant-feedback__head">
+              <span class="instant-feedback__badge">
+                <CheckCircle2 v-if="currentInstantResult.status === 'correct'" :size="16" />
+                <XCircle v-else-if="currentInstantResult.status === 'wrong'" :size="16" />
+                <Sparkles v-else :size="16" />
+                <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
+                <span v-else class="practice-review__status">{{ instantStatusText() }}</span>
+              </span>
+              <span v-if="currentInstantResult.languageReview" class="practice-review__tag" :data-status="currentInstantResult.status">
+                {{ currentInstantResult.status === 'correct' ? '已掌握' : currentInstantResult.status === 'partial' ? '部分正确' : '需订正' }}
+              </span>
+            </header>
+            <div class="practice-review__summary" :role="currentInstantResult.languageReview ? 'status' : 'alert'">
+              <MathText v-if="currentInstantResult.languageReview?.summary" :text="currentInstantResult.languageReview.summary" :infer="false" />
+              <template v-else>{{ currentInstantResult.detail }} 已保留原题和作答。</template>
+            </div>
+            <div v-if="currentInstantResult.languageReview?.issues?.length" class="practice-review__section">
+              <strong class="practice-review__label">逐项反馈与订正建议</strong>
+              <ol class="practice-review__issues">
+                <li v-for="(issue, i) in currentInstantResult.languageReview.issues" :key="i" class="practice-review__issue">
+                  <span class="practice-review__idx">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <div class="practice-review__issue-body">
+                    <p v-if="issue.original?.trim()" class="practice-review__quote">「{{ issue.original.trim() }}」</p>
+                    <p v-if="issue.reason?.trim()" class="practice-review__reason"><MathText :text="issue.reason.trim()" :infer="false" /></p>
+                    <p v-if="issue.suggestion?.trim()" class="practice-review__fix"><span>建议</span><MathText :text="issue.suggestion.trim()" :infer="false" /></p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+            <details v-if="currentExpectedAnswer" class="practice-review__ref">
+              <summary>查看参考作法</summary>
+              <div class="practice-review__ref-body">
+                <MathText :text="currentExpectedAnswer" :infer="false" />
+              </div>
+            </details>
           </section>
         </PracticeBoard>
         <ProgrammingWorkbench
@@ -968,6 +1001,33 @@ onBeforeUnmount(() => {
 .instant-feedback__footer { display: flex; }
 .instant-feedback__next { touch-action: manipulation; }
 
+/* Structured dynamic-practice grading feedback: clean cards, clear separation of reason vs fix. */
+.instant-feedback--practice { gap: 14px; margin-top: 20px; padding-top: 16px; }
+.instant-feedback--practice .instant-feedback__badge { font-size: 16px; }
+.instant-feedback--practice .instant-feedback__badge strong { font-weight: 600; }
+.practice-review__tag { padding: 2px 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 12px; font-weight: 500; }
+.practice-review__tag[data-status='correct'] { color: var(--signal-text); }
+.practice-review__tag[data-status='partial'] { color: var(--amber); }
+.practice-review__tag[data-status='wrong'] { color: var(--alert); }
+.practice-review__summary { padding: 12px 14px; border-left: 2px solid var(--line-strong); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--wash); font-size: 14.5px; line-height: 1.75; white-space: pre-wrap; }
+.instant-feedback--correct .practice-review__summary { border-left-color: var(--signal-mark); }
+.instant-feedback--partial .practice-review__summary { border-left-color: var(--amber); }
+.instant-feedback--wrong .practice-review__summary { border-left-color: var(--alert); }
+.practice-review__section { display: grid; gap: 8px; }
+.practice-review__label { color: var(--faint); font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; }
+.practice-review__issues { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.practice-review__issue { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel); }
+.practice-review__issue-body { display: grid; gap: 6px; min-width: 0; }
+.practice-review__quote { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.practice-review__reason { color: var(--ink); font-size: 14px; line-height: 1.7; }
+.practice-review__fix { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-left: 2px solid var(--signal-mark); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--wash); color: var(--ink); font-size: 13.5px; line-height: 1.65; }
+.practice-review__fix > span { flex: none; color: var(--signal-text); font-size: 12px; font-weight: 600; }
+:global(:root[data-frameseek-theme='dark'] .practice-review__fix > span) { color: var(--signal-lit); }
+.practice-review__ref { border-top: 1px solid var(--line); padding-top: 10px; }
+.practice-review__ref > summary { color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
+.practice-review__ref-body { margin-top: 10px; padding: 12px 14px; border-radius: var(--radius); background: var(--wash); font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+
 @media (max-width: 1100px) {
   .quiz-page--compact, .quiz-page--expanded { --gutter: clamp(12px, 1.8vw, 24px); }
 }
@@ -1020,14 +1080,18 @@ onBeforeUnmount(() => {
 .quiz-mobile-nav { display: none; }
 @media (max-width: 768px) {
   .quiz-page { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
-  .quiz-page .quiz-stage { margin-bottom: 0; }
-  .quiz-mobile-nav { z-index: 5; display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 10px; padding: 8px var(--gutter) calc(10px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
-  .quiz-mobile-nav__btn { min-height: 44px; font-size: 15px; white-space: nowrap; touch-action: manipulation; }
+  .quiz-bar { padding: 4px var(--gutter); }
+  .quiz-page .quiz-stage { margin-bottom: 0; padding: 12px var(--gutter) 16px; }
+  .quiz-mobile-nav { z-index: 5; display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px var(--gutter) calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+  .quiz-mobile-nav__btn { min-height: 38px; font-size: 14px; white-space: nowrap; touch-action: manipulation; }
   .quiz-mobile-nav__btn:first-child { justify-self: start; }
   .quiz-mobile-nav__answer { padding: 0 8px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
-  .quiz-mobile-nav__next { justify-self: end; padding: 0 20px; }
+  .quiz-mobile-nav__next { justify-self: end; padding: 0 16px; }
   .quiz-page:has(.instant-check-bar) .quiz-mobile-nav__next { background: none; box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
   .instant-check-bar .btn-dark, .instant-feedback__next { width: 100%; }
+  .instant-feedback { gap: 12px; margin-top: 18px; padding-top: 12px; }
+  .instant-feedback__badge { font-size: 15.5px; }
+  .instant-feedback__block > p { font-size: 14px; line-height: 1.65; }
   .instant-feedback__head { scroll-margin-block: 58px min(7rem, 16dvh); }
 }
 @media (max-width: 360px) {

@@ -5,7 +5,7 @@
 .sync-panel small { color: var(--text-tertiary); font-size: 11px; }
 .sync-words { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-6) var(--sp-20); }
 .sync-words > .term__run { margin-left: auto; }
-.sync-notice::before { content: '[x] '; content: '[x] ' / ''; color: var(--signal-lit); font-family: var(--font-pixel); }
+.sync-notice::before { content: '[✓] '; content: '[✓] ' / ''; color: var(--signal-lit); font-family: var(--font-pixel); }
 
 /* The file in hand: what it is, what goes along with it. */
 .sync-pick { position: relative; width: calc(100% + 2 * var(--sp-8)); margin-inline: calc(-1 * var(--sp-8)); padding-block: var(--sp-10); box-sizing: border-box; }

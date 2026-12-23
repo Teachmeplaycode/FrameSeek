@@ -174,8 +174,15 @@ textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
 .code-review__run pre { max-height: 200px; margin: 8px 0 0; padding: 10px 14px; overflow: auto; border-radius: var(--radius-xs); background: var(--wash); font: 13px/1.7 var(--mono); white-space: pre-wrap; }
 
 @media (max-width: 760px) {
-  .quiz-card h2 { font-size: 19px; }
-  .choice-grid.compact { column-gap: 20px; }
+  .quiz-card header { min-height: 24px; margin-bottom: 6px; gap: 2px 10px; font-size: 12.5px; }
+  .quiz-card h2 { font-size: 15.5px; line-height: 1.55; font-weight: 600; }
+  .choice-grid button { min-height: 44px; padding: 10px 0; gap: 10px; font-size: 14px; line-height: 1.5; }
+  .choice-grid button > :is(span, svg):first-child { width: 26px; height: 26px; font-size: 13.75px; }
+  .choice-grid.compact { column-gap: 16px; }
+  .blank-list input { min-height: 40px; font-size: 14.5px; }
+  .cloze-answer p { font-size: 14.5px; line-height: 2; }
+  .cloze-answer input { min-height: 30px; font-size: 14.5px; }
+  .programming-stem { font-size: 14px; line-height: 1.65; }
 }
 
 /* An exercise that was just put together moves from its preview to its place here (services/workbench/handover.ts). */

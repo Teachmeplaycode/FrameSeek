@@ -71,7 +71,9 @@
 @media (max-width: 760px) {
   .workspace-shell {
     --workspace-rail-width: 0px;
-    --workspace-rail-bottom: calc(56px + env(safe-area-inset-bottom, 0px));
+    --workspace-rail-bottom: calc(50px + env(safe-area-inset-bottom, 0px));
+    height: auto;
+    min-height: 100svh;
   }
 
   .workspace-rail {
@@ -82,7 +84,7 @@
     grid-auto-flow: column;
     grid-auto-columns: minmax(0, 1fr);
     gap: 0;
-    padding: 0 var(--sp-8) env(safe-area-inset-bottom, 0px);
+    padding: 0 var(--sp-6) env(safe-area-inset-bottom, 0px);
     overflow: visible;
     border-inline-end: 0;
     border-top: var(--border-hairline);
@@ -90,7 +92,9 @@
 
   .workspace-rail__nav,
   .workspace-rail__footer { display: contents; }
-  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 55px; gap: 5px; padding: 0; }
+  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 48px; gap: 3px; padding: 0; }
+  .workspace-rail__glyph, .workspace-rail__icon { width: 19px; height: 19px; }
+  .workspace-rail__label { font-size: 11px; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {
     height: calc(100dvh - var(--workspace-rail-bottom));

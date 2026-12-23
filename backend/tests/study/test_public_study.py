@@ -773,3 +773,29 @@ def test_public_study_reserves_second_slot_for_grading_during_generation(api, mo
     finally:
         public_study.requests.pop(owner, None)
         public_study.heavy_requests.pop(owner, None)
+
+
+def test_public_workbench_accepts_adapt_request(api):
+    client, model = api
+    _register(client)
+    model.reply = {
+        "title": "假脱机技术配对",
+        "task": "将 SPOOLing 组成部分与作用一一配对。",
+        "layout": "side",
+        "blocks": [{
+            "kind": "match",
+            "label": "部件与作用",
+            "left": ["输入井", "输出井"],
+            "right": ["模拟脱机输入磁带", "模拟脱机输出磁带"],
+        }],
+    }
+    response = client.post(BASE + "/workbench", json={
+        "adapt": True,
+        "stem": "采用假脱机技术，将磁盘的一部分作为公共缓冲区以代替打印机，用以代替打印机的部分是____。",
+        "type": "blank",
+        "answer": "输出井",
+    })
+    assert response.status_code == 200, response.text
+    sheet = response.json()
+    assert sheet["blocks"][0]["kind"] == "match"
+    assert len(sheet["blocks"][0]["left"]) == len(sheet["blocks"][0]["right"]) == 2
