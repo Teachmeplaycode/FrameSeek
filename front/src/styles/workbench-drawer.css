@@ -72,7 +72,8 @@
   .bench__backdrop { display: block; position: fixed; inset: 0; z-index: 69; background: var(--scrim); }
 }
 @media (max-width: 640px) {
-  .bench { --bench-pad: var(--sp-16); }
+  .chat-shell { height: auto; }
+  .bench { --bench-pad: var(--sp-14); }
   .bench[data-open] { width: 100vw; }
   /* Closed, it is a word at the end of the row over the conversation. */
   .bench:not([data-open]) { position: absolute; inset: 0 0 auto auto; height: 44px; }
@@ -88,22 +89,31 @@
     color: var(--text-primary);
     transform: none;
   }
-  .bench:not([data-open]) .bench__handle > svg, .bench[data-open] .bench__handle-label { display: none; }
+  .bench:not([data-open]) .bench__handle > svg, .bench[data-open] .bench__handle-label, .bench[data-open] .bench__handle > .bench__busy { display: none; }
   .bench__handle-label { letter-spacing: 0; writing-mode: horizontal-tb; }
   .chat-shell:not(:has(.turn-nav-entry)) > .chat { padding-top: 45px; }
   .bench[data-open] .bench__handle:not(.desktop-topbar__button) {
-    top: calc(8px + env(safe-area-inset-top, 0px));
+    top: env(safe-area-inset-top, 0px);
     right: auto;
-    left: var(--sp-8);
+    left: 0;
     justify-content: center;
-    width: 36px;
-    height: 36px;
+    width: 44px;
+    height: 48px;
     padding: 0;
     border: 0;
-    background: none;
+    border-right: var(--border-hairline);
+    border-bottom: var(--border-hairline);
+    border-radius: 0;
+    background: var(--bg-canvas);
     transform: none;
   }
-  .bench[data-open] .bench__tabs { padding-left: 56px; gap: var(--sp-18); }
+  .bench[data-open] .bench__tabs {
+    height: 48px;
+    margin-left: 44px;
+    padding-left: var(--sp-12);
+    gap: var(--sp-16);
+  }
+  .bench__tab { font-size: 14px; }
 }
 
 /* A tool at work, or one that has not run yet: a terminal in the column (components/Working.jsx, bench/BenchIdle.jsx). */

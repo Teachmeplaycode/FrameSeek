@@ -237,3 +237,13 @@
 /* Larger screens get a larger raster. */
 @media (min-width: 1680px) { :root { --cell: 7px; } }
 @media (min-width: 2100px) { :root { --cell: 8px; } }
+@media (max-width: 640px) {
+  :root {
+    --fs-h1: 22px;
+    --fs-h2: 17px;
+    --fs-body: 14px;
+    --fs-body-reading: 14.5px;
+    --fs-body-sm: 13px;
+    --fs-caption: 12px;
+  }
+}

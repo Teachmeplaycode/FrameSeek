@@ -89,6 +89,6 @@ h2 { font-size: 22px; }
 .sheet-enter-from, .sheet-leave-to { opacity: 0; }
 .steps { display: flex; flex-wrap: wrap; gap: 0 22px; margin: 12px 0 0; padding: 0; color: var(--muted); list-style: none; }
 .steps li::before { content: '[>] '; content: '[>] ' / ''; color: var(--signal-text); animation: blink 1.1s steps(1) infinite; }
-.steps li[data-done]::before { content: '[x] '; content: '[x] ' / ''; animation: none; }
+.steps li[data-done]::before { content: '[✓] '; content: '[✓] ' / ''; animation: none; }
 @keyframes blink { 50% { opacity: 0; } }
 </style>

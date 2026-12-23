@@ -18,10 +18,11 @@
 .chat__vision-note { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
 .chat__vision-note[role='alert'] { color: var(--accent-error); }
 
-/* Back to the end of the thread. Inside the reading pane, so a tall composer never covers it. */
+/* Back to the end of the thread. Anchored above the composer dock, so a tall composer or mobile pills never cover it. */
+.chat__dock { position: relative; flex: none; width: 100%; }
 .chat__jump {
   position: absolute;
-  bottom: var(--sp-10);
+  bottom: calc(100% + var(--sp-10));
   left: 50%;
   z-index: 3;
   display: inline-flex;
@@ -511,12 +512,25 @@ span.ev-chip { cursor: help; }
 .settings-model details > summary { cursor: pointer; }
 
 @media (max-width: 640px) {
+  .chat { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom) - 48px); gap: var(--sp-8); }
+  .chat__reading { flex: 1 0 auto; }
+  .chat__scroll { overflow: visible; padding: var(--sp-6) var(--sp-2) var(--sp-12); }
+  .chat__dock { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 18; padding-top: 4px; padding-bottom: 4px; background: var(--bg-canvas); }
+  .chat__jump { z-index: 19; }
+  .composer { background: var(--bg-canvas); }
   .msg .avatar { display: none; }
-  .bubble__text { font-size: 19px; }
-  .chat__empty { gap: var(--sp-20); padding: var(--sp-20) 0 var(--sp-16); }
+  .bubble__text { font-size: 15.5px; line-height: 1.5; }
+  .bubble__text[data-long] { font-size: 14.5px; line-height: 1.65; }
+  .streaming-text { font-size: 14.5px; line-height: 1.68; }
+  .md-h--1, .md-h--2 { margin-top: var(--sp-20); font-size: 1.12em; }
+  .md-h--3 { margin-top: var(--sp-14); font-size: 1.02em; }
+  .md-table { font-size: 13px; line-height: 1.5; }
+  .md-table :is(th, td) { padding: var(--sp-6) var(--sp-10) var(--sp-6) 0; }
+  .chat__empty { gap: var(--sp-16); padding: var(--sp-16) 0 var(--sp-14); }
   .chat__empty > p.body-sm { display: none; }
-  .chat__empty .h1 { font-size: 30px; }
-  .chat__start { grid-template-columns: minmax(0, 1fr) 20px; gap: 0 var(--sp-14); padding-block: var(--sp-10); }
+  .chat__empty .h1 { font-size: 24px; }
+  .chat__start { grid-template-columns: minmax(0, 1fr) 20px; gap: 0 var(--sp-12); min-height: 50px; padding-block: var(--sp-8); }
+  .chat__start strong { font-size: 14.5px; }
   .chat__start > span { grid-column: 1; font-size: var(--fs-caption); }
   .chat__start-go { grid-area: 1 / 2 / 3; }
   .step__row { grid-template-columns: 18px auto minmax(0, 1fr) auto; }

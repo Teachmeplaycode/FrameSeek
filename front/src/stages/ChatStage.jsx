@@ -194,6 +194,27 @@ export default function ChatStage({
     return () => observer.disconnect()
   }, [desktop])
 
+  // Mobile phones scroll the top-level document (so browser address/bottom bars collapse naturally);
+  // wider screens scroll the inner .chat__scroll pane. Detect from computed overflowY so JS and CSS always match.
+  const isDocScroll = (el) => Boolean(el && getComputedStyle(el).overflowY === 'visible')
+  const scrollMetrics = (el) => {
+    if (isDocScroll(el)) {
+      const root = document.documentElement
+      return {
+        top: window.scrollY ?? root.scrollTop,
+        height: root.scrollHeight,
+        viewport: window.innerHeight,
+        anchorTop: 92,
+      }
+    }
+    return {
+      top: el.scrollTop,
+      height: el.scrollHeight,
+      viewport: el.clientHeight,
+      anchorTop: el.getBoundingClientRect().top + 48,
+    }
+  }
+
   // Read the actual visible question, including after images or tool panels change height.
   // Token updates don't reattach observers or cache increasingly stale absolute positions.
   useEffect(() => {
@@ -202,28 +223,45 @@ export default function ChatStage({
     let frame = 0
     const update = () => {
       frame = 0
+      const m = scrollMetrics(scroll)
+      const near = m.height - m.top - m.viewport < STICK_THRESHOLD
+      if (isDocScroll(scroll)) {
+        followRef.current = near && !navigationLockRef.current
+        setFollowing(followRef.current)
+      }
       const turns = latestTurns.current
       if (!turns.length) return
-      const top = scroll.getBoundingClientRect().top + 48
       let current = turns[0].key
       for (const turn of turns) {
         const node = messageRefs.current.get(turn.anchorId)
-        if (node && node.getBoundingClientRect().top <= top) current = turn.key
+        if (node && node.getBoundingClientRect().top <= m.anchorTop) current = turn.key
         else break
       }
-      if (followRef.current && scroll.scrollHeight - scroll.scrollTop - scroll.clientHeight < STICK_THRESHOLD) current = turns.at(-1).key
+      if (followRef.current && near) current = turns.at(-1).key
       setActiveTurnKey((old) => old === current ? old : current)
     }
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
     scroll.addEventListener('scroll', schedule, { passive: true })
+    window.addEventListener('scroll', schedule, { passive: true })
     const observer = new ResizeObserver(() => {
-      if (desktop && followRef.current) scroll.scrollTop = scroll.scrollHeight
+      if (followRef.current) {
+        if (isDocScroll(scroll)) {
+          if (active) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' })
+        } else if (desktop) {
+          scroll.scrollTop = scroll.scrollHeight
+        }
+      }
       schedule()
     })
     observer.observe(scroll)
     if (scroll.firstElementChild) observer.observe(scroll.firstElementChild)
     schedule()
-    return () => { scroll.removeEventListener('scroll', schedule); observer.disconnect(); cancelAnimationFrame(frame) }
+    return () => {
+      scroll.removeEventListener('scroll', schedule)
+      window.removeEventListener('scroll', schedule)
+      observer.disconnect()
+      cancelAnimationFrame(frame)
+    }
   }, [turnIdentity, active, desktop])
   useEffect(() => () => clearTimeout(targetTimerRef.current), [])
 
@@ -236,9 +274,15 @@ export default function ChatStage({
     followRef.current = false
     setFollowing(false)
     setActiveTurnKey(key)
-    const top = Math.max(0, node.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - 8)
-    const far = Math.abs(top - scroll.scrollTop) > scroll.clientHeight * 2
-    scroll.scrollTo({ top, behavior: prefersReducedMotion() || far ? 'auto' : 'smooth' })
+    if (isDocScroll(scroll)) {
+      const top = Math.max(0, node.getBoundingClientRect().top + window.scrollY - 96)
+      const far = Math.abs(top - window.scrollY) > window.innerHeight * 2
+      window.scrollTo({ top, behavior: prefersReducedMotion() || far ? 'auto' : 'smooth' })
+    } else {
+      const top = Math.max(0, node.getBoundingClientRect().top - scroll.getBoundingClientRect().top + scroll.scrollTop - 8)
+      const far = Math.abs(top - scroll.scrollTop) > scroll.clientHeight * 2
+      scroll.scrollTo({ top, behavior: prefersReducedMotion() || far ? 'auto' : 'smooth' })
+    }
     node.focus({ preventScroll: true })
     messageRefs.current.forEach((element) => element.removeAttribute('data-turn-target'))
     node.setAttribute('data-turn-target', '')
@@ -249,13 +293,20 @@ export default function ChatStage({
   // Sticky-bottom: follow the stream unless the user scrolled up; then offer a way back.
   const onScroll = () => {
     const el = scrollRef.current
-    const near = el.scrollHeight - el.scrollTop - el.clientHeight < STICK_THRESHOLD
+    if (!el) return
+    const m = scrollMetrics(el)
+    const near = m.height - m.top - m.viewport < STICK_THRESHOLD
     followRef.current = near && !navigationLockRef.current
     setFollowing(followRef.current)
   }
   useLayoutEffect(() => {
     const el = scrollRef.current
-    if (el && messages.length && followRef.current) el.scrollTop = el.scrollHeight
+    if (!el || !messages.length || !followRef.current) return
+    if (isDocScroll(el)) {
+      if (active) window.scrollTo({ top: document.documentElement.scrollHeight, behavior: 'auto' })
+    } else {
+      el.scrollTop = el.scrollHeight
+    }
   }, [messages, active, benchIsOpen, sources?.length])
   useLayoutEffect(() => {
     if (!following && jumpRef.current && !prefersReducedMotion()) {
@@ -267,7 +318,9 @@ export default function ChatStage({
     navigationLockRef.current = false
     followRef.current = true
     setFollowing(true)
-    el.scrollTo({ top: el.scrollHeight, behavior: prefersReducedMotion() ? 'auto' : 'smooth' })
+    const behavior = prefersReducedMotion() ? 'auto' : 'smooth'
+    if (isDocScroll(el)) window.scrollTo({ top: document.documentElement.scrollHeight, behavior })
+    else el.scrollTo({ top: el.scrollHeight, behavior })
   }
 
   // Once source IDs resolve, start the requested question or the link's default overview.
@@ -501,12 +554,13 @@ export default function ChatStage({
           <div className="chat__anchor" />
         </div>
       </div>
+      </div>
+      <div className="chat__dock">
       {!following && messages.length ? (
         <button ref={jumpRef} type="button" className="chat__jump" onClick={jumpToEnd} aria-label="回到底部">
           <IconArrowDown size={14} /> {running ? '回到最新' : '回到底部'}
         </button>
       ) : null}
-      </div>
       {!visionEnabled ? <p className="chat__vision-note mono-sm muted">仅文字模式。截图问答需启用视觉模型。</p> : null}
       {importError || importActivity?.attachmentError ? <p className="chat__vision-note mono-sm" role="alert">{importError || importActivity?.attachmentError}</p> : null}
       <Composer
@@ -541,6 +595,7 @@ export default function ChatStage({
         hints={hints}
         timeline={desktop ? timelineTray : null}
       />
+      </div>
     </div>
     <Workbench open={benchIsOpen} onOpenChange={setBenchOpen} tab={bench.tab} onTab={setBenchTab} panels={panels}
       desktopLayout={desktop} evidence={workbenchEvidence}

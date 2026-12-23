@@ -86,7 +86,7 @@ small { overflow: hidden; color: var(--faint); font: inherit; text-align: right;
 .field[data-changed] .options label:has(:checked) { color: var(--signal-lit); box-shadow: inset 0 -2px 0 var(--signal-lit); }
 .toggle { grid-column: 2 / 4; justify-self: start; color: var(--muted); }
 .toggle::before { content: '[ ]'; content: '[ ]' / ''; width: 36px; }
-.toggle:has(:checked)::before { content: '[x]'; content: '[x]' / ''; }
+.toggle:has(:checked)::before { content: '[✓]'; content: '[✓]' / ''; }
 .field[data-changed] .toggle { color: var(--signal-lit); }
 :is(.options label, .toggle):has(:focus-visible) { outline: 2px solid var(--ink); outline-offset: 2px; border-radius: var(--radius-xs); }
 label:has(:disabled) { cursor: default; }

@@ -153,13 +153,24 @@
   .magazine-hero .magazine-hero__description { margin-left: 0; }
 }
 @media (max-width: 760px) {
-  .app--idle > .topbar { flex-wrap: nowrap; gap: var(--sp-8); min-height: 60px; }
+  .app--idle > .topbar { flex-wrap: nowrap; gap: var(--sp-8); min-height: 52px; }
   .app--idle .topbar__right .btn--demo { display: none; }
   .app--idle .brand { flex: 0 1 auto; min-width: 0; }
-  .magazine-hero { --title: 15.6cqi; padding-bottom: var(--sp-8); }
-  .home-intro { gap: var(--sp-14); }
+  .magazine-hero {
+    --title: clamp(32px, 11.2cqi, 44px);
+    grid-template: minmax(60px, 1fr) auto auto / minmax(0, 1fr);
+    padding-bottom: var(--sp-10);
+  }
+  .magazine-hero .backdrop__count { top: 52px; font-size: 11px; opacity: 0.72; }
+  .magazine-hero .backdrop__count > b { font-size: 44px; }
+  .magazine-hero .backdrop__count > i { font-size: 11px; }
+  .home-intro { gap: var(--sp-10); }
   .magazine-hero__title span { display: block; }
-  .magazine-hero__description { font-size: 15px; line-height: 1.7; }
+  .magazine-hero__description { font-size: 13.5px; line-height: 1.6; }
+  .magazine-hero > .import-entry { margin-top: var(--sp-14); }
+  .home-composer__tool { height: 34px; gap: 5px; font-size: 13px; }
+  .home-composer__tool > svg { width: 14px; height: 14px; }
+  .import-chip__prefix { display: none; }
 }
 @media (max-height: 640px) and (min-width: 761px) {
   .magazine-hero { --title: clamp(40px, min(9.94cqi, 18svh), 256px); }
@@ -192,8 +203,11 @@
 .recent li > button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 4px; border-radius: var(--radius-sm); }
 
 @media (max-width: 760px) {
-  .chat-lobby__scroll { padding-block: var(--sp-20) var(--sp-24); }
+  .chat-lobby__scroll { height: auto; overflow: visible; padding-block: var(--sp-16) var(--sp-20); }
   .chat-lobby__import { margin-block: 0; }
+  .chat-lobby__hero { margin-bottom: var(--sp-16); }
+  .chat-lobby__title { font-size: 24px; }
+  .chat-lobby__subtitle { font-size: 13.5px; line-height: 1.6; }
   .recent > ul { grid-template-columns: minmax(0, 1fr); gap: 0; }
   .recent li { border-top: var(--border-hairline); }
   .recent li > button { display: grid; grid-template-columns: 112px minmax(0, 1fr); column-gap: var(--sp-14); align-content: center; padding: var(--sp-12) 0; }
