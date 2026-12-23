@@ -1,10 +1,9 @@
 <script setup lang="ts">
 import { Play } from 'lucide-vue-next'
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import QuestionComposer from '../components/QuestionComposer.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
 import LiquidPill from '../components/LiquidPill.vue'
-import QuestionPixels from '../components/QuestionPixels.vue'
 import { useReviewStore } from '../stores/review'
 import { PRACTICE_QUESTION_TYPES, type ParsedQuestion, type ReviewMode } from '../types'
 import { isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -12,14 +11,8 @@ import { questionTypePickerOptions } from '../services/questions/typePickerOptio
 import { filterQuestionPool, practiceSectionLabel } from '../services/quiz/session'
 
 const store = useReviewStore()
-const composing = ref(!store.currentSet?.questions.length || store.composerRequested)
+const composing = ref(!store.currentSet?.questions.length)
 const hasBank = computed(() => !!store.currentSet?.questions.length)
-watch(() => store.composerRequested, (wanted) => {
-  if (wanted) {
-    composing.value = true
-    store.composerRequested = false
-  }
-}, { immediate: true })
 
 const allTypeOptions = questionTypePickerOptions(PRACTICE_QUESTION_TYPES)
 
@@ -44,8 +37,7 @@ const hasVisualQuestions = computed(() => store.availableQuizQuestions.some(isUn
 const maxCount = computed(() => Math.max(1, availableCount.value))
 const currentCount = computed(() => Math.min(store.quizConfig.count, maxCount.value))
 
-const activeMode = computed(() => reviewModeOptions.find((mode) => mode.value === store.quizConfig.reviewMode))
-const activeModeDescription = computed(() => activeMode.value?.description ?? '')
+const activeModeDescription = computed(() => reviewModeOptions.find((mode) => mode.value === store.quizConfig.reviewMode)?.description ?? '')
 const typeCounts = computed(() => {
   const counts = new Map<string, number>()
   const config = { ...store.quizConfig, types: [...PRACTICE_QUESTION_TYPES], sourceSections: undefined }
@@ -83,11 +75,6 @@ const countPresets = computed(() => {
   return [...presets, { label: `全部 ${max}`, value: max }]
 })
 
-const pickedTypes = computed(() => {
-  const picked = new Set<string>(selectedTypes.value)
-  return typeOptions.value.filter((option) => picked.has(option.value)).map((option) => option.label).join('、')
-})
-
 function setCount(value: number) {
   store.quizConfig.count = Math.max(1, Math.min(value, availableCount.value))
 }
@@ -118,7 +105,7 @@ function updateTypes(types: string[]) {
 
 <template>
   <section class="setup-page">
-    <div v-if="composing" class="setup-card">
+    <div v-if="composing" class="setup-card card">
       <header class="setup-card__head">
         <h1>开始一轮练习</h1>
         <p class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
@@ -127,18 +114,16 @@ function updateTypes(types: string[]) {
       <button v-if="hasBank" class="btn-ghost" type="button" @click="composing = false">返回当前题库选题</button>
       <button v-else class="btn-ghost" type="button" @click="store.openLibrary()">从题库选题</button>
     </div>
-    <div v-else class="setup-card">
+    <div v-else class="setup-card card">
       <header class="setup-card__head">
         <h1>开始一轮练习</h1>
         <p class="muted">从「{{ store.currentSet?.title }}」里可用的 {{ availableCount }} 道题中抽取。</p>
       </header>
 
-      <div class="setup-body">
-      <div class="setup-blocks">
       <div class="setup-block">
         <div class="setup-block__row">
           <span class="field-label">题量</span>
-          <span class="count-display"><output>{{ availableCount ? currentCount : 0 }}</output><span class="muted"> / {{ availableCount }}</span></span>
+          <span class="count-display"><output class="metric-lg">{{ availableCount ? currentCount : 0 }}</output><span class="muted"> / {{ availableCount }}</span></span>
         </div>
         <input type="range" min="1" :max="maxCount" :value="currentCount" :disabled="availableCount === 0" aria-label="题量" @input="updateCount" />
         <div class="chips">
@@ -174,16 +159,6 @@ function updateTypes(types: string[]) {
       <div v-if="!onlyVisualQuestions" class="setup-block">
         <label class="switch-row">
           <span>
-            <span class="field-label">AI 动态考法</span>
-            <span class="muted small">内容与题库原题一致，由 AI 动态调整为最适合的交互界面（节点、配对、排序、参数、曲线、快捷键、时间轴等）</span>
-          </span>
-          <input v-model="store.quizConfig.enableDynamicUi" type="checkbox" class="switch-input" />
-        </label>
-      </div>
-
-      <div v-if="!onlyVisualQuestions" class="setup-block">
-        <label class="switch-row">
-          <span>
             <span class="field-label">挖空默写</span>
             <span class="muted small">把部分简答题改成关键词填空，用来背定义</span>
           </span>
@@ -196,28 +171,14 @@ function updateTypes(types: string[]) {
         </div>
       </div>
 
-      </div>
-      <section class="setup-plate plate ink" aria-label="本轮练习">
-        <p class="plate__label pixel">本轮练习</p>
-        <p class="plate__figure pixel"><strong>{{ availableCount ? currentCount : 0 }}</strong><span>/ {{ availableCount }} 道题</span></p>
-        <QuestionPixels v-if="availableCount" :cells="[{ tone: 'lit', count: currentCount }, { tone: 'dark', count: availableCount - currentCount }]"
-          :width="330" :height="86" :largest="36" :label="`${availableCount} 道题里抽 ${currentCount} 道`" />
-        <dl>
-          <div><dt>顺序</dt><dd>{{ activeMode?.label }}</dd></div>
-          <div v-if="pickedTypes"><dt>题型</dt><dd>{{ pickedTypes }}</dd></div>
-          <div v-if="store.quizConfig.enableDynamicUi && !onlyVisualQuestions"><dt>考法</dt><dd>AI 动态界面</dd></div>
-          <div v-if="store.quizConfig.enableCloze && !store.quizConfig.enableDynamicUi && !onlyVisualQuestions"><dt>挖空</dt><dd>密度 {{ Math.round(store.quizConfig.clozeRatio * 100) }}%</dd></div>
-        </dl>
-        <footer class="plate__actions">
-          <button class="btn-dark btn-lg" type="button" :disabled="availableCount === 0" @click="store.startQuiz()">
-            <Play :size="18" /> 开始作答
-          </button>
-          <button v-if="store.quizQuestions.length && !store.results.length" class="btn-outline" type="button" @click="store.unlockTo(3)">回到进行中的一轮</button>
-          <button v-if="!store.quizQuestions.length || store.results.length" type="button" class="btn-ghost"
-            @click="composing = true">按要求出题</button>
-        </footer>
-      </section>
-      </div>
+      <footer class="setup-card__foot">
+        <button class="btn-dark btn-lg" type="button" :disabled="availableCount === 0" @click="store.startQuiz()">
+          <Play :size="18" /> 开始作答
+        </button>
+        <button v-if="store.quizQuestions.length && !store.results.length" class="btn-outline btn-lg" type="button" @click="store.unlockTo(3)">回到进行中的一轮</button>
+        <button v-if="!store.quizQuestions.length || store.results.length" type="button" class="btn-ghost"
+          @click="composing = true">按要求出题</button>
+      </footer>
     </div>
   </section>
 </template>

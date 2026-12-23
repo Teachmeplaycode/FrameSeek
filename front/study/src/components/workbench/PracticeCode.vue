@@ -1,12 +1,11 @@
 <script setup lang="ts">
 import { EditorState, Compartment, Transaction, type Extension } from '@codemirror/state'
-import { drawSelection, EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
-import { bracketMatching, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
+import { EditorView, highlightActiveLine, keymap, lineNumbers, placeholder } from '@codemirror/view'
+import { bracketMatching, defaultHighlightStyle, syntaxHighlighting, indentOnInput, indentUnit } from '@codemirror/language'
 import { clearSnippet, closeBrackets, closeBracketsKeymap, closeCompletion, startCompletion } from '@codemirror/autocomplete'
 import { defaultKeymap, history, historyKeymap, indentWithTab } from '@codemirror/commands'
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { localCompletions } from '../../services/editor/codeCompletion'
-import { inkHighlightStyle } from '../../services/editor/inkHighlight'
 
 const props = defineProps<{ name: string; locked: boolean; value: string; peers?: string; calculator?: boolean; inline?: boolean; fits?: (code: string) => boolean }>()
 const emit = defineEmits<{ change: [text: string]; run: []; leave: [] }>()
@@ -33,7 +32,7 @@ onMounted(() => {
   view = new EditorView({ parent: host.value, state: EditorState.create({
     doc: props.value,
     extensions: [
-      lineNumbers(), history(), drawSelection(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
+      lineNumbers(), history(), highlightActiveLine(), indentOnInput(), bracketMatching(), closeBrackets(),
       ...(props.calculator ? [EditorView.lineWrapping] : []),
       ...(props.inline ? [placeholder('在这里写代码，或点「示例」试算')] : []),
       localCompletions(props.name, () => props.peers ?? ''),
@@ -47,7 +46,7 @@ onMounted(() => {
         emit('run')
         return true
       } }]),
-      syntaxHighlighting(inkHighlightStyle),
+      syntaxHighlighting(defaultHighlightStyle),
       keymap.of([...closeBracketsKeymap, ...defaultKeymap, ...historyKeymap, indentWithTab]),
       EditorState.transactionFilter.of(tr => {
         if (!tr.docChanged) return tr
@@ -97,10 +96,14 @@ defineExpose({
 </template>
 
 <style scoped>
-.practice-code { text-align: left; }
+.practice-code { background: #fcfdff; color: #202538; font-size: 13px; text-align: left; }
 .practice-code :deep(.cm-editor) { height: clamp(300px, 44vh, 510px); }
-.practice-code :deep(.cm-scroller) { overscroll-behavior: contain; }
-@media (max-width: 650px) {
-  .practice-code :deep(.cm-editor) { height: 310px; }
-}
+.practice-code :deep(.cm-editor.cm-focused) { outline: 2px solid var(--blue); outline-offset: -2px; }
+.practice-code :deep(.cm-scroller) { font-family: var(--mono); line-height: 1.7; overscroll-behavior: contain; }
+.practice-code :deep(.cm-gutters) { color: #858c99; border-right: 1px solid #eaedf1; background: #f5f7fa; min-width: 38px; }
+.practice-code :deep(.cm-line) { padding-inline: 12px; }
+.practice-code :deep(.cm-content) { padding-block: 12px; }
+.practice-code :deep(.cm-activeLine) { background: #ebeff983; }
+:root[data-frameseek-theme='dark'] .practice-code { filter: invert(.89) hue-rotate(180deg); }
+@media(max-width:650px) { .practice-code :deep(.cm-editor) { height: 310px; } }
 </style>

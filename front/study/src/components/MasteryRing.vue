@@ -16,7 +16,7 @@ const offset = computed(() => circumference.value * (1 - Math.min(1, Math.max(0,
         :cy="size / 2"
         :r="radius"
         fill="none"
-        stroke="var(--ink)"
+        stroke="var(--blue)"
         :stroke-width="stroke"
         stroke-linecap="round"
         :stroke-dasharray="circumference"

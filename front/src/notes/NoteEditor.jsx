@@ -1,22 +1,15 @@
 import React, { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
-import BackupExport, { useBackupExport } from '../storage/BackupExport'
-import { getHealth, getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
-import { hostedLibrary, localBrowserLibrary } from '../library/hosted'
-import SaveToLibraryDialog from '../library/SaveToLibraryDialog'
-import { studyScope } from '../hooks/useStudySession'
-import { IconArrowLeft } from '../components/Icons'
+import BackupExport from '../storage/BackupExport'
+import { getNotes, notesExportUrl, notesImageUrl, saveNoteBoard } from '../api/client'
 import PreviewDialog from '../components/PreviewDialog'
 import LiquidIndicator from '../components/LiquidIndicator'
-import MoreMenu from '../components/MoreMenu'
 import { formatShortcut, modKeyLabel } from '../lib/platform'
 import { captureWindowOrigin } from '../lib/window-motion'
-import { BlockEdit, BlockView, clock } from './blocks'
+import { BlockEdit, BlockView } from './blocks'
 import { bounds, defaultBoard, documentOrder, flow, readingOrder, reindexDocumentOrder, settleRevision } from './layout'
-import '../styles/terminal.css'
 import './notes.css'
 
 const MIN_ZOOM = 0.15
-const READABLE = 0.45 // a board that is too wide for the window is not shrunk any further when it is opened
 const MAX_ZOOM = 3
 const MIN_W = 160
 const SAVE_DELAY = 800 // ms after the last change
@@ -30,7 +23,6 @@ const TYPE_LABEL = { title: '标题', section: '小节', figure: '图片', mindm
 // and the printout read the blocks top to bottom, left to right.
 export default function NoteEditor({ jobId }) {
   const [state, setState] = useState({ loading: true, error: '', note: null })
-  const waiting = useRef('failed') // how the message is marked when there is no note to show
   const [board, setBoard] = useState(null)
   const [viewMode, setViewMode] = useState('document') // document (WYSIWYG export layout) | canvas
   const [selected, setSelected] = useState(null)
@@ -56,7 +48,6 @@ export default function NoteEditor({ jobId }) {
     getNotes(jobId).then((r) => {
       if (stopped) return
       if (r.status !== 'done' || !r.note) {
-        waiting.current = r.status === 'running' ? 'now' : 'none'
         setState({ loading: false, error: r.status === 'running' ? '笔记还在生成，请稍后刷新。' : '这个视频还没有生成笔记：回到工作台的「笔记」里先生成。', note: null })
         return
       }
@@ -157,7 +148,7 @@ export default function NoteEditor({ jobId }) {
     }))
     return () => { stopped = true }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [needsFlow, board === null, viewMode])
+  }, [needsFlow, board === null])
 
   // ---- view: pan and zoom ---------------------------------------------------------------------
   const zoomAt = useCallback((factor, cx, cy) => setViewport((v) => {
@@ -177,25 +168,13 @@ export default function NoteEditor({ jobId }) {
       measure()
       // A note reads like a page: fit its width, start at the top, scroll down from there.
       const box = bounds(b.blocks, heights.current)
-      const pad = el.clientWidth < 760 ? 20 : 48
-      const zoom = clamp((el.clientWidth - pad * 2) / box.w, READABLE, 1)
-      const next = { ...b, viewport: { zoom, x: pad - box.x * zoom + Math.max(0, el.clientWidth - pad * 2 - box.w * zoom) / 2, y: pad - box.y * zoom } }
+      const pad = 48
+      const zoom = clamp((el.clientWidth - pad * 2) / box.w, MIN_ZOOM, 1)
+      const next = { ...b, viewport: { zoom, x: pad - box.x * zoom + (el.clientWidth - pad * 2 - box.w * zoom) / 2, y: pad - box.y * zoom } }
       schedule(next)
       return next
     })
   }, [measure, schedule])
-  // A block is written in at its natural size, whatever the zoom; move the canvas until all of it shows.
-  useLayoutEffect(() => {
-    const form = editing && viewMode === 'canvas' && blockRefs.current[editing]?.querySelector('.nb-edit')
-    if (!form) return
-    const view = canvasRef.current.getBoundingClientRect()
-    const box = form.getBoundingClientRect()
-    const shift = (start, end, from, to) => (end > to ? Math.max(from - start, to - end) : start < from ? from - start : 0)
-    const dx = shift(box.left, box.right, view.left + 24, view.right - 24)
-    const dy = shift(box.top, box.bottom, view.top + 24, view.bottom - 24)
-    if (dx || dy) setViewport((v) => ({ ...v, x: v.x + dx, y: v.y + dy }))
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [editing, viewMode])
   // Wheel: zoom with ⌘/Ctrl (and trackpad pinch, which arrives as ctrl+wheel), pan otherwise.
   useEffect(() => {
     const el = canvasRef.current
@@ -356,7 +335,7 @@ export default function NoteEditor({ jobId }) {
       if (mod && e.key.toLowerCase() === 'z') { e.preventDefault(); if (e.shiftKey) redo(); else undo() }
       else if (mod && e.key.toLowerCase() === 'y') { e.preventDefault(); redo() }
       else if ((e.key === 'Delete' || e.key === 'Backspace') && selected) { e.preventDefault(); remove(selected) }
-      else if (e.key === 'Enter' && selected && !e.target.closest?.('button, a')) { e.preventDefault(); setEditing(selected) }
+      else if (e.key === 'Enter' && selected) { e.preventDefault(); setEditing(selected) }
       else if (e.key === 'Escape') setSelected(null)
       else if (mod && (e.key === '=' || e.key === '+') && viewMode === 'canvas') { e.preventDefault(); zoomCenter(1.2) }
       else if (mod && e.key === '-' && viewMode === 'canvas') { e.preventDefault(); zoomCenter(1 / 1.2) }
@@ -389,96 +368,70 @@ export default function NoteEditor({ jobId }) {
     }
   }
 
-  const backup = useBackupExport({ url: notesExportUrl(jobId), beforeRead: save })
-  const [libState, setLibState] = useState({ busy: false, saved: '', error: '', api: null })
-  const openSaveToLibrary = async () => {
-    if (libState.busy) return
-    setLibState((s) => ({ ...s, busy: true, error: '' }))
-    try {
-      await save()
-      let lib = window.frameSeekDesktop?.library || null
-      if (!lib) {
-        const health = await getHealth()
-        if (health?.public) {
-          lib = hostedLibrary({
-            user: health.user || null,
-            studyScope: studyScope(health),
-            libraryEnabled: health.library_enabled === true,
-          }, () => {})
-        } else if (health?.local_library_enabled) {
-          lib = localBrowserLibrary()
-        }
-      }
-      if (!lib) throw new Error('本地笔记服务未就绪，请返回主页面查看。')
-      setLibState((s) => ({ ...s, busy: false, api: lib, error: '' }))
-    } catch (err) {
-      setLibState((s) => ({ ...s, busy: false, error: err?.message || '无法打开本地笔记目录' }))
-    }
-  }
-
-  if (state.loading || state.error || !board) {
-    return (
-      <div className="nb-page nb-page--message">
-        <section className="term ink nb-message">
-          <header className="term__head"><span className="term__name">笔记</span></header>
-          <ul className="term__log"><li data-state={state.loading ? 'now' : waiting.current}>{state.loading ? '正在打开笔记…' : state.error}</li></ul>
-          <div className="term__foot"><button type="button" className="term__run" onClick={goBack}><span>返回</span></button></div>
-        </section>
-      </div>
-    )
-  }
+  if (state.loading) return <div className="nb-page nb-page--message"><p className="muted">正在打开笔记…</p></div>
+  if (state.error || !board) return <div className="nb-page nb-page--message"><p>{state.error}</p></div>
 
   const v = board.viewport
   const docBlocks = documentOrder(board.blocks)
   const tocItems = docBlocks.filter((b) => b.type === 'section' || b.type === 'mindmap')
-  const pictures = docBlocks.filter((b) => b.type === 'figure').length
   const savedLabel = { saved: '已保存', pending: '有改动', saving: '保存中…', error: '保存失败，请重试', conflict: '版本已更新，保存已暂停' }[saveState]
-  const savedMark = { saved: 'done', pending: 'now', saving: 'now' }[saveState] || 'failed'
-  const canvas = viewMode === 'canvas'
   return (
-    <div className="nb-page" data-mode={viewMode}>
+    <div className="nb-page">
       <header className="nb-bar">
-        <button type="button" className="icon-btn nb-bar__back" onClick={goBack} aria-label="返回" title="返回上一页"><IconArrowLeft size={18} /></button>
-        <strong>{state.note.title}</strong>
-        <div ref={modeSwitchRef} className="nb-modes" role="tablist" aria-label="编辑视图">
-          <LiquidIndicator containerRef={modeSwitchRef} activeKey={viewMode} axis="horizontal" />
-          <button type="button" role="tab" aria-selected={!canvas} onClick={() => switchMode('document')}>文档排版</button>
-          <button type="button" role="tab" aria-selected={canvas} onClick={() => switchMode('canvas')}>自由画布</button>
+        <div className="nb-bar__title">
+          <button type="button" className="btn btn--ghost nb-bar__back" onClick={goBack} title="返回上一页">← 返回</button>
+          <span className="eyebrow">笔记</span>
+          <strong>{state.note.title}</strong>
+          <span className="mono-sm nb-bar__save" data-state={saveState} role="status">{savedLabel}</span>
         </div>
         <div className="nb-bar__tools">
-          <button type="button" className="btn btn--ghost" onClick={addText}>添加文字</button>
-          <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
-          <button type="button" className="btn btn--ghost" disabled={libState.busy} onClick={openSaveToLibrary}
-            title={libState.error || (libState.saved ? `已保存到 ${libState.saved}` : '选择目录将当前笔记与配图保存到本地笔记库')}>
-            {libState.busy ? '准备中…' : libState.saved ? '已加入本地笔记' : '加入到本地笔记'}
-          </button>
-          <MoreMenu label="更多操作" className="nb-more">
-            <button type="button" role="menuitem" className="more-menu__item" data-narrow onClick={addText}>添加文字</button>
-            <button type="button" role="menuitem" className="more-menu__item" data-narrow onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
-            <button type="button" role="menuitem" className="more-menu__item" onClick={(event) => previewExport('image', event.currentTarget)}>存为长图</button>
-            <button type="button" role="menuitem" className="more-menu__item" onClick={print}>打印 / PDF</button>
-            <button type="button" role="menuitem" className="more-menu__item" disabled={backup.busy} onClick={backup.open}>备份笔记</button>
-            {canvas
-              ? <button type="button" role="menuitem" className="more-menu__item" onClick={relayout} title="按页面顺序重新排列标题、小节和图片">整理布局</button>
-              : <button type="button" role="menuitem" className="more-menu__item" onClick={syncDocOrderToExport} title="将当前文档顺序写入导出数据，确保导出与当前视图完全一致">对齐导出顺序</button>}
-          </MoreMenu>
-          <button type="button" className="btn btn--dark" onClick={exportMarkdown}>导出 Markdown</button>
+          <div ref={modeSwitchRef} className="nb-mode-switch" role="tablist" aria-label="编辑视图">
+            <LiquidIndicator
+              containerRef={modeSwitchRef}
+              activeKey={viewMode}
+              axis="horizontal"
+              blur={4}
+              radius="999px"
+              className="nb-mode-switch__liquid"
+            />
+            <button type="button" role="tab" aria-selected={viewMode === 'document'}
+              className={viewMode === 'document' ? 'active' : undefined} onClick={() => switchMode('document')}>文档排版</button>
+            <button type="button" role="tab" aria-selected={viewMode === 'canvas'}
+              className={viewMode === 'canvas' ? 'active' : undefined} onClick={() => switchMode('canvas')}>自由画布</button>
+          </div>
+          <span className="nb-bar__divider" aria-hidden="true" />
+          <div className="nb-bar__group" role="group" aria-label="内容编辑">
+            <button type="button" className="btn btn--ghost" onClick={addText}>添加文字</button>
+            {viewMode === 'document' ? (
+              <button type="button" className="btn btn--ghost" onClick={syncDocOrderToExport} title="将当前文档顺序写入导出数据，确保导出与当前视图完全一致">对齐导出顺序</button>
+            ) : (
+              <button type="button" className="btn btn--ghost" onClick={relayout} title="按页面顺序重新排列标题、小节和图片">整理布局</button>
+            )}
+          </div>
+          {viewMode === 'canvas' ? (
+            <>
+              <span className="nb-bar__divider" aria-hidden="true" />
+              <span className="nb-zoom">
+                <button type="button" className="icon-btn" onClick={() => zoomCenter(1 / 1.2)} aria-label="缩小">−</button>
+                <button type="button" className="nb-zoom__value mono-sm" onClick={fit} title={`适应宽度，回到顶部（${formatShortcut('0')}）`}>{Math.round(v.zoom * 100)}%</button>
+                <button type="button" className="icon-btn" onClick={() => zoomCenter(1.2)} aria-label="放大">+</button>
+              </span>
+            </>
+          ) : null}
+          <span className="nb-bar__divider" aria-hidden="true" />
+          <div className="nb-bar__group" role="group" aria-label="导出与预览">
+            <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('page', event.currentTarget)}>预览</button>
+            <button type="button" className="btn btn--ghost" onClick={(event) => previewExport('image', event.currentTarget)}>存为长图</button>
+            <button type="button" className="btn btn--ghost" onClick={print}>打印 / PDF</button>
+            <BackupExport url={notesExportUrl(jobId)} beforeRead={save}>备份笔记</BackupExport>
+            <button type="button" className="btn btn--dark" onClick={exportMarkdown}>导出 Markdown</button>
+          </div>
         </div>
       </header>
 
-      {saveState === 'conflict' ? <div className="nb-conflict ink" role="alert"><span>笔记已在其他页面更新。此页改动尚未保存，请保留需要的内容后重新载入。</span>
-        <button type="button" className="term__word" onClick={() => window.location.reload()}>重新载入</button>
+      {saveState === 'conflict' ? <div className="nb-conflict" role="alert">笔记已在其他页面更新。此页改动尚未保存，请保留需要的内容后重新载入。
+        <button type="button" className="btn btn--ghost" onClick={() => window.location.reload()}>重新载入</button>
       </div> : null}
-      {backup.dialog}
-      {libState.api ? (
-        <SaveToLibraryDialog
-          library={libState.api}
-          jobId={jobId}
-          defaultTitle={state.note.title}
-          onSaved={(saved) => setLibState({ busy: false, saved: saved.path, error: '', api: null })}
-          onClose={() => setLibState((s) => ({ ...s, api: null }))}
-        />
-      ) : null}
 
       {shown ? (
         <PreviewDialog title={shown.kind === 'image' ? '笔记长图' : '导出预览'} src={shown.src} entranceOrigin={shown.entranceOrigin}
@@ -491,17 +444,16 @@ export default function NoteEditor({ jobId }) {
         </PreviewDialog>
       ) : null}
 
-      {!canvas ? (
+      {viewMode === 'document' ? (
         <div className="nb-doc-shell">
           {tocItems.length > 0 ? (
-            <aside className="nb-doc-outline ink" aria-label="笔记目录">
-              <strong>目录</strong>
+            <aside className="nb-doc-outline" aria-label="笔记目录">
+              <span className="nb-doc-outline__label">文档大纲 · {tocItems.length}</span>
               <ol>
                 {tocItems.map((item) => (
-                  <li key={item.id} data-selected={selected === item.id || undefined}>
-                    <button type="button" onClick={() => scrollToBlock(item.id)}>
-                      <span>{item.type === 'mindmap' ? '思维导图' : item.title || '未命名小节'}</span>
-                      {item.start != null ? <time>{clock(item.start)}</time> : null}
+                  <li key={item.id}>
+                    <button type="button" className={selected === item.id ? 'active' : undefined} onClick={() => scrollToBlock(item.id)}>
+                      {item.type === 'mindmap' ? '思维导图' : item.title || '未命名小节'}
                     </button>
                   </li>
                 ))}
@@ -510,6 +462,10 @@ export default function NoteEditor({ jobId }) {
           ) : null}
           <main className="nb-doc-scroll" onClick={(e) => { if (e.target === e.currentTarget) setSelected(null) }}>
             <article className="nb-doc-paper" aria-label="所见即所导文档编辑器">
+              <div className="nb-doc-banner">
+                <span>所见即所导</span>
+                <small>当前单栏顺序与排版将直接用于预览、长图、PDF 与 Markdown 导出；双击任意块或点击右上角按钮即可编辑或调序。</small>
+              </div>
               {docBlocks.map((b, idx) => (
                 <section
                   key={b.id}
@@ -519,71 +475,57 @@ export default function NoteEditor({ jobId }) {
                   data-selected={selected === b.id || undefined}
                   data-editing={editing === b.id || undefined}
                   onClick={() => setSelected(b.id)}
-                  onDoubleClick={() => { if (editing !== b.id) setEditing(b.id) }}
+                  onDoubleClick={() => setEditing(b.id)}
                 >
                   {editing !== b.id ? (
-                    <div className="nb-ops ink" role="group" aria-label={`${TYPE_LABEL[b.type]}操作`} onClick={(e) => e.stopPropagation()}>
-                      <button type="button" className="term__word" onClick={() => setEditing(b.id)} title="编辑这一块">编辑</button>
-                      <button type="button" className="term__word" disabled={idx === 0} onClick={() => moveBlock(b.id, -1)} title="上移" aria-label="上移">↑</button>
-                      <button type="button" className="term__word" disabled={idx === docBlocks.length - 1} onClick={() => moveBlock(b.id, 1)} title="下移" aria-label="下移">↓</button>
-                      <button type="button" className="term__word" onClick={() => insertTextAfter(b.id)} title="在下方插入文字块">+ 文字</button>
-                      <button type="button" className="term__word" onClick={() => remove(b.id)} title="删除这一块" aria-label="删除这一块">删除</button>
+                    <div className="nb-doc-block__bar" onClick={(e) => e.stopPropagation()}>
+                      <span className="nb-doc-block__kind">{TYPE_LABEL[b.type]}</span>
+                      <div className="nb-doc-block__ops">
+                        <button type="button" onClick={() => setEditing(b.id)} title="编辑这一块">编辑</button>
+                        <button type="button" disabled={idx === 0} onClick={() => moveBlock(b.id, -1)} title="上移" aria-label="上移">↑</button>
+                        <button type="button" disabled={idx === docBlocks.length - 1} onClick={() => moveBlock(b.id, 1)} title="下移" aria-label="下移">↓</button>
+                        <button type="button" onClick={() => insertTextAfter(b.id)} title="在下方插入文字块">+ 文字</button>
+                        <button type="button" className="danger" onClick={() => remove(b.id)} title="删除这一块" aria-label="删除这一块">删除</button>
+                      </div>
                     </div>
                   ) : null}
                   {editing === b.id ? (
-                    <BlockEdit block={b} kind={TYPE_LABEL[b.type]} onCancel={() => setEditing(null)} onDone={(change) => { patch(b.id, change); setEditing(null) }} />
+                    <BlockEdit block={b} onCancel={() => setEditing(null)} onDone={(change) => { patch(b.id, change); setEditing(null) }} />
                   ) : (
                     <BlockView block={b} />
                   )}
                 </section>
               ))}
-              <button type="button" className="btn btn--ghost nb-doc-append" onClick={() => insertTextAfter(null)}>在末尾添加一段</button>
+              <button type="button" className="nb-doc-append" onClick={() => insertTextAfter(null)}>+ 在文档末尾添加文字段落</button>
             </article>
           </main>
         </div>
       ) : (
-        <div ref={canvasRef} className="nb-canvas" style={{ '--grid': `${24 * v.zoom}px`, '--unzoom': Math.max(1, 1 / v.zoom), backgroundPosition: `${v.x}px ${v.y}px` }}
+        <div ref={canvasRef} className="nb-canvas" style={{ '--grid': `${24 * v.zoom}px`, backgroundPosition: `${v.x}px ${v.y}px` }}
           onPointerDown={onPointerDown} onPointerMove={onPointerMove} onPointerUp={onPointerUp} onPointerCancel={onPointerUp}
           data-panning={gesture.current?.kind === 'pan' || undefined}>
           <div className="nb-world" style={{ transform: `translate(${v.x}px, ${v.y}px) scale(${v.zoom})` }}>
             {board.blocks.map((b) => (
               <div key={b.id} ref={(el) => { blockRefs.current[b.id] = el }} data-block={b.id} data-type={b.type}
-                className={b.type === 'title' ? 'nb-block ink' : 'nb-block'} data-selected={selected === b.id || undefined} data-editing={editing === b.id || undefined}
+                className="nb-block" data-selected={selected === b.id || undefined} data-editing={editing === b.id || undefined}
                 style={{ left: b.x, top: b.y, width: b.w }}
-                onDoubleClick={() => { if (editing !== b.id) setEditing(b.id) }}>
+                onDoubleClick={() => setEditing(b.id)}>
                 {editing === b.id ? (
-                  <BlockEdit block={b} kind={TYPE_LABEL[b.type]} onCancel={() => setEditing(null)} onDone={(change) => { patch(b.id, change); setEditing(null) }} />
+                  <BlockEdit block={b} onCancel={() => setEditing(null)} onDone={(change) => { patch(b.id, change); setEditing(null) }} />
                 ) : <BlockView block={b} />}
                 {selected === b.id && editing !== b.id ? (
                   <>
-                    <div className="nb-ops ink" onPointerDown={(e) => e.stopPropagation()} onDoubleClick={(e) => e.stopPropagation()}>
-                      <span>{TYPE_LABEL[b.type]}</span>
-                      <button type="button" className="term__word" onClick={() => setEditing(b.id)}>编辑</button>
-                      <button type="button" className="term__word" aria-label="删除这一块" onClick={() => remove(b.id)}>删除</button>
-                    </div>
+                    <span className="nb-block__tag mono-sm">{TYPE_LABEL[b.type]} · 双击编辑</span>
+                    <button type="button" className="nb-block__delete" aria-label="删除这一块" onPointerDown={(e) => e.stopPropagation()} onClick={() => remove(b.id)}>×</button>
                     <span className="nb-block__resize" data-resize aria-hidden="true" />
                   </>
                 ) : null}
               </div>
             ))}
           </div>
+          <p className="nb-hint caption">拖动空白处移动画布 · {modKeyLabel()} + 滚轮缩放 · 拖动方块调整位置，拖右下角改宽度 · 双击编辑 · Delete 删除 · {formatShortcut('Z')} 撤销</p>
         </div>
       )}
-
-      <footer className="status-line ink">
-        <span className="status-line__path">{canvas
-          ? `拖动空白处移动 · ${modKeyLabel()} + 滚轮缩放 · 双击一块开始编辑 · ${formatShortcut('Z')} 撤销`
-          : '预览和导出都按这里的顺序 · 双击一块开始编辑'}</span>
-        {backup.error ? <span className="status-line__state" data-state="failed" role="alert">{backup.error}</span> : null}
-        {canvas ? (
-          <span className="nb-zoom">
-            <button type="button" className="term__word" onClick={() => zoomCenter(1 / 1.2)} aria-label="缩小">-</button>
-            <button type="button" className="term__word nb-zoom__value" onClick={fit} title={`适应宽度，回到顶部（${formatShortcut('0')}）`}>{Math.round(v.zoom * 100)}%</button>
-            <button type="button" className="term__word" onClick={() => zoomCenter(1.2)} aria-label="放大">+</button>
-          </span>
-        ) : <span>{tocItems.filter((b) => b.type === 'section').length} 节{pictures ? ` ${pictures} 图` : ''}</span>}
-        <span className="status-line__state nb-bar__save" data-state={savedMark} role="status">{savedLabel}</span>
-      </footer>
 
       {/* What the printer (and "Save as PDF") gets: the blocks in reading order, as a document. */}
       <article className="nb-print" aria-hidden="true">

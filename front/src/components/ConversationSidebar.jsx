@@ -231,14 +231,14 @@ export default function ConversationSidebar({
           </button>
         </header>
 
-        <button type="button" className="desktop-sidebar__new" onClick={onNew}>
+        <button type="button" className="desktop-sidebar__action desktop-sidebar__new" onClick={onNew}>
           <IconPlus />
           新会话
         </button>
 
         {sessions.length > 0 ? (
           <div className="desktop-sidebar__filter">
-            <IconSearch size={15} className="desktop-sidebar__filter-icon" />
+            <IconSearch size={13} className="desktop-sidebar__filter-icon" />
             <input
               type="search"
               value={filter}
@@ -258,7 +258,7 @@ export default function ConversationSidebar({
           <h2 id="desktop-recent-conversations" className="desktop-sidebar__title">
             最近会话
             <span className="desktop-sidebar__title-tools">
-              {sessions.length ? <span className="desktop-sidebar__count" aria-hidden="true">{sessions.length}</span> : null}
+              {sessions.length ? <span className="desktop-sidebar__count" aria-hidden="true">{String(sessions.length).padStart(2, '0')}</span> : null}
               {onCreateFolder ? (
                 <button
                   type="button"
@@ -270,7 +270,7 @@ export default function ConversationSidebar({
                     setCreating((v) => !v)
                   }}
                 >
-                  <IconFolderPlus size={15} />
+                  <IconFolderPlus size={14} />
                 </button>
               ) : null}
             </span>
@@ -372,9 +372,9 @@ export default function ConversationSidebar({
                           title={folder.name}
                         >
                           <IconChevron size={12} className="desktop-sidebar__folder-chevron" />
-                          <IconFolder size={15} className="desktop-sidebar__folder-icon" />
+                          <IconFolder size={13} className="desktop-sidebar__folder-icon" />
                           <span className="desktop-sidebar__folder-name">{folder.name}</span>
-                          <span className="desktop-sidebar__folder-count">{items.length}</span>
+                          <span className="desktop-sidebar__folder-count">{String(items.length).padStart(2, '0')}</span>
                         </button>
                         <span className="desktop-sidebar__folder-actions">
                           {onRenameFolder ? (
@@ -447,7 +447,7 @@ export default function ConversationSidebar({
               <div className="desktop-sidebar__section-label">
                 <span>{draggingSession?.folder_id ? '拖动到此处移出文件夹' : '未分类'}</span>
                 {uncategorized.length ? (
-                  <span className="desktop-sidebar__folder-count">{uncategorized.length}</span>
+                  <span className="desktop-sidebar__folder-count">{String(uncategorized.length).padStart(2, '0')}</span>
                 ) : null}
               </div>
             ) : null}

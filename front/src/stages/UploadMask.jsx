@@ -12,8 +12,11 @@ export default function UploadMask({ maskRef, contourRef, progress, name, size, 
       <div ref={contourRef} className="upload-mask__contour">
         <ContourLoader />
       </div>
-      {/* Outline of the window that opens out of the import slide; useVideoImport drives its geometry. */}
-      <div className="upload-mask__frame" aria-hidden="true" />
+      {/* Outline of the window that opens out of the import slide; App drives its geometry. */}
+      <div className="upload-mask__frame" aria-hidden="true">
+        <i /><i /><i /><i />
+        <span className="upload-mask__frame-label"><b>{link ? '02 / LINK' : '02 / UPLOAD'}</b>{name}</span>
+      </div>
       <header className="upload-mask__header" data-enter>
         <BackButton onClick={onBack} destination="导入视频" />
         <h1>{link ? '正在解析链接' : '正在上传视频'}</h1>

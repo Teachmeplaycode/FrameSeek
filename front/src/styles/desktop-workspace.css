@@ -1,8 +1,5 @@
-/* The conversation workspace on wide screens: one sheet, divided by lines. The conversation keeps to
-   the first two thirds, the workbench is the last one: opening it moves nothing. */
 .app.app--desktop-chat {
-  --desktop-topbar-height: 56px;
-  --conversation-gutter: clamp(24px, 3.2vw, 56px);
+  --desktop-topbar-height: 49px;
   position: relative;
   display: grid;
   grid-template: var(--desktop-topbar-height) minmax(0, 1fr) / 0 minmax(0, 1fr);
@@ -11,14 +8,14 @@
   max-width: none;
   height: 100dvh;
   padding: 0;
-  background: var(--bg-canvas);
+  background: var(--bg-surface-alt);
 }
 
 .app.app--desktop-chat[hidden] { display: none; }
 
 @media (min-width: 1100px) {
   .app.app--desktop-chat[data-sidebar] {
-    grid-template-columns: var(--desktop-sidebar-width, 248px) minmax(0, 1fr);
+    grid-template-columns: var(--desktop-sidebar-width, 232px) minmax(0, 1fr);
   }
   .app--desktop-chat > .desktop-sidebar { grid-area: 1 / 1 / -1 / 2; }
 }
@@ -27,81 +24,154 @@
   grid-area: 1 / 2;
   position: relative;
   z-index: 12;
-  gap: var(--sp-4);
+  gap: var(--sp-8);
   min-width: 0;
   min-height: 0;
-  padding: 0 var(--sp-20) 0 calc(var(--conversation-gutter) - 10px);
+  padding: 0 var(--sp-12);
   background: none;
   border: 0;
-  border-bottom: var(--border-hairline);
   border-radius: 0;
+  box-shadow: none;
 }
 
 .app--desktop-chat .desktop-topbar__title {
   flex: 1 1 auto;
   padding: 0;
   margin: 0;
-  border: 0;
-  border-radius: 0;
-  background: none;
-  font-size: 15px;
-  font-weight: 600;
-  letter-spacing: -0.01em;
   text-align: left;
+  border: 0;
+  background: none;
+  font-weight: 600;
+  letter-spacing: 0;
 }
 
-.app--desktop-chat .topbar__right { gap: var(--sp-6); margin-left: auto; }
+.app--desktop-chat .topbar__right { gap: var(--sp-4); margin-left: auto; }
 
-.app--desktop-chat .topbar__right .evidence-badge {
-  position: static;
-  margin-right: var(--sp-10);
-  padding: 0;
+.app.app--idle:not(.app--uploading) > .topbar {
+  padding: var(--sp-4) var(--sp-12);
   border: 0;
+  border-radius: 0;
   background: none;
   box-shadow: none;
 }
 
-.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button) {
+.app--idle:not(.app--uploading) .topbar .btn--ghost {
+  height: 34px;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  border-color: transparent;
+}
+
+.app--idle:not(.app--uploading) .topbar .btn--ghost:not(:disabled):is(:hover, :focus-visible) {
+  background: var(--control-inverse-bg);
+  border-color: var(--control-inverse-bg);
+  color: var(--control-inverse-fg);
+}
+
+.app--desktop-chat .topbar__right .evidence-badge {
+  position: static;
+  margin-right: var(--sp-4);
+  padding: 0 var(--sp-4);
+  border: 0;
+  background: none;
+  backdrop-filter: none;
+  box-shadow: none;
+}
+
+.app--desktop-chat .desktop-topbar__button,
+.app--desktop-chat .topbar__right .btn--more {
   position: static;
   display: inline-flex;
   flex-direction: row;
   align-items: center;
   justify-content: center;
   gap: var(--sp-6);
+  min-width: 32px;
+  min-height: 32px;
   width: auto;
-  min-width: 36px;
-  height: 36px;
-  min-height: 0;
+  height: auto;
   margin: 0;
-  padding: 0 var(--sp-10);
-  border: 0;
-  border-radius: var(--radius-sm);
-  background: transparent;
-  box-shadow: none;
+  padding: 0 var(--sp-8);
   color: var(--text-secondary);
+  background: transparent;
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  backdrop-filter: none;
+  box-shadow: none;
+  transform: none;
   font-size: var(--fs-caption);
   white-space: nowrap;
-  transform: none;
   cursor: pointer;
 }
-.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button):is(:hover, :focus-visible, [aria-expanded='true']) { color: var(--text-primary); }
-.app--desktop-chat :is(.desktop-topbar__button, .turn-nav-entry__button):focus-visible {
+
+.app--desktop-chat .desktop-topbar__button[aria-expanded='true'] {
+  color: var(--text-primary);
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+}
+
+.app--desktop-chat :is(.desktop-topbar__button, .topbar__right .btn--more):not(:disabled):is(:hover, :focus-visible) {
+  background: var(--control-inverse-bg);
+  border-color: var(--control-inverse-bg);
+  color: var(--control-inverse-fg);
+}
+
+.app--desktop-chat .desktop-topbar__button:focus-visible {
   outline: 2px solid var(--border-focus);
   outline-offset: 1px;
 }
-.app--desktop-chat .desktop-topbar__sidebar { padding: 0; }
+
 .app--desktop-chat .desktop-topbar__bench svg { transform: none; }
-.app--desktop-chat .desktop-topbar__bench .bench__busy { margin: 0 0 0 2px; }
+.app--desktop-chat .desktop-topbar__bench .bench__busy { margin: 0; }
 
 .app.app--desktop-chat > .wireframe {
   grid-area: 2 / 2;
   isolation: isolate;
+  margin: 0 var(--sp-8) var(--sp-8) 0;
   min-width: 0;
-  margin: 0;
-  overflow: visible;
-  border: 0;
-  border-radius: 0;
-  background: none;
+  border: var(--border-hairline);
+  border-radius: var(--radius-md);
+  background: var(--bg-surface);
   transition: none;
 }
+
+.app--desktop-chat:not([data-sidebar]) > .wireframe { margin-left: var(--sp-8); }
 .app--desktop-chat > .wireframe > .layer--chat { padding: 0; }
+
+@media (max-width: 1099px) {
+  .app--desktop-chat[data-sidebar] > .wireframe { margin-left: var(--sp-8); }
+}
+
+/* ---------- design pass: canvas shell, quieter controls, readable icons ---------- */
+.app.app--desktop-chat { background: var(--bg-canvas); }
+.app--desktop-chat > .topbar svg,
+.app--desktop-chat > .wireframe svg { stroke-width: 1.6; }
+.app--desktop-chat .desktop-topbar__title {
+  font-size: 15px;
+  letter-spacing: -0.01em;
+}
+.app--desktop-chat .desktop-topbar__button,
+.app--desktop-chat .topbar__right .btn--more {
+  min-height: 34px;
+  border-radius: 8px;
+  color: color-mix(in srgb, var(--text-primary) 72%, var(--bg-canvas));
+  font-size: 13px;
+}
+.app--desktop-chat .desktop-topbar__button[aria-expanded='true'] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--text-primary);
+}
+.app--desktop-chat .desktop-topbar__bench[aria-expanded='true'] {
+  background: var(--bg-surface);
+  border-color: var(--border-default);
+}
+/* No white card: the conversation sits on the same paper as the homepage, split from the sidebar by a hairline. */
+.app.app--desktop-chat > .wireframe {
+  margin: 0;
+  border-width: 0 0 0 1px;
+  border-radius: 0;
+  background: var(--bg-canvas);
+  box-shadow: none;
+}
+.app--desktop-chat:not([data-sidebar]) > .wireframe { margin-left: 0; border-left-width: 0; }

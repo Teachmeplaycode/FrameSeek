@@ -55,8 +55,8 @@ async function apply(fromStored: boolean) {
       <summary>{{ supplement ? '查看题面与样例' : '核对已保存的题面' }}</summary>
       <pre>{{ saved.stem }}</pre>
       <div v-for="(sample, index) in supplement?.samples" :key="index" class="code-case-fields">
-        <section><span>样例输入</span><pre class="ink pixel">{{ sample.input }}</pre></section>
-        <section><span>样例输出</span><pre class="ink pixel">{{ sample.expected }}</pre></section>
+        <section><span>样例输入</span><pre>{{ sample.input }}</pre></section>
+        <section><span>样例输出</span><pre>{{ sample.expected }}</pre></section>
       </div>
     </details>
     <template v-if="editing">
@@ -75,16 +75,24 @@ async function apply(fromStored: boolean) {
 </template>
 
 <style scoped>
-.code-repair { display: grid; align-content: start; gap: 14px; min-width: 0; max-width: 100%; max-height: 100%; overflow: auto; overflow-wrap: anywhere; line-height: 1.7; }
-.code-repair h3 { font-size: 21px; }
-.code-repair p { color: var(--muted); font-size: 14px; }
+.code-repair {
+  display: grid;
+  align-content: start;
+  gap: 12px;
+  min-width: 0;
+  max-width: 100%;
+  max-height: 100%;
+  overflow: auto;
+  padding: 16px;
+  overflow-wrap: anywhere;
+  line-height: 1.6;
+}
+.code-repair h3, .code-repair p { margin: 0; }
+.code-repair p { color: var(--ink-soft); font-size: 14px; }
 .code-repair [role="alert"] { color: var(--alert); }
-.code-repair__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 24px; }
-.code-repair a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
-.code-repair a:hover { text-decoration-color: currentColor; }
-.code-repair details { border-block: 1px solid var(--line); }
-.code-repair summary { padding: 12px 0; font-size: 14px; font-weight: 600; }
-.code-repair pre { overflow-wrap: anywhere; white-space: pre-wrap; }
-.code-repair details > pre { margin: 0 0 16px; font: inherit; }
-.code-repair textarea { min-width: 0; }
+.code-repair__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.code-repair a { color: var(--blue); text-underline-offset: 3px; }
+.code-repair pre { white-space: pre-wrap; overflow-wrap: anywhere; }
+.code-repair details > pre { font: inherit; }
+.code-repair textarea { width: 100%; min-width: 0; resize: vertical; }
 </style>

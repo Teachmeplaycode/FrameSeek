@@ -98,6 +98,7 @@ function select(id: string | null) {
       :mastery="store.knowledgeMastery"
       :selected-id="store.focusKnowledgeId"
       :chapter-filter="chapterFilter"
+      :pad-left="360"
       @select="select"
     />
 
@@ -111,7 +112,7 @@ function select(id: string | null) {
         <ChevronDown :size="18" :class="{ flipped: statsOpen }" aria-hidden="true" />
       </button>
       <div class="level-bar" role="img" :aria-label="levels.map((level) => `${MASTERY_LABELS[level]} ${metrics.levels[level]}`).join('，')">
-        <i v-for="level in levels" v-show="metrics.levels[level]" :key="level" :class="`level-${level}`" :style="{ flexGrow: metrics.levels[level] }" />
+        <i v-for="level in levels" :key="level" :class="`level-${level}`" :style="{ flexGrow: metrics.levels[level] }" />
       </div>
 
       <ImportNotices
@@ -152,11 +153,11 @@ function select(id: string | null) {
       </template>
     </aside>
 
-    <div class="map-toolbar ink">
+    <div class="map-toolbar">
       <StudyFilter v-model="chapterFilter" label="按章节筛选" :options="chapterOptions"><Layers :size="16" aria-hidden="true" /></StudyFilter>
     </div>
 
-    <ul class="map-legend ink" aria-label="图例">
+    <ul class="map-legend" aria-label="图例">
       <li v-for="level in levels" :key="level"><i :class="`swatch level-${level}`" />{{ MASTERY_LABELS[level] }}</li>
       <li><i class="swatch swatch-edge" />前置</li>
       <li><i class="swatch swatch-edge dashed" />相关</li>

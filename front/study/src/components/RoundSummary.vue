@@ -51,8 +51,8 @@ function dueText(dueAt?: number) {
 
     <div v-if="!store.hasKnowledge" class="round-summary__empty">
       <p>这份题库还没有知识图谱，所以没法追踪每个知识点的掌握度和记忆曲线。</p>
-      <KnowledgeAction v-if="publicStudyMode()" label="从题库归纳知识点" />
-      <button v-else type="button" class="btn-outline" :disabled="store.importing" @click="store.deriveKnowledge()">
+      <KnowledgeAction v-if="publicStudyMode()" primary label="从题库归纳知识点" />
+      <button v-else type="button" class="btn-dark" :disabled="store.importing" @click="store.deriveKnowledge()">
         <Network :size="16" /> {{ store.importing ? (store.aiJob?.stage ?? '归纳中…') : '从题库归纳知识点' }}
       </button>
       <p class="muted small">归纳之后，以后每做完一轮，这里都会显示知识点的变化和记忆曲线。</p>

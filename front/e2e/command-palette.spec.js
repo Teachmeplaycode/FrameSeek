@@ -28,8 +28,8 @@ test('Cmd/Ctrl+K opens global command palette and jumps across sessions and view
   await expect(dialog).toBeHidden()
   await expect(page.getByRole('heading', { name: 'Blender 几何节点入门', exact: true })).toBeVisible()
 
-  // Reopen with the button at the top and navigate to 学习巩固 (matches 错题本 keyword)
-  await page.getByRole('group', { name: '常用工具' }).getByRole('button', { name: '快捷搜索' }).click()
+  // Reopen via rail button and navigate to 学习巩固 (matches 错题本 keyword)
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '快捷搜索' }).click()
   await expect(dialog).toBeVisible()
   await input.fill('错题本')
   await page.keyboard.press('Enter')

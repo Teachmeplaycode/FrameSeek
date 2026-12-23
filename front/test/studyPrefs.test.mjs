@@ -34,11 +34,11 @@ test('normalizeStudyPrefs clamps count, dedupes valid question types, migrates l
       count: '99',
       sourceMode: 'prefer_authoritative',
     }),
-    { types: ['single_choice', 'calculation', 'code_debug', 'passage_cloze'], model: 'recall-ollama', count: '30', sourceMode: 'prefer_authoritative', allowVariants: false, dynamicUi: false },
+    { types: ['single_choice', 'calculation', 'code_debug', 'passage_cloze'], model: 'recall-ollama', count: '30', sourceMode: 'prefer_authoritative', allowVariants: false },
   )
   assert.deepEqual(
     normalizeStudyPrefs({ types: null, model: 'unknown-model', count: '-4', sourceMode: 'bogus_mode' }),
-    { types: [], model: 'frameseek', count: '1', sourceMode: 'material_only', allowVariants: false, dynamicUi: false },
+    { types: [], model: 'frameseek', count: '1', sourceMode: 'material_only', allowVariants: false },
   )
   assert.deepEqual(
     normalizeStudyPrefs({ count: 'not-a-number' }),
@@ -52,7 +52,7 @@ test('loadStudyPrefs and saveStudyPrefs persist normalized preferences and survi
 
   const storage = memoryStorage()
   const saved = saveStudyPrefs({ types: ['proof', 'translation', 'invalid'], model: 'recall-api', count: 12, sourceMode: 'prefer_authoritative' }, storage)
-  assert.deepEqual(saved, { types: ['proof', 'translation'], model: 'recall-api', count: '12', sourceMode: 'prefer_authoritative', allowVariants: false, dynamicUi: false })
+  assert.deepEqual(saved, { types: ['proof', 'translation'], model: 'recall-api', count: '12', sourceMode: 'prefer_authoritative', allowVariants: false })
   assert.deepEqual(loadStudyPrefs(storage), saved)
 
   const patched = saveStudyPrefs({ count: 5 }, storage)
@@ -76,12 +76,4 @@ test('partial preference updates preserve variant opt-in until explicitly switch
   assert.deepEqual(loadStudyPrefs(storage), patched)
   saveStudyPrefs({ allowVariants: false }, storage)
   assert.deepEqual(loadStudyPrefs(storage), { ...patched, allowVariants: false })
-})
-
-test('dynamicUi opt-in persists strictly as boolean', () => {
-  const storage = memoryStorage()
-  assert.equal(saveStudyPrefs({ dynamicUi: 'true' }, storage).dynamicUi, false)
-  assert.equal(saveStudyPrefs({ dynamicUi: true }, storage).dynamicUi, true)
-  assert.equal(saveStudyPrefs({ count: 6 }, storage).dynamicUi, true)
-  assert.equal(saveStudyPrefs({ dynamicUi: false }, storage).dynamicUi, false)
 })

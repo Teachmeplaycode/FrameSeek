@@ -1,5 +1,4 @@
 import type { ParsedQuestion } from '../../types'
-import { isSoftware, validSoftware, type SoftwareBlock } from './software'
 
 // The model chooses data and controls. Rendering, file access and actions stay in the client.
 export type ExerciseFile = { name: string; content: string; editable: boolean }
@@ -12,7 +11,7 @@ export type Interval = {
 }
 export type TableBlock = { kind: 'table'; label: string; columns: string[]; rows: (string | null)[][]; interval?: Interval }
 export type TextBlock = { kind: 'text'; label: string; placeholder: string }
-export type Block = FileBlock | ShellBlock | TreeBlock | TableBlock | SoftwareBlock
+export type Block = FileBlock | ShellBlock | TreeBlock | TableBlock
   | { kind: 'order' | 'select'; label: string; items: string[] }
   | TextBlock
 
@@ -80,7 +79,6 @@ export function validBlock(input: unknown): input is Block {
   const value = input as Record<string, unknown>
   if (!shortText(value.label, 60)) return false
   const kind = value.kind
-  if (isSoftware(value as Block)) return validSoftware(value)
   switch (kind) {
     case 'terminal':
     case 'files': {

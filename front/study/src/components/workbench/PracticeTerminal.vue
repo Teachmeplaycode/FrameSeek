@@ -35,7 +35,6 @@ function recall(increment: number) {
 
 <template>
   <div class="shell">
-    <div class="screen ink pixel">
     <div class="files">
       <button v-for="name in state.disk.keys()" :key="name" type="button" :aria-pressed="current === name"
         @click="selected = name"><FileText :size="14" />{{ name }}</button>
@@ -57,32 +56,27 @@ function recall(increment: number) {
         <button type="submit" :disabled="locked || !command.trim() || cells.length >= 50" aria-label="执行命令"><ArrowUp :size="16" /></button>
       </form>
     </div>
-    </div>
     <div class="support">仅操作本题虚拟文件。支持 {{ shellHelp }}</div>
   </div>
 </template>
 
 <style scoped>
-/* A shell session over the files of this question. */
-.shell { min-width: 0; }
-.screen { padding: 8px 22px 12px; }
-.files, button, .session, form { display: flex; align-items: center; gap: 8px; }
-.files { flex-wrap: wrap; gap: 0 22px; }
-button { position: relative; min-height: 40px; padding: 0; border: 0; background: none; color: var(--faint); overflow-wrap: anywhere; }
-button:not(:disabled):hover, button[aria-pressed=true] { color: var(--ink); }
-button[aria-pressed=true]::after { content: ''; position: absolute; right: 0; bottom: 0; left: 0; height: 2px; background: currentColor; }
-.shell pre { margin: 0; font: inherit; overflow-wrap: anywhere; white-space: pre-wrap; }
-.contents { max-height: 190px; padding: 12px 0; overflow: auto; border-top: 1px solid var(--line); color: var(--code); }
-.terminal { border-top: 1px solid var(--line-strong); }
-.session { justify-content: space-between; padding: 9px 0; color: var(--faint); }
-.console-output { max-height: 240px; overflow: auto; }
-.console-output > div { margin-bottom: 6px; }
-.console-output pre:not(.failed) + pre:not(.failed) { color: var(--code); }
-.failed { color: var(--alert); }
-b { color: var(--faint); font-weight: 400; }
-form { min-height: 44px; }
-form input:is(input, :focus) { flex: 1; min-width: 0; min-height: 0; border: 0; box-shadow: none; caret-color: var(--ink); caret-shape: block; font: inherit; scroll-margin-block: 14px; }
-form button { flex: none; justify-content: center; width: 32px; min-height: 32px; border-radius: 50%; background: var(--ink); color: var(--on-ink); }
-form button:not(:disabled):hover { background: var(--ink-hover); color: var(--on-ink); }
-.support { padding: 10px 0; color: var(--faint); font-size: 13px; line-height: 1.8; }
+.shell { font: 13px/1.65 var(--mono); min-width: 0; }
+.files, button, .session, form { display: flex; gap: 6px; align-items: center; }
+.files { padding: 0 16px 10px; flex-wrap: wrap; }
+button { background: none; color: var(--muted); padding: 5px 9px; border: 0; font-size: 12px; border-radius: 6px; overflow-wrap: anywhere; }
+button:hover, button[aria-pressed=true] { background: var(--blue-wash); color: var(--blue); }
+.shell pre { font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; }
+.contents { max-height: 180px; background: var(--soft); overflow: auto; padding: 12px 18px; border-top: 1px solid var(--line); }
+.terminal { padding: 10px 18px; background: #171b25; color: #e1e5ef; }
+.session { color: #b2bdd0; font: 12px var(--sans); justify-content: space-between; border-bottom: 1px solid #ffffff21; padding-bottom: 9px; }
+.console-output { max-height: 230px; overflow: auto; padding-top: 10px; }
+.console-output > div { margin-bottom: 8px; }
+.failed { color: #ff9f95; }
+b { color: #7fe2c0; }
+form { min-height: 44px; padding-bottom: 10px; }
+form input { scroll-margin-block: 14px; min-width: 0; flex: 1; caret-color: #7fe2c0; background: none; font: inherit; color: inherit; padding: 6px; border: none; }
+form input::placeholder { color: #a7afbd; }
+form button { background: #323c4e; padding: 8px; color: #fff; }
+.support { font: 12px/1.8 var(--sans); padding: 12px 18px; color: var(--faint); }
 </style>

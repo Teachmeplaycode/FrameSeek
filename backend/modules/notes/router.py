@@ -10,7 +10,6 @@ Nothing is written until asked: a note costs one model call per section.
 from __future__ import annotations
 
 import asyncio
-import base64
 import json
 import math
 import re
@@ -19,7 +18,7 @@ import uuid
 from urllib.parse import quote
 
 from fastapi import APIRouter, Body, HTTPException
-from fastapi.responses import HTMLResponse, JSONResponse, Response
+from fastapi.responses import HTMLResponse, Response
 
 from modules.runtime import log
 from modules.agent.tools import AgentTools
@@ -34,7 +33,7 @@ from .discussion import build_discussion_note, selected_turns
 from .revisions import archive, commit_current, effective_note, fingerprint, history_snapshot, recover_commit, revision_board
 
 MAX_BOARD_BYTES = 2_000_000
-PICTURES = 5  # sampled frames per section shown to the model
+PICTURES = 3  # sampled frames per section shown to the model
 FIRST_MATERIAL_WAIT = 8.0  # wait only for the first usable evidence, never all OCR/chapters
 
 
@@ -56,7 +55,6 @@ class NotesService:
         self.router.add_api_route("/api/link-jobs/{job_id}/notes", self.post, methods=["POST"])
         self.router.add_api_route("/api/link-jobs/{job_id}/notes/board", self.put_board, methods=["PUT"])
         self.router.add_api_route("/api/link-jobs/{job_id}/notes/export", self.export, methods=["GET"])
-        self.router.add_api_route("/api/link-jobs/{job_id}/notes/bundle", self.bundle, methods=["GET"])
         self.router.add_api_route("/api/link-jobs/{job_id}/notes/revisions/{revision_id}/apply", self.apply, methods=["POST"])
         self.router.add_api_route("/api/link-jobs/{job_id}/notes/draft", self.discard, methods=["DELETE"])
         self.router.add_api_route("/api/link-jobs/{job_id}/notes/revisions/{revision_id}/restore", self.restore, methods=["POST"])
@@ -138,7 +136,7 @@ class NotesService:
             async def complete(messages):
                 parts = []
                 with use_vision_cache(job.root):
-                    async for delta in client.stream(messages, Usage(), max_tokens=4096):
+                    async for delta in client.stream(messages, Usage(), max_tokens=3000):
                         parts.append(delta)
                 return "".join(parts)
 
@@ -418,34 +416,3 @@ class NotesService:
         name = re.sub(r'[\\/:*?"<>|]+', " ", title).strip()[:60] or "笔记"
         return Response(data, media_type="application/zip",
                         headers={"Content-Disposition": f"attachment; filename=notes.zip; filename*=UTF-8''{quote(name)}.zip"})
-
-    async def bundle(self, job_id: str, draft: bool = False):
-        """The note as structured Markdown + base64 images so it can be imported straight into 本地笔记."""
-        job = self.get_job(job_id)
-        recover_commit(job.root)
-        record = load(job.root) or {}
-        if draft:
-            selected = record.get("draft") or {}
-            note, board = selected.get("note"), selected.get("board")
-        else:
-            note, board = record.get("note"), load(job.root, BOARD)
-        if not note:
-            raise HTTPException(409, "还没有生成好的笔记")
-
-        def picture(src: str):
-            m = re.search(r"/(extra/\d{8}(?:-hd)?\.jpg|frames/(\d+)\.jpg|replay/[\d-]+/\d{2}\.jpg)$", src)
-            if not m:
-                return None
-            path = job.frame_path(int(m.group(2))) if m.group(2) else job.root / m.group(1)
-            root = job.root.resolve()
-            return path if path.is_file() and root in path.resolve().parents else None
-
-        markdown, files, title = export.to_markdown(note, board, picture)
-        assets = []
-        for name, path in files.items():
-            try:
-                assets.append({"name": name, "base64": base64.b64encode(path.read_bytes()).decode("ascii")})
-            except OSError:
-                continue
-        return JSONResponse({"title": title, "markdown": markdown, "assets": assets},
-                            headers={"Cache-Control": "no-store"})

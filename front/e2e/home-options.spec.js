@@ -66,6 +66,7 @@ test('home: sampling opens in a modal without resizing the composer', async ({ p
   await new MockApi(page).install()
   await page.goto('/')
   const box = page.locator('.home-composer__box')
+  await expect(box).toHaveCSS('backdrop-filter', 'blur(18px)')
   const control = box.getByRole('button', { name: /解析设置/ })
   const before = await box.boundingBox()
   await control.click()

@@ -95,11 +95,49 @@ function findRequirement(stem: string): string {
 </template>
 
 <style scoped>
-.essay-box { display: grid; gap: 8px; min-width: 0; width: 100%; }
-.essay-box__title { font-size: 14px; font-weight: 600; }
-.essay-box__title svg { display: none; }
-.essay-box__meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 18px; min-height: 1.4em; color: var(--faint); font-size: 13px; }
-.essay-box__count { font-variant-numeric: tabular-nums; }
-.essay-box__requirement { color: var(--muted); }
-.essay-box__limit { color: var(--alert); font-size: 14px; }
+.essay-box {
+  display: grid;
+  gap: 8px;
+  width: 100%;
+  min-width: 0;
+  color: var(--ink);
+}
+
+.essay-box__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--faint);
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.essay-box__meta {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: 4px 14px;
+  min-height: 1.4em;
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.essay-box__count {
+  font-variant-numeric: tabular-nums;
+}
+
+.essay-box__requirement {
+  color: var(--ink-soft);
+}
+
+.essay-box__limit {
+  padding: 7px 10px;
+  border-radius: var(--radius-sm, 7px);
+  background: color-mix(in srgb, var(--alert, #e5482a) 12%, transparent);
+  color: var(--alert, #e5482a);
+  font-size: 12px;
+  font-weight: 600;
+  line-height: 1.45;
+}
 </style>

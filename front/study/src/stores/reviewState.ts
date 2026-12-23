@@ -94,7 +94,6 @@ export type ReviewState = {
   publicRepairNotes: Record<string, string>
   answerBackfillBankId: string
   station: Station | null
-  composerRequested: boolean
   importMode: ImportMode
   materialOptions: MaterialOptions
   knowledgeStats: KnowledgeStat[]
@@ -133,7 +132,6 @@ export function createReviewState(): ReviewState {
       types: [...PRACTICE_QUESTION_TYPES],
       enableCloze: false,
       clozeRatio: 0.3,
-      enableDynamicUi: false,
       reviewMode: 'random',
     },
     quizQuestions: [],
@@ -176,7 +174,6 @@ export function createReviewState(): ReviewState {
     publicRepairNotes: {},
     answerBackfillBankId: '',
     station: null,
-    composerRequested: false,
     importMode: publicStudyMode() ? 'questions' : 'material',
     materialOptions: { perPoint: 2, types: ['choice', 'true_false', 'blank', 'short'], search: false },
     knowledgeStats: [],

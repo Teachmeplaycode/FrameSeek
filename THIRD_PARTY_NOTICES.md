@@ -12,8 +12,7 @@
 | PaddleOCR 相关内容 | [PaddleOCR](https://github.com/PaddlePaddle/PaddleOCR)，Apache-2.0 | [许可原文](front/public/ocr/LICENSE-PaddleOCR.txt) |
 | OpenCV 相关内容 | [OpenCV](https://github.com/opencv/opencv)，本仓库随附 Apache-2.0 许可 | [许可原文](front/public/ocr/LICENSE-OpenCV.txt) |
 | 随附的 KaTeX 数学渲染组件 | [KaTeX](https://github.com/KaTeX/KaTeX)，MIT | [许可原文](backend/modules/math_render/vendor/LICENSE) |
-| FrameSeek Sans SC 标题字体 | [Noto Sans SC](https://github.com/notofonts/noto-cjk) Black，© 2014–2021 Adobe，SIL OFL-1.1 | 只含界面标题用字的重命名 WOFF2 子集，由 [脚本](front/scripts/subset-display-font.py) 生成。[许可原文](front/public/fonts/FrameSeek-Sans-SC-OFL.txt) |
-| FrameSeek Pixel 像素字体 | 西文 [Departure Mono](https://departuremono.com)，© 2022–2024 Helena Zhang；中文 [Fusion Pixel 12px](https://github.com/TakWolf/fusion-pixel-font)，© 2022 TakWolf。均为 SIL OFL-1.1 | 重命名 WOFF2 子集，由 [脚本](front/scripts/pixel-fonts.py) 生成。[许可原文](front/public/fonts/FrameSeek-Pixel-OFL.txt) |
+| FrameSeek Rounded SC 中文界面字体 | [Resource Han Rounded CN v0.990](https://github.com/CyanoHao/Resource-Han-Rounded/releases/tag/v0.990)，SIL OFL-1.1 | Regular 与 Medium 字重的重命名 WOFF2 子集，覆盖 GB2312 一级汉字和界面现有用字。[上游许可原文](front/public/fonts/FrameSeek-Rounded-SC-OFL.txt) |
 | 首页 GitHub 与 Bilibili 图标 | [Simple Icons 16.0.0](https://github.com/simple-icons/simple-icons/tree/28241d80f8422eaed317ef968ad1e40b6d0d9163)，CC0-1.0 | 原始 SVG 用于指向相应平台。品牌商标归各权利方所有。[本地图标与许可](front/src/assets/social) |
 | VG-GUI-Bench 的动作解析、评分规则与提示词（改写） | [VG-GUI-TASKER](https://github.com/VG-GUI-TASKER/VG-GUI-TASKER)（Fan 等，ECCV 2026），仓库 README 声明 MIT，仓库内未附 LICENSE 文件 | [backend/scripts/evaluation/vg_gui_bench.py](backend/scripts/evaluation/vg_gui_bench.py) 文件头注明来源；未复制上游其余代码 |
 
@@ -36,7 +35,5 @@ Qwen3-ASR、本机时间戳对齐模型及以下 MLX 量化版本的模型卡标
 Silero VAD ONNX 模型（[snakers4/silero-vad](https://github.com/snakers4/silero-vad)，MIT License）由可选的语音前置切分模块（`backend/modules/transcript/vad.py`）经 ONNX Runtime 加载，不随仓库分发权重。
 
 VG-GUI-Bench 数据（[Aoraku/VG-GUI-Bench](https://huggingface.co/datasets/Aoraku/VG-GUI-Bench)，数据卡标注 MIT）由评测脚本在运行时下载到本机缓存，不随仓库分发；它基于 [MONDAY](https://huggingface.co/datasets/runamu/MONDAY) 数据集与 YouTube 教程视频，MONDAY 数据卡未标注许可，视频版权归原作者。它们的使用与再分发范围应按来源说明及实际许可分别确认。演示媒体的来源与处理记录见 [媒体说明](docs/media/README.md)。
-
-首页动画取自埃德沃德·迈布里奇（Eadweard Muybridge）1878 年 6 月 19 日拍摄的《奔马》（The Horse in Motion），美国国会图书馆藏（[cph.3a45870](https://hdl.loc.gov/loc.pnp/cph.3a45870)），公有领域。使用的扫描件来自 [维基共享资源](https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg)。裁切、对齐和浮雕处理见 [脚本](front/scripts/home-film.py)，取景框里显示的是降噪、统一底色后的原照片。
 
 本文件列出项目中已明确识别的第三方内容及许可入口，不是所有传递依赖的完整 SBOM。制作安装包或提交材料时，应随实际包含的第三方内容保留相应许可和声明。

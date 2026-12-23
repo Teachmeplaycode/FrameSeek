@@ -33,7 +33,7 @@ const sections = computed(() => {
 
 <style scoped>
 .practice-submission { min-width: 0; }
-.submission-text { margin: 6px 0; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; white-space: pre-wrap; }
+.submission-text { white-space: pre-wrap; overflow-wrap: anywhere; margin: 6px 0; font-size: 13px; line-height: 1.65; }
 figure { margin: 12px 0 0; }
-img { display: block; max-width: 100%; max-height: 480px; border-radius: var(--radius-xs); box-shadow: 0 0 0 1px var(--line); object-fit: contain; }
+img { display: block; max-width: 100%; max-height: 480px; object-fit: contain; border: 1px solid var(--line); border-radius: 8px; }
 </style>

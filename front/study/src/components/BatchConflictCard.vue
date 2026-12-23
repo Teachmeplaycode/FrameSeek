@@ -215,17 +215,74 @@ onBeforeUnmount(() => clearTimeout(toastTimer))
 </template>
 
 <style scoped>
-.batch-conflict { margin-bottom: 20px; }
-:is(.batch-conflict__toast, .batch-conflict__history) { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; font-size: 14px; }
-.batch-conflict__card { display: grid; gap: 4px; padding: 16px 0; border-bottom: 1px solid var(--line); }
-.batch-conflict__card:first-child { border-top: 1px solid var(--line); }
-.batch-conflict__head { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 4px 20px; }
-.batch-conflict__title svg { display: none; }
-.batch-conflict__title strong { font-size: 15px; font-weight: 600; }
-.batch-conflict__head .btn-dark { height: 34px; padding: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
-.batch-conflict__head .btn-dark:hover { text-decoration-color: currentColor; }
-.batch-conflict__samples { display: grid; margin: 0; padding: 0; list-style: none; }
-.batch-conflict__samples li { display: flex; align-items: baseline; gap: 14px; min-width: 0; }
-.batch-conflict__samples span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.batch-conflict__more { justify-self: start; }
+.batch-conflict {
+  display: grid;
+  gap: 10px;
+  margin-bottom: 14px;
+}
+
+.batch-conflict__toast,
+.batch-conflict__history {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  padding: 9px 14px;
+  border-radius: 10px;
+  border: 1px solid var(--line);
+  background: var(--surface, var(--panel));
+  font-size: 0.88rem;
+}
+
+.batch-conflict__list {
+  display: grid;
+  gap: 10px;
+}
+
+.batch-conflict__card {
+  display: grid;
+  gap: 8px;
+  padding: 12px 14px;
+}
+
+.batch-conflict__head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+}
+
+.batch-conflict__title {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  font-size: 0.92rem;
+}
+
+.batch-conflict__samples {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  gap: 4px;
+}
+
+.batch-conflict__samples li {
+  display: flex;
+  align-items: baseline;
+  gap: 8px;
+  min-width: 0;
+}
+
+.batch-conflict__samples span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.batch-conflict__more {
+  justify-self: start;
+}
 </style>

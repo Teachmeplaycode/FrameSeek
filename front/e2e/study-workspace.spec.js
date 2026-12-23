@@ -1295,12 +1295,7 @@ test('generation sends selected history, multiple question types, and the chosen
   expect(requests[0]).not.toHaveProperty('session_id')
 })
 
-// The dark theme mirrors the ink: a control is ink on the page itself, a choice is told by its weight, and
-// only the main action is a solid shape.
-const DARK_INK = 'rgb(237, 241, 234)'
-const NO_FILL = 'rgba(0, 0, 0, 0)'
-
-test('study controls are ink without a fill in the dark theme, the main action is the only solid', async ({ page }) => {
+test('study controls use the same black hover and white icons in the dark theme', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const mock = new MockApi(page)
   await mock.install()
@@ -1310,26 +1305,25 @@ test('study controls are ink without a fill in the dark theme, the main action i
   await expect(page.locator('html')).toHaveAttribute('data-theme', 'dark')
   const guide = study.getByRole('button', { name: '从历史对话出题', exact: true })
   await guide.hover()
-  await expect(guide).toHaveCSS('background-color', NO_FILL)
-  await expect(guide).toHaveCSS('color', DARK_INK)
+  await expect(guide).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(guide.locator('svg').first()).toHaveCSS('color', 'rgb(255, 255, 255)')
   await page.screenshot({ path: test.info().outputPath('study-hover-dark.png'), animations: 'disabled' })
   const dialog = await openQuestionSettings(study, embed, '从历史对话出题')
   await expect(embed.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')
   const choice = dialog.locator('.study-quiz-settings__type', { hasText: '多选题' })
   await choice.hover()
-  await expect(choice).toHaveCSS('background-color', NO_FILL)
-  await expect(choice).toHaveCSS('color', DARK_INK)
+  await expect(choice).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(choice).toHaveCSS('color', 'rgb(255, 255, 255)')
   await dialog.getByRole('checkbox', { name: '多选题', exact: true }).check()
   await page.mouse.move(0, 0)
-  await expect(choice).toHaveCSS('background-color', NO_FILL)
-  await expect(choice).toHaveCSS('color', DARK_INK)
-  await expect(choice).toHaveCSS('font-weight', '600')
-  await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('font-weight', '600')
-  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-image', /linear-gradient.*rgb\(204, 244, 63\)/)
+  await expect(choice).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(choice).toHaveCSS('color', 'rgb(255, 255, 255)')
+  await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', 'rgb(25, 25, 25)')
   await page.screenshot({ path: test.info().outputPath('question-settings-dark.png'), animations: 'disabled' })
 })
 
-test('Ollama settings mark the selection by weight and link to the sources of installed models', async ({ page }) => {
+test('Ollama settings has carbon selection and links to the sources of installed models', async ({ page }) => {
   await page.emulateMedia({ colorScheme: 'dark' })
   const mock = new MockApi(page)
   await mock.install()
@@ -1358,9 +1352,8 @@ test('Ollama settings mark the selection by weight and link to the sources of in
   const ollamaChoiceCard = dialog.locator('.study-quiz-settings__model', { hasText: '本地 Ollama' })
   await ollamaChoice.check()
   await page.mouse.move(0, 0)
-  await expect(ollamaChoiceCard).toHaveCSS('color', DARK_INK)
-  await expect(ollamaChoiceCard).toHaveCSS('font-weight', '600')
-  await expect(ollamaChoiceCard.locator('.study-quiz-settings__check')).toBeVisible()
+  await expect(ollamaChoiceCard).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(ollamaChoiceCard).toHaveCSS('color', 'rgb(255, 255, 255)')
 
   const settingsNav = dialog.getByRole('navigation', { name: '设置分类' })
   const cloudTab = settingsNav.getByRole('button', { name: '云端 API', exact: true })
@@ -1369,12 +1362,13 @@ test('Ollama settings mark the selection by weight and link to the sources of in
   await page.keyboard.press('Tab')
   await expect(ollamaTab).toBeFocused()
   expect(await ollamaTab.evaluate((button) => button.matches(':focus-visible'))).toBe(true)
-  await expect(ollamaTab).toHaveCSS('outline-style', 'solid')
+  await expect(ollamaTab).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(ollamaTab.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
   await page.keyboard.press('Enter')
   await expect(ollamaTab).toHaveAttribute('aria-current', 'page')
   await ollamaTab.blur()
-  await expect(ollamaTab).toHaveCSS('color', DARK_INK)
-  await expect(ollamaTab).toHaveCSS('font-weight', '600')
+  await expect(ollamaTab).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(ollamaTab.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
 
   const library = dialog.getByRole('link', { name: '浏览 Ollama 模型库', exact: true })
   await expect(library).toBeVisible()
@@ -2376,7 +2370,7 @@ test('long statements and code use a resizable focused workspace without losing 
   expect(await response.evaluate(el => el.scrollTop)).toBe(0)
   await capture('calculation')
   await choose('虚拟内存')
-  await expect(host).toBeVisible() // entered by hand above, so it stays until it is left by hand
+  await expect(host).toHaveCount(0)
   await expect(divider).toHaveCount(0)
   await capture('short')
   await choose('统计缺页')
@@ -2588,7 +2582,8 @@ test('compact quiz toolbar keeps navigation, answer filters and submission reach
   await browse.click()
   await expect(grid).toHaveAttribute('aria-pressed', 'true')
   await grid.hover()
-  await expect(grid).toHaveCSS('color', DARK_INK)
+  await expect(grid).toHaveCSS('background-color', 'rgb(25, 25, 25)')
+  await expect(grid.locator('svg')).toHaveCSS('color', 'rgb(255, 255, 255)')
   await capture('dark')
   await drawer.getByRole('button', { name: '关闭题目列表' }).click()
   await page.emulateMedia({ colorScheme: 'light' })

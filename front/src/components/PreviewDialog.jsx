@@ -13,10 +13,10 @@ export default function PreviewDialog({ title, src, image = false, onClose, chil
   const panelRef = useWindowMotion(entranceOrigin)
   return createPortal(
     <div className="overlay preview-overlay" onClick={(e) => e.target === e.currentTarget && onClose()}>
-      <div ref={panelRef} className={`sheet preview-dialog ${className}`} role="dialog" aria-modal="true" aria-label={title}>
-        <header className="sheet__head">
-          <h2 className="sheet__name">{title}</h2>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose /></button>
+      <div ref={panelRef} className={`preview-dialog ${className}`} role="dialog" aria-modal="true" aria-label={title}>
+        <header className="export-dialog__head">
+          <strong>{title}</strong>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
         </header>
         {image ? (
           <div className="preview-dialog__frame preview-dialog__frame--image">
@@ -26,7 +26,7 @@ export default function PreviewDialog({ title, src, image = false, onClose, chil
           </div>
         ) : <iframe className="preview-dialog__frame" src={src} title={title} />}
         {image && state === 'ready' ? <p className="preview-dialog__tip muted">手机上长按图片「保存到相册」；电脑上点下面的按钮下载。</p> : null}
-        {children ? <footer className="sheet__foot">{children}</footer> : null}
+        {children ? <footer className="export-dialog__actions">{children}</footer> : null}
       </div>
     </div>,
     document.body,

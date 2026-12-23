@@ -1,0 +1,184 @@
+#!/usr/bin/env python3
+"""Slice FrameSeek Rounded SC WOFF2 fonts into small unicode-range subsets (#195).
+
+Slice 0 holds homepage/shell UI characters plus CJK punctuation, followed by bounded
+UI slices and remaining font codepoint chunks so no single .woff2 exceeds ~95 kB.
+"""
+from __future__ import annotations
+
+import os
+from pathlib import Path
+
+from fontTools.subset import Options, Subsetter, load_font, save_font
+from fontTools.ttLib import TTFont
+
+ROOT = Path(__file__).resolve().parents[1]
+FONTS_DIR = Path(os.environ.get("FONT_SOURCE_DIR", ROOT / "src" / "assets" / "fonts"))
+OUT_DIR = ROOT / "src" / "assets" / "fonts" / "rounded-sc"
+CSS_PATH = ROOT / "src" / "styles" / "fonts-rounded-sc.css"
+
+WEIGHTS = (
+    ("regular", "400", FONTS_DIR / "frameseek-rounded-sc-regular.woff2"),
+    ("medium", "500 700", FONTS_DIR / "frameseek-rounded-sc-medium.woff2"),
+)
+
+ALLOWED_RANGES = (
+    (0x2000, 0x206F),
+    (0x3000, 0x303F),
+    (0x3400, 0x9FFF),
+    (0xFF00, 0xFFEF),
+    (0x20000, 0x2FA1F),
+)
+PUNCT_RANGES = (
+    (0x2000, 0x206F),
+    (0x3000, 0x303F),
+    (0xFF00, 0xFFEF),
+)
+
+HOME_FILES = (
+    "index.html",
+    "src/App.jsx",
+    "src/config/workspace.js",
+    "src/stages/ImportPanel.jsx",
+    "src/components/HomeTicker.jsx",
+    "src/components/HomeMotifs.jsx",
+    "src/components/SamplingOptions.jsx",
+    "src/components/WorkspaceRail.jsx",
+    "src/components/ConversationSidebar.jsx",
+    "src/components/DockNav.jsx",
+)
+
+SCAN_EXTENSIONS = {".js", ".jsx", ".ts", ".tsx", ".vue", ".html", ".css"}
+CHUNK_SIZE = 400
+
+
+def in_ranges(cp: int, ranges: tuple[tuple[int, int], ...]) -> bool:
+    return any(lo <= cp <= hi for lo, hi in ranges)
+
+
+def collect_codepoints(targets: list[Path]) -> set[int]:
+    cps: set[int] = set()
+    for target in targets:
+        if target.is_file():
+            files = [target]
+        elif target.is_dir():
+            files = [p for p in target.rglob("*") if p.is_file() and p.suffix in SCAN_EXTENSIONS]
+        else:
+            files = []
+        for path in files:
+            text = path.read_text(encoding="utf-8", errors="ignore")
+            for ch in text:
+                cp = ord(ch)
+                if in_ranges(cp, ALLOWED_RANGES):
+                    cps.add(cp)
+    return cps
+
+
+def format_unicode_range(cps: list[int]) -> str:
+    if not cps:
+        return ""
+    sorted_cps = sorted(set(cps))
+    spans: list[tuple[int, int]] = []
+    start = end = sorted_cps[0]
+    for cp in sorted_cps[1:]:
+        if cp == end + 1:
+            end = cp
+        else:
+            spans.append((start, end))
+            start = end = cp
+    spans.append((start, end))
+    return ", ".join(
+        f"U+{a:04X}" if a == b else f"U+{a:04X}-{b:04X}"
+        for a, b in spans
+    )
+
+
+def subset_woff2(src_path: Path, dst_path: Path, codepoints: list[int]) -> int:
+    options = Options()
+    options.flavor = "woff2"
+    options.layout_features = ["*"]
+    options.desubroutinize = True
+    font = load_font(str(src_path), options)
+    subsetter = Subsetter(options=options)
+    subsetter.populate(unicodes=codepoints)
+    subsetter.subset(font)
+    dst_path.parent.mkdir(parents=True, exist_ok=True)
+    save_font(font, str(dst_path), options)
+    font.close()
+    return dst_path.stat().st_size
+
+
+def chunk_list(items: list[int], size: int) -> list[list[int]]:
+    return [items[i:i + size] for i in range(0, len(items), size) if items[i:i + size]]
+
+
+def main() -> None:
+    missing = [str(p) for _, _, p in WEIGHTS if not p.is_file()]
+    if missing:
+        raise SystemExit(f"Missing source font files: {', '.join(missing)}")
+
+    all_cps: set[int] = set()
+    for _, _, path in WEIGHTS:
+        with TTFont(str(path)) as tt:
+            cmap = tt.getBestCmap() or {}
+            for cp in cmap:
+                if in_ranges(cp, ALLOWED_RANGES):
+                    all_cps.add(cp)
+
+    home_cps = collect_codepoints([ROOT / rel for rel in HOME_FILES]) | {
+        cp for cp in all_cps if in_ranges(cp, PUNCT_RANGES)
+    }
+    home_cps &= all_cps
+
+    all_ui_cps = collect_codepoints([ROOT / "index.html", ROOT / "src", ROOT / "study" / "src"]) & all_cps
+    extra_ui_cps = sorted(all_ui_cps - home_cps)
+    rest_cps = sorted(all_cps - home_cps - set(extra_ui_cps))
+
+    slices: list[tuple[str, list[int]]] = []
+    for idx, chunk in enumerate(chunk_list(sorted(home_cps), CHUNK_SIZE)):
+        suffix = "home" if idx == 0 else f"home{idx}"
+        slices.append((f"s{len(slices):02d}-{suffix}", chunk))
+    for chunk in chunk_list(extra_ui_cps, CHUNK_SIZE):
+        slices.append((f"s{len(slices):02d}-ui", chunk))
+    for chunk in chunk_list(rest_cps, CHUNK_SIZE):
+        slices.append((f"s{len(slices):02d}", chunk))
+
+    if OUT_DIR.exists():
+        for stale in OUT_DIR.glob("*.woff2"):
+            stale.unlink()
+    OUT_DIR.mkdir(parents=True, exist_ok=True)
+
+    css_lines = [
+        "/* Auto-generated by front/scripts/split-fonts.py — unicode-range slices for FrameSeek Rounded SC. */",
+        "",
+    ]
+
+    for weight_name, weight_css, src_path in WEIGHTS:
+        with TTFont(str(src_path)) as tt:
+            weight_cmap = set((tt.getBestCmap() or {}).keys())
+
+        for slice_name, slice_cps in slices:
+            active_cps = [cp for cp in slice_cps if cp in weight_cmap]
+            if not active_cps:
+                continue
+            filename = f"frameseek-rounded-sc-{weight_name}-{slice_name}.woff2"
+            size = subset_woff2(src_path, OUT_DIR / filename, active_cps)
+            unicode_range = format_unicode_range(active_cps)
+            print(f"{filename}: {len(active_cps)} glyphs, {size / 1024:.2f} kB")
+            css_lines.extend([
+                "@font-face {",
+                "  font-family: 'FrameSeek Rounded SC';",
+                f"  src: url('../assets/fonts/rounded-sc/{filename}') format('woff2');",
+                f"  font-weight: {weight_css};",
+                "  font-display: swap;",
+                f"  unicode-range: {unicode_range};",
+                "}",
+                "",
+            ])
+
+    CSS_PATH.write_text("\n".join(css_lines), encoding="utf-8")
+    print(f"Wrote {CSS_PATH} with {len(slices)} logical slices.")
+
+
+if __name__ == "__main__":
+    main()

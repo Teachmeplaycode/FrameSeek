@@ -77,6 +77,9 @@ export default function FramePicker({ frames, chapters = [], selected, duration,
         containerRef={modesRef}
         activeKey={mode}
         axis="horizontal"
+        blur={4}
+        radius="var(--radius-pill)"
+        className="picker__liquid"
       />
       <button type="button" role="tab" aria-selected={mode === 'attach'} onClick={() => setMode('attach')}>选作附件</button>
       {onRange ? <button type="button" role="tab" aria-selected={mode === 'range'} onClick={() => { setMode('range'); setEnds([]) }}>框选慢放</button> : null}

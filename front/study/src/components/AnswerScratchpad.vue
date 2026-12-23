@@ -46,7 +46,7 @@ function transferNotes() {
 <template>
   <div class="scratchpad">
     <div class="scratchpad__tools" role="group" aria-label="草稿工具">
-      <LiquidPill :watch="selected" />
+      <LiquidPill :watch="selected" radius="8px" :blur="3.8" />
       <button v-for="({ label, icon }, key) in tools" :key="key" type="button" class="quiz-tool"
         :aria-label="label" :title="label" :aria-pressed="selected === key"
         :disabled="busy || store.submitting" @click="save({ scratchTool: key })">
@@ -96,21 +96,74 @@ function transferNotes() {
 
 <style scoped>
 .scratchpad { display: flex; flex-direction: column; min-width: 0; height: 100%; }
-.scratchpad__tools { position: relative; display: inline-flex; flex: none; flex-wrap: wrap; align-items: center; align-self: flex-start; gap: 6px; margin: 0 0 8px -8px; }
-.scratchpad__tools:has(> .study-liquid[data-ready]) .quiz-tool[aria-pressed='true']::after { display: none; }
-.scratchpad > .answer-grid { flex: none; margin-top: 0; }
-/* The board takes the height that is left; the picture keeps its proportions inside it. */
-.drawing-pad { flex: 1 1 auto; grid-template-rows: auto minmax(0, 1fr); height: clamp(14rem, 51dvh, 34rem); min-height: 12rem; }
-.drawing-pad :deep(.drawing-pad__board) { container-type: size; }
-.drawing-pad :deep(canvas) { width: min(100%, 150cqh); }
+.scratchpad__tools, .answer-grid { flex: none; }
+.drawing-pad { flex: 1 1 auto; height: clamp(14rem, 51dvh, 34rem); grid-template-rows: auto minmax(0, 1fr); min-height: 12rem; }
+.drawing-pad :deep(.drawing-pad__board) {
+  container-type: size;
+  background: transparent;
+  border: 0;
+}
+.drawing-pad :deep(canvas) {
+  width: min(100%, 150cqh);
+  margin: auto;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+}
+.scratchpad__tools {
+  position: relative;
+  display: inline-flex;
+  align-self: flex-start;
+  align-items: center;
+  gap: 4px;
+  flex-wrap: wrap;
+  padding: 3px;
+  border-radius: 10px;
+  background: color-mix(in srgb, var(--ink) 5%, transparent);
+  margin-bottom: .5rem;
+}
+.scratchpad__tools > :deep(.study-liquid) {
+  --study-liquid-bg: var(--ink);
+  --study-liquid-radius: 8px;
+}
+.scratchpad__tools .quiz-tool {
+  position: relative;
+  z-index: 1;
+  transition: color 160ms var(--study-ease), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
+}
+.scratchpad__tools .quiz-tool:not(:disabled):active { transform: scale(0.94); }
+.scratchpad__tools:has(> .study-liquid) .quiz-tool[aria-pressed='true'] {
+  background: transparent;
+  border-color: transparent;
+  color: var(--paper);
+}
+.scratchpad > .answer-grid { margin-top: 0; }
 .scratchpad > :deep(.answer-editor) { flex: 1 1 auto; overflow-y: auto; }
 .scratchpad :deep(.answer-editor__document) { flex: 1 1 auto; min-height: 148px; max-height: none; }
-.scratchpad :deep(.answer-document) { height: 100%; min-height: 0; }
+.scratchpad :deep(.answer-document) { min-height: 0; height: 100%; }
 .scratchpad :deep(.answer-document .ProseMirror) { min-height: 100%; }
-.scratchpad__transfer { display: inline-flex; align-items: center; gap: 5px; height: 28px; margin-right: 8px; padding: 0; border: 0; background: none; color: var(--ink); font-size: 13px; font-weight: 600; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
-.scratchpad__transfer:not(:disabled):hover { text-decoration-color: currentColor; }
+.scratchpad__transfer {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  height: 28px;
+  padding: 0 9px;
+  border: 1px solid var(--line-strong);
+  border-radius: 6px;
+  background: var(--panel-solid);
+  color: var(--ink);
+  font: 600 12px/1 inherit;
+  cursor: pointer;
+  transition: background-color 120ms ease, color 120ms ease, border-color 120ms ease;
+}
+.scratchpad__transfer:hover,
+.scratchpad__transfer:focus-visible {
+  background: var(--study-accent, var(--ink));
+  border-color: var(--study-accent, var(--ink));
+  color: var(--study-accent-ink, var(--paper));
+  outline: none;
+}
 @container ae-toolbar (max-width: 490px) {
-  .scratchpad__transfer { margin-right: 4px; padding-inline: 4px; }
+  .scratchpad__transfer { padding-inline: 6px; }
   .scratchpad__transfer span { display: none; }
 }
 </style>

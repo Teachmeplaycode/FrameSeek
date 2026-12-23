@@ -343,33 +343,181 @@ onBeforeUnmount(() => clearTimeout(copyResetTimer))
 </template>
 
 <style scoped>
-.math-entry__backdrop { position: fixed; z-index: 59; inset: 0; background: var(--scrim); }
-.math-entry { position: relative; display: flex; flex-direction: column; min-width: 0; color: var(--ink); }
-.math-entry--expanded { position: fixed; z-index: 60; inset: clamp(10px, 2.2vw, 28px); width: auto; max-width: 1040px; margin-inline: auto; padding: 14px clamp(18px, 3vw, 36px) 8px; overflow-y: auto; border-radius: var(--radius-sheet); background: var(--float); box-shadow: var(--shadow-float); }
-.math-entry__tpl-btn { font-family: Georgia, serif; font-size: 16px; }
-.math-entry__fraction { display: inline-grid; min-width: 13px; font: italic 12px/1 Georgia, serif; text-align: center; vertical-align: middle; }
-.math-entry__fraction i:first-child { border-bottom: 1px solid currentColor; }
-.math-entry__surface { flex: 1 1 auto; min-height: 0; overflow: auto; border-bottom: 1px solid var(--line-strong); }
-.math-entry__surface:focus-within { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
-.math-entry__surface :deep(.answer-formula) { display: inline-block; max-width: 100%; vertical-align: middle; }
-.math-entry__surface :deep(math-field) { --primary: var(--ink); --caret-color: var(--ink); --selection-background-color: var(--line); --placeholder-color: var(--muted); display: inline-block; max-width: 100%; margin: 0 1px; padding: 0; border: 0; border-radius: 4px; outline: none; background: none; color: inherit; font-size: 1.1em; vertical-align: middle; }
-.math-entry__surface :deep(math-field:focus-within) { background: var(--wash); }
-.math-entry__surface :deep(math-field::part(container)) { padding: 2px; }
+.math-entry__backdrop {
+  animation: fade 220ms var(--study-ease);
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgb(0 0 0 / 38%);
+  backdrop-filter: blur(2px);
+}
+
+.math-entry {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  border: 1px solid var(--line-strong);
+  background: var(--panel-solid);
+  border-radius: var(--radius, 10px);
+  color: var(--ink);
+  position: relative;
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.math-entry:focus-within {
+  border-color: var(--study-control-edge, var(--blue, var(--ink)));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--study-control-edge, var(--blue, currentColor)) 14%, transparent);
+}
+
+.math-entry--expanded {
+  overflow-y: auto;
+  animation: study-expand 220ms var(--study-ease);
+  position: fixed;
+  inset: clamp(10px, 2.2vw, 28px);
+  z-index: 60;
+  width: auto;
+  max-width: 1040px;
+  margin-inline: auto;
+  box-shadow: var(--shadow-lg, 0 24px 60px rgb(0 0 0 / 24%));
+}
+
+.math-entry__tpl-btn {
+  font-family: Georgia, serif;
+  font-size: 16px;
+}
+
+.math-entry__fraction {
+  display: inline-grid;
+  min-width: 13px;
+  vertical-align: middle;
+  text-align: center;
+  font: italic 12px/1 Georgia, serif;
+}
+
+.math-entry__fraction i:first-child {
+  border-bottom: 1px solid currentColor;
+}
+
+.math-entry__surface {
+  flex: 1 1 auto;
+  min-height: 0;
+  overflow: auto;
+}
+
+/* MathLive renders the formula inline while editing. */
+.math-entry__surface :deep(.answer-formula),
+.math-entry__return {
+  animation: fade 160ms var(--study-ease);
+}
+
+.math-entry__surface :deep(.answer-formula) {
+  display: inline-block;
+  max-width: 100%;
+  vertical-align: middle;
+}
+
+.math-entry__surface :deep(math-field) {
+  display: inline-block;
+  max-width: 100%;
+  margin: 0 1px;
+  padding: 0;
+  border: 0;
+  border-radius: 4px;
+  outline: none;
+  background: transparent;
+  color: inherit;
+  font-size: 1.1em;
+  vertical-align: middle;
+  transition: background-color 160ms var(--study-ease);
+  --primary: var(--ink);
+  --caret-color: var(--ink);
+  --selection-background-color: var(--line);
+  --placeholder-color: var(--muted);
+}
+
+.math-entry__surface :deep(math-field:focus-within) {
+  background: var(--soft);
+}
+
+.math-entry__surface :deep(math-field::part(container)) {
+  padding: 2px;
+}
+
 .math-entry__surface :deep(math-field::part(menu-toggle)),
-.math-entry__surface :deep(math-field::part(virtual-keyboard-toggle)) { display: none; }
-.math-entry__return { display: block; margin: 6px 0 0 auto; padding: 0; border: 0; background: none; color: var(--ink); font-size: 14px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
-.math-entry__return:hover { text-decoration-color: currentColor; }
-.math-entry__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; padding: 8px 0; color: var(--faint); font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.math-entry__hint--code, .math-entry:has(.calc--inline:focus-within) .math-entry__hint:not(.math-entry__hint--code) { display: none; }
+.math-entry__surface :deep(math-field::part(virtual-keyboard-toggle)) {
+  display: none;
+}
+
+.math-entry__return {
+  display: block;
+  margin: 0 10px 6px auto;
+  padding: 4px 8px;
+  border: 1px solid var(--line);
+  border-radius: 6px;
+  background: var(--soft);
+  color: var(--ink);
+  font: inherit;
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.math-entry__return:hover,
+.math-entry__return:focus-visible {
+  background: var(--study-accent, var(--ink));
+  color: var(--study-accent-ink, var(--paper));
+}
+
+.math-entry__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--soft, rgba(24, 24, 27, 0.02));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+  font-variant-numeric: tabular-nums;
+}
+
+.math-entry__hint--code,
+.math-entry:has(.calc--inline:focus-within) .math-entry__hint:not(.math-entry__hint--code) { display: none; }
 @media (min-width: 641px) {
   .math-entry:has(.calc--inline:focus-within) .math-entry__hint--code { display: inline; }
 }
-@media (max-width: 640px) {
-  .math-entry__hint { display: none; }
+
+.math-entry__hint {
+  color: var(--faint, var(--muted));
 }
+
+.math-entry > small {
+  display: block;
+  padding: 8px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--alert, #e5482a) 28%, transparent);
+  background: color-mix(in srgb, var(--alert, #e5482a) 10%, transparent);
+}
+
+@media (max-width: 640px) {
+  .math-entry__hint {
+    display: none;
+  }
+}
+
 @media (pointer: coarse) {
-  .math-entry__return { min-height: 40px; }
-  /* Fingers need the symbol keyboard: show its key while a formula is being written. */
-  .math-entry__surface :deep(math-field:focus-within::part(virtual-keyboard-toggle)) { display: inline-flex; }
+  .math-entry__return {
+    min-height: 40px;
+  }
+  .math-entry__surface :deep(math-field:focus-within::part(virtual-keyboard-toggle)) {
+    display: inline-flex;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .math-entry {
+    transition: none;
+  }
 }
 </style>

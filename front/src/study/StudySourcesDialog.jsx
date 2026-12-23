@@ -188,19 +188,19 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
   return (
     <dialog
       ref={dialogRef}
-      className="sheet study-sources-dialog"
+      className="study-sources-dialog"
       aria-labelledby="study-sources-title"
       onCancel={(e) => { e.preventDefault(); onClose() }}
       onClick={(e) => { if (e.target === e.currentTarget) onClose() }}
     >
       <div className="study-sources-dialog__panel">
-        <header className="sheet__head">
+        <header className="study-sources-dialog__head">
           <div>
-            <h2 id="study-sources-title" className="sheet__name">权威题源池与 Anki 导入</h2>
-            <p className="sheet__note">管理本地真题包、导入 Anki 牌包（.apkg）或直接检索 Codeforces 等公开题源。</p>
+            <h2 id="study-sources-title"><IconBook size={17} /> 权威题源池与 Anki 导入</h2>
+            <p className="caption muted">管理本地真题包、导入 Anki 牌包（.apkg）或直接检索 Codeforces 等公开题源。</p>
           </div>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}>
-            <IconClose size={18} />
+          <button type="button" className="btn btn--ghost" aria-label="关闭" onClick={onClose}>
+            <IconClose size={17} />
           </button>
         </header>
 
@@ -209,6 +209,9 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
             containerRef={tabsRef}
             activeKey={`${tab}:${open}:${providers.length + packs.length}`}
             axis="horizontal"
+            blur={4}
+            radius="999px"
+            className="study-sources-dialog__liquid"
           />
           <button type="button" role="tab" aria-selected={tab === 'packs'} className={tab === 'packs' ? 'is-active' : ''} onClick={() => { setTab('packs'); setError('') }}>
             已接入题源 ({providers.length + packs.length})
@@ -221,7 +224,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
           </button>
         </nav>
 
-        <div className="sheet__body study-sources-dialog__body">
+        <div className="study-sources-dialog__body">
           {error ? <p className="field-error" role="alert">{error}</p> : null}
           {notice ? <p className="study-sources-dialog__notice" role="status">{notice}</p> : null}
 
@@ -273,7 +276,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
           {tab === 'import' ? (
             <div className="study-sources-dialog__section">
               <form className="study-sources-form" onSubmit={handleImportAnki}>
-                <h3>导入 Anki 牌包（.apkg）</h3>
+                <h3><IconUpload size={15} /> 导入 Anki 牌包（.apkg）</h3>
                 <div className="study-sources-form__row">
                   <input
                     type="file"
@@ -302,7 +305,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
                     onChange={(e) => setAnkiLicense(e.target.value)}
                   />
                 </div>
-                <button type="submit" className="btn btn--dark" disabled={busy || !ankiFile}>
+                <button type="submit" className="btn btn--dark btn--sm" disabled={busy || !ankiFile}>
                   {busy ? '导入中…' : '导入 .apkg 牌包'}
                 </button>
               </form>
@@ -324,7 +327,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
                   onChange={(e) => setJsonText(e.target.value)}
                   placeholder='{"name":"高数真题包","license":"CC-BY","questions":[{"type":"short","stem":"...","answer":"...","tags":["微积分"]}]}'
                 />
-                <button type="submit" className="btn btn--dark" disabled={busy || !jsonText.trim()}>
+                <button type="submit" className="btn btn--dark btn--sm" disabled={busy || !jsonText.trim()}>
                   {busy ? '保存中…' : '保存 JSON 题源包'}
                 </button>
               </form>
@@ -363,7 +366,7 @@ export default function StudySourcesDialog({ open, onClose, onUseQuestions }) {
                       style={{ width: '4rem', marginLeft: '0.4rem' }}
                     />
                   </label>
-                  <button type="submit" className="btn btn--dark" disabled={busy || (!query.trim() && !tagsText.trim())}>
+                  <button type="submit" className="btn btn--dark btn--sm" disabled={busy || (!query.trim() && !tagsText.trim())}>
                     <IconSearch size={14} /> {busy ? '检索中…' : '检索题源'}
                   </button>
                 </div>

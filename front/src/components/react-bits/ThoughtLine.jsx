@@ -1,6 +1,6 @@
 // Adapted from React Bits ThoughtLine (see SOURCE.md). Local changes: the project's icons instead of
 // Hugeicons; `steps` may be React nodes (each rendered as given, e.g. an expandable step row);
-// `inset`, a node above the steps, shown while working and when open; `defaultOpen` and `onOpenChange`.
+// `defaultOpen` and `onOpenChange`.
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import gsap from 'gsap';
 import { prefersReducedMotion } from '../../lib/motion';
@@ -22,7 +22,6 @@ export default function ThoughtLine({
   renderLabel,
   glyph = 'sparkle',
   steps = EMPTY_STEPS,
-  inset = null,
   collapsible = true,
   collapseOnSettle = true,
   color = 'currentColor',
@@ -176,7 +175,6 @@ export default function ThoughtLine({
   }, [isWorking]);
 
   const toggle = hasTrace && collapsible;
-  const shown = open || (isWorking && !hasTrace);
   const head = (
     <>
       {glyph !== 'none' ? (
@@ -225,7 +223,6 @@ export default function ThoughtLine({
       className={`thought-line${className ? ` ${className}` : ''}`}
       data-working={isWorking ? '' : undefined}
       data-open={open && hasTrace ? '' : undefined}
-      data-inset={inset && shown ? '' : undefined}
       style={{
         '--tl-font': `${fontSize}px`,
         '--tl-color': color,
@@ -252,10 +249,9 @@ export default function ThoughtLine({
       ) : (
         <div className="thought-line__head">{head}</div>
       )}
-      {hasTrace || inset ? (
-        <div className="thought-line__trace" data-open={shown ? '' : undefined} aria-hidden={!shown}>
+      {hasTrace ? (
+        <div className="thought-line__trace" data-open={open ? '' : undefined} aria-hidden={!open}>
           <div className="thought-line__fold">
-            {inset}
             <div className="thought-line__steps">
               {steps.map((step, i) => {
                 if (React.isValidElement(step)) return <React.Fragment key={step.key ?? i}>{step}</React.Fragment>;

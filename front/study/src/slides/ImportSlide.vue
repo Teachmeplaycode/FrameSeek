@@ -160,7 +160,7 @@ onMounted(() => {
           </div>
         </section>
 
-        <div v-if="job && store.importing" class="job plate ink" role="status" aria-live="polite">
+        <div v-if="job && store.importing" class="job" role="status" aria-live="polite">
           <ol class="job-stages">
             <li v-for="stage in stages" :key="stage.label" :class="stage.state">
               <span class="job-mark">
@@ -172,8 +172,8 @@ onMounted(() => {
           </ol>
           <p class="job-stage">{{ job.stage }}</p>
           <div class="job-counts">
-            <div v-if="materialMode" class="plate__figure pixel"><strong>{{ job.knowledgeCount ?? 0 }}</strong><span>知识点</span></div>
-            <div class="plate__figure pixel"><strong>{{ job.questionCount }}</strong><span>题目</span></div>
+            <div v-if="materialMode"><strong>{{ job.knowledgeCount ?? 0 }}</strong><span>知识点</span></div>
+            <div><strong>{{ job.questionCount }}</strong><span>题目</span></div>
           </div>
           <progress v-if="job.totalBatches" :value="job.completedBatches" :max="job.totalBatches" aria-label="处理进度" />
           <progress v-else aria-label="处理进度" />
@@ -276,15 +276,90 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.import-batch { display: grid; gap: 14px; min-width: 0; padding: 22px 0; border-bottom: 1px solid var(--line); }
-:is(.import-batch__heading, .import-batch__actions) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; }
-.import-batch__list { display: grid; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--line); list-style: none; }
-.import-batch__list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
-.import-batch__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.import-batch__status { color: var(--muted); white-space: nowrap; }
-.import-batch__status--processing { color: var(--ink); font-weight: 600; }
-.import-batch__status--failed, .import-batch__error { color: var(--alert); }
-.import-batch__notice, .import-batch__error { grid-column: 1 / -1; }
-.import-batch__error { font-size: 13px; overflow-wrap: anywhere; }
-.import-batch__actions { justify-content: flex-start; }
+.import-batch {
+  display: grid;
+  gap: 12px;
+  min-width: 0;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+}
+
+.import-batch__heading,
+.import-batch__actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px 12px;
+}
+
+.import-batch__heading h2 {
+  margin: 0;
+  font-size: 16px;
+}
+
+.import-batch__heading p {
+  margin: 4px 0 0;
+}
+
+.import-batch progress {
+  width: 100%;
+  height: 7px;
+  accent-color: var(--blue);
+}
+
+.import-batch__list {
+  display: grid;
+  gap: 1px;
+  max-height: 200px;
+  overflow-y: auto;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.import-batch__list > li {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 4px 8px;
+  padding: 7px 0;
+  border-bottom: 1px solid var(--line);
+  font-size: 13px;
+}
+
+.import-batch__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.import-batch__status {
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.import-batch__status--processing {
+  color: var(--blue);
+}
+
+.import-batch__status--failed,
+.import-batch__error {
+  color: var(--bad, #bc2424);
+}
+
+.import-batch__notice {
+  grid-column: 1 / -1;
+}
+
+.import-batch__error {
+  grid-column: 1 / -1;
+  margin: 0;
+  font-size: 12px;
+  overflow-wrap: anywhere;
+}
+
+.import-batch__actions {
+  justify-content: flex-end;
+}
 </style>

@@ -1,7 +1,9 @@
-import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { IconCheck, IconClose, IconFilm, IconFolder, IconImage } from './Icons'
+import React, { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import gsap from 'gsap'
+import { IconCheck, IconClose, IconFilm, IconFolder, IconHistory, IconImage } from './Icons'
 import { linkFrameUrl } from '../api/client'
 import { fmtAgo, fmtClock } from '../lib/format'
+import { prefersReducedMotion } from '../lib/motion'
 import { useEscape } from '../lib/useEscape'
 import { platformName } from '../lib/platforms'
 import { groupSessionsByFolder } from '../lib/sessionFolders'
@@ -131,9 +133,56 @@ export function SessionItem({
   )
 }
 
+// Staggered entrance (after the ClubProject menu): two colour layers sweep in from the right,
+// the panel follows, then its rows. Closing reverses it, the layers trailing behind the panel.
+export function useStaggeredDrawer(rootRef, open) {
+  const timeline = useRef(null)
+  const first = useRef(true)
+  useLayoutEffect(() => {
+    const root = rootRef.current
+    const panel = root.querySelector('.history__panel')
+    const layers = root.querySelectorAll('.history__layer')
+    const rows = root.querySelectorAll('.history__head, .history__empty, .session-item, .account-card')
+    timeline.current?.kill()
+    // Settings unmounts its contents on close to discard secrets and QR sessions.
+    if (!panel) {
+      first.current = false
+      gsap.set(layers, { xPercent: 105, autoAlpha: 0 })
+      return undefined
+    }
+    if (first.current || prefersReducedMotion()) {
+      first.current = false
+      gsap.set(panel, { xPercent: open ? 0 : 105, autoAlpha: open ? 1 : 0 })
+      gsap.set(layers, { xPercent: open ? 0 : 105, autoAlpha: 0 })
+      gsap.set(rows, { clearProps: 'transform', autoAlpha: 1 })
+      return undefined
+    }
+    const tl = gsap.timeline({ defaults: { ease: 'power3.inOut' } })
+    if (open) {
+      gsap.set(layers, { xPercent: 105, autoAlpha: 1 })
+      gsap.set(rows, { x: 24, autoAlpha: 0 })
+      tl.to(layers, { xPercent: 0, duration: 0.46, stagger: 0.075, ease: 'power4.out' }, 0)
+        .to(panel, { xPercent: 0, autoAlpha: 1, duration: 0.56, ease: 'power4.out' }, 0.14)
+        .to(rows, { x: 0, autoAlpha: 1, duration: 0.34, stagger: 0.045, ease: 'power2.out', clearProps: 'transform' }, 0.24)
+        .set(layers, { autoAlpha: 0 }, 0.72)
+    } else {
+      gsap.set(layers, { xPercent: 0, autoAlpha: 1 })
+      tl.to(rows, { x: 24, autoAlpha: 0, duration: 0.2, stagger: { each: 0.025, from: 'end' }, ease: 'power2.in' }, 0)
+        .to(panel, { xPercent: 105, autoAlpha: 0, duration: 0.4 }, 0.08)
+        .to(layers, { xPercent: 105, duration: 0.4, stagger: { each: 0.07, from: 'end' } }, 0.14)
+        .set(layers, { autoAlpha: 0 })
+        .set(rows, { x: 0, autoAlpha: 1 })
+    }
+    timeline.current = tl
+    return () => tl.kill()
+  }, [open, rootRef])
+}
+
 // Right-side drawer listing every saved session; available from the top bar at any stage.
 export function HistoryDrawer({ open, sessions, folders = [], error, currentId, onOpen, onDelete, onMoveSession, onClose }) {
   useEscape(onClose, open)
+  const rootRef = useRef(null)
+  useStaggeredDrawer(rootRef, open)
   const { folderGroups, uncategorized } = useMemo(
     () => groupSessionsByFolder(sessions, folders),
     [sessions, folders],
@@ -151,12 +200,16 @@ export function HistoryDrawer({ open, sessions, folders = [], error, currentId, 
     />
   )
   return (
-    <div className="history" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
+    <div ref={rootRef} className="history history--sessions" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
       <div className="history__backdrop" onClick={onClose} />
+      <span className="history__layer history__layer--accent" aria-hidden="true" />
+      <span className="history__layer history__layer--ink" aria-hidden="true" />
       <aside className="history__panel" role="dialog" aria-label="历史会话">
-        <header className="sheet__head">
-          <h2 className="sheet__name">历史会话 <span className="history__count" title={`${sessions.length} 条会话`}>{sessions.length}</span></h2>
-          <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}><IconClose /></button>
+        <header className="history__head">
+          <span className="history__mark" aria-hidden="true"><IconHistory size={18} /></span>
+          <h2 className="history__title">历史会话</h2>
+          <span className="history__count" title={`${sessions.length} 条会话`}>{sessions.length}</span>
+          <button type="button" className="icon-btn history__close" aria-label="关闭" onClick={onClose}><IconClose /></button>
         </header>
         {error ? <p className="history__empty">{error}</p> : null}
         {!error && !sessions.length ? <p className="history__empty">还没有会话。解析一个视频链接后，对话会自动保存在这里。</p> : null}

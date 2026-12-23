@@ -46,17 +46,12 @@ export async function requestLanguageReview(
   const { question, userAnswer } = result
   const visualOnly = isVisualOnlyQuestion(question)
   const type = visualOnly ? 'short' : question.type
-  if ((type === 'short' || question.dynamicAdapted) && question.workbench) {
-    const [{ reviewWorkbench }, { buildAdaptReference }] = await Promise.all([
-      import('../workbench/api'),
-      import('../workbench/dynamicMode'),
-    ])
+  if (type === 'short' && question.workbench) {
+    const { reviewWorkbench } = await import('../workbench/api')
     if (exceedsReviewLimit(Array.isArray(userAnswer) ? userAnswer[1] ?? '' : userAnswer)) {
       throw new Error(`作答超过 ${REVIEW_LIMIT} 字符送评上限，未截断或发送答案`)
     }
-    const sheet = question.dynamicAdapted ? question.workbench : { ...question.workbench, task: question.stem }
-    const reference = question.dynamicAdapted ? buildAdaptReference(question) : question.answer.trim().slice(0, 8000)
-    return reviewWorkbench(sheet, userAnswer, undefined, reference)
+    return reviewWorkbench({ ...question.workbench, task: question.stem }, userAnswer, undefined, question.answer.trim().slice(0, 8000))
   }
   const isChoice = isChoiceQuestion(question) && !visualOnly
   const isGap = !isChoice && ['blank', 'cloze', 'passage_cloze', 'vocabulary'].includes(type)

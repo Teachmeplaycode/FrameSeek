@@ -16,8 +16,23 @@ const notices = computed(() => props.warnings?.map((warning) => warning.replace(
 </template>
 
 <style scoped>
-.import-notices { color: var(--muted); font-size: 13px; line-height: 1.6; overflow-wrap: anywhere; }
-.import-notices summary { width: fit-content; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
-.import-notices summary:hover { color: var(--ink); text-decoration-color: currentColor; }
-.import-notices ul { display: grid; gap: 4px; margin: 6px 0 0; padding-inline-start: 18px; }
+.import-notices {
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.import-notices summary {
+  color: var(--blue);
+  cursor: pointer;
+  font-weight: 600;
+}
+
+.import-notices ul {
+  display: grid;
+  gap: 4px;
+  margin: 4px 0 0;
+  padding-inline-start: 18px;
+}
 </style>

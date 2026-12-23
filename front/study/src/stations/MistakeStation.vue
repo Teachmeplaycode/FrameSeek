@@ -17,7 +17,6 @@ import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
 import QuestionActionMenu from '../components/QuestionActionMenu.vue'
 import LiquidPill from '../components/LiquidPill.vue'
-import QuestionPixels from '../components/QuestionPixels.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -257,29 +256,15 @@ function resetFilters() {
     <header class="page-head">
       <div>
         <h1>错题本</h1>
-        <p class="muted">{{ store.currentSet?.title }}</p>
+        <p class="muted">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握 · 连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
       </div>
       <div class="page-head__actions">
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
+        <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
+          <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
+        </button>
       </div>
     </header>
-    <section class="plate plate--wide ink" aria-label="巩固错题">
-      <div class="plate__main">
-        <p class="plate__label pixel">巩固错题</p>
-        <h2 class="plate__title pixel">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握</h2>
-        <p class="muted small">连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
-        <div class="plate__actions">
-          <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
-            <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
-          </button>
-        </div>
-      </div>
-      <div class="plate__sum pixel">
-        <p class="plate__figure"><strong>{{ openCount + resolvedCount }}</strong><span>道错题</span></p>
-        <QuestionPixels :cells="[{ tone: 'lit', count: resolvedCount }, { tone: 'wrong', count: openCount }]" :width="360" :height="86" :largest="36"
-          :label="`${openCount + resolvedCount} 道错题，${resolvedCount} 道已掌握`" />
-      </div>
-    </section>
     <p v-if="backupError" class="banner banner--error" role="alert">{{ backupError }}</p>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
 
@@ -364,7 +349,6 @@ function resetFilters() {
             <li v-for="option in question(entry).options" :key="option.label" :class="{ correct: optionState(entry, option.label).correct, picked: optionState(entry, option.label).picked && !optionState(entry, option.label).correct }">
               <span class="mistake-options__label">{{ option.label }}</span><MathText :text="option.text" :infer="false" />
               <span v-if="optionState(entry, option.label).picked" class="mistake-options__tag">你的选择</span>
-              <span v-if="optionState(entry, option.label).correct" class="mistake-options__tag">正确答案</span>
             </li>
           </ul>
           <div v-if="isVisualOnlyQuestion(question(entry)) || !isChoiceQuestion(question(entry)) || !question(entry).options.length || orderedChoice(question(entry))" class="mistake-compare">
@@ -372,12 +356,12 @@ function resetFilters() {
               <p class="section-label">你上次的答案</p>
               <MathAnswerView v-if="isMathQuestionType(question(entry).type)" :type="question(entry).type as MathQuestionType" :value="entry.lastAnswer" />
               <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry)) || hasShortDrawing(question(entry), entry.lastAnswer)" :value="entry.lastAnswer" />
-              <pre v-else-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
+              <pre v-else-if="question(entry).type === 'code'">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
               <p v-else><MathText :text="answerText(entry.lastAnswer, question(entry))" :infer="false" /></p>
             </div>
             <div class="mistake-compare__right">
               <p class="section-label">参考答案</p>
-              <pre v-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ correctText(question(entry)) || '（暂无）' }}</pre>
+              <pre v-if="question(entry).type === 'code'">{{ correctText(question(entry)) || '（暂无）' }}</pre>
               <p v-else><MathText :text="correctText(question(entry)) || '（暂无）'" :infer="isMathQuestionType(question(entry).type)" :math-only="question(entry).type === 'calculation'" /></p>
             </div>
           </div>
@@ -460,3 +444,15 @@ function resetFilters() {
     />
   </section>
 </template>
+
+<style scoped>
+.mistakes-filters {
+  animation: study-reveal 220ms var(--study-ease);
+  transform-origin: top;
+}
+
+.filter-extra,
+.mistake-card__explain[open] > :not(summary) {
+  animation: fade 160ms var(--study-ease);
+}
+</style>

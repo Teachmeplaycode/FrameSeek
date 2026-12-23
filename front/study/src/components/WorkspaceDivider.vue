@@ -47,9 +47,18 @@ function keydown(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.workspace-divider { position: relative; display: grid; align-self: stretch; place-items: center; color: transparent; cursor: col-resize; touch-action: none; user-select: none; }
-.workspace-divider::before { content: ''; position: absolute; inset: 0 0 0 auto; width: 1px; background: var(--line); }
-.workspace-divider:is(:hover, :focus-visible, .moving)::before { width: var(--stroke); background: var(--ink); }
+.workspace-divider {
+  cursor: col-resize;
+  touch-action: none;
+  user-select: none;
+  display: grid;
+  place-items: center;
+  align-self: stretch;
+  color: var(--faint);
+  background: var(--paper);
+  border-inline: 1px solid var(--line);
+}
+.workspace-divider:is(:hover, :focus-visible, .moving) { background: var(--blue-wash); color: var(--ink); }
 @container quiz-stage (max-width: 48rem) {
   .workspace-divider { display: none; }
 }

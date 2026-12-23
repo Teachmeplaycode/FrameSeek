@@ -1,10 +1,9 @@
 import BackupExport from '../../storage/BackupExport'
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import { applyNoteRevision, discardNoteDraft, generateNotes, getNotes, getSteps, notesExportUrl, notesImageUrl, restoreNoteRevision } from '../../api/client'
-import SaveToLibraryDialog from '../../library/SaveToLibraryDialog'
 import PreviewDialog from '../PreviewDialog'
 import ExportDialog from '../ExportDialog'
-import BenchIdle from './BenchIdle'
+import { IconBook } from '../Icons'
 import MathText from '../MathText'
 import { captureWindowOrigin } from '../../lib/window-motion'
 import '../../styles/conversation-notes.css'
@@ -19,13 +18,11 @@ const plainPreview = (text) => (text || '')
   .trim()
 
 // stepsToNotes: bumped by 导入笔记 on the steps tab; each bump starts a note (or a revision) with the step cards.
-export default function NotesTab({ video, messages = [], conversation, stepsToNotes = 0, library = null, onOpenLibraryNote = null }) {
+export default function NotesTab({ video, messages = [], conversation, stepsToNotes = 0 }) {
   const jobId = video?.jobId
   const [state, setState] = useState(null)
   const [error, setError] = useState('')
   const [busy, setBusy] = useState(false)
-  const [saveDialogOpen, setSaveDialogOpen] = useState(false)
-  const [savedToLib, setSavedToLib] = useState(null)
   const [instruction, setInstruction] = useState('')
   const [exportDialog, setExportDialog] = useState(null)
   const [preview, setPreview] = useState(null)
@@ -67,8 +64,6 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
     setError('')
     setInstruction('')
     setBusy(false)
-    setSaveDialogOpen(false)
-    setSavedToLib(null)
     if (jobId) load()
     return () => { mounted.current = false; requestEpoch.current += 1; readController.current?.abort(); clearTimeout(timer.current) }
   }, [jobId, load])
@@ -159,23 +154,6 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       </div>
       <div className="notes-tab__actions">
         <button type="button" className="btn btn--dark notes-tab__primary" onClick={openEditor}>打开笔记编辑器</button>
-        {library ? (
-          savedToLib && onOpenLibraryNote ? (
-            <button type="button" className="btn btn--ghost" onClick={() => onOpenLibraryNote({
-              rootId: savedToLib.rootId,
-              path: savedToLib.path,
-              documentId: savedToLib.documentId,
-              revision: savedToLib.revision,
-              openDirect: true,
-            })}>
-              已加入本地笔记 · 打开查看
-            </button>
-          ) : (
-            <button type="button" className="btn btn--ghost" onClick={() => { setError(''); setSaveDialogOpen(true) }}>
-              {library.hosted && !library.local ? '加入网页笔记' : '加入到本地笔记'}
-            </button>
-          )
-        ) : null}
         <div className="notes-tab__exports">
           <BackupExport url={notesExportUrl(jobId)}>备份笔记</BackupExport>
           <button type="button" className="btn btn--ghost" onClick={(event) => openPreview('current', event.currentTarget)}>预览导出</button>
@@ -184,18 +162,18 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
           <a className="btn btn--ghost notes-tab__md-link" href={notesExportUrl(jobId)} download>导出 Markdown（含图）</a>
         </div>
       </div>
-    </div> : !running ? <BenchIdle name="笔记" title="生成笔记" action="整理整段视频" onAction={canGenerate ? () => start('video') : null}
-      note={stepCount && withSteps ? `带上 ${stepCount} 张步骤卡` : '算一次提问'}>
-      生成带时间点和画面的主题笔记，之后可以编辑正文、批注和排版。
-    </BenchIdle> : null}
-    {running ? <section className="notes-tab__generation term ink" role="status" aria-live="polite">
-      <header className="term__head"><span className="term__name">笔记</span><span>{progress.total ? `${progress.done || 0}/${progress.total}` : '准备中'}</span></header>
-      <ol className="term__log"><li data-state="now">{note ? '正在准备修订稿…' : '正在整理笔记…'}</li></ol>
-      <div className="term__bar" role="progressbar" aria-label="笔记生成进度" {...(progress.total ? { 'aria-valuemin': 0, 'aria-valuemax': progress.total, 'aria-valuenow': progress.done || 0 } : {})}>
+    </div> : !running ? <div className="bench__idle">
+      <IconBook size={28} /><h3>生成笔记</h3>
+      <p className="body-sm muted">整理整段视频，或选取聊过的问题，生成带时间点和画面的主题笔记。生成后可以编辑正文、批注和排版。</p>
+    </div> : null}
+    {running ? <div className="notes-tab__generation" role="status" aria-live="polite">
+      <strong>{note ? '正在准备修订稿…' : '正在整理笔记…'}</strong>
+      <div className="notes-tab__bar" role="progressbar" aria-label="笔记生成进度" {...(progress.total ? { 'aria-valuemin': 0, 'aria-valuemax': progress.total, 'aria-valuenow': progress.done || 0 } : {})}>
         <span style={progress.total ? { width: `${Math.min(100, ((progress.done || 0) / progress.total) * 100)}%` } : undefined} />
       </div>
-      <p className="term__note">{generation.message || '正在整理已有画面和文字…'}{note ? ' 当前笔记仍可查看；修订完成后由你确认应用。' : ''}</p>
-    </section> : null}
+      <p className="caption muted">{generation.message || '正在整理已有画面和文字…'}{progress.total ? ` · ${progress.done || 0}/${progress.total}` : ''}</p>
+      {note ? <p className="caption muted">当前笔记仍可查看；修订完成后由你确认应用。</p> : null}
+    </div> : null}
     {failure ? <p className="bench__error" role="alert">{failure}{note ? ' 当前笔记已保留。' : ''}</p> : null}
     {error ? <p className="bench__error" role="alert">{error}</p> : null}
     {draft ? <section className="notes-revision" aria-label="待确认修订">
@@ -208,10 +186,10 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       </div><p className="caption muted">应用后保留旧版，包括正文、批注与排版。</p>
     </section> : null}
     <section className="notes-source" aria-label="笔记来源">
-      <h4>{note ? '重新整理' : '也可以这样整理'}</h4>
+      <h4>整理内容</h4>
       {stepCount ? <label className="notes-source__steps"><input type="checkbox" checked={withSteps} onChange={(e) => setWithSteps(e.target.checked)} />
         把已整理的 {stepCount} 张步骤卡作为素材</label> : null}
-      {note ? <button type="button" className="btn btn--ghost" disabled={!canGenerate} onClick={() => start('video')}>重新整理整段视频</button> : null}
+      <button type="button" className="btn btn--ghost" disabled={!canGenerate} onClick={() => start('video')}>{note ? '重新整理整段视频' : '整理整段视频'}</button>
       <div className="notes-source__conversation">
         <div className="notes-source__heading"><strong>根据对话{note ? '更新' : '整理'}</strong><span className="caption muted">已选 {chosenCount} 轮</span></div>
         <p className="caption muted">选择讨论过的问题，让笔记围绕你的关注点展开。</p>
@@ -253,15 +231,6 @@ export default function NotesTab({ video, messages = [], conversation, stepsToNo
       <button type="button" className="btn btn--ghost" disabled={!messages.length}
         onClick={(event) => setExportDialog({ entranceOrigin: captureWindowOrigin(event.currentTarget) })}>{messages.length ? '导出问答记录' : '还没有问答'}</button>
     </details>
-    {saveDialogOpen && library && note ? (
-      <SaveToLibraryDialog
-        library={library}
-        jobId={jobId}
-        defaultTitle={note.title}
-        onSaved={(saved) => { setSavedToLib(saved); setSaveDialogOpen(false) }}
-        onClose={() => setSaveDialogOpen(false)}
-      />
-    ) : null}
     {exportDialog ? <ExportDialog sessionId={jobId} messages={messages} entranceOrigin={exportDialog.entranceOrigin} onClose={() => setExportDialog(null)} /> : null}
     {imagePreview ? <PreviewDialog title="笔记长图" src={imagePreview.src} entranceOrigin={imagePreview.entranceOrigin} image onClose={() => setImagePreview(null)}>
       <button type="button" className="btn btn--ghost" onClick={() => setImagePreview(null)}>关闭</button><BackupExport url={imagePreview.src} name="笔记.png">备份长图</BackupExport><a className="btn btn--dark" href={imagePreview.src} download="笔记.png">下载长图</a>

@@ -5,7 +5,7 @@ export const EASE = { enter: 'power2.out', exit: 'power2.in', move: 'power2.inOu
 export const prefersReducedMotion = () =>
   typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches
 
-// Coarse low-end heuristic used to cut contour density.
+// Coarse low-end heuristic used to cut sculpture sheets / contour density.
 export const isLowEndDevice = () => {
   const cores = navigator.hardwareConcurrency || 4
   const memory = navigator.deviceMemory || 8

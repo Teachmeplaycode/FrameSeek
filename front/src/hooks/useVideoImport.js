@@ -74,6 +74,7 @@ export default function useVideoImport({
   setChapterRevision,
   onResetExtras,
   wipeThrough,
+  sculptureLayerRef,
   uiLayerRef,
   slideRef,
   maskRef,
@@ -172,7 +173,7 @@ export default function useVideoImport({
     const tl = gsap.timeline()
     maskEnterRef.current = tl
     if (prefersReducedMotion()) {
-      tl.set(mask, { opacity: 1, clipPath: 'none' }).set(contourRef.current, { opacity: 1 })
+      tl.set(mask, { opacity: 1, clipPath: 'none' }).set(contourRef.current, { opacity: 1 }).set(sculptureLayerRef.current, { opacity: 0 })
       return () => tl.kill()
     }
     apply()
@@ -180,6 +181,7 @@ export default function useVideoImport({
       .set(frame, { opacity: 1 })
       .to(slideBody, { opacity: 0, duration: DUR.micro, ease: EASE.exit }, 0)
       .to(heroParts, { opacity: 0, y: -12, duration: DUR.short, ease: EASE.exit, stagger: 0.04 }, 0)
+      .to(sculptureLayerRef.current, { opacity: 0, scale: 0.96, duration: DUR.medium, ease: EASE.move }, 0)
       .to(slideRef.current, { opacity: 0, duration: DUR.short, ease: EASE.move }, 0.1)
       .to(box, { t: 0, r: 0, b: 0, l: 0, rad: 0, duration: DUR.long, ease: EASE.expand, onUpdate: apply }, 0.12)
       .fromTo(contourRef.current, { opacity: 0 }, { opacity: 1, duration: DUR.medium, ease: EASE.enter }, 0.12)
@@ -221,7 +223,7 @@ export default function useVideoImport({
       })
       signal.addEventListener('abort', onAbort, { once: true })
       if (prefersReducedMotion()) {
-        tl.set(maskRef.current, { opacity: 0 })
+        tl.set(maskRef.current, { opacity: 0 }).set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
         return
       }
       const mask = maskRef.current
@@ -233,6 +235,7 @@ export default function useVideoImport({
           ease: EASE.expand,
           onUpdate: () => { mask.style.clipPath = `inset(0 0 ${box.b}% 0)` },
         }, 0.2)
+        .fromTo(sculptureLayerRef.current, { opacity: 0, scale: 1.04 }, { opacity: 1, scale: 1, duration: DUR.scene, ease: EASE.move }, 0.4)
     })
   }
 

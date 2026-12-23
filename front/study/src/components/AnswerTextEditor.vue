@@ -648,45 +648,269 @@ defineExpose({
 </template>
 
 <style scoped>
-/* A page to write on: tools on a line, the text, a line that turns to ink while writing, and
-   the count below it. Enlarged, the same page lies above everything else. */
-.answer-editor__backdrop { position: fixed; z-index: 59; inset: 0; background: var(--scrim); }
-.answer-editor { --editor-line-height: 1.82; display: flex; flex-direction: column; min-width: 0; width: 100%; color: var(--ink); }
-.answer-editor--expanded { position: fixed; z-index: 60; inset: clamp(10px, 2.2vw, 28px); width: auto; max-width: 1040px; margin-inline: auto; padding: 14px clamp(18px, 3vw, 36px) 8px; overflow-y: auto; border-radius: var(--radius-sheet); background: var(--float); box-shadow: var(--shadow-float); }
-.answer-editor__input, .answer-editor__preview, .answer-editor__document { border-bottom: 1px solid var(--line-strong); }
-.answer-editor:focus-within > :is(.answer-editor__input, .answer-editor__document) { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
-.answer-editor--over > :is(.answer-editor__input, .answer-editor__document) { border-bottom-color: var(--alert); }
-.answer-editor--disabled { opacity: 0.72; }
-.answer-editor__input { display: block; width: 100%; min-height: 156px; padding: 14px 0; font-size: 16px; line-height: var(--editor-line-height); overflow-wrap: anywhere; resize: vertical; caret-color: var(--ink); }
-.answer-editor--expanded .answer-editor__input, .answer-editor--expanded .answer-editor__preview { flex: 1 1 auto; height: auto !important; min-height: 0; overflow: auto; resize: none; }
-.answer-editor--compact .answer-editor__input { min-height: 82px; padding: 10px 0; font-size: 15px; line-height: 1.7; }
-/* Ruled paper for an essay. */
-.answer-editor--ruled { --editor-line-height: 2.1rem; }
-.answer-editor--ruled.answer-editor--en { --editor-line-height: 1.95rem; }
-.answer-editor--ruled .answer-editor__input { min-height: clamp(230px, 40vh, 480px); padding: 8px 0; background: repeating-linear-gradient(to bottom, transparent 0, transparent calc(var(--editor-line-height) - 1px), var(--line) calc(var(--editor-line-height) - 1px), var(--line) var(--editor-line-height)) local content-box; }
-.answer-editor--disabled .answer-editor__input { cursor: not-allowed; resize: none; }
-.answer-editor__preview { display: grid; align-content: start; gap: 10px; min-height: 156px; padding: 14px 0; font-size: 16px; line-height: 1.82; overflow-wrap: anywhere; }
+.answer-editor__backdrop {
+  animation: fade 220ms var(--study-ease);
+  position: fixed;
+  inset: 0;
+  z-index: 59;
+  background: rgb(0 0 0 / 38%);
+  backdrop-filter: blur(2px);
+}
+
+.answer-editor {
+  --editor-line-height: 1.82;
+  --editor-rule: color-mix(in srgb, var(--line-strong) 42%, transparent);
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  width: 100%;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius, 10px);
+  background: var(--panel-solid, #fff);
+  color: var(--ink);
+  overflow: hidden;
+  transition: border-color 140ms ease, box-shadow 140ms ease;
+}
+
+.answer-editor:focus-within {
+  border-color: var(--study-control-edge, var(--blue, var(--ink)));
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--study-control-edge, var(--blue, currentColor)) 14%, transparent);
+}
+
+.answer-editor--expanded {
+  overflow-y: auto;
+  animation: study-expand 220ms var(--study-ease);
+  position: fixed;
+  inset: clamp(10px, 2.2vw, 28px);
+  z-index: 60;
+  width: auto;
+  max-width: 1040px;
+  margin-inline: auto;
+  box-shadow: var(--shadow-lg, 0 24px 60px rgb(0 0 0 / 24%));
+}
+
+.answer-editor--over {
+  border-color: var(--alert, #e5482a);
+}
+
+.answer-editor--disabled {
+  opacity: 0.72;
+}
+
+.answer-editor:not(.answer-editor--compact) > .answer-editor__input,
+.answer-editor__preview {
+  animation: fade 160ms var(--study-ease);
+}
+
+.answer-editor__input {
+  box-sizing: border-box;
+  display: block;
+  width: 100%;
+  min-height: 156px;
+  padding: 14px 16px;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  color: var(--ink);
+  caret-color: var(--study-control-edge, var(--blue, currentColor));
+  font-family: var(--sans, inherit);
+  font-size: clamp(15px, 1.55vw, 16px);
+  line-height: var(--editor-line-height);
+  overflow-wrap: anywhere;
+  resize: vertical;
+  outline: none;
+  box-shadow: none;
+}
+
+.answer-editor--expanded .answer-editor__input,
+.answer-editor--expanded .answer-editor__preview {
+  flex: 1 1 auto;
+  height: auto !important;
+  min-height: 0;
+  resize: none;
+  overflow: auto;
+}
+
+.answer-editor__input:focus {
+  border: 0;
+  outline: none;
+  box-shadow: none;
+}
+
+.answer-editor__input::placeholder {
+  color: var(--faint, var(--muted));
+}
+
+.answer-editor--compact .answer-editor__input {
+  min-height: 82px;
+  padding: 10px 14px;
+  font-size: 14.5px;
+  line-height: 1.7;
+}
+
+.answer-editor--ruled {
+  --editor-line-height: 2rem;
+}
+
+.answer-editor--ruled.answer-editor--en {
+  --editor-line-height: 1.85rem;
+}
+
+.answer-editor--ruled .answer-editor__input {
+  min-height: clamp(230px, 40vh, 480px);
+  padding: clamp(14px, 2.2vw, 20px) clamp(16px, 2.4vw, 22px);
+  font-size: clamp(15px, 1.65vw, 16.5px);
+  background-image: repeating-linear-gradient(
+    to bottom,
+    transparent 0,
+    transparent calc(var(--editor-line-height) - 1px),
+    var(--editor-rule) calc(var(--editor-line-height) - 1px),
+    var(--editor-rule) var(--editor-line-height)
+  );
+  background-clip: content-box;
+  background-origin: content-box;
+  background-attachment: local;
+}
+
+.answer-editor--readonly .answer-editor__input {
+  background: var(--soft, rgba(24, 24, 27, 0.02));
+}
+
+.answer-editor--disabled .answer-editor__input {
+  cursor: not-allowed;
+  resize: none;
+}
+
+.answer-editor__preview {
+  box-sizing: border-box;
+  min-height: 156px;
+  padding: 14px 18px;
+  color: var(--ink);
+  font-size: clamp(15px, 1.55vw, 16px);
+  line-height: 1.82;
+  overflow-wrap: anywhere;
+  display: grid;
+  align-content: start;
+  gap: 10px;
+}
+
 .answer-editor__document { display: flex; flex-direction: column; min-width: 0; max-height: max(330px, 62dvh); }
 .answer-editor--expanded .answer-editor__document { flex: 1; min-height: 0; max-height: none; }
 .answer-editor--expanded .answer-editor__document :deep(.ProseMirror) { min-height: 100%; }
-.answer-editor__preview-empty { color: var(--faint); font-size: 14px; }
-.ae-prev__image { max-width: 100%; max-height: 340px; }
-.ae-prev__heading { margin: 2px 0 0; font-size: 1.1em; }
-.ae-prev__para { line-height: inherit; white-space: pre-wrap; }
-.ae-prev__quote { margin: 0; padding-left: 14px; border-left: 1px solid var(--line-strong); color: var(--muted); white-space: pre-wrap; }
-.ae-prev__list { display: grid; gap: 4px; margin: 0; padding-left: 1.35em; }
-.ae-prev__rule { width: 100%; margin: 4px 0; border: 0; border-top: 1px solid var(--line-strong); }
-.answer-editor__preview code { font-size: 0.92em; }
-.answer-editor__footer { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; padding: 8px 0; color: var(--faint); font-size: 13px; line-height: 1.5; font-variant-numeric: tabular-nums; }
-.answer-editor__stats { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 12px; }
-.answer-editor__limit-num.is-over { color: var(--alert); font-weight: 600; }
-.answer-editor__status { color: var(--muted); }
-.answer-editor__hint--code, .answer-editor:has(.calc--inline:focus-within) .answer-editor__hint:not(.answer-editor__hint--code) { display: none; }
+.ae-prev__image { max-width: 100%; max-height: 340px; margin: auto; border-radius: 8px; }
+.answer-editor__preview-empty {
+  margin: 0;
+  color: var(--faint, var(--muted));
+  font-size: 14px;
+}
+
+.ae-prev__heading {
+  margin: 2px 0 0;
+  font-size: 1.05em;
+  font-weight: 700;
+  color: var(--ink);
+}
+
+.ae-prev__para {
+  margin: 0;
+  white-space: pre-wrap;
+}
+
+.ae-prev__quote {
+  margin: 0;
+  padding: 4px 12px;
+  border-left: 3px solid var(--line-strong);
+  color: var(--ink-soft);
+  white-space: pre-wrap;
+}
+
+.ae-prev__list {
+  margin: 0;
+  padding-left: 1.35em;
+  display: grid;
+  gap: 4px;
+}
+
+.ae-prev__rule {
+  margin: 4px 0;
+  border: 0;
+  border-top: 1px solid var(--line-strong);
+}
+
+.answer-editor__preview code {
+  padding: 1px 5px;
+  border-radius: 4px;
+  background: var(--soft, rgba(24, 24, 27, 0.06));
+  font-family: var(--mono, monospace);
+  font-size: 0.9em;
+}
+
+.answer-editor__footer {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 4px 12px;
+  padding: 6px 14px;
+  border-top: 1px solid var(--line);
+  background: var(--soft, rgba(24, 24, 27, 0.02));
+  color: var(--muted);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.answer-editor--compact .answer-editor__footer {
+  padding: 5px 12px;
+}
+
+.answer-editor__stats {
+  display: inline-flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 8px;
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-editor__limit-num.is-over {
+  color: var(--alert, #e5482a);
+  font-weight: 600;
+}
+
+.answer-editor__status {
+  color: var(--ink-soft);
+}
+
+.answer-editor__hint--code,
+.answer-editor:has(.calc--inline:focus-within) .answer-editor__hint:not(.answer-editor__hint--code) { display: none; }
 @media (min-width: 641px) {
   .answer-editor:has(.calc--inline:focus-within) .answer-editor__hint--code { display: inline; }
 }
-.answer-editor__alert { padding-bottom: 8px; color: var(--alert); font-size: 14px; }
+
+.answer-editor__hint {
+  color: var(--faint, var(--muted));
+  font-variant-numeric: tabular-nums;
+}
+
+.answer-editor__alert {
+  margin: 0;
+  padding: 8px 14px;
+  border-top: 1px solid color-mix(in srgb, var(--alert, #e5482a) 28%, transparent);
+  background: color-mix(in srgb, var(--alert, #e5482a) 10%, transparent);
+  color: var(--alert, #e5482a);
+  font-size: 12.5px;
+  font-weight: 600;
+  line-height: 1.45;
+}
+
 @media (max-width: 640px) {
-  .answer-editor__hint { display: none; }
+  .answer-editor__hint {
+    display: none;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .answer-editor {
+    transition: none;
+  }
 }
 </style>

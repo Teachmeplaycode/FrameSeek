@@ -1,4 +1,4 @@
-import React, { useLayoutEffect, useRef, useState } from 'react'
+import React, { useId, useLayoutEffect, useRef, useState } from 'react'
 import '../styles/liquid-switch.css'
 
 const DEFAULT_SELECTOR = '[aria-current="page"], [aria-selected="true"], .is-active, .active'
@@ -25,8 +25,6 @@ function prefersReducedMotion() {
     && window.matchMedia('(prefers-reduced-motion: reduce)').matches
 }
 
-// The block behind the selected item of a tab row or rail; it slides to a new selection
-// (styles/liquid-switch.css).
 export default function LiquidIndicator({
   containerRef,
   boundsRef,
@@ -36,17 +34,21 @@ export default function LiquidIndicator({
   activeKey,
   selector = DEFAULT_SELECTOR,
   axis = 'auto',
+  blur = 4.8,
+  radius,
   className = '',
 }) {
-  const markRef = useRef(null)
+  const rawId = useId()
+  const filterId = `liquid-goo-${rawId.replace(/[^a-zA-Z0-9_-]/g, '')}`
+  const svgRef = useRef(null)
   const mountedRef = useRef(false)
   const [rect, setRect] = useState({ x: 0, y: 0, w: 0, h: 0, visible: false, axis: axis === 'vertical' ? 'vertical' : 'horizontal' })
   const [ready, setReady] = useState(false)
 
   useLayoutEffect(() => {
     // Child layout effects run before parent refs are committed in React 18,
-    // so fall back to markRef.current.parentElement / closest() for immediate first-paint measurement.
-    const parentEl = markRef.current?.parentElement || null
+    // so fall back to svgRef.current.parentElement / closest() for immediate first-paint measurement.
+    const parentEl = svgRef.current?.parentElement || null
     const scopeEl = (scopeSelector ? parentEl?.closest(scopeSelector) : null) || containerRef?.current || parentEl
     const boxEl = (boundsSelector ? parentEl?.closest(boundsSelector) : null) || boundsRef?.current || scopeEl
     if (!scopeEl || !boxEl) return undefined
@@ -152,11 +154,25 @@ export default function LiquidIndicator({
     '--liq-y': `${rect.y}px`,
     '--liq-w': `${rect.w}px`,
     '--liq-h': `${rect.h}px`,
+    filter: `url(#${filterId})`,
   }
+  if (radius) style['--liquid-radius'] = radius
 
   return (
     <>
-      <span ref={markRef} hidden />
+      <svg ref={svgRef} className="liquid-goo__defs" aria-hidden="true" focusable="false">
+        <defs>
+          <filter id={filterId} x="-35%" y="-65%" width="170%" height="230%">
+            <feGaussianBlur in="SourceGraphic" stdDeviation={blur} result="blur" />
+            <feColorMatrix
+              in="blur"
+              mode="matrix"
+              values="1 0 0 0 0  0 1 0 0 0  0 0 1 0 0  0 0 0 22 -9"
+              result="goo"
+            />
+          </filter>
+        </defs>
+      </svg>
       {rect.visible ? (
         <div
           className={`liquid-goo__layer${className ? ` ${className}` : ''}`}
@@ -165,6 +181,8 @@ export default function LiquidIndicator({
           data-ready={ready || undefined}
           style={style}
         >
+          <span className="liquid-goo__blob liquid-goo__blob--trail" />
+          <span className="liquid-goo__blob liquid-goo__blob--mid" />
           <span className="liquid-goo__blob liquid-goo__blob--lead" />
         </div>
       ) : null}

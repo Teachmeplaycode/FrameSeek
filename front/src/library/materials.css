@@ -1,18 +1,21 @@
-/* Choosing and checking what a question is made from; also the backups (storage/SyncDialog.jsx). */
-.material-dialog { width: min(620px, 94vw); max-height: 86dvh; overflow: auto; overflow-wrap: anywhere; }
-.material-dialog > .term__head { position: sticky; top: 0; z-index: 1; flex: none; height: 44px; background: var(--bg-canvas); }
-.material-dialog > .term__head .term__word { font-size: 13.75px; }
-.material-dialog > p { margin: 0; padding: var(--sp-16) var(--term-pad) 0; color: var(--text-secondary); font: 400 14px/1.7 var(--font-sans); }
-.material-dialog > .term__word { align-self: flex-start; margin: var(--sp-14) var(--term-pad) 0; }
-.material-list { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-12); max-height: 52dvh; margin: 0; padding: var(--sp-16) var(--term-pad); overflow: auto; }
-.material-list:has(> .term__choice) { gap: 0; padding-inline: calc(var(--term-pad) - var(--sp-8)); }
-.material-list > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-8); }
-.material-list > section + section { padding-top: var(--sp-14); border-top: var(--border-hairline); }
-.material-list strong { font-weight: 400; }
-.material-list pre { max-height: 24dvh; margin: 0; padding: var(--sp-12) var(--sp-14); border-radius: var(--radius-md); background: var(--bg-surface-alt); color: var(--text-secondary); font: 400 14px/1.7 var(--font-sans); overflow: auto; white-space: pre-wrap; }
+.material-dialog {
+  width: min(580px, 94vw); max-height: 86dvh; border: var(--border-hairline);
+  color: var(--text-primary); background: var(--bg-surface); border-radius: var(--radius-lg);
+  padding: 18px; font: var(--fs-body-sm)/1.6 var(--font-sans); overflow: auto;
+}
+.material-dialog::backdrop { background: #0005; }
+.material-dialog :is(header,footer) { display: flex; align-items: center; gap: 8px; justify-content: space-between; flex-wrap: wrap; }
+.material-dialog header strong { font-size: var(--fs-h2); }
+.material-dialog :is(button,input,select) { font: inherit; color: inherit; background: var(--bg-canvas); border: var(--border-hairline); border-radius: 8px; padding: 6px 10px; min-width: 0; }
+.material-dialog button { cursor: pointer; }
+.material-dialog button:disabled { opacity: .5; }
+.material-dialog .material-accept { background: var(--accent-active); color: var(--text-on-accent); }
+.material-dialog :is(p,figcaption,footer span) { color: var(--text-secondary); overflow-wrap: anywhere; }
+.material-list { display: grid; gap: 8px; margin: 12px 0; max-height: 52dvh; overflow: auto; }
+.material-list :is(section,label) { overflow-wrap: anywhere; padding: 6px; }
+.material-list label { cursor: pointer; display: flex; gap: 8px; align-items: center; }
+.material-list pre { white-space: pre-wrap; max-height: 24dvh; overflow: auto; padding: 10px; background: var(--bg-canvas); }
 .material-list figure { margin: 0; }
-.material-list figcaption { color: var(--text-tertiary); }
-.material-list img { display: block; max-width: 100%; max-height: 32dvh; border-radius: var(--radius-sm); object-fit: contain; }
-.material-dialog > .material-error { color: var(--accent-processing); }
-.material-dialog > .material-error::before { content: '! '; content: '! ' / ''; }
-.material-dialog > .term__foot { position: sticky; bottom: 0; flex: none; background: var(--bg-canvas); color: var(--text-tertiary); }
+.material-list img { max-width: 100%; max-height: 32dvh; object-fit: contain; }
+.material-list label input[type=checkbox] { margin: 0; accent-color: var(--accent-active); }
+.material-dialog .material-error { color: var(--text-primary); border-inline-start: 3px solid #d67b32; padding-left: 8px; }

@@ -1,23 +1,29 @@
-/* The assistant of the notes: say what to do, see what it would change, then agree. */
-.note-agent { width: min(600px, 94vw); max-height: 85dvh; overflow: auto; overflow-wrap: anywhere; }
-.note-agent > .term__head { position: sticky; top: 0; z-index: 1; flex: none; background: var(--bg-canvas); }
-.note-agent__file { flex: 1; min-width: 0; overflow: hidden; line-height: 16px; text-align: end; text-overflow: ellipsis; }
-.note-agent small { color: var(--text-tertiary); font: 400 13px/1.65 var(--font-sans); white-space: pre-wrap; }
-.na-actions { display: flex; align-items: center; justify-content: flex-end; gap: var(--sp-20); }
-.na-actions > small { margin-right: auto; }
-.na-actions > .term__run { margin-left: 0; }
-.note-agent textarea { min-height: 76px; }
-.note-agent > section { display: grid; grid-template-columns: minmax(0, 1fr); gap: var(--sp-10); padding: var(--sp-16) var(--term-pad) var(--sp-18); border-top: var(--border-hairline); }
-.note-agent > section > strong { color: var(--text-secondary); font-weight: 400; }
-.na-source { display: flex; align-items: flex-start; justify-content: space-between; gap: var(--sp-20); padding-top: var(--sp-10); border-top: var(--border-hairline); }
-.na-source > div { min-width: 0; }
-.na-source strong { font-weight: 400; }
-.na-source small { display: -webkit-box; -webkit-line-clamp: 3; -webkit-box-orient: vertical; overflow: hidden; }
-.note-agent pre { margin: 0; padding: var(--sp-10) var(--sp-12); border-radius: var(--radius-md); font: inherit; white-space: pre-wrap; }
-.na-before { background: var(--diff-removed); }
-.na-after { background: var(--diff-added); }
-.note-agent > :is(p, .note-agent__undo) { margin: 0; padding: 0 var(--term-pad) var(--sp-16); }
-.note-agent > .term__bar { flex: none; margin-bottom: var(--sp-18); }
-.note-agent__undo { align-self: flex-start; }
-.note-agent__undo:is(:hover, :focus-visible) { background: none; box-shadow: none; color: var(--signal-lit); }
-.note-agent__status { color: var(--signal-lit); }
+.note-agent {
+  margin: auto; padding: 20px; width: min(540px, 94vw); max-height: 85dvh; overflow: auto;
+  font: var(--fs-body-sm)/1.6 var(--font-sans); background: var(--bg-surface); color: var(--text-primary);
+  border: var(--border-hairline); border-radius: var(--radius-lg); overflow-wrap: anywhere;
+}
+.note-agent::backdrop { background: #0005; }
+.note-agent header, .note-agent .na-source, .note-agent .na-actions {
+  display: flex; align-items: center; gap: 8px; justify-content: flex-end;
+}
+.note-agent header strong, .note-agent .na-source div, .note-agent .na-actions small {
+  margin-right: auto; min-width: 0;
+}
+.note-agent small { display: block; color: var(--text-secondary); font-size: var(--fs-caption); white-space: pre-wrap; }
+.note-agent form, .note-agent section { display: grid; gap: 10px; margin-top: 16px; }
+.note-agent section { border-top: var(--border-hairline); padding-top: 16px; }
+.note-agent :is(input, textarea, select, button) {
+  font: inherit; color: inherit; background: var(--bg-canvas); border: var(--border-hairline);
+  border-radius: var(--radius-md); padding: 7px 10px; min-width: 0; -webkit-app-region: no-drag;
+}
+.note-agent textarea { resize: vertical; min-height: 72px; }
+.note-agent button { display: inline-flex; align-items: center; gap: 6px; cursor: pointer; flex-shrink: 0; }
+.note-agent button:disabled { opacity: .55; cursor: default; }
+.note-agent button.na-primary { background: var(--accent-active); color: var(--text-on-accent); padding-inline: 16px; }
+.note-agent button:enabled:hover { box-shadow: inset 0 0 0 1px var(--accent-active); }
+.note-agent p, .note-agent > button { margin-top: 12px; }
+.note-agent :is(pre, [role=alert]) { margin: 0; padding: 10px; border-radius: var(--radius-md); white-space: pre-wrap; }
+.note-agent .na-before, .note-agent [role=alert] { background: var(--diff-removed); }
+.note-agent .na-after { background: var(--diff-added, var(--bg-canvas)); }
+.note-agent label { display: flex; align-items: center; gap: 8px; cursor: pointer; }
