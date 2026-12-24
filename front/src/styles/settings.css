@@ -66,6 +66,7 @@
 .settings-body > p { margin: 0; line-height: 1.7; }
 .settings-body > .btn { align-self: flex-start; }
 .settings-page :is(input, select, button, summary):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 3px; }
+.settings-page .settings-tab:focus-visible { outline-offset: -4px; }
 .settings-page :is(button, summary):not(.btn):focus-visible { border-radius: var(--radius-xs); }
 .settings-page :is(button, summary):focus:not(:focus-visible) { outline: none; }
 
@@ -413,6 +414,7 @@
     overflow: hidden;
   }
   .settings-tabs__liquid { display: none; }
+  .settings-page .settings-rail button:focus-visible { outline-color: var(--text-primary); outline-offset: -4px; }
   .settings-tab {
     position: relative;
     display: flex;

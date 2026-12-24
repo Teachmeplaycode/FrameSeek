@@ -250,6 +250,30 @@ function ModelChoices({ models, model, disabled, onChoose }) {
   )
 }
 
+function handleSettingsKey(event) {
+  if (event.key === 'Escape') event.stopPropagation()
+  const dialog = event.currentTarget
+  if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey
+    || event.target.closest('dialog') !== dialog) return
+
+  // WebKit can skip buttons and checkable inputs even in a native modal.
+  // Leave arrow keys to the tablist and radio groups, with one Tab stop per group.
+  const controls = [...dialog.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+    .filter((node) => {
+      if (node === event.target) return true
+      if (node.tabIndex < 0 || node.matches(':disabled')) return false
+      if (node.closest('[inert], [hidden], [aria-hidden="true"], [aria-disabled="true"], details:not([open]) > :not(summary)')) return false
+      if (!node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') return false
+      if (node.type === 'radio' && !node.checked && node.closest('[role="radiogroup"]')?.querySelector(':checked')) return false
+      return true
+    })
+  const index = controls.indexOf(event.target)
+  if (index < 0) return
+  const next = controls[index + (event.shiftKey ? -1 : 1)] || (event.shiftKey ? controls.at(-1) : controls[0])
+  next.focus()
+  if (document.activeElement === next) event.preventDefault()
+}
+
 export default function SettingsPage({
   tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
   themeChoice = 'system', onCycleTheme, studyNavEnabled = false, onToggleStudyNav, onOpenDocs,
@@ -275,6 +299,7 @@ export default function SettingsPage({
   }, [])
   const frame = useWindowMotion(entranceOrigin)
   const [mobileView, setMobileView] = useState(() => (accountFocus || effectiveTab !== 'model' ? 'detail' : 'menu'))
+  const previousView = useRef(mobileView)
   const prevTabRef = useRef(effectiveTab)
   useEffect(() => {
     if (prevTabRef.current !== effectiveTab) {
@@ -285,6 +310,13 @@ export default function SettingsPage({
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0
     if (frame.current) frame.current.scrollTop = 0
+    if (previousView.current !== mobileView) {
+      previousView.current = mobileView
+      const target = mobileView === 'detail'
+        ? dialogRef.current.querySelector('.settings-mobile-back')
+        : tabsRef.current.querySelector('[aria-selected="true"]')
+      if (target?.getClientRects().length) target.focus()
+    }
     setError('')
     setSaved(false)
   }, [effectiveTab, mobileView, frame])
@@ -796,7 +828,7 @@ export default function SettingsPage({
 
   return (
     <dialog ref={dialogRef} className="settings-page" aria-labelledby="settings-title"
-      onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
+      onKeyDown={handleSettingsKey}
       onCancel={(event) => { event.preventDefault(); close() }}
       onPointerDown={(event) => { startedOnBackdrop.current = event.target === event.currentTarget }}
       onClick={(event) => {
