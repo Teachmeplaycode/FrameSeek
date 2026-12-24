@@ -229,6 +229,7 @@ function updateTypes(types: string[]) {
             <Play :size="18" /> 开始作答
           </button>
           <button v-if="store.quizQuestions.length && !store.results.length" class="btn-outline" type="button" @click="store.unlockTo(3)">回到进行中的一轮</button>
+          <button v-else-if="store.keptRound" class="btn-outline" type="button" @click="store.resumeRound()">回到没交卷的一轮</button>
           <button v-if="!store.quizQuestions.length || store.results.length" type="button" class="btn-ghost"
             @click="composing = true">按要求出题</button>
         </footer>

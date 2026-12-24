@@ -576,7 +576,7 @@ async function submitEdit() {
     <div v-else class="library-empty">
       <h2>还没有题库</h2>
       <p class="muted">上传现成题库，或从讲义、笔记生成练习。</p>
-      <FileDrop :busy="store.importing" mode="questions" @files="importHere" />
+      <FileDrop :busy="store.importing || store.submitting" :why="store.submitting ? '上一轮正在判分，完成后再选文件' : undefined" mode="questions" @files="importHere" />
       <p v-if="account && !account.message" class="muted small">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
     </div>
 

@@ -156,37 +156,39 @@ export const useReviewStore = defineStore('review', {
   actions: {
     async init() {
       this.recentSets = await listStudySets()
-      const draft = await readQuizDraft()
-      const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
-      if (draft && studySet) {
-        await this.loadStudySet(studySet, 'restore-draft')
-        this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
-          .filter((question) => !needsReadingPassage(question, studySet.origin))
-        if (this.quizQuestions.length) {
-          this.answers = draft.answers
-          this.answerWorkspaces = draft.answerWorkspaces ?? {}
-          this.codeSubmissions = draft.codeSubmissions ?? {}
-          this.codeReviews = draft.codeReviews ?? {}
-          this.codeLanguages = draft.codeLanguages ?? {}
-          this.hintUsage = draft.hintUsage ?? {}
-          this.quizConfig = draft.config
-          if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
-            const { restoreQuizReviews } = await import('../services/workbench/round')
-            restoreQuizReviews(this)
-          }
-          const activeId = draft.questions[draft.activeQuestionIndex]?.id
-          this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
-          this.unlockTo(3)
-          this.persistQuizDraft()
-        } else {
-          this.goTo(1)
-        }
-      }
+      await this.resumeRound()
       const pendingId = readLocal(PENDING_IMPORT_KEY)
       if (!publicStudyMode() && pendingId) void this.resumeAiImport(pendingId)
       void this.refreshAssistStatus()
       void this.loadAiSettings()
       void this.loadSetSummaries()
+    },
+
+    /** Back to the round that was not handed in, with its bank and all that was written. */
+    async resumeRound() {
+      const draft = await readQuizDraft()
+      const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
+      this.keptRound = ''
+      if (!draft || !studySet) return
+      await this.loadStudySet(studySet, 'restore-draft')
+      this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
+        .filter((question) => !needsReadingPassage(question, studySet.origin))
+      if (!this.quizQuestions.length) return this.goTo(1)
+      this.answers = draft.answers
+      this.answerWorkspaces = draft.answerWorkspaces ?? {}
+      this.codeSubmissions = draft.codeSubmissions ?? {}
+      this.codeReviews = draft.codeReviews ?? {}
+      this.codeLanguages = draft.codeLanguages ?? {}
+      this.hintUsage = draft.hintUsage ?? {}
+      this.quizConfig = draft.config
+      if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
+        const { restoreQuizReviews } = await import('../services/workbench/round')
+        restoreQuizReviews(this)
+      }
+      const activeId = draft.questions[draft.activeQuestionIndex]?.id
+      this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
+      this.unlockTo(3)
+      this.persistQuizDraft()
     },
 
     async loadSetSummaries() {
@@ -260,6 +262,10 @@ export const useReviewStore = defineStore('review', {
       if (!this.currentSet) return this.unlockTo(2)
       if (this.quizQuestions.length && !this.results.length) {
         this.unlockTo(3)
+        return
+      }
+      if (this.keptRound === this.currentSet.id) {
+        void this.resumeRound().catch(() => { this.error = '没有打开上一轮练习，请刷新后重试。' })
         return
       }
       if (this.currentSet.inspectedDocument && this.currentSet.aiOrganization?.status !== 'complete') {
@@ -337,7 +343,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource' | 'noteSelection'>) {
+    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource' | 'noteSelection' | 'fromChat'>) {
       if (!files.length || this.importing || this.submitting) return
       const batchId = createId('import')
       this.importBatch = files.map((file, index) => ({ id: `${batchId}_${index}`, name: file.name, status: 'queued' }))
@@ -348,6 +354,7 @@ export const useReviewStore = defineStore('review', {
         instruction: options?.instruction,
         noteSource: options?.noteSource,
         noteSelection: options?.noteSelection,
+        fromChat: options?.fromChat,
         textOcr: this.textOcrEnabled,
         material: { ...this.materialOptions, types: [...this.materialOptions.types] },
       }
@@ -478,13 +485,11 @@ export const useReviewStore = defineStore('review', {
           }
         }
         if (singleResult) {
+          // Somebody who has gone on to another page stays there. The chat shows a result of its own, so a running round
+          // is left alone. But whoever waits on the import page sees what became of the file, whatever else is unfinished.
+          const elsewhere = this.station ? this.station !== 'import' : this.slideIndex >= 2
           const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
-          const onExternalStation = this.station !== null && this.station !== 'import'
-          const inPracticeSlide = this.station === null && this.slideIndex >= 2
-          if (!this.hostNavigating && !activeQuiz && !onExternalStation && !inPracticeSlide) {
-            this.quizConfig.reviewMode = 'random'
-            await this.loadStudySet(singleResult)
-          }
+          if (!this.hostNavigating && !elsewhere && !(settings.fromChat && activeQuiz)) await this.openImported(singleResult)
         }
         void this.loadSetSummaries()
       } catch (error) {
@@ -499,6 +504,20 @@ export const useReviewStore = defineStore('review', {
         this.importing = false
         this.importCancelRequested = false
       }
+    },
+
+    /** Shows a bank that has just come in. A round of another bank that was not handed in is kept (`keptRound`). */
+    async openImported(set: StudySet) {
+      if (this.quizQuestions.length && !this.results.length) {
+        await this.persistQuizDraft(true)
+        if (this.draftSaveError) return // No room to keep the round: it stays, and the new bank waits on the shelf.
+      }
+      const round = (await readQuizDraft())?.studySetId
+      this.keptRound = round && round !== set.id && this.recentSets.some((item) => item.id === round) ? round : ''
+      this.quizConfig.reviewMode = 'random'
+      const item = this.importBatch.find((row) => row.studySetId === set.id)
+      if (item) item.opened = true
+      await this.loadStudySet(set)
     },
 
     async intakeQuestionBank(file: File, signal?: AbortSignal, persistId?: string) {
@@ -779,7 +798,7 @@ export const useReviewStore = defineStore('review', {
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
       this.viewingRevisionVersion = null
-      if (mode === 'open') void clearQuizDraft()
+      if (mode === 'open' && !this.keptRound) void clearQuizDraft()
       this.quizQuestions = []
       this.results = []
       this.latestAttempt = null
@@ -869,6 +888,7 @@ export const useReviewStore = defineStore('review', {
       this.recentSets = []
       this.setSummaries = {}
       this.dailyTaskQueue = null
+      this.keptRound = ''
       this.resetActiveStudySet()
     },
 
@@ -903,6 +923,7 @@ export const useReviewStore = defineStore('review', {
         throw cause
       }
       await clearQuizDraft(id)
+      if (this.keptRound === id) this.keptRound = ''
       if (publicStudyMode()) await import('../services/knowledge/publicKnowledge').then(m => m.forgetKnowledgeDraft(id))
       if (this.currentSet?.id === id) this.resetActiveStudySet()
       this.recentSets = this.recentSets.filter((set) => set.id !== id)
@@ -1483,6 +1504,7 @@ export const useReviewStore = defineStore('review', {
       const openMistakes = new Set(this.mistakes.filter((entry) => !entry.resolved).map((entry) => entry.questionId))
       const quizQuestions = buildQuizSession(questions, config, this.reviewStats, openMistakes)
       if (!quizQuestions.length) return
+      this.keptRound = '' // There is one draft: from here on it is this round's.
       this.quizQuestions = quizQuestions
       this.answers = {}
       this.answerWorkspaces = {}

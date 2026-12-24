@@ -49,7 +49,10 @@ function reloadWorkspace() {
 }
 // Every import is a row with its own progress. Only the desktop's AI job has a picture of its own.
 const showBatch = computed(() => batch.value.length > 1 || (store.importing && batch.value.length > 0 && !job.value)
-  || batchFailed.value > 0 || batchCancelled.value > 0 || batch.value.some((item) => item.importWarnings?.length))
+  || batchFailed.value > 0 || batchCancelled.value > 0 || batch.value.some((item) => item.importWarnings?.length)
+  // A single file opens its bank. Where that did not happen, the page says that it is there.
+  || (!store.importing && batch.value.some((item) => item.status === 'complete' && !item.opened)))
+const saved = computed(() => batch.value.length === 1 ? store.recentSets.find((set) => set.id === batch.value[0].studySetId) : undefined)
 const batchStatus = {
   queued: '等待导入', processing: '正在读取文件', complete: '已保存', failed: '没有成功', cancelled: '已取消',
 }
@@ -186,7 +189,8 @@ onMounted(() => {
           <div v-if="!store.importing && (batchFailed || batchCompleted)" class="import-batch__actions">
             <button v-if="needsReloadForImport" type="button" class="btn-dark" @click="reloadWorkspace">刷新工作台</button>
             <button v-if="batchFailed" type="button" class="btn-outline" @click="store.retryFailedImports()">重试失败文件</button>
-            <button v-if="batchCompleted" type="button" class="btn-dark" @click="store.openLibrary()">查看题库 <ArrowRight :size="15" /></button>
+            <button v-if="saved" type="button" class="btn-dark" :disabled="store.submitting" @click="store.openImported(saved)">查看题目 <ArrowRight :size="15" /></button>
+            <button v-else-if="batchCompleted" type="button" class="btn-dark" @click="store.openLibrary()">查看题库 <ArrowRight :size="15" /></button>
           </div>
         </section>
 
@@ -209,7 +213,7 @@ onMounted(() => {
           <progress v-else aria-label="处理进度" />
           <button v-if="!showBatch" type="button" class="btn-ghost" :disabled="store.importCancelRequested" @click="batch.length ? store.cancelFileImports() : store.cancelAiImport()"><X :size="15" /> {{ store.importCancelRequested ? '正在取消…' : '取消' }}</button>
         </div>
-        <FileDrop v-else-if="!waiting.length && (!store.importing || !showBatch)" :busy="store.importing" :mode="store.importMode" @files="takeFiles(store, $event)" />
+        <FileDrop v-else-if="!waiting.length && (!store.importing || !showBatch)" :busy="store.importing || store.submitting" :why="store.submitting ? '上一轮正在判分，完成后再选文件' : undefined" :mode="store.importMode" @files="takeFiles(store, $event)" />
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
           <label v-if="accountBanksEnabled()" class="check"><input v-model="store.syncNewBanks" type="checkbox" /> 同步新题库到账号，手机可直接练习</label>

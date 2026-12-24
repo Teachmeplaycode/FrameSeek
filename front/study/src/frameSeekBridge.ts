@@ -416,7 +416,7 @@ export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<bool
             if (step) send({ type: 'public-import-progress', requestId, text: stepText(step) })
           })
           await store.importFiles([file], {
-            mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }), ...(noteSelection && { noteSelection }),
+            mode, useAi, fromChat: true, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }), ...(noteSelection && { noteSelection }),
           })
           if (disposed || getStudyScope() !== scope) return
           const item = store.importBatch[0]

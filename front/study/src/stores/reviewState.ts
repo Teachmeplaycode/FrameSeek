@@ -41,6 +41,8 @@ export type FileBatchSettings = {
   useAi: boolean
   textOcr: boolean
   material: MaterialOptions
+  /** Sent from the chat, which says itself what became of the file. */
+  fromChat?: boolean
 }
 
 export type ReviewState = {
@@ -73,6 +75,8 @@ export type ReviewState = {
   browserOcrMessage: string
   browserOcrDraft: OcrPage | null
   importing: boolean
+  /** The bank of a round that was not handed in when another bank was opened: the draft still holds it. */
+  keptRound: string
   hostNavigating: boolean
   importBatch: ImportBatchItem[]
   importBatchFiles: Record<string, File>
@@ -158,6 +162,7 @@ export function createReviewState(): ReviewState {
     browserOcrMessage: '',
     browserOcrDraft: null,
     importing: false,
+    keptRound: '',
     hostNavigating: false,
     importBatch: [],
     importBatchFiles: {},
