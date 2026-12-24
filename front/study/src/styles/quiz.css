@@ -5,6 +5,9 @@
 @media (pointer: coarse) {
   :is(.quiz-page, .question-tutor) { --quiz-tool-size: 38px; }
 }
+@media (max-width: 760px) and (pointer: coarse) {
+  :is(.quiz-page, .question-tutor) { --quiz-tool-size: 44px; }
+}
 .quiz-tool { position: relative; display: inline-grid; flex: none; place-items: center; width: var(--quiz-tool-size, 34px); height: var(--quiz-tool-size, 34px); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
 .quiz-tool svg { width: 17px; height: 17px; }
 .quiz-tool:not(:disabled):hover { background: var(--wash); color: var(--ink); }

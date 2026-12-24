@@ -282,7 +282,7 @@ async function openRecall(page) {
       { id: 'b', title: '页面置换', summary: '替换一个内存页', keyPoints: ['先进先出'], importance: 1 },
     ],
   } }
-  await page.locator('.library-page input[type=file]').setInputFiles({
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '练习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(page.locator('.app-tabs'), '背诵').click()
@@ -526,7 +526,7 @@ test('adding a question from a regular round retains the answer and version, and
   const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [], studySet: {
     title: '操作系统', questions: [{ id: 'q1', type: 'short', options: [], stem, answer: '容易实现，但短作业可能久等。' }],
   } }
-  await page.locator('.library-page input[type=file]').setInputFiles({
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '操作系统.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(page, '保存并练习').click()
@@ -688,7 +688,7 @@ test('AI dynamic exam mode adapts bank questions into interactive UI and allows 
       }],
     },
   }
-  await page.locator('.library-page input[type=file]').setInputFiles({
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '操作系统测试题库.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(page, '保存并练习').click()

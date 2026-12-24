@@ -11,6 +11,7 @@ import AiImportSettings from '../components/AiImportSettings.vue'
 import ImportNotices from '../components/ImportNotices.vue'
 import MasteryRing from '../components/MasteryRing.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
+import { useNarrow } from '../services/narrow'
 import { useReviewStore } from '../stores/review'
 import { MATH_QUESTION_TYPES, READING_WRITING_QUESTION_TYPES, type ImportMode, type QuestionType, type StudySet } from '../types'
 import { questionTypePickerOptions } from '../services/questions/typePickerOptions'
@@ -18,6 +19,7 @@ import { questionTypePickerOptions } from '../services/questions/typePickerOptio
 const props = defineProps<{ embedded?: boolean }>()
 
 const store = useReviewStore()
+const narrow = useNarrow()
 
 const typeOptions = questionTypePickerOptions(['choice', 'true_false', 'blank', 'short', 'code', ...MATH_QUESTION_TYPES, ...READING_WRITING_QUESTION_TYPES])
 
@@ -153,7 +155,7 @@ onMounted(() => {
             <button type="button" role="radio" :aria-checked="!materialMode" :class="{ active: !materialMode }" :disabled="store.importing" @click="setMode('questions')">现成题库</button>
           </div>
           <AiImportSettings v-if="!publicStudyMode()" />
-          <button v-else-if="!publicStudySignedIn()" type="button" class="mini-command" @click="requestStudyLogin">登录使用 AI</button>
+          <button v-else-if="!publicStudySignedIn() && !narrow" type="button" class="mini-command" @click="requestStudyLogin">登录使用 AI</button>
         </div>
 
         <section v-if="waiting.length" class="import-waiting" aria-label="等待登录的文件">
@@ -211,8 +213,8 @@ onMounted(() => {
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
           <label v-if="accountBanksEnabled()" class="check"><input v-model="store.syncNewBanks" type="checkbox" /> 同步新题库到账号，手机可直接练习</label>
-          <small v-if="store.syncNewBanks" class="muted">只同步题目、答案、解析和题图，原文件和作答记录留在本机。</small>
-          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 补全答案建议和解析</label>
+          <small v-if="store.syncNewBanks && !narrow" class="muted">只同步题目、答案、解析和题图，原文件和作答记录留在本机。</small>
+          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理，补全答案建议和解析</label>
           <small v-if="materialMode" class="muted">资料的文字、图表和 PDF 原页会发送给站点 AI，每次最多 16000 字、8 张图。</small>
           <small v-else-if="store.aiImportEnabled" class="muted">将待补题目的文字发送给站点 AI，含图题会附上题图。</small>
           <small v-else class="muted">Word 和文本只在你的浏览器里处理，不会上传。</small>
@@ -303,7 +305,7 @@ onMounted(() => {
 </template>
 
 <style scoped>
-.import-batch { display: grid; gap: 14px; min-width: 0; padding: 22px 0; border-bottom: 1px solid var(--line); }
+.import-batch { display: grid; gap: 14px; min-width: 0; padding: 22px 0; }
 :is(.import-batch__heading, .import-batch__actions) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; }
 .import-batch h2 { font-variant-numeric: tabular-nums; }
 .import-batch__list { display: grid; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--line); list-style: none; }

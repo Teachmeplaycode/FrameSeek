@@ -18,6 +18,7 @@ import { bindVideoSources, localMoment, variantMaterial, videoCitation } from '.
 import ReviewVideoDialog from './ReviewVideoDialog'
 import StudyModeSwitch from './StudyModeSwitch'
 import { TYPE_NAMES } from './questionTypes'
+import useMobileViewport from '../lib/useMobileViewport'
 import '../styles/terminal.css'
 import './study-workspace.css'
 
@@ -132,6 +133,7 @@ export default function StudyWorkspace(props) {
 
 function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, resume = null, onResumed, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady, tools = null }) {
   const active = Boolean(LABELS[view])
+  const mobile = useMobileViewport()
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
@@ -1348,7 +1350,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               {turns.length && !publicDemo ? (
                 <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
               ) : null}
-              <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>
+              {mobile && !turns.length ? null : <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>}
               {tools}
             </div>
           </header>
@@ -1366,11 +1368,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               {!turns.length ? (
                 <div className="study-chat__empty">
                   <h2>今天练什么？</h2>
-                  <p>{!publicDemo ? '粘贴视频链接即可开始解析。想练一练，可以加上“出几道题”，也可以上传讲义或题库。'
-                    : signedIn ? '上传 DOC 或 DOCX 保留原题。AI 可补充答案建议和解析，也可按主题或讲义出题。'
-                      : '上传 DOC 或 DOCX 保留原题。登录后可用 AI 补充答案建议和解析，或按主题出题。'}</p>
+                  {mobile ? null : <p>{!publicDemo ? '粘贴视频链接即可开始解析。想练一练，可以加上“出几道题”，也可以上传讲义或题库。'
+                    : signedIn ? '上传 Word、PDF 或照片，原题原样保留。AI 可以补答案和解析，也可以按主题或讲义出题。'
+                      : '上传 Word 或文本，原题原样保留。登录后可以传 PDF 和照片，用 AI 补答案，或按主题出题。'}</p>}
                   <div className="study-chat__guides">
-                    {guides.map(({ name, icon: Icon, ...button }) => (
+                    {(mobile ? guides.slice(0, 2) : guides).map(({ name, icon: Icon, ...button }) => (
                       <button key={name} type="button" className="study-chat__guide" {...button}><Icon size={17} />{name}</button>
                     ))}
                   </div>
@@ -1437,8 +1439,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                     }} />同步新题库到账号，手机可直接练习</label>
                 ) : null}
                 {hostedNote && syncNewBanks !== null ? '从笔记生成的题库仅存本机，可在「我的题库」单独同步。' : ''}
-                {generate ? (signedIn ? ('将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
-                  : webImportAi ? '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。'
+                {generate ? (signedIn ? (mobile ? '资料里的文字和图会发送给站点 AI。' : '将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
+                  : webImportAi ? (mobile ? '题目的文字和题图会发送给站点 AI。' : '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。')
                     : 'Word 和文本在浏览器内解析。'}
                 {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? signedIn ? '' : ' PDF 和图片登录后可上传。' : ''}
               </small>
@@ -1464,18 +1466,19 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                           setWebImportAi(event.target.checked)
                           post({ type: 'set-ai-import', enabled: event.target.checked })
                         }} />
-                      AI 自动修复
+                      {mobile ? 'AI 修复' : 'AI 自动修复'}
                     </label>
                   ) : null}
                 </>
               ) : (
                 <>
                   <button type="button" className="study-chat__tool" aria-label="出题设置" title={`出题设置（${prefsSummary}）`} aria-haspopup="dialog" disabled={busy} onClick={openSettings}>
-                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{prefsSummary}</span>
+                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{mobile ? `${count} 题` : prefsSummary}</span>
                   </button>
                   <button
                     type="button"
                     className="study-chat__tool"
+                    aria-label="动态界面"
                     aria-pressed={dynamicUi}
                     title="动态生成式界面：根据不同领域资料自动匹配节点连线、快捷键、参数、曲线、配对、时间轴、终端等交互题型"
                     disabled={busy}
@@ -1487,8 +1490,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                   >
                     <IconSparkle size={15} /><span>动态界面</span>
                   </button>
-                  <button type="button" className="study-chat__tool" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
-                    onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} />联网</button>
+                  <button type="button" className="study-chat__tool" aria-label="联网" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
+                    onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} /><span>联网</span></button>
                 </>
               )}
               {busy ? (

@@ -807,6 +807,7 @@ export const useReviewStore = defineStore('review', {
       // Visiting preview or graph here would load their assets even for a resumed quiz.
       const navigate = mode !== 'restore-draft' && mode !== 'refresh-bank'
       if (navigate) this.unlockTo(1)
+      const { station, slideIndex } = this
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -852,7 +853,8 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (navigate && studySet.knowledge?.length) this.openStation('graph')
+      // Whoever has already gone on to another page stays there.
+      if (navigate && studySet.knowledge?.length && this.station === station && this.slideIndex === slideIndex) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {

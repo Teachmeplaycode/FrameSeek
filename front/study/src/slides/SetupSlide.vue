@@ -5,6 +5,7 @@ import QuestionComposer from '../components/QuestionComposer.vue'
 import QuestionTypePicker from '../components/QuestionTypePicker.vue'
 import LiquidPill from '../components/LiquidPill.vue'
 import QuestionPixels from '../components/QuestionPixels.vue'
+import { useNarrow } from '../services/narrow'
 import { useReviewStore } from '../stores/review'
 import { PRACTICE_QUESTION_TYPES, type ParsedQuestion, type ReviewMode } from '../types'
 import { isVisualOnlyQuestion } from '../services/questions/visualQuestion'
@@ -12,6 +13,7 @@ import { questionTypePickerOptions } from '../services/questions/typePickerOptio
 import { filterQuestionPool, practiceSectionLabel } from '../services/quiz/session'
 
 const store = useReviewStore()
+const narrow = useNarrow()
 const composing = ref(!store.currentSet?.questions.length || store.composerRequested)
 const hasBank = computed(() => !!store.currentSet?.questions.length)
 watch(() => store.composerRequested, (wanted) => {
@@ -41,6 +43,8 @@ function isUnfilteredVisual(question: ParsedQuestion) {
 const availableCount = computed(() => store.availableQuizQuestions.length)
 const onlyVisualQuestions = computed(() => store.enabledQuestions.length > 0 && store.enabledQuestions.every(isUnfilteredVisual))
 const hasVisualQuestions = computed(() => store.availableQuizQuestions.some(isUnfilteredVisual))
+/** Read from a picture, but not clearly enough to be practised unseen. */
+const leftOut = computed(() => store.currentSet?.questions.filter((question) => !question.ignored && question.ocrReviewState === 'needs_review').length ?? 0)
 const maxCount = computed(() => Math.max(1, availableCount.value))
 const currentCount = computed(() => Math.min(store.quizConfig.count, maxCount.value))
 
@@ -127,7 +131,7 @@ function updateTypes(types: string[]) {
       <header class="setup-card__head page-head">
         <div>
           <h1>开始一轮练习</h1>
-          <p class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
+          <p v-if="!narrow" class="muted">描述你想练的内容，或粘贴一道原题。答题区会随题目调整。</p>
         </div>
         <div class="page-head__actions">
           <button v-if="!hasBank" class="btn-outline" type="button" @click="store.openLibrary()">从题库选题</button>
@@ -140,7 +144,9 @@ function updateTypes(types: string[]) {
     <div v-else class="setup-card">
       <header class="setup-card__head">
         <h1>开始一轮练习</h1>
-        <p class="muted">从「{{ store.currentSet?.title }}」里可用的 {{ availableCount }} 道题中抽取。</p>
+        <p v-if="narrow" class="muted setup-card__bank">{{ store.currentSet?.title }}</p>
+        <p v-else class="muted">从「{{ store.currentSet?.title }}」里可用的 {{ availableCount }} 道题中抽取。</p>
+        <p v-if="leftOut" class="muted small setup-card__left">有 {{ leftOut }} 道题识别得不够清楚，没有放进来。<button type="button" class="mini-command" @click="store.goTo(1)">去核对</button></p>
       </header>
 
       <div class="setup-body">
@@ -231,3 +237,24 @@ function updateTypes(types: string[]) {
     </div>
   </section>
 </template>
+
+<style scoped>
+.setup-card__left { display: flex; flex-wrap: wrap; align-items: center; gap: 0 12px; }
+@media (max-width: 760px) {
+  .setup-page { padding-block: 14px 32px; }
+  .setup-card__head { margin-bottom: 14px; }
+  .setup-card__head h1 { font-size: 22px; }
+  .setup-card__head.page-head { gap: 10px; margin-bottom: 14px; }
+  .setup-card__head .page-head__actions { flex-wrap: nowrap; gap: 20px; width: 100%; }
+  .setup-card__head .page-head__actions > .btn-dark { flex: 1; order: -1; height: 46px; }
+  .setup-card__head p { margin-top: 2px; font-size: 13px; }
+  .setup-card__bank { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+  .setup-body { gap: 12px; }
+  .setup-plate { gap: 14px; padding: 18px; }
+  .setup-plate > .plate__label { display: none; }
+  .setup-plate :deep(.plate__figure > :first-child) { margin-left: -4px; font-size: 55px; line-height: 45px; }
+  .setup-plate .plate__actions { gap: 4px 28px; width: 100%; padding-top: 0; }
+  .setup-plate .plate__actions > .btn-dark { flex: 1 0 100%; }
+  .setup-blocks > .setup-block:first-child { border-top: 0; }
+}
+</style>

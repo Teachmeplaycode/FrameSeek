@@ -327,7 +327,9 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
 .page-head__actions > .btn-dark { margin-left: 4px; }
 .menu-wrap { position: relative; display: inline-flex; }
 .menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; width: 270px; padding: 8px 0; border-radius: var(--radius); background: var(--float); box-shadow: var(--shadow-float); }
+.menu--up { top: auto; bottom: calc(100% + 6px); }
 .menu > button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 20px; border: 0; background: none; color: var(--ink); font-size: 14px; text-align: left; }
+.menu > button.text-alert { color: var(--alert); }
 .menu > button:not(:disabled):hover { background: var(--wash); }
 .menu > button:focus-visible { outline-offset: -3px; }
 .menu-field { display: grid; gap: 2px; padding: 8px 20px 12px; color: var(--faint); font-size: 13px; }
@@ -362,6 +364,12 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
   .page-head__actions > .btn-dark { margin-left: 0; }
   :is(.library-page, .bank-page, .setup-page, .home--embedded, .mistakes-page, .memory-page, .result-page, .recite-studio, .tutorial-page) { padding-block: 24px 56px; }
   dialog { padding: 24px 20px max(20px, env(safe-area-inset-bottom)); }
+  .menu { width: max-content; min-width: 184px; max-width: min(270px, calc(100vw - 2 * var(--gutter))); }
+  .menu > button { min-height: 44px; padding-inline: 16px; font-size: 15px; }
+}
+/* Safari on a phone zooms into every line under 16px it is asked to write on, and does not zoom back. */
+@supports (-webkit-touch-callout: none) {
+  :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='file']) { font-size: max(16px, 1em) !important; }
 }
 /* A finger leaves no hover behind. */
 @media (hover: none) {
@@ -370,6 +378,10 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
 @media (pointer: coarse) {
   :is(.btn-outline, .btn-ghost, .mini-command, .chip, .segmented button) { min-height: 40px; }
   .icon-btn { width: 40px; height: 40px; }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  :is(.btn-outline, .btn-ghost, .mini-command, .chip:not(.chip--static), .segmented button, .assist-pill, .study-filter--compact) { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

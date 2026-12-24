@@ -143,6 +143,19 @@ describe('review store recent study sets', () => {
     expect(store.quizConfig.count).toBe(1)
   })
 
+  it('opens the map of a bank with knowledge, unless the reader has gone on to another page meanwhile', async () => {
+    const store = useReviewStore()
+    const set = makeStudySet()
+    set.knowledge = [{ id: 'k1', title: '点', chapter: '', summary: 's', keyPoints: [], terms: [], importance: 2, prerequisites: [], related: [] }]
+    await store.loadStudySet(set)
+    expect(store.station).toBe('graph')
+    const loading = store.loadStudySet({ ...set, id: 'set_2' })
+    store.openStation('recite')
+    await loading
+    expect(store.loadedStudySetId).toBe('set_2')
+    expect(store.station).toBe('recite')
+  })
+
   it('requires confirmation after an ordered key is edited and never collapses its repeated letters', async () => {
     const store = useReviewStore()
     const bank = await store.persistImportedFile({ title: '测试', sourceFile: '练习.txt',

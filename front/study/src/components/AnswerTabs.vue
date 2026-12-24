@@ -13,6 +13,8 @@ const props = defineProps<{
   disabled: boolean
   canTransferScratch?: boolean
   canTransferImage?: boolean
+  /** No room for two tabs above every answer: the pad is a button below it until there is something on it. */
+  tucked?: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
@@ -23,6 +25,7 @@ const id = useId()
 const store = useReviewStore()
 const filled = computed(() => hasScratchContent(store.answerWorkspaces[props.questionId]))
 const visited = ref(scratch.value)
+const away = computed(() => Boolean(props.tucked && !scratch.value && !filled.value))
 const answerTab = ref<HTMLButtonElement>()
 const scratchTab = ref<HTMLButtonElement>()
 const bar = ref<HTMLElement>()
@@ -53,7 +56,7 @@ function navigate(event: KeyboardEvent) {
 
 <template>
   <div class="answer-tabs" :class="{ 'answer-tabs--visited': visited }">
-    <div ref="bar" class="answer-tabs__bar">
+    <div v-if="!away" ref="bar" class="answer-tabs__bar">
       <div class="answer-tabs__list" role="tablist" aria-label="作答区" @keydown="navigate">
         <LiquidPill :watch="scratch" />
         <button :id="id + '-answer'" ref="answerTab" type="button" role="tab"
@@ -72,8 +75,9 @@ function navigate(event: KeyboardEvent) {
       <span v-if="scratch" class="answer-tabs__notice">不交卷、不评分</span>
       <slot v-else name="status" />
     </div>
-    <div v-show="!scratch" :id="id + '-paper'" role="tabpanel" :aria-labelledby="id + '-answer'">
+    <div v-show="!scratch" :id="id + '-paper'" class="answer-tabs__paper" :role="away ? undefined : 'tabpanel'" :aria-labelledby="away ? undefined : id + '-answer'">
       <slot />
+      <button v-if="away" type="button" class="answer-tabs__pad" :disabled="disabled" @click="select(true)"><NotebookPen :size="15" aria-hidden="true" />打草稿</button>
     </div>
     <div v-show="scratch" :id="id + '-pad'" role="tabpanel" :aria-labelledby="id + '-scratch'">
       <slot name="context" />
@@ -96,6 +100,7 @@ function navigate(event: KeyboardEvent) {
 [role=tab]:focus-visible { outline-offset: -3px; }
 .answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
 .answer-tabs__notice { color: var(--faint); font-size: 13px; }
+.answer-tabs__pad { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
 /* The panel scrolls, so the focus ring needs three pixels of its own. */
 [role=tabpanel] { min-width: 0; margin-left: -3px; padding: 14px 3px 3px; overflow: auto; }
 </style>

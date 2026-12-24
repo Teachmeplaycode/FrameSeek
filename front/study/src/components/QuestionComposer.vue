@@ -10,6 +10,7 @@ import { forgetPractice, restorePractice, type PracticeItem } from '../services/
 import { practiceInQuiz } from '../services/workbench/round'
 import { whenIdle } from '../services/whenIdle'
 import type { Work, Workbench } from '../services/workbench/spec'
+import { useNarrow } from '../services/narrow'
 import { useReviewStore } from '../stores/review'
 
 // The answer area it plays through brings every kind of exercise with it (0.9 MB of scripts). The page is
@@ -20,6 +21,7 @@ const SheetPreview = defineAsyncComponent(() => import('./workbench/SheetPreview
 const props = defineProps<{ inRound?: boolean }>()
 const emit = defineEmits<{ close: [] }>()
 const store = useReviewStore()
+const narrow = useNarrow()
 const root = ref<HTMLElement>()
 const input = ref<HTMLTextAreaElement>()
 const prompt = ref('')
@@ -150,7 +152,7 @@ async function start(example?: Workbench, work: Work = []) {
           <button v-if="source" type="button" class="btn-ghost btn-sm" :disabled="disabled" @click="reuse">带入当前题干</button>
         </div>
         <textarea id="practice-instruction" ref="input" v-model="prompt" :disabled="disabled" maxlength="4000" rows="3"
-          :placeholder="keepTask ? '粘贴完整题目，按原文准备答题区' : '例如，给出 4 个进程的到达和运行时间，让我计算平均等待时间'"
+          :placeholder="keepTask ? '粘贴完整题目，按原文准备答题区' : narrow ? '写下要练的内容，或粘贴一道原题' : '例如，给出 4 个进程的到达和运行时间，让我计算平均等待时间'"
           @keydown.meta.enter.prevent="start()" @keydown.ctrl.enter.prevent="start()" />
         <div class="actions">
           <label><input v-model="keepTask" type="checkbox" :disabled="disabled" />保留原题</label>
@@ -169,7 +171,7 @@ async function start(example?: Workbench, work: Work = []) {
             @click="start(example.sheet)">{{ example.label }}</button></dd>
         </template>
       </dl>
-      <p class="muted small">{{ inRound ? '新题会加入本轮并保存到「' + store.currentSet?.title + '」，已写的答案会保留。' : '题目会存入本机题库，作答时可以继续加题。' }}</p>
+      <p v-if="inRound || !narrow" class="muted small">{{ inRound ? '新题会加入本轮并保存到「' + store.currentSet?.title + '」，已写的答案会保留。' : '题目会存入本机题库，作答时可以继续加题。' }}</p>
       <p v-if="historyError" role="alert">旧草稿暂时无法读取。<button class="btn-ghost btn-sm" @click="loadRecords">重新读取</button></p>
       <div v-else-if="records.length" class="history">
         <label><History :size="15" />继续练习
@@ -228,6 +230,17 @@ dialog.question-composer { width: min(34rem, calc(100vw - 32px)); }
 .starter dd { display: flex; flex-wrap: wrap; gap: 0 20px; margin: 0; }
 .starter .chip { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
 .starter .chip:not(:disabled):hover { text-decoration-color: currentColor; }
+@media (max-width: 760px) {
+  .prompt-box.plate { padding: 14px 16px; }
+  .prompt-box.plate textarea { min-height: 76px; padding: 4px 0 10px; font-size: 16px; }
+  .prompt-box textarea::placeholder { font-size: 15px; }
+  .prompt-box .actions { flex-wrap: nowrap; padding-top: 10px; }
+  .prompt-box .actions > .btn-dark { height: 44px; }
+  .starter { grid-template-columns: minmax(0, 1fr); gap: 0; }
+  .starter dt { margin-top: 6px; line-height: 26px; }
+  .starter dt:first-child { margin-top: 0; }
+  .starter .chip { min-height: 40px; }
+}
 .history { display: grid; gap: 10px; padding-top: 14px; border-top: 1px solid var(--line); font-size: 14px; }
 .history > label { display: grid; gap: 2px; color: var(--muted); }
 .history > label > svg { display: none; }

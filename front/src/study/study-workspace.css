@@ -87,13 +87,16 @@ html[data-desktop] .study-workspace__frame[data-quiz-focus]:modal .study-workspa
 .study-chat__guide:not(:disabled):hover { border-color: var(--text-primary); }
 .study-chat__guide:first-child:not(:disabled):hover { opacity: 0.86; }
 .study-chat__guide:disabled { opacity: 0.5; cursor: default; }
-/* Two tiles are lines: the picture at the left, the words beside it. */
-.study-chat > .recent--starts > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-24); }
-.study-chat > .recent--starts li { border: 0; }
-.study-chat > .recent--starts li > button { display: grid; grid-template-columns: 172px minmax(0, 1fr); align-content: center; column-gap: var(--sp-16); padding: 0; }
-.study-chat > .recent--starts .recent__frame { grid-row: 1 / 3; }
-.study-chat > .recent--starts .recent__title { align-self: end; margin: 0; }
-.study-chat > .recent--starts .recent__meta { white-space: normal; }
+/* Two tiles are lines: the picture at the left, the words beside it. On a phone they stand side by side
+   as on the page of a new conversation (styles/home.css). */
+@media (min-width: 761px) {
+  .study-chat > .recent--starts > ul { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--sp-24); }
+  .study-chat > .recent--starts li { border: 0; }
+  .study-chat > .recent--starts li > button { display: grid; grid-template-columns: 172px minmax(0, 1fr); align-content: center; column-gap: var(--sp-16); padding: 0; }
+  .study-chat > .recent--starts .recent__frame { grid-row: 1 / 3; }
+  .study-chat > .recent--starts .recent__title { align-self: end; margin: 0; }
+  .study-chat > .recent--starts .recent__meta { white-space: normal; }
+}
 
 /* A request opens a section, what came of it stands below. */
 .study-chat__turn { display: grid; gap: var(--sp-20); }
@@ -210,21 +213,26 @@ select.study-chat__tool { appearance: none; padding-right: 20px; background: var
   .study-workspace__dragbar:has(.study-workspace__notice) { flex-wrap: wrap; height: auto; }
   .study-workspace__dragbar:has(.study-workspace__notice) .study-mode-switch { height: 48px; }
   .study-workspace__notice:has(.study-workspace__mobile-banks) { justify-content: space-between; width: 100%; }
-  .study-workspace__notice .study-workspace__mobile-banks { display: inline-flex; gap: var(--sp-6); height: 38px; font-weight: 600; white-space: nowrap; }
+  .study-workspace__notice .btn { min-height: 44px; margin-block: -8px; }
+  .study-workspace__notice .study-workspace__mobile-banks { display: inline-flex; gap: var(--sp-6); font-weight: 600; white-space: nowrap; }
   .study-workspace__loading { top: 64px; }
+  .study-chat > .study-workspace__notice { padding-top: var(--sp-6); }
   .study-chat__actions { gap: 0; }
-  .study-chat[data-empty] .study-chat__sources-action { display: none; }
-  .study-workspace .study-chat__header :is(.study-chat__new-chat, .study-chat__sources-action) { justify-content: center; width: 38px; height: 38px; }
+  .study-workspace .study-chat__header :is(.study-chat__new-chat, .study-chat__sources-action) { justify-content: center; width: 44px; height: 44px; }
   :is(.study-chat__new-chat, .study-chat__sources-action) span { display: none; }
   .study-chat__thread { overflow: visible; padding-block: var(--sp-14) var(--sp-18); }
   .study-chat[data-empty] > .study-chat__thread { margin-top: 0; padding-block: var(--sp-16) var(--sp-14); }
   .study-chat[data-empty] > .recent { margin-block: var(--sp-20) 0; padding-bottom: var(--sp-20); }
   .study-chat__composer { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 15; margin-bottom: 0; padding-block: 4px 6px; background: var(--bg-canvas); }
   .study-chat__empty h2 { font-size: 24px; }
-  .study-chat__empty p { font-size: 13.5px; line-height: 1.6; }
-  .study-chat__guides { gap: var(--sp-10); margin-top: var(--sp-14); }
-  .study-chat__guide { flex: 1 1 auto; padding: 0 var(--sp-14); }
-  .study-chat > .recent--starts > ul { grid-template-columns: minmax(0, 1fr); gap: var(--sp-14); }
+  .study-chat__guides { gap: var(--sp-10); margin-top: var(--sp-10); }
+  .study-chat__guide { flex: 1 1 0; padding: 0 var(--sp-6); }
+  .study-chat__tools { gap: 0 var(--sp-10); }
+  .study-chat__tool { justify-content: center; min-width: 32px; height: 44px; }
+  .study-chat__tool > span:not(.study-chat__setting-count) { display: none; }
+  .study-chat__tool:first-child:nth-last-child(-n + 3) > span { display: inline; }
+  .study-chat__privacy { padding-bottom: var(--sp-10); }
+  .study-chat__attachment button { width: 44px; height: 44px; margin: -6px -8px -6px 0; }
   .study-chat__user p { font-size: 16px; }
 }
 @media (max-width: 760px) {
@@ -233,7 +241,6 @@ select.study-chat__tool { appearance: none; padding-right: 20px; background: var
 }
 @media (max-width: 600px) {
   .study-chat__open, .study-steps__toggle { min-height: 40px; }
-  .study-chat__tool[aria-label='出题设置'] > span:first-of-type { display: none; }
 }
 
 /* ---------- where questions come from (StudySourcesDialog.jsx) ---------- */

@@ -84,13 +84,24 @@
 /* A finger does not drag files. */
 @media (hover: none) { .file-drop__touch { display: inline; } .file-drop__mouse { display: none; } }
 @media (max-width: 760px) {
-  .file-drop { min-height: 250px; margin-top: 18px; padding: 32px 22px; }
-  .file-drop strong { font-size: 19px; }
-  .file-drop small { font-size: 13px; }
+  .file-drop { justify-items: stretch; gap: 10px; min-height: 0; margin-top: 14px; padding: 14px 14px 12px; }
+  .file-drop::before { display: none; }
+  .file-drop.busy { padding-block: 26px; }
+  .file-drop strong { font-size: 17px; }
+  .file-drop__pick { gap: 8px; height: 52px; }
+  .file-drop small { font-size: 13px; line-height: 1.6; }
 }
 .composer-options { display: grid; align-content: start; }
 .composer-options > :is(.stepper, .question-type-picker, .switch-row, .check) { min-height: 58px; border-bottom: 1px solid var(--line); }
 .composer-options > .check { padding: 16px 0; }
+@media (max-width: 760px) {
+  .home-main.home-main { gap: 8px; }
+  .home--embedded { padding-top: 14px; }
+  .home-intro h1 { font-size: 22px; }
+  .composer-options { margin-top: 8px; }
+  .composer-options > :is(.stepper, .question-type-picker, .switch-row, .check) { min-height: 50px; }
+  .composer-options > .check { padding: 12px 0; }
+}
 .composer-options > small { padding: 10px 0; font-size: 13px; line-height: 1.7; }
 .composer-options__search { padding: 16px 0; }
 .composer-options__search:has(:disabled) { cursor: default; }
@@ -473,8 +484,9 @@
   .map-detail { position: fixed; z-index: 35; inset: auto 0 0; width: 100%; max-height: 72dvh; padding: 22px var(--gutter) 28px; border-radius: 24px 24px 0 0; background: var(--float); box-shadow: var(--shadow-float); }
 }
 @media (max-width: 760px) {
+  .option-list label { grid-template-columns: 22px minmax(0, 1fr) 44px; gap: 10px; }
+  .option-list label button { width: 44px; height: 44px; margin-right: -12px; }
   .result-toolbar { margin-top: 36px; }
   .result-review h3, .mistake-card__stem { font-size: 17px; }
-  .mistake-card__count { flex-basis: 100%; margin-left: 0; }
   .result-hero__score > .metric-xxl { margin-left: -10px; font-size: 110px; line-height: 88px; }
 }

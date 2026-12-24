@@ -23,6 +23,7 @@ import AnswerTabs from './AnswerTabs.vue'
 import AnswerGrid from './AnswerGrid.vue'
 import { answerPlan, editorValue, hasShortDrawing, withTable } from '../services/quiz/answerLayout'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
+import { useNarrow } from '../services/narrow'
 import { useReviewStore } from '../stores/review'
 
 const props = defineProps<{
@@ -48,6 +49,7 @@ const emit = defineEmits<{
 const scratchOpen = defineModel<boolean>('scratchOpen', { default: false })
 const ratio = defineModel<number>('ratio', { default: 44 })
 const store = useReviewStore()
+const narrow = useNarrow()
 const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
 // A new hint arriving during input must never replace a live editor.
 const plan = shallowRef(answerPlan(props.question, props.figureUrls))
@@ -267,7 +269,7 @@ function blankIndex(part: string): number {
       </div>
       <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
       <AnswerTabs v-model="scratchOpen" class="answer-layout__response" :question-id="question.id"
-        :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)"
+        :default-tool="plan.scratch" :tucked="narrow" :disabled="Boolean(locked || store.submitting)"
         :can-transfer-scratch="canTransferScratch" :can-transfer-image="canTransferImage"
         @busy="emit('busy', $event)" @transfer-scratch="transferFromScratch">
         <template v-if="inlinePassage" #context>

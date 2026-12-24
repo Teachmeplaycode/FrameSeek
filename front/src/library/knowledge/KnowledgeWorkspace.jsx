@@ -4,6 +4,7 @@ import { fmtClock } from '../../lib/format'
 import ReviewVideoDialog from '../../study/ReviewVideoDialog'
 import StudyModeSwitch from '../../study/StudyModeSwitch'
 import LiquidIndicator from '../../components/LiquidIndicator'
+import useMobileViewport from '../../lib/useMobileViewport'
 import MoreMenu from '../../components/MoreMenu'
 import ConceptMap from './ConceptMap'
 import { buildGraph, neighbors } from './graph.mjs'
@@ -83,6 +84,7 @@ function References({ data, course, sessions, onRemove, onPlay }) {
 }
 
 export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onOpenBank, onPractice, onNavigateStudy, tools = null }) {
+  const mobile = useMobileViewport()
   const [data, setData] = useState(initial)
   const [courseId, setCourseId] = useState('')
   const [nodeId, setNodeId] = useState('')
@@ -211,13 +213,13 @@ export default function KnowledgeWorkspace({ api, sessions = [], onOpenNote, onO
     </div>}
     {busy ? <p className="kw-message" role="status">正在核对课程来源…</p> : !course ?
       <div className="kw-empty"><h2>把相关资料放在一起</h2>
-        <p>一门课程可以装进笔记、视频片段和题库，按概念把它们连起来。同一篇笔记可以加入多门课程。</p>
+        <p>{mobile ? '笔记、视频和题库装进一门课，按概念连起来。' : '一门课程可以装进笔记、视频片段和题库，按概念把它们连起来。同一篇笔记可以加入多门课程。'}</p>
         <div className="kw-start">
           <button type="button" className="ink" disabled={!active} onClick={() => setAction('folder')}><strong>从目录建立</strong><span aria-hidden="true">读入一个笔记目录里的全部文本</span></button>
           <button type="button" className="ink" disabled={!active} onClick={() => setAction('create')}><strong>新建课程</strong><span aria-hidden="true">先起个名字，再一份一份添加资料</span></button>
           <button type="button" className="ink" onClick={() => onOpenBank()}><strong>题库图谱</strong><span aria-hidden="true">看已有题库的概念关系和记忆曲线</span></button>
         </div>
-        <small>课程关联保存在当前设备，随当前账号或本地工作空间隔离。</small>
+        <small>{mobile ? '课程关联只保存在这台设备上。' : '课程关联保存在当前设备，随当前账号或本地工作空间隔离。'}</small>
       </div> :
       <div className="kw-main">
         <aside className="ink">

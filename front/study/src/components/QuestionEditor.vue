@@ -31,6 +31,8 @@ const props = defineProps<{
   ocrBlock?: string
   aiExplaining?: boolean
   hideRegenerate?: boolean
+  /** On a phone: long options wrap, and the button that lets a scanned question in is the solid one. */
+  phone?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +50,10 @@ const emit = defineEmits<{
 }>()
 
 const referenceOnly = computed(() => isCodeReferenceOnly(props.question))
+// What the line above the button for a scanned question says anyway is not said twice.
+const notes = computed(() => props.question.ocrReviewState === 'needs_review'
+  ? props.question.warnings.filter(item => !/^请对照原页核对识别/.test(item)) : props.question.warnings)
+const optionRows = (text: string) => Math.max(1, Math.ceil([...text].reduce((sum, char) => sum + (char > '\u2e7f' ? 2 : 1), 0) / 28))
 // A partial edit to an existing statement must not unmount the focused editor.
 const showRecovery = ref(referenceOnly.value)
 watch(() => props.question, q => { showRecovery.value = isCodeReferenceOnly(q) })
@@ -169,11 +175,11 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
         :options="hasQuestionCrop ? imageQuestionTypeOptions : questionTypeOptions" @update:model-value="type => emit('patch', question.id, { type })" />
     </header>
 
-    <div v-if="question.warnings.length && !visualOnly && !referenceOnly" class="verification-callout" role="note" aria-label="题目校验提示">
+    <div v-if="notes.length && !visualOnly && !referenceOnly" class="verification-callout" role="note" aria-label="题目校验提示">
       <div class="verification-callout__body">
         <strong>{{ verificationStatus === 'needs_review' && !hideRegenerate ? '自动复核发现以下疑点，建议确认或重出：' : '校验提示：' }}</strong>
         <ul class="verification-callout__list">
-          <li v-for="(item, warnIdx) in question.warnings" :key="`${question.id}-warn-${warnIdx}`">{{ item }}</li>
+          <li v-for="(item, warnIdx) in notes" :key="`${question.id}-warn-${warnIdx}`">{{ item }}</li>
         </ul>
       </div>
       <button v-if="!hideRegenerate" type="button" class="mini-command verification-callout__action" @click="emit('aiRegenerate', true)">
@@ -196,7 +202,7 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
     />
     <div v-if="question.ocrReviewState === 'needs_review' && !question.ignored" class="type-review-note">
       <small class="warning">{{ ocrBlock || '请核对题框内的条件和配图，并确保没有露出答案。确认前不加入练习。' }}</small>
-      <button type="button" class="mini-command" :disabled="!assetUrl || Boolean(ocrBlock)" @click="emit('confirmOcr', question.id)">确认题框</button>
+      <button type="button" :class="phone ? 'btn-dark' : 'mini-command'" :disabled="!assetUrl || Boolean(ocrBlock)" @click="emit('confirmOcr', question.id)">确认题框</button>
     </div>
     <QuestionFigures v-if="visualOnly" :asset-ids="question.figureAssetIds" :asset-urls="figureUrls" />
     <p v-if="visualOnly" class="visual-editor-note">
@@ -256,7 +262,8 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
                 maxlength="2"
                 @input="patchOption(optionIndex, 'label', $event)"
               />
-              <input :aria-label="`选项 ${optionIndex + 1} 内容`" :value="option.text" @input="patchOption(optionIndex, 'text', $event)" />
+              <textarea v-if="phone" class="option-text" :aria-label="`选项 ${optionIndex + 1} 内容`" :rows="optionRows(option.text)" :value="option.text" @input="patchOption(optionIndex, 'text', $event)" @keydown.enter.prevent />
+              <input v-else :aria-label="`选项 ${optionIndex + 1} 内容`" :value="option.text" @input="patchOption(optionIndex, 'text', $event)" />
               <button type="button" title="删除选项" @click="emit('removeOption', question.id, optionIndex)">
                 <Trash2 :size="15" />
               </button>
@@ -374,6 +381,8 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
 .question-materials pre { padding: 12px 0; border-block: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
 .pending-answer-explanation { margin-top: 4px; white-space: pre-wrap; }
 .option-item { display: grid; }
+.option-text.option-text { min-height: 0; padding: 9px 0; field-sizing: content; line-height: 24px; resize: none; }
+.type-review-note > .btn-dark { flex: 1 0 100%; margin-top: 6px; }
 .math-field-rendered { padding: 8px 0; font-size: 16px; line-height: 1.75; }
 .math-option-rendered { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
 .math-option-rendered strong { font-weight: 600; }

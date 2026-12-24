@@ -3,12 +3,14 @@ import { computed } from 'vue'
 import { ArrowDownRight, ArrowRight, ArrowUpRight, BookX, Network } from 'lucide-vue-next'
 import LineChart from './LineChart.vue'
 import KnowledgeAction from './KnowledgeAction.vue'
+import { useNarrow } from '../services/narrow'
 import { publicStudyMode } from '../services/studyIdentity'
 import { useReviewStore } from '../stores/review'
 import { dayLabel, memoryCurve } from '../services/knowledge/memoryCurve'
 import type { RecallRating } from '../types'
 
 const store = useReviewStore()
+const narrow = useNarrow()
 const summary = computed(() => store.roundSummary)
 const RATING_LABELS: Record<RecallRating, string> = { again: '忘了', hard: '模糊', good: '记得', easy: '熟练' }
 
@@ -50,12 +52,13 @@ function dueText(dueAt?: number) {
     </header>
 
     <div v-if="!store.hasKnowledge" class="round-summary__empty">
-      <p>这份题库还没有知识图谱，所以没法追踪每个知识点的掌握度和记忆曲线。</p>
+      <p v-if="narrow" class="muted small">归纳出知识点后，每轮都能看到掌握度和复习时间。</p>
+      <p v-else>这份题库还没有知识图谱，所以没法追踪每个知识点的掌握度和记忆曲线。</p>
       <KnowledgeAction v-if="publicStudyMode()" label="从题库归纳知识点" />
       <button v-else type="button" class="btn-outline" :disabled="store.importing" @click="store.deriveKnowledge()">
         <Network :size="16" /> {{ store.importing ? (store.aiJob?.stage ?? '归纳中…') : '从题库归纳知识点' }}
       </button>
-      <p class="muted small">归纳之后，以后每做完一轮，这里都会显示知识点的变化和记忆曲线。</p>
+      <p v-if="!narrow" class="muted small">归纳之后，以后每做完一轮，这里都会显示知识点的变化和记忆曲线。</p>
     </div>
 
     <template v-else-if="rows.length">

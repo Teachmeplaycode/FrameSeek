@@ -28,7 +28,7 @@ async function openQuiz(page, questions = choices) {
   await frame.getByRole('checkbox', { name: /同步新题库到账号/ }).uncheck()
   const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [],
     studySet: { title: '操作系统', sourceFile: '练习.docx', questions } }
-  await frame.locator('.library-page input[type=file]').setInputFiles({
+  await frame.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '练习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(frame, '保存并练习').click()
@@ -54,7 +54,7 @@ test('mobile focus survives manual navigation and auto-advance', async ({ page }
   const { quiz, bar, foot, host, number } = await openQuiz(page)
   await button(bar, '专注作答').click()
   await expect(host).toBeVisible()
-  await button(bar, '下一题').click()
+  await button(foot, '下一题').click()
   await expect(number).toHaveText('2')
   await expect(button(bar, '退出专注')).toBeVisible()
   await expect(host).toBeVisible()

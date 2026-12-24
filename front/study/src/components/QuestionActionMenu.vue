@@ -126,6 +126,7 @@ function triggerVariant() {
 
     <div v-if="menuOpen" class="question-action-popover card" role="menu" @click.stop>
       <template v-if="!editing">
+        <div v-if="$slots.default" class="question-action-more" @click="menuOpen = false"><slot /></div>
         <button v-if="canCorrect" type="button" role="menuitem" class="question-action-item" @click="startCorrect">
           <PencilLine :size="14" aria-hidden="true" /> 更正参考答案
         </button>
@@ -175,12 +176,12 @@ function triggerVariant() {
 
 <style scoped>
 .question-action-menu { position: relative; display: inline-flex; align-items: center; gap: 8px; }
-.question-action-trigger { display: grid; place-items: center; width: 34px; height: 34px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.question-action-trigger { display: grid; place-items: center; width: var(--quiz-tool-size, 34px); height: var(--quiz-tool-size, 34px); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
 .question-action-trigger:is(:hover, [aria-expanded='true']) { background: var(--wash); color: var(--ink); }
 .question-action-feedback { color: var(--muted); font-size: 13px; }
 .question-action-popover { position: absolute; z-index: 30; top: calc(100% + 4px); right: 0; display: grid; min-width: 230px; padding: 8px 0; border-radius: var(--radius); background: var(--float); box-shadow: var(--shadow-float); font-weight: 400; }
-.question-action-item { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 20px; border: 0; background: none; font-size: 14px; text-align: left; }
-.question-action-item:hover { background: var(--wash); }
+:is(.question-action-item, .question-action-more > :slotted(button)) { display: flex; align-items: center; gap: 10px; width: 100%; min-height: 42px; padding: 0 20px; border: 0; background: none; font-size: 14px; text-align: left; }
+:is(.question-action-item, .question-action-more > :slotted(button)):hover { background: var(--wash); }
 .question-action-form { display: grid; gap: 14px; min-width: 280px; padding: 12px 20px 14px; }
 .question-action-field { display: grid; gap: 2px; color: var(--faint); font-size: 13px; }
 .question-action-field textarea { font-size: 15px; }
