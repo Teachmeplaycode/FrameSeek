@@ -220,7 +220,8 @@ async def recognize_chunk(chunk: Chunk, recognize) -> list[dict]:
     try:
         rows = [] if silent else await recognize(chunk)
         silent = silent or key in run.silent
-        if not silent and not rows:
+        # Hallucinated captions and prompt echoes must not seal an interval.
+        if not silent and not asr.clean(rows, injected_terms=run.terms):
             raise ProviderError("语音转写未返回有效语句，无法确认静音", category="empty")
     except CloudASRError as first:
         _ensure_running()

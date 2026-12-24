@@ -406,3 +406,47 @@ def test_groq_import_retries_only_the_missing_block_after_session_restore(tmp_pa
     assert final.status == "done" and [s.start for s in final.segments] == [.1, 1.1, 2.1, 3.1]
     assert final.diagnostics.summary()["counts"]["cached"] == 3
     assert any("复用 3 块" in event.get("message", "") for event in restored.events)
+
+
+def test_delayed_start_after_cancel_cannot_take_over_a_newer_job(tmp_path, monkeypatch):
+    import threading
+
+    job = fixture_job(tmp_path, (1,))
+    started, release, finished = threading.Event(), threading.Event(), threading.Event()
+    original_touch, original_begin = Path.touch, checkpoint.Checkpoint.begin
+
+    def touch(path, *args, **kwargs):
+        if path.name == checkpoint.CACHE_FILE and not started.is_set():
+            started.set()
+            if not release.wait(timeout=10):
+                raise AssertionError("expected second run")
+        return original_touch(path, *args, **kwargs)
+
+    def begin(cache, *args):
+        try:
+            original_begin(cache, *args)
+        finally:
+            if not cache.active:
+                finished.set()
+
+    monkeypatch.setattr(Path, "touch", touch)
+    monkeypatch.setattr(checkpoint.Checkpoint, "begin", begin)
+
+    async def fresh(chunk):
+        release.set()
+        assert await asyncio.to_thread(finished.wait, 5)
+        return result(chunk, "new")
+
+    async def exercise():
+        stale = asyncio.create_task(recognize(job, fresh))
+        try:
+            assert await asyncio.to_thread(started.wait, 5)
+            stale.cancel()
+            with pytest.raises(asyncio.CancelledError):
+                await stale
+            assert (await recognize(job, fresh))[0]["text"] == "new"
+        finally:
+            release.set()
+
+    asyncio.run(exercise())
+    assert replay(job)[0] == []

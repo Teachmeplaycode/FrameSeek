@@ -92,7 +92,10 @@ def session(job: FrameJob, config: dict[str, str], *, context_terms: list[str] |
         identity = _digest([VERSION, task, media, engine, model, settings])
         # OCR/chapters can discover additional automatic hints between attempts. Keep
         # their provenance, but don't rebill already finished speech for those hints.
-        cache = Checkpoint(Path(job.root) / CACHE_FILE, task, identity, engine, _digest(context_terms or []))
+        # A manually configured local prompt affects only chunks handled by Qwen3-ASR.
+        # Keep successful cloud chunks even if the user changes that prompt.
+        prompt = _digest(config.get("QWEN_LOCAL_CONTEXT", "").strip())
+        cache = Checkpoint(Path(job.root) / CACHE_FILE, task, identity, engine, _digest(context_terms or []), prompt)
     token = _current.set(cache)
     try:
         yield
@@ -131,6 +134,7 @@ class Checkpoint:
     identity: str
     engine: str
     hints: str
+    local_prompt: str
     generation: str = field(default_factory=lambda: uuid.uuid4().hex)
     scope: str = ""
     active: bool = True
@@ -149,10 +153,14 @@ class Checkpoint:
         # A result arriving after deletion must never recreate a job or its DB.
         uri = self.path.absolute().as_uri() + "?mode=rw"
         with closing(sqlite3.connect(uri, uri=True, timeout=2)) as db, db:
+            # Cancelling to_thread() cannot stop a worker that is already opening
+            # the file. Recheck after obtaining the writer lock, including on begin().
+            db.execute("BEGIN IMMEDIATE")
+            if not self.active:
+                raise asyncio.CancelledError
             if not create:
-                db.execute("BEGIN IMMEDIATE")
                 row = db.execute("SELECT token FROM runs WHERE task=?", (self.task,)).fetchone()
-                if row != (self.generation,) or not self.active:
+                if row != (self.generation,):
                     raise asyncio.CancelledError
             yield db
 
@@ -164,6 +172,8 @@ class Checkpoint:
                 db.execute("""CREATE TABLE IF NOT EXISTS chunks(
                     scope TEXT, chunk_id TEXT, pcm TEXT, status TEXT, engine TEXT, transcript TEXT,
                     version INTEGER, hints TEXT, PRIMARY KEY(scope, chunk_id))""")
+                if not self.active:
+                    raise asyncio.CancelledError
                 db.execute("INSERT OR REPLACE INTO runs VALUES (?, ?)", (self.task, self.generation))
         except (OSError, sqlite3.Error):
             # Read-only data directories must not make an otherwise usable recognizer fail.
@@ -177,11 +187,15 @@ class Checkpoint:
         try:
             with self._database() as db:
                 entry = db.execute(
-                    "SELECT status, engine, transcript FROM chunks WHERE scope=? AND chunk_id=? AND pcm=? AND version=?",
+                    "SELECT status, engine, transcript, hints FROM chunks WHERE scope=? AND chunk_id=? AND pcm=? AND version=?",
                     (self.scope, chunk.chunk_id, digest, VERSION),
                 ).fetchone()
             if entry is not None:
-                status, engine, payload = entry
+                status, engine, payload, hints = entry
+                if engine == "qwen-local":
+                    context = json.loads(hints)
+                    if not isinstance(context, dict) or context.get("prompt") != self.local_prompt:
+                        return digest, None
                 rows = _clean_rows(chunk, json.loads(payload))
                 if engine in _ENGINES and rows is not None and (status == "ok" if rows else status == "silence"):
                     return digest, (rows, Source(engine, not rows))
@@ -202,11 +216,14 @@ class Checkpoint:
             if clean is None:
                 return
             payload = json.dumps(clean, ensure_ascii=False, allow_nan=False)
+            hints = {"automatic": self.hints}
+            if source.engine == "qwen-local":
+                hints["prompt"] = self.local_prompt
             with self._database() as db:
                 db.execute(
                     "INSERT OR REPLACE INTO chunks VALUES (?,?,?,?,?,?,?,?)",
                     (self.scope, chunk.chunk_id, digest, "ok" if clean else "silence", source.engine,
-                     payload, VERSION, self.hints),
+                     payload, VERSION, json.dumps(hints)),
                 )
         except (OSError, sqlite3.Error, ValueError, TypeError, OverflowError):
             timing.note(asr_checkpoint_error=True)

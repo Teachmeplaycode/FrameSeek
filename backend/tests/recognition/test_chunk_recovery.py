@@ -334,3 +334,48 @@ def test_network_interruption_is_retryable_without_replaying_neighbors(tmp_path,
     gap = job.transcript.as_dict()["diagnostics"]["chunks"][1]
     assert gap["attempts"] == 2 and gap["events"][0]["error"] == "network"
     assert gap["events"][0]["http_status"] is None
+
+
+def test_only_filtered_speech_is_a_gap_not_cacheable_silence(tmp_path, monkeypatch):
+    calls = Counter()
+
+    async def provider(n):
+        calls[n] += 1
+        if n == 2 and calls[n] == 1:
+            return reply("请不吝点赞")
+        return reply(n)
+
+    setup_cloud(monkeypatch, provider, ASR_LOCAL_FALLBACK="off")
+    job = job_for(tmp_path)
+    asyncio.run(run_transcript(job, read=read_track))
+    assert job.transcript.status == "failed"
+    assert [s.start for s in job.transcript.segments] == [0.1, 2.1, 3.1]
+    assert job.transcript.as_dict()["diagnostics"]["chunks"][1]["error"] == "empty"
+    asyncio.run(run_transcript(job, read=read_track))
+    assert job.transcript.status == "done"
+    assert calls == {1: 1, 2: 2, 3: 1, 4: 1}
+    assert job.transcript.summary()["diagnostics"]["counts"]["cached"] == 3
+
+
+def test_manual_qwen_context_only_invalidates_the_local_qwen_result(tmp_path, monkeypatch):
+    calls, prompts = Counter(), []
+
+    async def provider(n):
+        calls[n] += 1
+        return httpx.Response(400) if n == 2 else reply(n)
+
+    async def local(path, *, config, **kwargs):
+        prompts.append(config["QWEN_LOCAL_CONTEXT"])
+        return [{"start": 0.1, "end": 0.8, "text": prompts[-1]}]
+
+    setup_cloud(monkeypatch, provider, ASR_LOCAL_FALLBACK="qwen-local")
+    monkeypatch.setattr(qwen_local, "available", lambda _: True)
+    monkeypatch.setattr(qwen_local, "transcribe", local)
+    job = job_for(tmp_path)
+    for prompt in ("上下文甲", "上下文乙", "上下文乙"):
+        monkeypatch.setenv("QWEN_LOCAL_CONTEXT", prompt)
+        asyncio.run(run_transcript(job, read=read_track))
+        assert job.transcript.status == "done"
+        assert job.transcript.segments[1].text == prompt
+    assert prompts == ["上下文甲", "上下文乙"]
+    assert calls == {1: 1, 2: 2, 3: 1, 4: 1}
