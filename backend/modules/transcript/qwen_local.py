@@ -11,6 +11,7 @@ import shutil
 import sys
 import tempfile
 import wave
+from dataclasses import dataclass
 from functools import lru_cache
 from importlib import import_module
 from importlib.util import find_spec
@@ -18,6 +19,7 @@ from pathlib import Path
 from threading import Event
 
 from modules.config.settings import settings, settings_int
+from modules.runtime import optional_python
 from . import timing
 from .audio import RATE
 
@@ -44,6 +46,9 @@ LANGUAGE_CODES = {
 }
 _lock = asyncio.Lock()
 
+# For a bundled Python launched with -I, normal user site packages stay disabled.
+optional_python.attach()
+
 
 class LocalASRError(RuntimeError):
     """A local ASR error safe to show without engine internals or model paths."""
@@ -64,11 +69,11 @@ def model_name(config: dict[str, str] | None = None) -> str:
 
 
 def _model_path(spec: str) -> Path | None:
-    from huggingface_hub import try_to_load_from_cache
-
-    path = Path(spec).expanduser()
     try:
+        path = Path(spec).expanduser()
         if not path.is_dir():
+            from huggingface_hub import try_to_load_from_cache
+
             # Resolve the default revision by its config. The Hub snapshot metadata can also
             # list unused files such as the model card, which offline inference does not need.
             cached_config = try_to_load_from_cache(spec, "config.json")
@@ -80,7 +85,7 @@ def _model_path(spec: str) -> Path | None:
                      or all((path / name).is_file() for name in ("vocab.json", "merges.txt")))
         if all((path / name).is_file() for name in required) and tokenizer and _weights_present(path):
             return path.resolve()
-    except (OSError, ValueError):
+    except (ImportError, OSError, ValueError, RuntimeError):
         return None
     return None
 
@@ -97,19 +102,52 @@ def _weights_present(path: Path) -> bool:
     return all(isinstance(filename, str) and filename in names for filename in weights.values())
 
 
-def _configuration(config: dict[str, str]) -> tuple[str, Path, Path] | None:
+@dataclass(frozen=True)
+class Readiness:
+    runtime: str
+    supported: bool
+    missing: tuple[str, ...] = ()
+    model: Path | None = None
+    aligner: Path | None = None
+
+    @property
+    def ready(self) -> bool:
+        return self.supported and not self.missing and bool(self.model and self.aligner)
+
+
+def readiness(config: dict[str, str], *, inspect_files: bool = True) -> Readiness:
+    """Probe the saved runtime without network access or loading either inference engine."""
     runtime = runtime_name(config)
-    if runtime == "mlx":
-        if sys.platform != "darwin" or platform.machine() != "arm64" or not find_spec("mlx_audio"):
-            return None
-    elif runtime != "torch" or not (find_spec("qwen_asr") and find_spec("torch")):
-        return None
-    if not find_spec("huggingface_hub"):
-        return None
+    arch = platform.machine().lower()
+    supported = (
+        (sys.platform == "darwin" and arch == "arm64" and runtime in MODELS)
+        or (runtime == "torch" and sys.platform == "win32" and arch in {"amd64", "x86_64"})
+        or (runtime == "torch" and sys.platform == "linux" and arch in {"amd64", "x86_64", "aarch64", "arm64"})
+    )
+    if not supported:
+        return Readiness(runtime, False)
+    packages = ("mlx_audio", "mlx") if runtime == "mlx" else ("qwen_asr", "torch", "nagisa")
+    missing = []
+    for name in (*packages, "transformers", "huggingface_hub"):
+        try:
+            if find_spec(name):
+                continue
+        except (ImportError, ValueError):
+            pass
+        missing.append(name)
+    if missing and not inspect_files:
+        return Readiness(runtime, True, tuple(missing))
     default_aligner = MODELS[runtime][1]
     model = _model_path(model_name(config))
     aligner = _model_path(config.get("QWEN_LOCAL_ALIGNER", "").strip() or default_aligner)
-    return (runtime, model, aligner) if model and aligner else None
+    return Readiness(runtime, True, tuple(missing), model, aligner)
+
+
+def _configuration(config: dict[str, str]) -> tuple[str, Path, Path] | None:
+    state = readiness(config, inspect_files=False)
+    if state.ready and state.model and state.aligner:
+        return state.runtime, state.model, state.aligner
+    return None
 
 
 def available(config: dict[str, str] | None = None) -> bool:

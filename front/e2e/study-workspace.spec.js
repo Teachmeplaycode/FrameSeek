@@ -738,6 +738,37 @@ test('Word intake restores the skipped question, isolates a key conflict and a m
   await page.screenshot({ path: test.info().outputPath('bank-submitted.png'), animations: 'disabled' })
 })
 
+test('a click as the study frame reports ready opens import exactly once', async ({ page }) => {
+  await new MockApi(page).install()
+  await captureQuestions(page)
+  await page.addInitScript(() => {
+    if (window === window.parent) return
+    window.importCommands = 0
+    window.addEventListener('message', ({ source, origin, data }) => {
+      if (source === window.parent && origin === location.origin &&
+          data?.channel === 'frameseek-study' && data.type === 'open-import') window.importCommands++
+    })
+  })
+  // Attach after the host listener but before the real iframe can announce readiness.
+  // Click in the same event dispatch, before React commits the host's new ready state.
+  await page.route('**/study/index.html', async route => {
+    await page.getByRole('button', { name: '导入资料出题', exact: true }).evaluate(button => {
+      window.addEventListener('message', function onReady({ source, origin, data }) {
+        if (source !== document.querySelector('iframe[title="学习工作台"]')?.contentWindow ||
+            origin !== location.origin || data?.channel !== 'frameseek-study' || data.type !== 'ready') return
+        window.removeEventListener('message', onReady)
+        button.click()
+      })
+    })
+    await route.continue()
+  })
+  await page.goto('/')
+  const { study, embed } = await openPractice(page)
+  await expect(embed.getByRole('radio', { name: '现成题库' })).toBeVisible()
+  await expect(study.getByRole('button', { name: '正在打开导入' })).toHaveCount(0)
+  expect(await embed.locator('html').evaluate(() => window.importCommands)).toBe(1)
+})
+
 test('Recall keeps Word source sections and automatically suggests an answer with an explanation for a blank', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()

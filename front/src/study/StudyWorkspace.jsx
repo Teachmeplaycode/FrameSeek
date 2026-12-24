@@ -175,6 +175,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const submitLatest = useRef(null)
   const addLatest = useRef(null)
   const iframe = useRef(null)
+  const readyWindow = useRef(null)
   const upload = useRef(null)
   const uploadMode = useRef(null)
   const noteAttachment = useRef(null)
@@ -243,11 +244,17 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   // The study app's own page can get lost on a poor line too. Browsers put an error page in its place; WebKit says nothing.
   const frameTries = useRef(0)
+  const reloadFrame = useCallback(() => {
+    readyWindow.current = null
+    setReady(false)
+    setFrameTimedOut(false)
+    setFrameKey(key => key + 1)
+  }, [])
   const askFrameAgain = useCallback((frame) => {
     if (!frame || frame !== iframe.current || frame.contentDocument?.getElementById('app') || frameTries.current > 2) return
     frameTries.current += 1
-    setFrameKey((key) => key + 1)
-  }, [])
+    reloadFrame()
+  }, [reloadFrame])
   useEffect(() => {
     if (ready) frameTries.current = 0
     if (ready || !mounted) return undefined
@@ -289,7 +296,10 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
 
   // The study app may still be on its way: what was asked for waits for it instead of being refused.
   const frameReady = useCallback((signal) => new Promise((resolve, reject) => {
-    if (ready) return resolve()
+    if (signal.aborted) return reject(signal.reason)
+    // A click can arrive after the ready message drained the waiters but before
+    // React has rendered it. Only trust the window that acknowledged this frame.
+    if (readyWindow.current && readyWindow.current === iframe.current?.contentWindow) return resolve()
     setMounted(true)
     const done = (error) => {
       clearTimeout(timer)
@@ -302,7 +312,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     const timer = setTimeout(() => done(new Error('学习工作台还没有加载好，请检查网络后重试。')), 60_000)
     signal.addEventListener('abort', cancel, { once: true })
     frameWaiters.current.add(done)
-  }), [ready])
+  }), [])
 
   useEffect(() => {
     onQuizOpenerReady?.()
@@ -438,6 +448,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         setQuizCompact(false)
         setQuizRunning(false)
         setQuizExpanded(false)
+        readyWindow.current = event.source
         setReady(true)
         for (const done of [...frameWaiters.current]) done()
       }
@@ -1322,11 +1333,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                   <button
                     type="button"
                     className="btn btn--ghost study-workspace__retry"
-                    onClick={() => {
-                      setReady(false)
-                      setFrameTimedOut(false)
-                      setFrameKey((k) => k + 1)
-                    }}
+                    onClick={reloadFrame}
                   >
                     重新加载
                   </button>
@@ -1373,7 +1380,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           {publicDemo && frameTimedOut ? (
             <div className="study-chat__error" role="status">
               网络较慢，题库还在加载。
-              <button type="button" className="btn btn--ghost" onClick={() => { setFrameTimedOut(false); setFrameKey(k => k + 1) }}>重新加载</button>
+              <button type="button" className="btn btn--ghost" onClick={reloadFrame}>重新加载</button>
             </div>
           ) : null}
           <div className="study-chat__thread" aria-label="练习对话" onScroll={({ currentTarget: thread }) => {

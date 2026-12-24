@@ -93,7 +93,7 @@ const TABS = [
 ]
 
 function isAsrField({ name }) {
-  return name === 'ASR_BACKEND' || Object.hasOwn(ASR_FIELDS, name)
+  return name === 'ASR_BACKEND' || name === 'ASR_LOCAL_FALLBACK' || Object.hasOwn(ASR_FIELDS, name)
 }
 
 function FieldRow({
@@ -250,6 +250,30 @@ function ModelChoices({ models, model, disabled, onChoose }) {
   )
 }
 
+function handleSettingsKey(event) {
+  if (event.key === 'Escape') event.stopPropagation()
+  const dialog = event.currentTarget
+  if (event.key !== 'Tab' || event.defaultPrevented || event.ctrlKey || event.metaKey || event.altKey
+    || event.target.closest('dialog') !== dialog) return
+
+  // WebKit can skip buttons and checkable inputs even in a native modal.
+  // Leave arrow keys to the tablist and radio groups, with one Tab stop per group.
+  const controls = [...dialog.querySelectorAll('button, a[href], input, select, textarea, summary, [tabindex]')]
+    .filter((node) => {
+      if (node === event.target) return true
+      if (node.tabIndex < 0 || node.matches(':disabled')) return false
+      if (node.closest('[inert], [hidden], [aria-hidden="true"], [aria-disabled="true"], details:not([open]) > :not(summary)')) return false
+      if (!node.getClientRects().length || getComputedStyle(node).visibility !== 'visible') return false
+      if (node.type === 'radio' && !node.checked && node.closest('[role="radiogroup"]')?.querySelector(':checked')) return false
+      return true
+    })
+  const index = controls.indexOf(event.target)
+  if (index < 0) return
+  const next = controls[index + (event.shiftKey ? -1 : 1)] || (event.shiftKey ? controls.at(-1) : controls[0])
+  next.focus()
+  if (document.activeElement === next) event.preventDefault()
+}
+
 export default function SettingsPage({
   tab, onTabChange, onBackup, accountFocus, entranceOrigin, onClose, publicDemo, onModelChange, onSettingsSaved,
   themeChoice = 'system', onCycleTheme, studyNavEnabled = false, onToggleStudyNav, onOpenDocs,
@@ -275,6 +299,7 @@ export default function SettingsPage({
   }, [])
   const frame = useWindowMotion(entranceOrigin)
   const [mobileView, setMobileView] = useState(() => (accountFocus || effectiveTab !== 'model' ? 'detail' : 'menu'))
+  const previousView = useRef(mobileView)
   const prevTabRef = useRef(effectiveTab)
   useEffect(() => {
     if (prevTabRef.current !== effectiveTab) {
@@ -285,6 +310,13 @@ export default function SettingsPage({
   useLayoutEffect(() => {
     if (bodyRef.current) bodyRef.current.scrollTop = 0
     if (frame.current) frame.current.scrollTop = 0
+    if (previousView.current !== mobileView) {
+      previousView.current = mobileView
+      const target = mobileView === 'detail'
+        ? dialogRef.current.querySelector('.settings-mobile-back')
+        : tabsRef.current.querySelector('[aria-selected="true"]')
+      if (target?.getClientRects().length) target.focus()
+    }
     setError('')
     setSaved(false)
   }, [effectiveTab, mobileView, frame])
@@ -303,6 +335,7 @@ export default function SettingsPage({
   const [probing, setProbing] = useState('')
   const [ollamaDot, setOllamaDot] = useState('unknown')
   const probeRequest = useRef(null)
+  const focusQwen = useRef(false)
   const pendingRecall = useRef(new Set())
 
   const alive = useRef(true)
@@ -415,6 +448,7 @@ export default function SettingsPage({
     if (name.startsWith('VISION_') && name !== 'VISION_MODE') return visionMode === 'separate'
     if (name.startsWith('SWARM_')) return agentMode === 'swarm'
     if (['RECIPE_MODEL', 'RECIPE_THINKING', 'BLENDER_BRIDGE_PORT'].includes(name)) return recipeEnabled
+    if (name === 'ASR_LOCAL_FALLBACK') return ['auto', 'qwen-cloud', 'paraformer', 'groq'].includes(asrBackend)
     return !ASR_FIELDS[name] || ASR_FIELDS[name] === form.ASR_BACKEND
   }
   const edits = (includes = () => true) => {
@@ -795,7 +829,7 @@ export default function SettingsPage({
 
   return (
     <dialog ref={dialogRef} className="settings-page" aria-labelledby="settings-title"
-      onKeyDown={(event) => { if (event.key === 'Escape') event.stopPropagation() }}
+      onKeyDown={handleSettingsKey}
       onCancel={(event) => { event.preventDefault(); close() }}
       onPointerDown={(event) => { startedOnBackdrop.current = event.target === event.currentTarget }}
       onClick={(event) => {
@@ -933,7 +967,7 @@ export default function SettingsPage({
 
             {effectiveTab === 'env' ? (
               <Suspense fallback={<p role="status">正在加载本地 Ollama 与运行环境…</p>}>
-                <EnvironmentModelsPanel publicDemo={publicDemo} />
+                <EnvironmentModelsPanel publicDemo={publicDemo} focusQwen={focusQwen} />
               </Suspense>
             ) : effectiveTab === 'routing' ? (
               <>
@@ -979,6 +1013,12 @@ export default function SettingsPage({
                             { compact: true, showHint: true },
                           ))}
                         </ul>
+                        {!publicDemo && !readonly ? (
+                          <button type="button" className="settings-control-button" disabled={disabled || isDirty}
+                            onClick={() => { focusQwen.current = true; onTabChange('env') }}>
+                            {isDirty ? '保存后可检查本机千问' : '检查本机千问与模型文件'}
+                          </button>
+                        ) : null}
                       </section>
                     </div>
                   </details>

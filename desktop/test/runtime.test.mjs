@@ -71,6 +71,31 @@ test('resolvePythonCandidate checks explicit override, saved config, repo venv, 
   assert.match(missing.python, /Scripts[\\/]python\.exe$/)
 })
 
+test('optional Python installs follow the live interpreter including managed, custom and isolated Windows', () => {
+  for (const platform of ['win32', 'darwin']) {
+    const win = platform === 'win32'
+    const p = win ? path.win32 : path.posix
+    const userDataDir = win ? 'D:/用户/帧寻' : '/user/帧寻'
+    const paths = resolvePaths({
+      isPackaged: true, platform, resourcesPath: win ? 'C:/Program Files/帧寻' : '/Applications/帧寻',
+      userDataDir, env: {},
+    })
+    const custom = win ? 'D:/自定义/python.exe' : '/custom/bin/python'
+    const backend = (savedConfig, existsSync = () => true) => {
+      const { python } = resolvePythonCandidate({ paths, platform, savedConfig, env: {}, existsSync })
+      return buildBackendEnv({
+        paths, port: 4321, python, platform, existsSync,
+        baseEnv: { FRAMESEEK_OPTIONAL_RUNTIME: 'not the application directory' },
+      })
+    }
+    const standard = backend({}, (file) => !file.includes('.venv'))
+    assert.equal(standard.FRAMESEEK_PYTHON_SOURCE, win ? 'bundled' : 'managed')
+    assert.equal(standard.FRAMESEEK_OPTIONAL_RUNTIME, p.join(userDataDir, 'optional-python'))
+    assert.equal(backend({ pythonPath: custom }).FRAMESEEK_PYTHON_SOURCE, 'custom')
+    if (!win) assert.equal(backend({}).FRAMESEEK_PYTHON_SOURCE, 'project')
+  }
+})
+
 test('buildRuntimePath prepends Homebrew and user bins without duplicates and buildBackendEnv sets overrides', () => {
   const macPath = buildRuntimePath('/usr/bin:/opt/homebrew/bin', 'darwin', '/Users/alice')
   const parts = macPath.split(':')

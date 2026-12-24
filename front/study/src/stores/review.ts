@@ -316,13 +316,13 @@ export const useReviewStore = defineStore('review', {
       return downloadStudyBankArchive(target, assets)
     },
 
-    async persistBankArchive(file: File, useAi: boolean): Promise<StudySet> {
+    async persistBankArchive(file: File, useAi: boolean, signal?: AbortSignal): Promise<StudySet> {
       const text = await file.text()
       const { parseStudyBankArchive } = await import('../services/db/bankArchive')
       const { studySet, assets } = parseStudyBankArchive(text, file.name)
       if (!useAi || publicStudyMode()) studySet.aiReviewDisabled = true
       if (accountBanksEnabled() && this.syncNewBanks) studySet.bankSync = { revision: '', pending: true }
-      await saveImportedStudySet(studySet, assets)
+      await saveImportedStudySet(studySet, assets, signal)
       this.recentSets = [studySet, ...this.recentSets.filter((s) => s.id !== studySet.id)]
       return studySet
     },
@@ -414,7 +414,7 @@ export const useReviewStore = defineStore('review', {
             }
             let set: StudySet
             if (isArchive) {
-              set = await this.persistBankArchive(file, settings.useAi)
+              set = await this.persistBankArchive(file, settings.useAi, signal)
             } else if (publicStudyMode()) {
               const imported = noteSelection
                 ? await (await import('../services/importers/noteExercise')).importHostedNotes(file, noteSelection, settings.instruction, signal)
@@ -432,7 +432,7 @@ export const useReviewStore = defineStore('review', {
               // retain the selected text as another file in the question bank.
               set = await this.persistImportedFile(imported, undefined, {
                 ...(!noteSource && !noteSelection && { file }), organize: false, aiReviewDisabled: !repair,
-              })
+              }, undefined, signal)
               if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
             } else if (settings.mode === 'questions' && settings.useAi) {
               set = await this.intakeQuestionBank(file, signal)
@@ -446,7 +446,7 @@ export const useReviewStore = defineStore('review', {
               signal.throwIfAborted()
               const imported = await waitForAiImport(item.jobId, (job) => { this.aiJob = job }, signal)
               signal.throwIfAborted()
-              set = await this.persistImportedFile(imported, item.jobId)
+              set = await this.persistImportedFile(imported, item.jobId, undefined, undefined, signal)
             } else {
               const { importStudyFile } = await import('../services/importers/fileImporter')
               let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr, onStep }, signal)
@@ -457,7 +457,7 @@ export const useReviewStore = defineStore('review', {
                   ...(settings.mode === 'questions' ? { file } : {}),
                   organize: false,
                   aiReviewDisabled: true,
-                })
+                }, undefined, signal)
             }
             item.studySetId = set.id
             item.importWarnings = set.importWarnings
@@ -529,7 +529,7 @@ export const useReviewStore = defineStore('review', {
         const { importPublicFile } = await import('../services/importers/publicImport')
         const imported = await importPublicFile(file, 'questions', repair, signal)
         signal?.throwIfAborted()
-        const set = await this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: !repair })
+        const set = await this.persistImportedFile(imported, persistId, { file, organize: false, aiReviewDisabled: !repair }, undefined, signal)
         if (repair) this.publicRepairQueue.push({ id: set.id, explicit: false })
         return set
       }
@@ -548,7 +548,7 @@ export const useReviewStore = defineStore('review', {
         })
         signal?.throwIfAborted()
         if (imported && isAnnotatedWordBank(imported)) {
-          return this.persistImportedFile(imported, persistId, { file, organize: false })
+          return this.persistImportedFile(imported, persistId, { file, organize: false }, undefined, signal)
         }
       }
       return this.persistImportedFile({
@@ -556,7 +556,7 @@ export const useReviewStore = defineStore('review', {
         sourceFile: file.name,
         text: '',
         questions: [],
-      }, persistId, { file, organize: true })
+      }, persistId, { file, organize: true }, undefined, signal)
     },
 
     async retryAiOrganization(setId: string) {
@@ -636,7 +636,10 @@ export const useReviewStore = defineStore('review', {
         ...(unassigned.size && { unassignedFigureAssetIds: [...unassigned] }) }
     },
 
-    async persistImportedFile(imported: ImportedText, jobId?: string, source?: { file?: File; organize: boolean; aiReviewDisabled?: boolean }, previousSetId?: string): Promise<StudySet> {
+    async persistImportedFile(
+      imported: ImportedText, jobId?: string, source?: { file?: File; organize: boolean; aiReviewDisabled?: boolean },
+      previousSetId?: string, signal?: AbortSignal,
+    ): Promise<StudySet> {
       const now = Date.now()
       const knowledge = imported.knowledge?.length ? imported.knowledge : undefined
       const figureAssets = imported.figureAssets ?? []
@@ -775,7 +778,7 @@ export const useReviewStore = defineStore('review', {
         blob: source.file,
         createdAt: now,
       })
-      await saveImportedStudySet(studySet, assets)
+      await saveImportedStudySet(studySet, assets, signal)
       this.recentSets = [studySet, ...this.recentSets]
       return studySet
     },

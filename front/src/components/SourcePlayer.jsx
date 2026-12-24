@@ -32,6 +32,11 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
     return () => video.removeEventListener('loadedmetadata', go)
   }, [request])
 
+  // WebKit can finish a buffered seek without another canplay or playing event.
+  // A late event from the previous seek must not expose an unavailable frame.
+  const revealFrame = ({ currentTarget: video }) => {
+    if (!video.seeking && video.readyState >= video.HAVE_CURRENT_DATA) setLoading(false)
+  }
   const ask = () => {
     const video = ref.current
     // Before the cited frame is ready, currentTime may still be zero or the previous seek.
@@ -88,8 +93,9 @@ export default function SourcePlayer({ jobId, request, label = '原片', onClose
             onError={() => setFailed(true)}
             onWaiting={() => setLoading(true)}
             onSeeking={() => setLoading(true)}
-            onCanPlay={() => setLoading(false)}
-            onPlaying={() => { setLoading(false); onPlaying?.() }}
+            onSeeked={revealFrame}
+            onCanPlay={revealFrame}
+            onPlaying={event => { revealFrame(event); onPlaying?.() }}
           />
           {loading ? <span className="source-player__loading" role="status">正在加载原片…</span> : null}
         </div>

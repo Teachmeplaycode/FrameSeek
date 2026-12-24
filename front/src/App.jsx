@@ -886,6 +886,7 @@ export default function App() {
       importActivity={importActivity}
       notice={notice}
       onRetryImport={retrySource}
+      publicDemo={publicDemo}
       onShowAccounts={publicDemo ? null : (platform, control) => openSettings('accounts', platform || null, control)}
       pictures={pictures}
       visionEnabled={visionEnabled}
