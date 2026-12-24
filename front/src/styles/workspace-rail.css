@@ -92,13 +92,22 @@
 
   .workspace-rail__nav,
   .workspace-rail__footer { display: contents; }
-  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-height: 48px; gap: 3px; padding: 0; }
+  .workspace-rail__button, .workspace-rail__footer .workspace-rail__button { min-width: 44px; min-height: 48px; gap: 2px; padding: 0; }
   .workspace-rail__glyph, .workspace-rail__icon { width: 19px; height: 19px; }
-  .workspace-rail__label { font-size: 11px; }
+  .workspace-rail__label { font-size: 12px; }
   .workspace-shell > .app.app--idle { min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .workspace-shell > .app.app--mobile-processing {
     height: calc(100dvh - var(--workspace-rail-bottom));
     min-height: 0;
+  }
+
+  /* Hide bottom navigation when the on-screen keyboard is open (text input focused).
+     Composer uses data-focused (with a 220ms blur grace period) so tapping Send or toolbar buttons never shifts layout mid-tap. */
+  .workspace-shell:has(.composer[data-focused]) {
+    --workspace-rail-bottom: 0px;
+  }
+  .workspace-shell:has(.composer[data-focused], .home-composer__input:focus) > .workspace-rail {
+    display: none;
   }
 }
 

@@ -15,3 +15,8 @@
 .tx__note { display: flex; flex-wrap: wrap; align-items: center; gap: var(--sp-4) var(--sp-8); margin: var(--sp-4) 0 2px; color: var(--text-secondary); font-family: var(--font-sans); font-size: 13px; }
 .tx__badge { padding: 0 var(--sp-6); border-radius: var(--radius-xs); background: var(--bg-surface-alt); color: var(--text-primary); }
 .tx__original { color: var(--text-secondary); }
+@media (max-width: 760px) {
+  .tx { padding: var(--sp-12) var(--sp-16) var(--sp-20); }
+  .tx__line { grid-template-columns: 58px minmax(0, 1fr); padding: 6px 0; }
+  .tx__time { min-height: 36px; }
+}

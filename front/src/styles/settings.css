@@ -43,6 +43,7 @@
 .settings-tab:is(:hover, .is-active) { color: var(--text-primary); }
 .settings-tab:is(:hover, .is-active)::before { opacity: 1; }
 .settings-tab__label { min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.settings-tab__short, .settings-tool__short { display: none; }
 /* A full block: connected. */
 .settings-tab__dot { box-sizing: border-box; flex: none; width: 7px; height: 7px; margin-left: auto; border: 1px solid var(--text-tertiary); }
 .settings-tab__dot.is-ok { border: 0; background: var(--signal); }
@@ -296,20 +297,77 @@
 .env-size-pill { min-height: 30px; font-family: var(--font-mono); font-size: 12.5px; }
 
 @media (max-width: 760px) {
-  .settings-page { --settings-gutter: 20px; padding: 0; }
-  .settings-frame { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100%; border-radius: 0; }
-  .settings-rail { padding: var(--sp-16) 0 0; overflow: visible; }
+  .settings-page { --settings-gutter: 16px; padding: 0; }
+  .settings-frame { grid-template: auto minmax(0, 1fr) / minmax(0, 1fr); height: 100%; border-radius: 0; box-shadow: none; }
+  .settings-rail { padding: var(--sp-12) 0 0; overflow: visible; }
   :root[data-theme='dark'] .settings-rail { border-right: 0; border-bottom: var(--border-hairline); }
-  .settings-rail h1 { margin: 0 var(--settings-gutter) var(--sp-6); font-size: 24px; }
-  .settings-tabs { display: flex; gap: var(--sp-20); padding: 0 var(--settings-gutter); overflow-x: auto; scrollbar-width: none; }
-  .settings-tabs__liquid { --liquid-inset: 0px; }
-  .settings-tab { flex: none; min-height: 44px; padding: 0; }
+  .settings-rail h1 { margin: 0 var(--settings-gutter) var(--sp-8); font-size: 24px; line-height: 1.25; }
+  /* Show all 6 categories in a 3×2 grid so none are horizontally clipped on phones. */
+  .settings-tabs {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 2px 6px;
+    padding: 0 var(--settings-gutter) var(--sp-6);
+    overflow: visible;
+  }
+  .settings-tabs__liquid { display: none; }
+  .settings-tab {
+    justify-content: center;
+    gap: 5px;
+    min-height: 44px;
+    padding: 0 2px;
+    font-size: 13px;
+    font-family: var(--font-sans);
+    text-align: center;
+  }
   .settings-tab::before { display: none; }
-  .settings-rail__footer { flex-flow: row wrap; gap: 0 var(--sp-20); margin: 0; padding: var(--sp-4) var(--settings-gutter); border-top: var(--border-hairline); }
+  .settings-tab.is-active { font-weight: 600; }
+  .settings-tab.is-active::after {
+    content: '';
+    position: absolute;
+    right: 6px;
+    bottom: 2px;
+    left: 6px;
+    height: 2px;
+    background: var(--signal);
+  }
+  .settings-tab__full, .settings-tool__full {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .settings-tab__short, .settings-tool__short { display: inline; }
+  .settings-tab__dot { margin-left: 0; }
+  /* Group study nav, theme and docs into one tidy utility row. */
+  .settings-rail__footer {
+    display: grid;
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 4px;
+    margin: 0;
+    padding: 0 var(--settings-gutter);
+    border-top: var(--border-hairline);
+  }
+  .settings-rail__tool {
+    justify-content: center;
+    gap: 4px;
+    min-height: 44px;
+    font-family: var(--font-sans);
+    font-size: 12px;
+    white-space: nowrap;
+  }
+  .settings-rail__tool > svg { display: inline-block; flex: none; }
   .settings-rail__note { display: none; }
-  .settings-close { position: absolute; z-index: 2; top: var(--sp-10); right: var(--sp-12); color: #F5F7F2; }
-  .settings-page__head { padding: var(--sp-16) var(--settings-gutter) var(--sp-8); }
-  .settings-page__head h2 { font-size: 20px; }
+  .settings-close { position: absolute; z-index: 2; top: 6px; right: 8px; width: 44px; height: 44px; color: #F5F7F2; }
+  .settings-page__head { padding: var(--sp-12) var(--settings-gutter) var(--sp-6); }
+  .settings-page__head h2 { display: none; }
+  .settings-page__heading p { font-size: 13px; line-height: 1.5; }
+  .settings-body { gap: var(--sp-20); padding: var(--sp-8) var(--settings-gutter) var(--sp-24); }
+  .settings-actions { padding: var(--sp-10) var(--settings-gutter) max(var(--sp-12), env(safe-area-inset-bottom, 0px)); }
+  .settings-actions .btn { min-height: 44px; }
   .settings-field { grid-template-columns: minmax(0, 1fr); gap: 0; padding-block: var(--sp-14); }
   .settings-field__control--action { flex-wrap: wrap; }
   .settings-field__control--action input { flex-basis: 100%; }

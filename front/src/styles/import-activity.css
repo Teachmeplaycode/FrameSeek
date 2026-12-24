@@ -11,7 +11,32 @@
 .import-activity .term__word { color: var(--text-primary); }
 .import-activity .term__word:not(:disabled):is(:hover, :focus-visible) { color: var(--signal-on); }
 .chat__answer-source { margin: 0 0 var(--sp-6); color: var(--text-secondary); font-size: var(--fs-caption); overflow-wrap: anywhere; }
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .import-activity .import-activity__source { grid-template-columns: 32px minmax(0, 1fr); }
   .import-activity__side { grid-column: 2; justify-content: flex-start; padding-left: 0; }
+  /* Completed single-source receipt collapses to a single compact line on phones. */
+  .import-activity:has(.import-activity__source:only-child[data-state='done'][data-status='done']) {
+    border-radius: var(--radius-lg);
+  }
+  .import-activity:has(.import-activity__source:only-child[data-state='done'][data-status='done']) > .term__log {
+    padding: var(--sp-8) var(--sp-12);
+  }
+  .import-activity__source:only-child[data-state='done'][data-status='done'] {
+    align-items: center;
+    grid-template-columns: 28px minmax(0, 1fr);
+    font-size: 13.75px;
+    line-height: 20px;
+  }
+  .import-activity__source:only-child[data-state='done'][data-status='done'] .import-activity__source-content {
+    display: block;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .import-activity__source:only-child[data-state='done'][data-status='done'] .import-activity__source-content:has(.import-activity__details) > strong {
+    display: none;
+  }
+  .import-activity__source:only-child[data-state='done'][data-status='done'] .import-activity__side:not(:has(button)) {
+    display: none;
+  }
 }

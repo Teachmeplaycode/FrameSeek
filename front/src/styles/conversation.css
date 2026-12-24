@@ -55,7 +55,10 @@
 .turn-directory__error { margin: 0; padding: var(--sp-8) var(--sp-20); color: var(--accent-processing); }
 .turn-directory__error button { margin-left: var(--sp-8); }
 .turn-directory__backdrop { position: fixed; z-index: 99; inset: 0; background: var(--scrim); }
-.turn-directory--compact { position: fixed; z-index: 100; top: auto; right: var(--sp-12); bottom: max(var(--sp-12), env(safe-area-inset-bottom)); left: var(--sp-12); width: auto; max-height: min(80dvh, 680px); }
+.turn-directory--compact { position: fixed; z-index: 100; top: auto; right: 0; bottom: 0; left: 0; width: auto; max-height: min(82dvh, 680px); border-radius: var(--radius-term) var(--radius-term) 0 0; padding-bottom: env(safe-area-inset-bottom, 0px); }
+@media (max-width: 760px) {
+  .turn-nav-entry { padding: 0 var(--sp-16); }
+}
 .turn-directory--compact .turn-directory__list { flex: 0 1 auto; }
 :is(.turn-rail, .turn-directory, .turn-nav-entry) button:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; border-radius: var(--radius-xs); }
 @media (prefers-reduced-motion: reduce) { .chat__message-anchor[data-turn-target] { animation: none; } .turn-rail__mark span { transition: none; } }

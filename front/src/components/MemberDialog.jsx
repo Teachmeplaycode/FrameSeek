@@ -105,8 +105,8 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', imp
         </div>
         <p className="sheet__note">
           {reason || (mode === 'register'
-            ? '注册正式账号后，会话历史、学习题库与云端备份按账号严格隔离，换电脑或手机登录均可访问。'
-            : '使用用户名和密码登录，仅展示当前账号的视频会话、学习记录与云端备份。')}
+            ? '注册账号后，视频会话、题库和备份可在多设备间同步。'
+            : '登录账号，同步你的视频会话、题库与备份。')}
         </p>
         {oauth.length ? (
           <div className="member-dialog__oauth">
@@ -150,7 +150,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', imp
         {importing ? null : (
           <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
             <strong>游客体验（免注册）</strong>
-            <span>仅保存在当前浏览器中，不支持云端 RDS/OBS 跨设备同步。</span>
+            <span>只保存在这台设备上，换设备或清缓存会丢失。</span>
           </button>
         )}
         </div>

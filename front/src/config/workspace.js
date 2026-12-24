@@ -14,6 +14,7 @@ export const WORKSPACE_CONTENT = {
   title: ['以帧寻真，', '万物皆可寻。'],
   subtitle: '以帧寻真，万物皆可寻——主动补看定位每一秒原帧证据',
   description: '导入任意长视频或录像，凭一句描述或一张截图主动补看，秒级定位可回看的原帧证据。',
+  descriptionMobile: '凭描述或截图，秒级定位原帧证据。',
   sources: '支持 B 站、抖音、小红书、快手、视频号，也可附上截图提问',
   // Typed into the empty terminal one after the other: a thing it does, and how one asks for it.
   // At most 15 letters, so that a line fits a narrow phone.

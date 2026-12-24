@@ -194,18 +194,21 @@ export default function StepsTab({ video, time = 0, onSeek = null, onScrub = nul
     <div className="steps-tab" ref={root}>
       {list.length ? (
         <>
-          <header className="steps-tab__head">
-            <span className="eyebrow">{content ? '内容步骤' : '操作步骤'}</span>
-            <span className="mono-sm muted steps-tab__count">{list.length} 步 · 点图或时间跳转</span>
-            <MoreMenu label="步骤的更多操作" className="steps-tab__more">
-              {onToNotes ? <button type="button" role="menuitem" className="more-menu__item steps-tab__to-notes" onClick={onToNotes} disabled={running}>导入笔记</button> : null}
-              {!content && voices?.status !== 'unavailable' ? (
-                <button type="button" role="menuitem" className="more-menu__item" onClick={readComments} disabled={reading}>
-                  {voices?.status === 'done' || voices?.status === 'empty' ? '重新读评论区' : '读评论区：别人卡在哪一步'}
-                </button>
-              ) : null}
-            </MoreMenu>
-          </header>
+          <div className="steps-tab__top">
+            <header className="steps-tab__head">
+              <span className="eyebrow">{content ? '内容步骤' : '操作步骤'}</span>
+              <span className="mono-sm muted steps-tab__count">{list.length} 步<span className="steps-tab__hint"> · 点图或时间跳转</span></span>
+              <MoreMenu label="步骤的更多操作" className="steps-tab__more">
+                {onToNotes ? <button type="button" role="menuitem" className="more-menu__item steps-tab__to-notes" onClick={onToNotes} disabled={running}>导入笔记</button> : null}
+                {!content && voices?.status !== 'unavailable' ? (
+                  <button type="button" role="menuitem" className="more-menu__item" onClick={readComments} disabled={reading}>
+                    {voices?.status === 'done' || voices?.status === 'empty' ? '重新读评论区' : '读评论区：别人卡在哪一步'}
+                  </button>
+                ) : null}
+              </MoreMenu>
+            </header>
+            {content ? null : <StepsReview jobId={jobId} steps={list} onSeek={onSeek} review={review} />}
+          </div>
           {state.material?.frames > 0 ? <p className="caption muted steps-tab__note">根据关键帧整理，仅列画面可确认的内容。</p> : null}
           {reading ? <div className="steps-tab__working"><Working name="评论区" label="正在读评论区和弹幕" hint="读热门评论和弹幕，对到每一步上，一般 20–40 秒。" /></div> : null}
           {busy ? <div className="steps-tab__working"><Working name="步骤" label="正在重新整理步骤" hint="读取关键帧及可用的语音、画面文字，一直整理到视频结尾，长视频要一两分钟。" /></div> : null}
@@ -214,7 +217,6 @@ export default function StepsTab({ video, time = 0, onSeek = null, onScrub = nul
           {!content && (voices?.status === 'done' || voices?.status === 'empty') ? (
             <div className="steps-tab__voices"><span className="caption muted">{voices.message}</span></div>
           ) : null}
-          {content ? null : <StepsReview jobId={jobId} steps={list} onSeek={onSeek} review={review} />}
           <ol className="steps-tab__list">
             {list.map((s, i) => (
               <li key={`${s.n}-${s.time}`} className="step-card" data-current={i === current || undefined}>

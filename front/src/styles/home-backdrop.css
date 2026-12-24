@@ -60,8 +60,6 @@
   will-change: transform;
 }
 @media (max-width: 760px) {
-  .backdrop { top: -60px; }
-  .backdrop__count { top: 78px; font-size: 16.5px; }
-  .backdrop__count > b { font-size: 88px; }
-  .backdrop__count > i { font-size: 11px; }
+  .backdrop { top: -52px; }
+  .backdrop__count { display: none; }
 }

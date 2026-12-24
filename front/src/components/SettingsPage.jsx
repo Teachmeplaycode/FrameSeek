@@ -60,6 +60,7 @@ const TABS = [
   {
     id: 'env',
     label: '本地 Ollama 与环境',
+    shortLabel: '本地环境',
     icon: IconCpu,
     note: '一键安装 Ollama 与推荐本地模型，检测并修复本机运行环境。',
   },
@@ -78,6 +79,7 @@ const TABS = [
   {
     id: 'storage',
     label: '备份与迁移',
+    shortLabel: '备份迁移',
     icon: IconCloud,
     note: '按需备份笔记和题库，可选华为云 OBS。仅在确认时上传所选文件。',
   },
@@ -812,7 +814,14 @@ export default function SettingsPage({
                   className={`settings-tab${isActive ? ' is-active' : ''}`}
                   onClick={() => onTabChange(t.id)}>
                   <t.icon size={16} />
-                  <span className="settings-tab__label">{t.label}</span>
+                  <span className="settings-tab__label">
+                    {t.shortLabel ? (
+                      <>
+                        <span className="settings-tab__full">{t.label}</span>
+                        <span className="settings-tab__short" aria-hidden="true">{t.shortLabel}</span>
+                      </>
+                    ) : t.label}
+                  </span>
                   {dotClass !== null ? <i className={`settings-tab__dot${dotClass ? ` is-${dotClass}` : ''}`} aria-hidden="true" /> : null}
                 </button>
               )
@@ -828,7 +837,10 @@ export default function SettingsPage({
                 title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
               >
                 <IconListChecks size={14} />
-                <span>学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+                <span>
+                  <span className="settings-tool__full">学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+                  <span className="settings-tool__short" aria-hidden="true">学习：{studyNavEnabled ? '开' : '关'}</span>
+                </span>
               </button>
             ) : null}
             {onCycleTheme ? (
@@ -857,7 +869,7 @@ export default function SettingsPage({
           <header className="settings-page__head">
             <div className="settings-page__heading">
               <h2 id="settings-section-title">{activeTab?.label}</h2>
-              {activeTab?.note ? <p>{activeTab.note}</p> : null}
+              {activeTab?.note && !(publicDemo && readonly && effectiveTab === 'model') ? <p>{activeTab.note}</p> : null}
             </div>
             <button ref={closeButtonRef} type="button" className="btn btn--ghost settings-close"
               aria-label="关闭设置" title="关闭设置" onClick={close}>

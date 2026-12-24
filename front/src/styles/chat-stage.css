@@ -511,17 +511,19 @@ span.ev-chip { cursor: help; }
 .settings-model h3 { margin-block: var(--sp-8); font-size: var(--fs-body); }
 .settings-model details > summary { cursor: pointer; }
 
-@media (max-width: 640px) {
+@media (max-width: 760px) {
   .chat { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom) - 48px); gap: var(--sp-8); }
   .chat__reading { flex: 1 0 auto; }
-  .chat__scroll { overflow: visible; padding: var(--sp-6) var(--sp-2) var(--sp-12); }
-  .chat__dock { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 18; padding-top: 4px; padding-bottom: 4px; background: var(--bg-canvas); }
-  .chat__jump { z-index: 19; }
+  .chat__scroll { overflow: visible; padding: var(--sp-10) var(--sp-16) var(--sp-14); }
+  .chat__dock { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 18; padding: 4px var(--sp-16) max(6px, env(safe-area-inset-bottom, 0px)); background: var(--bg-canvas); }
+  .chat__jump { z-index: 19; min-height: 36px; }
   .composer { background: var(--bg-canvas); }
   .msg .avatar { display: none; }
-  .bubble__text { font-size: 15.5px; line-height: 1.5; }
-  .bubble__text[data-long] { font-size: 14.5px; line-height: 1.65; }
-  .streaming-text { font-size: 14.5px; line-height: 1.68; }
+  .bubble__text { font-size: 16px; line-height: 1.5; }
+  .bubble__text[data-long] { font-size: 15px; line-height: 1.65; }
+  .streaming-text { font-size: 15.5px; line-height: 1.72; }
+  .msg-footer__tokens { display: none; }
+  .msg-footer__actions .icon-btn { width: 44px; height: 44px; }
   .md-h--1, .md-h--2 { margin-top: var(--sp-20); font-size: 1.12em; }
   .md-h--3 { margin-top: var(--sp-14); font-size: 1.02em; }
   .md-table { font-size: 13px; line-height: 1.5; }
@@ -530,12 +532,11 @@ span.ev-chip { cursor: help; }
   .chat__empty > p.body-sm { display: none; }
   .chat__empty .h1 { font-size: 24px; }
   .chat__start { grid-template-columns: minmax(0, 1fr) 20px; gap: 0 var(--sp-12); min-height: 50px; padding-block: var(--sp-8); }
-  .chat__start strong { font-size: 14.5px; }
+  .chat__start strong { font-size: 15px; }
   .chat__start > span { grid-column: 1; font-size: var(--fs-caption); }
   .chat__start-go { grid-area: 1 / 2 / 3; }
   .step__row { grid-template-columns: 18px auto minmax(0, 1fr) auto; }
   .step__chevron { display: none; }
 
-  .evidence-badge { top: var(--sp-4); right: 68px; height: 44px; padding: 0; border: 0; background: none; }
-  .evidence-badge[data-state='original'] { display: none; }
+  .evidence-badge { display: none; }
 }
