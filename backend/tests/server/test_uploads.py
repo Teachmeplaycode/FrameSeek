@@ -1,18 +1,81 @@
 """A large file arrives in parts: each one can fail, repeat or wait, and the whole becomes one video."""
+import asyncio
 import json
 import os
 import time
+from unittest.mock import AsyncMock
 
+import httpx
 import pytest
 from fastapi.testclient import TestClient
 
 from modules.accounts import members, visitors
 from modules.media import uploads as parts
-from modules.screentext import ScreenText
+from modules.runtime import concurrency
 from modules.store import SessionStore
 from modules.video_source import ResolvedVideo, Stream
 
 BODY = bytes(range(256)) * 5  # 1280 bytes: two whole parts of 512 and one of 256
+
+
+@pytest.mark.parametrize("action,ocr", [("stop", 1), ("discard", 0), ("run", 1), ("run", 0)])
+def test_queued_upload_defers_workers_but_saves_the_pending_job(isolated_app, monkeypatch, action, ocr):
+    """A cancelled queue entry must not leave coroutines or look like a pre-ASR session (#381)."""
+    app = isolated_app
+    monkeypatch.setenv("ACCOUNT_ACTIVE_IMPORTS", "1")
+    monkeypatch.delenv("PUBLIC_DEMO", raising=False)
+    monkeypatch.delenv("ARCHIVE_DIR", raising=False)
+    monkeypatch.setattr(app, "warm_decider", lambda: None)
+    monkeypatch.setattr(app.chapter_service, "start", lambda job: None)
+    if action == "discard":
+        monkeypatch.setattr(app, "spawn", lambda coro: coro.close())
+
+    async def resolve(path, name):
+        stream = Stream(str(path), {}, "local-file")
+        return ResolvedVideo("local", "test", "local://test", name, 4, [stream], audio_streams=[stream])
+
+    monkeypatch.setattr(app, "resolve_file", resolve)
+    workers = {name: AsyncMock(return_value=None)
+               for name in ("sample", "sample_with_shots", "transcribe", "find_cuts", "read_screen")}
+    for name, worker in workers.items():
+        monkeypatch.setattr(app, name, worker)
+
+    async def exercise():
+        async with app.lifespan(app.app):
+            async with concurrency.account_import_slot(""):
+                transport = httpx.ASGITransport(app=app.app)
+                plan = {"preset": "standard" if ocr else "quick", "ocr_fps": ocr}
+                async with httpx.AsyncClient(transport=transport, base_url="http://testserver") as client:
+                    result = await client.post("/api/videos", files={"file": ("demo.mp4", BODY, "video/mp4")},
+                                               data={"sampling": json.dumps(plan)})
+                assert result.status_code == 200
+                payload = result.json()
+                job = app.jobs[payload["job_id"]]
+                await asyncio.sleep(0)  # let the parent enter the occupied import queue
+                assert job.queued == (action != "discard")
+                assert payload["screentext"]["status"] == ("pending" if ocr else "disabled")
+                assert payload["transcript"]["status"] == "pending"
+                assert not any(worker.called for worker in workers.values())
+                if action == "stop":
+                    await app._cancel_background_tasks()
+            if action == "run":
+                await asyncio.wait_for(asyncio.gather(*app.tasks), timeout=3)
+        assert not app.tasks and not job.queued
+        return job
+
+    job = asyncio.run(exercise())
+    expected = {"sample_with_shots", "read_screen"} if ocr else {"sample"}
+    expected.update(("transcribe", "find_cuts"))
+    for name, worker in workers.items():
+        assert worker.call_count == worker.await_count == int(action == "run" and name in expected), name
+    if action != "run":
+        store = SessionStore(app.DB_PATH)
+        try:
+            restored = store.restore(job.id, None, job.root)
+            assert restored.video.extra["sampling"]["ocr_fps"] == ocr
+            assert restored.transcript.status == "failed" and "中断" in restored.transcript.message
+        finally:
+            store.close()
 
 
 @pytest.fixture
@@ -28,10 +91,6 @@ def site(tmp_path, monkeypatch):
     async def nothing(*_args, **_kwargs):
         return None
 
-    def start_sampling(job, _plan):
-        job.screentext = ScreenText()
-        return nothing()
-
     monkeypatch.setattr(parts, "PART", 512)
     monkeypatch.setattr("modules.routes.upload_routes.PART", 512)
     monkeypatch.setattr(app, "DATA_DIR", tmp_path / "jobs")
@@ -40,8 +99,7 @@ def site(tmp_path, monkeypatch):
     monkeypatch.setattr(app, "jobs", {})
     monkeypatch.setattr(app, "spawn", lambda coro: coro.close())
     monkeypatch.setattr(app, "resolve_file", resolve_file)
-    monkeypatch.setattr(app, "start_sampling", start_sampling)
-    for name in ("transcribe", "find_cuts", "read_screen"):
+    for name in ("start_sampling", "transcribe", "find_cuts", "read_screen"):
         monkeypatch.setattr(app, name, nothing)
     monkeypatch.setattr(app.chapter_service, "start", lambda job: None)
     monkeypatch.setattr(app, "warm_decider", lambda: None)

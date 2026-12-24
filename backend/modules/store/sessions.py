@@ -154,13 +154,15 @@ class SessionStore:
     def create(self, job: FrameJob, source: str, task: str = "", owner: str = "", *,
                parent_id: str | None = None, source_order: int = 0) -> None:
         now = time.time()
+        # NULL identifies a legacy session. Save pending work atomically with the new job.
+        transcript = json.dumps(job.transcript.as_dict(), ensure_ascii=False) if job.transcript is not None else None
         screentext = json.dumps(job.screentext.as_dict(), ensure_ascii=False) if job.screentext is not None else None
         with self._lock, self.db:
             self.db.execute(
-                """INSERT INTO sessions (id, created, updated, source, task, video, slots, owner, screentext, parent_id, source_order)
-                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
+                """INSERT INTO sessions (id, created, updated, source, task, video, slots, owner, transcript, screentext, parent_id, source_order)
+                   VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)""",
                 (job.id, now, now, source, task, json.dumps(video_record(job.video), ensure_ascii=False),
-                 slots_json(job), owner, screentext, parent_id, source_order))
+                 slots_json(job), owner, transcript, screentext, parent_id, source_order))
             if parent_id:
                 self.db.execute("UPDATE sessions SET updated = ? WHERE id = ?", (now, parent_id))
 

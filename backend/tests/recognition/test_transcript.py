@@ -207,7 +207,12 @@ def test_store_saves_restores_and_migrates(tmp_path):
     store = SessionStore(db)
     job = make_job(tmp_path)
     store.create(job, "BV1")
-    assert store.restore("s1", None, job.root).transcript.status == "failed"  # never transcribed
+    interrupted = store.restore("s1", None, job.root).transcript
+    assert interrupted.status == "failed" and "中断" in interrupted.message
+    with store.db:
+        store.db.execute("UPDATE sessions SET transcript = NULL WHERE id = 's1'")
+    legacy_transcript = store.restore("s1", None, job.root).transcript
+    assert legacy_transcript.status == "failed" and "还没有语音转写" in legacy_transcript.message
 
     job.transcript = Transcript("done", "已转写 1 句", [Segment(1, 2, "你好")])
     store.save_transcript(job)
