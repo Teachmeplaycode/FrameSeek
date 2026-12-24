@@ -2,13 +2,13 @@
 
 **跟着教程，卡住就截图。** 帧寻帮你找到可能漏掉的那几秒，把操作整理成图文步骤和笔记。学完一节课，还可以用视频或讲义出题，回到原文核对答案。
 
-[在线体验](https://linyi.work/ZhenXun/) · [本机启动](#本机启动) · [人和 AI 怎样一起开发帧寻](docs/development/ai-collaboration.md)
+[在线体验](https://linyi.work/ZhenXun/) · [桌面端下载](https://github.com/Teachmeplaycode/FrameSeek/releases) · [本机启动](#本机启动) · [人和 AI 怎样一起开发帧寻](docs/development/ai-collaboration.md)
 
 在线版登录后可导入视频、提问。网页版「我的题库」如显示「同步新题库到账号」，就能在电脑导入、用手机登录同一站点和账号练习。[了解题库同步范围](docs/development/knowledge-workspace.md#网页题库跨设备同步)
 
 ## 实机演示 · 从 Blender 教程到三道练习题
 
-**[观看 12 月新版演示（1 分 29 秒）](docs/media/frameseek-demo-2026-12.mp4)** · [下载 1080p MP4](https://github.com/Teachmeplaycode/ZhenXun-GongJing-Video-Tutorial-Helper/raw/refs/heads/main/docs/media/frameseek-demo-2026-12.mp4) · [分段目录与 10 月旧版](docs/media/README.md)
+**[观看 12 月新版演示（1 分 29 秒）](docs/media/frameseek-demo-2026-12.mp4)** · [下载 1080p MP4](https://github.com/Teachmeplaycode/FrameSeek/raw/refs/heads/main/docs/media/frameseek-demo-2026-12.mp4) · [分段目录与 10 月旧版](docs/media/README.md)
 
 一段 25 分钟的青绿山水教程，只有背景音乐和画面字幕。跟到一半，节点树里多了两条连线，怎么找出漏掉的操作？
 
@@ -24,7 +24,13 @@
 
 1. **卡住时发截图**　导入教程链接或本地视频，在提问框贴上自己的截图。上传完成后直接按 Enter，帧寻就会分析你做到哪一步、哪里不同、接下来怎么做。
 2. **把步骤存进笔记**　打开步骤卡核对参数，选「导入笔记」编辑图文。可导出 Markdown、长图，或通过浏览器打印为 PDF。
-3. **用刚学的内容出题**　在本机「学习练习」里选「从历史对话出题」，也可导入 PDF、Word 讲义或现成题库。对照来源核对答案，再用背诵和错题本复习。
+3. **用刚学的内容出题**　在本机「学习练习」里选「从历史对话出题」，也可导入 PDF、Word（`.docx`/`.doc`）、图片讲义或现成题库，保留简答题多行题干、三线表/合并单元格表格与内嵌题图，自动隔离疑似缺失或乱码题干待核对，对照来源核对答案并用背诵和错题本复习。
+
+## 支持的视频与图文来源
+
+- **多平台链接解析**　原生支持 B 站（含分 P、评论与弹幕）、微信视频号与本地文件，内置 [Alcedo 0.5.0](https://github.com/hiyufan/alcedo) 覆盖 59 个视频与图文来源（抖音、小红书及国际版 `rednote.com`、快手、YouTube、TikTok、今日头条、微博、西瓜、Instagram、Threads、Pixiv 等），并支持 B 站多 P 回退与国内平台连续被拦自动冷却保护。
+- **直连社区与 AI 视频解析**　无需额外登录即可解析百度贴吧帖子原图与视频、即梦/豆包公开分享视频、小黑盒公开帖子原图（不绕过验证码）。
+- **图集与 HDR 处理**　图集链接自动逐张下载原图并支持 OCR 识别；HLG / PQ 格式 HDR 视频在切片 MP4、导出 GIF 与本地抽帧时自动做 BT.709 色调映射，避免画面发灰。
 
 ## 帧寻怎样找画面，我们怎样验证
 
@@ -35,7 +41,9 @@
 
 ## 本机启动
 
-准备 Python 3.12+、Node.js 20+（含 npm）、[uv](https://docs.astral.sh/uv/) 和 FFmpeg（含 ffprobe）。首次启动联网安装依赖，完成后自动打开浏览器。
+可直接在 [GitHub Releases](https://github.com/Teachmeplaycode/FrameSeek/releases) 下载 macOS (`arm64`) / Windows (`x64`) 桌面端安装包（已内置 Alcedo 0.5.0），或从源码运行：
+
+准备 Python 3.12+、Node.js 20+（含 npm）、[uv](https://docs.astral.sh/uv/) 和 FFmpeg（含 ffprobe）。首次启动联网安装依赖，完成后自动打开浏览器；打开「设置 → 环境与模型」可图形化检测并一键安装/升级 Alcedo、学习组件与本地模型。
 
 | 系统 | 在仓库根目录启动 | 只检查环境和端口 |
 | --- | --- | --- |
