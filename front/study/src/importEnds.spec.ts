@@ -67,13 +67,17 @@ describe('a file chosen while a round is not handed in', () => {
     page.unmount()
   })
 
-  it('leaves the kept round where it was when its bank is opened from the shelf', async () => {
+  it('goes on with the kept round when its bank is opened from the shelf, whatever was looked at in between', async () => {
     const { store } = await midRound()
-    await store.importFiles([file()])
-    await store.loadStudySet(store.recentSets.find((set) => set.id === 'light')!)
+    store.recentSets.push(bank('sound', '收音'))
+    await store.openBeside(store.recentSets[1])
+    store.openPractice()
+    expect([store.currentSet?.title, store.slideIndex, store.keptRound]).toEqual(['收音', 2, 'light'])
+    await store.openBeside(store.recentSets[0])
     store.openPractice()
     await vi.waitFor(() => expect(store.slideIndex).toBe(3))
     expect(store.answers).toEqual({ light_1: 'B' })
+    expect(store.keptRound).toBe('')
   })
 
   it('gives the kept round up once a new one is begun', async () => {

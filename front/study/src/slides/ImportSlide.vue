@@ -189,7 +189,7 @@ onMounted(() => {
           <div v-if="!store.importing && (batchFailed || batchCompleted)" class="import-batch__actions">
             <button v-if="needsReloadForImport" type="button" class="btn-dark" @click="reloadWorkspace">刷新工作台</button>
             <button v-if="batchFailed" type="button" class="btn-outline" @click="store.retryFailedImports()">重试失败文件</button>
-            <button v-if="saved" type="button" class="btn-dark" :disabled="store.submitting" @click="store.openImported(saved)">查看题目 <ArrowRight :size="15" /></button>
+            <button v-if="saved" type="button" class="btn-dark" :disabled="store.submitting" @click="store.openBeside(saved)">查看题目 <ArrowRight :size="15" /></button>
             <button v-else-if="batchCompleted" type="button" class="btn-dark" @click="store.openLibrary()">查看题库 <ArrowRight :size="15" /></button>
           </div>
         </section>

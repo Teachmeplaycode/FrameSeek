@@ -489,7 +489,10 @@ export const useReviewStore = defineStore('review', {
           // is left alone. But whoever waits on the import page sees what became of the file, whatever else is unfinished.
           const elsewhere = this.station ? this.station !== 'import' : this.slideIndex >= 2
           const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
-          if (!this.hostNavigating && !elsewhere && !(settings.fromChat && activeQuiz)) await this.openImported(singleResult)
+          if (!this.hostNavigating && !elsewhere && !(settings.fromChat && activeQuiz) && await this.openBeside(singleResult)) {
+            this.setReviewMode('random')
+            this.importBatch[0].opened = true
+          }
         }
         void this.loadSetSummaries()
       } catch (error) {
@@ -506,18 +509,16 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    /** Shows a bank that has just come in. A round of another bank that was not handed in is kept (`keptRound`). */
-    async openImported(set: StudySet) {
+    /** Opens a bank. A round that was not handed in is kept (`keptRound`); where there is no room for that, nothing is opened. */
+    async openBeside(set: StudySet) {
       if (this.quizQuestions.length && !this.results.length) {
         await this.persistQuizDraft(true)
-        if (this.draftSaveError) return // No room to keep the round: it stays, and the new bank waits on the shelf.
+        if (this.draftSaveError) return false
       }
       const round = (await readQuizDraft())?.studySetId
-      this.keptRound = round && round !== set.id && this.recentSets.some((item) => item.id === round) ? round : ''
-      this.quizConfig.reviewMode = 'random'
-      const item = this.importBatch.find((row) => row.studySetId === set.id)
-      if (item) item.opened = true
+      this.keptRound = this.recentSets.find((item) => item.id === round)?.id ?? ''
       await this.loadStudySet(set)
+      return true
     },
 
     async intakeQuestionBank(file: File, signal?: AbortSignal, persistId?: string) {
