@@ -11,7 +11,7 @@ const KEY = 'gongjing.theme'
 const CHOICES = ['dark', 'light', 'system']
 const DEFAULT = 'dark'
 // What a phone paints its own bars with.
-const GROUND = { dark: '#141716', light: '#F5F3EF' }
+const GROUND = { dark: '#0F1211', light: '#F5F3EF' }
 export const THEME_LABEL = { system: '跟随系统', light: '浅色', dark: '深色' }
 const REVEAL_MS = 800 // §12 medium
 const REVEAL_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)' // power2.inOut
