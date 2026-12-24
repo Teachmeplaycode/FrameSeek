@@ -11,11 +11,12 @@ async function fetched(url) {
     try {
       const response = await fetch(url, { credentials: 'same-origin' })
       gone = response.status === 404
-      if (!response.ok) throw new Error(`${response.status} ${url}`)
+      if (!response.ok) throw new Error(response.status)
       await response.arrayBuffer()
       return
-    } catch (error) {
-      if (gone || attempt >= PAUSES.length) throw error
+    } catch {
+      // The browser's own words: both apps know them and explain what to do.
+      if (gone || attempt >= PAUSES.length) throw new TypeError(`Failed to fetch dynamically imported module: ${url}`)
       await rest(PAUSES[attempt])
     }
   }
@@ -38,7 +39,7 @@ function styled(url) {
     link.crossOrigin = ''
     link.href = url
     link.onload = resolve
-    link.onerror = () => { link.remove(); reject(new Error(`Unable to load ${url}`)) }
+    link.onerror = () => { link.remove(); reject(new Error(`Unable to preload CSS for ${url}`)) }
     document.head.append(link)
   })
 }

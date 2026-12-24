@@ -49,7 +49,7 @@ test('a part is imported only when all its files are here, and is brought anew a
 
   // A part that needs only itself is known by its import alone; gone for good means no waiting.
   const alone = Object.assign(async () => assert.fail('it is not here'), { toString: () => 'async()=>{const m=await import(`./Alone-1.js`);return m}' })
-  await assert.rejects(__vitePreload(alone, [], base), /404/)
+  await assert.rejects(__vitePreload(alone, [], base), /Failed to fetch dynamically imported module/)
   assert.deepEqual(asked, ['/app/assets/Alone-1.js'])
   network['/app/assets/Alone-1.js'] = 0
   const back = Object.assign(async () => 'alone', { toString: alone.toString })

@@ -20,8 +20,9 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
   return defineAsyncComponent({ loader, timeout: 60_000, loadingComponent: ViewLoading, errorComponent: ViewFailed, onError: tryAgain })
 }
 
+const preview = () => import('./slides/PreviewSlide.vue')
 const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
-const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
+const PreviewSlide = studyView(preview)
 const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
 const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
 const ResultSlide = studyView(() => import('./slides/ResultSlide.vue'))
@@ -45,6 +46,8 @@ if (publicStudyMode()) {
   watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
   usePublicRepair(store)
 } else useBankOrganization(store)
+// The page with the questions follows an import. It comes while the file is still on its way.
+watch(() => store.importing, (importing) => { if (importing) preview().catch(() => {}) })
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
@@ -57,8 +60,8 @@ const inside = computed(() => embedded && narrow.value && (view.value === 'impor
 
 const { quizExpanded, quizCompact, hostSection, placed, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store, inside)
 
-// A file let go beside the box must not take the browser away from the page. On the shelf and on the
-// import page it counts as put into the box; elsewhere nothing happens.
+// A file let go beside the box must not take the browser away from the page. Where files can be chosen (the
+// shelf, the import page, a round without questions yet) it counts as put into the box; elsewhere nothing happens.
 function overFiles(event: DragEvent) {
   if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
 }
@@ -67,7 +70,7 @@ function dropFiles(event: DragEvent) {
   const taken = event.defaultPrevented
   if (files.length) event.preventDefault()
   if (taken || !files.length || store.importing || store.submitting || quizSettings.value) return
-  if (view.value === 'library') store.importMode = 'questions'
+  if (view.value === 'library' || (view.value === 'setup' && !store.currentSet)) store.importMode = 'questions'
   else if (view.value !== 'import' && view.value !== 'home') return
   takeFiles(store, files)
 }
