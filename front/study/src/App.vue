@@ -1,10 +1,8 @@
 <script setup lang="ts">
 import { accountBanksEnabled, publicStudyMode } from './services/studyIdentity'
 import { writeLocal } from './services/db/browserStorage'
-import { usePublicRepair } from './services/importers/publicRepair'
-import { watch, computed, defineAsyncComponent, onMounted, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
+import { effectScope, watch, computed, defineAsyncComponent, onMounted, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
-import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
@@ -45,10 +43,21 @@ if (accountBanksEnabled()) {
   watch(() => store.syncNewBanks, value => writeLocal('study.syncNewBanks', String(value)))
   onUnmounted(() => { disposed = true; stop?.() })
 }
-if (publicStudyMode()) {
-  watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
-  usePublicRepair(store)
-} else useBankOrganization(store)
+{
+  let disposed = false
+  const repairScope = effectScope()
+  if (publicStudyMode()) {
+    watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
+    void import('./services/importers/publicRepair').then(({ usePublicRepair }) => {
+      if (!disposed) repairScope.run(() => usePublicRepair(store))
+    }).catch(() => {})
+  } else {
+    void import('./services/importers/bankOrganization').then(({ useBankOrganization }) => {
+      if (!disposed) repairScope.run(() => useBankOrganization(store))
+    }).catch(() => {})
+  }
+  onUnmounted(() => { disposed = true; repairScope.stop() })
+}
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
