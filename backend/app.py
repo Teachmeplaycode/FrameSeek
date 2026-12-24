@@ -66,7 +66,7 @@ from modules.config.local_config import SettingsUpdate
 from modules.llm.vision import VisionRouter, answer_client
 from modules.llm.routing import TASK_SETTING, client_for_task, effective_target, routing_summary
 from modules.llm import probe as llm_probe
-from modules.screentext import DISABLED_MESSAGE, ScreenText, run_screentext
+from modules.screentext import ScreenText, run_screentext
 from modules.screentext.hybrid import ClientOCRService
 from modules.factcheck.api import create_router as create_factcheck_router
 from modules.routes.account_routes import CookieBody, create_router as create_account_router
@@ -462,9 +462,6 @@ async def find_cuts(job: FrameJob) -> None:
 
 
 def start_sampling(job: FrameJob, plan: sampling.Plan) -> Awaitable[None]:
-    """Save the import's plan and initialize screen-text status before exposing the job."""
-    job.video.extra["sampling"] = plan.as_dict()
-    job.screentext = ScreenText() if plan.ocr_fps else ScreenText("disabled", DISABLED_MESSAGE)
     return sample_with_shots(job, plan.cap) if plan.shots else sample(job)
 
 

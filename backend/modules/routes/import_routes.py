@@ -21,7 +21,7 @@ from modules.media import cv_compat as cv_io
 from modules.media.uploads import Uploads
 from modules.tutorials.context_terms import imported_payload
 from modules.frames import images, sampling
-from modules.screentext import ScreenText
+from modules.screentext import DISABLED_MESSAGE, ScreenText
 from modules.transcript import Transcript
 from modules.video_source import ResolveError, ResolvedVideo, Stream
 from modules.video_source.registry import extract_url
@@ -78,6 +78,14 @@ def create_router(
 ) -> APIRouter:
     """Build the import, frame streaming, retry, and attachment router with late-bound getters."""
     router = APIRouter()
+
+    def prepare_video(job, plan: sampling.Plan, owner: str) -> None:
+        """Publish the import plan and initial state even if the workers never get a slot."""
+        job.video.extra["sampling"] = plan.as_dict()
+        job.screentext = ScreenText() if plan.ocr_fps else ScreenText("disabled", DISABLED_MESSAGE)
+        job.transcript = Transcript()
+        job.import_owner = owner
+        job.queued = False
 
     def seed_context(job) -> None:
         """Feed import metadata into the job's glossary before transcription starts (issue #168)."""
@@ -174,15 +182,12 @@ def create_router(
             return {**snapshot(job), "session_id": parent_id or job_id}
         plan = sampling.plan(body.sampling, video.duration or 0)
         job = FrameJob(job_id, video, resolver, data_dir / job_id, count=plan.frames)
-        job.transcript = Transcript()
         owner = visitors.owner()
-        job.import_owner = owner
-        job.queued = False
-        frames_run = get_start_sampling()(job, plan)
+        prepare_video(job, plan, owner)
         jobs[job_id] = job
         store.create(job, body.url, body.task, owner, parent_id=parent_id, source_order=body.source_order)
         seed_context(job)  # before get_transcribe() starts: its ASR request can use the title's terms
-        spawn(frames_run)
+        spawn(get_start_sampling()(job, plan))
         spawn(get_transcribe()(job))
         if plan.ocr_fps:
             spawn(get_read_screen()(job))
@@ -337,27 +342,22 @@ def create_router(
             spec = None
         plan = sampling.plan(spec, video.duration or 0)
         job = get_frame_job_cls()(job_id, video, resolver, root, count=plan.frames)
-        job.transcript = Transcript()
         owner = visitors.owner()
-        job.import_owner = owner
-        job.queued = False
-        frames_run = get_start_sampling()(job, plan)
+        prepare_video(job, plan, owner)
         get_jobs()[job_id] = job
         store.create(job, f"上传：{name}", task, owner, parent_id=parent_id, source_order=source_order)
         seed_context(job)  # the uploaded file's title, before its transcription starts
 
-        transcribe_coro = get_transcribe()(job)
-        find_cuts_coro = get_find_cuts()(job)
-        read_screen_coro = get_read_screen()(job) if plan.ocr_fps else None
         chapter_service = get_chapter_service()
         keep_uploads = keep_uploads_fn()
 
         async def process() -> None:
             try:
                 async with concurrency.account_import_slot(owner, job):
-                    work = [frames_run, transcribe_coro, find_cuts_coro]
-                    if read_screen_coro is not None:
-                        work.append(read_screen_coro)
+                    # Cancellation while queued must not strand unstarted child coroutines.
+                    work = [get_start_sampling()(job, plan), get_transcribe()(job), get_find_cuts()(job)]
+                    if plan.ocr_fps:
+                        work.append(get_read_screen()(job))
                     producers = asyncio.gather(*work)
                     chapter_service.start(job)
                     await producers
