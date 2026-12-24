@@ -93,7 +93,7 @@ const TABS = [
 ]
 
 function isAsrField({ name }) {
-  return name === 'ASR_BACKEND' || Object.hasOwn(ASR_FIELDS, name)
+  return name === 'ASR_BACKEND' || name === 'ASR_LOCAL_FALLBACK' || Object.hasOwn(ASR_FIELDS, name)
 }
 
 function FieldRow({
@@ -448,6 +448,7 @@ export default function SettingsPage({
     if (name.startsWith('VISION_') && name !== 'VISION_MODE') return visionMode === 'separate'
     if (name.startsWith('SWARM_')) return agentMode === 'swarm'
     if (['RECIPE_MODEL', 'RECIPE_THINKING', 'BLENDER_BRIDGE_PORT'].includes(name)) return recipeEnabled
+    if (name === 'ASR_LOCAL_FALLBACK') return ['auto', 'qwen-cloud', 'paraformer', 'groq'].includes(asrBackend)
     return !ASR_FIELDS[name] || ASR_FIELDS[name] === form.ASR_BACKEND
   }
   const edits = (includes = () => true) => {

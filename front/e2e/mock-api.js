@@ -182,6 +182,12 @@ const SETTINGS_GROUPS = [
       { value: 'qwen-cloud', label: '千问 ASR（云端）' },
       { value: 'groq', label: 'Groq（云端）' },
     ] },
+    { name: 'ASR_LOCAL_FALLBACK', label: '云端失败时', type: 'select', default: 'auto', options: [
+      { value: 'auto', label: '自动选用本机千问或 Whisper' },
+      { value: 'qwen-local', label: '仅用本机千问补转' },
+      { value: 'whisper', label: '仅用本机 Whisper 补转' },
+      { value: 'off', label: '不切换引擎' },
+    ] },
     { name: 'QWEN_LOCAL_RUNTIME', label: 'Qwen3-ASR 本机运行时', type: 'select', default: 'auto', options: [
       { value: 'auto', label: '自动' }, { value: 'mlx', label: 'MLX（Apple Silicon）' }, { value: 'torch', label: 'PyTorch（CPU）' },
     ] },
@@ -266,6 +272,7 @@ export class MockApi {
       OPENALEX_API_KEY: { configured: false, source: null, overridden_by_env: false },
       CN_PROXY: { value: '', source: null, overridden_by_env: false },
       ASR_BACKEND: { value: '', source: null, overridden_by_env: false },
+      ASR_LOCAL_FALLBACK: { value: '', source: null, overridden_by_env: false },
       QWEN_LOCAL_RUNTIME: { value: '', source: null, overridden_by_env: false },
       QWEN_LOCAL_MODEL: { value: '', source: null, overridden_by_env: false },
       QWEN_LOCAL_ALIGNER: { value: '', source: null, overridden_by_env: false },

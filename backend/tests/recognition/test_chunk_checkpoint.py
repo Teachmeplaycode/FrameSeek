@@ -288,6 +288,32 @@ def test_cache_follows_job_lifecycle_and_stays_out_of_backup_and_media_routes(is
     assert not job.root.exists()
 
 
+def test_notified_success_is_already_committed_even_while_its_sibling_is_in_flight(tmp_path):
+    from modules.transcript import diagnostics, recovery
+
+    job = fixture_job(tmp_path, (1, 0))
+    path = job.root / "audio.wav"
+    notified = []
+
+    def observe(event):
+        if event["status"] not in {"success", "silence"}:
+            return
+        with closing(sqlite3.connect(job.root / checkpoint.CACHE_FILE)) as db:
+            status, = db.execute("SELECT status FROM chunks WHERE chunk_id=?", (event["chunk_id"],)).fetchone()
+        notified.append((event["chunk_id"], status))
+
+    async def provider(chunk):
+        assert chunk.offset == 0
+        return result(chunk)
+
+    config = {"ASR_BACKEND": "qwen-cloud"}
+    with diagnostics.Run(job.id).bind(observe), recovery.bind_job(job):
+        with recovery.session(path, config, "qwen-cloud", None, None):
+            asyncio.run(cloud.recognize_wav(path, provider))
+    assert sorted(notified) == [("0-16000", "ok"), ("16000-32000", "silence")]
+    assert replay(job)[0] == []
+
+
 def test_unwritable_checkpoint_does_not_discard_recognized_words(tmp_path):
     job = fixture_job(tmp_path, (1,))
     (job.root / checkpoint.CACHE_FILE).mkdir()
@@ -325,3 +351,58 @@ def test_late_provider_ignoring_cancellation_cannot_commit_or_request_another_ba
     asyncio.run(run())
     assert 2 not in calls
     assert replay(job)[0] == [0, 1, 2]
+
+
+def test_groq_import_retries_only_the_missing_block_after_session_restore(tmp_path, monkeypatch):
+    import io
+    import httpx
+    from modules.frames import FrameJob, GrabResult
+    from modules.store import SessionStore
+    from modules.transcript import Transcript, run_transcript
+    from modules.video_source import ResolvedVideo, Stream
+
+    monkeypatch.setenv("ASR_BACKEND", "groq")
+    monkeypatch.setenv("ASR_VAD", "off")
+    monkeypatch.setenv("ASR_LOCAL_FALLBACK", "off")
+    monkeypatch.setenv("GROQ_ASR_API_KEY", "offline-fixture")
+    monkeypatch.delenv("ASR_PRICE_PER_HOUR", raising=False)
+    track = fixture_job(tmp_path / "track").root / "audio.wav"
+    stream = Stream("https://example.invalid/content", {}, "fixture")
+    video = ResolvedVideo("local", "fixture", "", "fixture", 4, [], audio_streams=[stream])
+    job = FrameJob("fixture", video, None, tmp_path / "job", count=1)
+    job.transcript = Transcript()
+    history = [[], []]
+    attempt = 0
+
+    async def read(_stream, path, _timeout):
+        shutil.copyfile(track, path)
+        return GrabResult(True)
+
+    async def send(_transport, request):
+        payload = await request.aread()
+        with wave.open(io.BytesIO(payload[payload.index(b"RIFF"):])) as wav:
+            value = wav.readframes(1)[0]
+        history[attempt].append(value)
+        if attempt == 0 and value == 2:
+            return httpx.Response(422)
+        return httpx.Response(200, json={"segments": [{"start": .1, "end": .9, "text": f"片段{value}"}]})
+
+    monkeypatch.setattr(httpx.AsyncHTTPTransport, "handle_async_request", send)
+    with closing(SessionStore(tmp_path / "sessions.sqlite3")) as store:
+        store.create(job, "fixture")
+        asyncio.run(run_transcript(job, read=read, checkpoint=store.save_transcript))
+        store.save_transcript(job)
+    assert job.transcript.status == "failed"
+    assert [s.start for s in job.transcript.segments] == [.1, 2.1, 3.1]
+
+    attempt = 1
+    with closing(SessionStore(tmp_path / "sessions.sqlite3")) as store:
+        restored = store.restore(job.id, None, job.root)
+        restored.video.audio_streams = [stream]
+        asyncio.run(run_transcript(restored, read=read, checkpoint=store.save_transcript))
+        store.save_transcript(restored)
+        final = store.restore(job.id, None, job.root).transcript
+    assert sorted(history[0]) == [1, 2, 3, 4] and history[1] == [2]
+    assert final.status == "done" and [s.start for s in final.segments] == [.1, 1.1, 2.1, 3.1]
+    assert final.diagnostics.summary()["counts"]["cached"] == 3
+    assert any("复用 3 块" in event.get("message", "") for event in restored.events)

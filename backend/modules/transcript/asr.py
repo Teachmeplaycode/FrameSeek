@@ -16,6 +16,7 @@ from functools import lru_cache
 from pathlib import Path
 
 from modules.config.settings import settings, settings_int
+from . import diagnostics, recovery
 from .cloud import CloudASRError
 
 DEFAULT_MODEL = "mlx-community/whisper-large-v3-turbo"
@@ -50,15 +51,22 @@ class Segment:
         return out
 
 
+def _offline(config: dict[str, str]) -> bool:
+    return any(config.get(key, "").strip().lower() in {"1", "on", "true", "yes"}
+               for key in ("OFFLINE_MODE", "HF_HUB_OFFLINE"))
+
+
 def backend_name(config: dict[str, str] | None = None) -> str:
     if config is None:
         config = settings()
     backend = config.get("ASR_BACKEND", "").strip()
     if backend and backend not in ("auto", "local"):
+        if backend in {"qwen-cloud", "paraformer", "groq"} and _offline(config):
+            return "offline"
         return backend
     from . import qwen_asr, qwen_local
 
-    if backend != "local" and qwen_asr.key(config):
+    if backend != "local" and not _offline(config) and qwen_asr.key(config):
         return "qwen-cloud"
     if qwen_local.available(config):
         return "qwen-local"
@@ -361,29 +369,35 @@ async def _local_transcribe(
                       else asyncio.to_thread(_run, path, cfg, on_progress))
 
 
-async def _local_fallback(
-    path: Path,
-    config: dict[str, str],
-    failed_backend: str,
-    on_progress=None,
-    *,
-    spans=None,
-    context_terms: list[str] | None = None,
-) -> list[Segment] | None:
-    from modules.runtime import log
-    from . import qwen_local, timing
+async def local_ready(engine: str, config: dict[str, str]) -> bool:
+    from . import qwen_local
 
-    whisper = "faster-whisper" if failed_backend == "paraformer" else _platform_whisper()
-    if qwen_local.available(config):
-        backend = "qwen-local"
-    elif await asyncio.to_thread(_whisper_available, whisper):
-        backend = whisper
-    else:
-        return None
-    log.event("asr.fallback", source=failed_backend, backend=backend)
-    result = await _local_transcribe(path, config, backend, on_progress, spans=spans, context_terms=context_terms)
-    timing.note(asr_fallback=backend)
-    return result
+    try:
+        if engine == "qwen-local":
+            return await asyncio.to_thread(qwen_local.available, config)
+        return await asyncio.to_thread(_whisper_available, engine)
+    except (OSError, ImportError, RuntimeError):
+        return False
+
+
+async def _local_fallback(path, config, backend, error, on_progress, spans, terms):
+    """Legacy providers and errors before any chunk was attempted can still fall back once."""
+    from modules.runtime import log
+    from . import timing
+
+    for engine in recovery.local_engines(config, backend):
+        if not await local_ready(engine, config):
+            continue
+        diagnostics.whole_fallback(engine, error=getattr(error, "category", "unknown"),
+                                   http_status=getattr(error, "http_status", None))
+        log.event("asr.fallback", job_id=diagnostics.job_id(), source=backend, backend=engine)
+        try:
+            result = await _local_transcribe(path, config, engine, on_progress, spans=spans, context_terms=terms)
+        except Exception:
+            continue
+        timing.note(asr_fallback=engine)
+        return result
+    return None
 
 
 async def transcribe(path: Path, *, on_progress=None, context_terms: list[str] | None = None) -> list[Segment]:
@@ -391,51 +405,52 @@ async def transcribe(path: Path, *, on_progress=None, context_terms: list[str] |
 
     config = settings()
     backend = backend_name(config)
+    diagnostics.requested(backend)
+    if backend == "offline":
+        raise CloudASRError("已启用离线模式，请选择本机语音转写引擎")
     max_seconds = _BACKEND_MAX_SECONDS.get(backend, 180.0)
     vad_result = await asyncio.to_thread(vad.detect_speech, path, config=config, max_seconds=max_seconds)
     if vad_result.available and not vad_result.spans:
+        diagnostics.whole_silence()
         return []
     spans = vad_result.spans if vad_result.available else None
     seg_tuples = [(s.start, s.end) for s in spans] if spans else None
 
-    if backend == "qwen-cloud":
-        from . import qwen_asr
+    if backend in {"qwen-cloud", "groq"}:
+        from . import groq_asr, qwen_asr
 
-        try:
-            kwargs: dict = {"config": config}
-            if seg_tuples is not None:
-                kwargs["segments"] = seg_tuples
-            if context_terms:
-                kwargs["context_terms"] = context_terms
-            return clean(await qwen_asr.transcribe(path, **kwargs), injected_terms=context_terms)
-        except CloudASRError as error:
-            try:
-                local_result = await _local_fallback(path, config, backend, on_progress, spans=spans, context_terms=context_terms)
-            except Exception:
-                raise CloudASRError(f"{error}，本机回退识别也未完成") from None
-            if local_result is None:
-                raise
-            return local_result
-    if backend == "groq":
-        from . import groq_asr
-
-        kwargs = {"config": config}
+        provider = qwen_asr if backend == "qwen-cloud" else groq_asr
+        kwargs: dict = {"config": config}
         if seg_tuples is not None:
             kwargs["segments"] = seg_tuples
         if context_terms:
             kwargs["context_terms"] = context_terms
-        return clean(await groq_asr.transcribe(path, **kwargs), injected_terms=context_terms)
+        with recovery.session(path, config, backend, context_terms, on_progress) as run:
+            try:
+                return clean(await provider.transcribe(path, **kwargs), injected_terms=context_terms)
+            except CloudASRError as error:
+                if run.attempts or run.results:
+                    # Never send the whole recording through a second engine once any
+                    # interval has been scheduled. Surface gaps via the normal retry UI.
+                    error.segments = run.segments()
+                    raise
+                if backend != "qwen-cloud":
+                    raise
+                result = await _local_fallback(path, config, backend, error, on_progress, spans, context_terms)
+                if result is None:
+                    raise
+                return result
     if backend == "paraformer":
         from . import paraformer
 
-        try:  # a cloud call: no need to queue behind the lock
+        try:
             kwargs = {"config": config}
             if context_terms:
                 kwargs["context_terms"] = context_terms
             return clean(await paraformer.transcribe(path, **kwargs), injected_terms=context_terms)
-        except Exception:  # noqa: BLE001 — a cloud failure can use an installed local backend
-            local_result = await _local_fallback(path, config, backend, on_progress, spans=spans, context_terms=context_terms)
-            if local_result is None:
+        except Exception as error:
+            result = await _local_fallback(path, config, backend, error, on_progress, spans, context_terms)
+            if result is None:
                 raise
-            return local_result
+            return result
     return await _local_transcribe(path, config, backend, on_progress, spans=spans, context_terms=context_terms)

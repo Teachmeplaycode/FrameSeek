@@ -92,6 +92,7 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   await form.locator('details.settings-drawer > summary', { hasText: '语音转写' }).click()
   const asr = form.getByRole('region', { name: '语音转写' })
   const engine = asr.getByLabel('服务商')
+  const fallback = asr.getByLabel('云端失败时')
   const model = asr.locator('#set-QWEN_ASR_MODEL')
   const qwenKey = asr.getByLabel('千问 ASR API Key')
   const groqModel = asr.locator('#set-GROQ_ASR_MODEL')
@@ -104,11 +105,13 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   }
 
   await expect(engine).toHaveValue('auto')
+  await expect(fallback).toHaveValue('auto')
   await expect(model).toHaveCount(0)
   await expect(qwenKey).toHaveCount(0)
   await expect(groqKey).toHaveCount(0)
   await expect(paraformerKey).toHaveCount(0)
   await engine.selectOption('qwen-local')
+  await expect(fallback).toHaveCount(0)
   await expect(qwenKey).toHaveCount(0)
   await asr.getByLabel('Qwen3-ASR 本机运行时').selectOption('torch')
   await asr.getByLabel('Qwen3-ASR 模型路径').fill('/opt/models/Qwen3-ASR-0.6B')
@@ -131,6 +134,8 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   await model.selectOption('qwen-audio-3.0-asr-flash')
   expect(await save()).toEqual({ values: { ASR_BACKEND: 'qwen-cloud', QWEN_ASR_MODEL: 'qwen-audio-3.0-asr-flash' }, clear: [] })
 
+  await fallback.selectOption('off')
+  expect(await save()).toEqual({ values: { ASR_LOCAL_FALLBACK: 'off' }, clear: [] })
   await qwenKey.fill('test-qwen-asr-key')
   expect(await save()).toEqual({ values: { QWEN_ASR_API_KEY: 'test-qwen-asr-key' }, clear: [] })
   await expect(qwenKey).toHaveValue('')
@@ -160,6 +165,7 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   await form.locator('.settings-tab', { hasText: '云端 API' }).click()
   await form.locator('details.settings-drawer > summary', { hasText: '语音转写' }).click()
   await expect(engine).toHaveValue('paraformer')
+  await expect(fallback).toHaveValue('off')
   await engine.selectOption('qwen-cloud')
   await expect(model).toHaveValue('qwen-audio-3.0-asr-flash')
   await expect(qwenKey).toHaveValue('')

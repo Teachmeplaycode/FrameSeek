@@ -71,31 +71,41 @@ async def recognize_wav(
     *,
     segments: list[tuple[float, float]] | None = None,
 ) -> list[dict]:
+    from . import diagnostics, recovery
+
     cache = checkpoint.current()
+    managed = cache is not None or recovery.active()
     results, part_count, reused = [], 0, 0
     failure = None
 
     async def one(chunk: Chunk) -> list[dict]:
         nonlocal reused
-        if cache is None:
+        if not managed:
             return await recognize(chunk)
-        digest, hit = await asyncio.to_thread(cache.lookup, chunk)
-        if hit is not None:
-            rows, _ = hit
-            reused += 1
-            return rows
-        with checkpoint.capture(cache.engine) as source:
-            rows = await recognize(chunk)
+        diagnostics.record(chunk, "preparing")
+        if cache is not None:
+            digest, hit = await asyncio.to_thread(cache.lookup, chunk)
+            if hit is not None:
+                rows, source = hit
+                recovery.reuse_chunk(chunk, rows, source.engine, silent=source.silent)
+                reused += 1
+                return rows
+        with checkpoint.capture(cache.engine if cache else "") as source:
+            rows = await recovery.recognize_chunk(chunk, recognize)
             if (task := asyncio.current_task()) and task.cancelling():
                 raise asyncio.CancelledError
             # A sibling can hang or fail. Commit each result before notifying the
             # UI or saving the session, without waiting on the rest of the batch.
-            await asyncio.to_thread(cache.save, chunk, digest, rows, source)
+            if cache is not None:
+                await asyncio.to_thread(cache.save, chunk, digest, rows, source)
+            recovery.complete_chunk(chunk, rows, source)
             return rows
 
     try:
         with timing.stage("recognize"):
             spans = await asyncio.to_thread(_plan, path, segments)
+            if managed:
+                diagnostics.plan(len(spans))
             if cache is not None:
                 await asyncio.to_thread(cache.begin, segments is not None, CHUNK_SECONDS)
             for index in range(0, len(spans), CONCURRENT_CHUNKS):
@@ -105,7 +115,7 @@ async def recognize_wav(
                 completed = await asyncio.gather(*(one(chunk) for chunk in batch), return_exceptions=True)
                 for part in completed:
                     if isinstance(part, BaseException):
-                        if cache is None or not isinstance(part, CloudASRError):
+                        if not managed or not isinstance(part, CloudASRError):
                             raise part
                         # A failed interval remains retryable. Continue to collect
                         # later successful intervals without reporting completion.
