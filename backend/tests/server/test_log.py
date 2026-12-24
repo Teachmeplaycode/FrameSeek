@@ -168,6 +168,7 @@ def test_upload_video_succeeds_when_stderr_write_fails(tmp_path, monkeypatch):
         return SimpleNamespace(
             platform=app.LOCAL,
             video_id="local-1",
+            extra={},
             title=name,
             duration=15.0,
             url="",
@@ -180,12 +181,8 @@ def test_upload_video_succeeds_when_stderr_write_fails(tmp_path, monkeypatch):
     async def noop(*_args, **_kwargs):
         return None
 
-    def fake_start_sampling(job, _plan):
-        job.screentext = SimpleNamespace(summary=lambda: {})
-        return noop()
-
     monkeypatch.setattr(app, "resolve_file", fake_resolve_file)
-    monkeypatch.setattr(app, "start_sampling", fake_start_sampling)
+    monkeypatch.setattr(app, "start_sampling", noop)
     monkeypatch.setattr(app, "transcribe", noop)
     monkeypatch.setattr(app, "find_cuts", noop)
     monkeypatch.setattr(app, "read_screen", noop)
