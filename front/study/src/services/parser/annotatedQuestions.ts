@@ -223,11 +223,10 @@ export function parseAnnotatedLines(text: string, isLiteral: FenceCheck): Parsed
     else if (detachedChoiceKey) answerState = 'present'
   }
   if (current) blocks.push(current)
-  const hasUnsectionedKey = blocks.some(block => !block.hint && block.lines.some(line => annotatedAnswerMarker.test(line)))
   return blocks.filter((block) => isReadingWritingQuestionType(block.hint) || isSpecializedType(block.hint)
     || (!block.hint && specializedPromptType(block.lines[0] ?? ''))
     || block.lines.some((line) => annotatedAnswerMarker.test(line))
-    || ((block.sourceSection || hasUnsectionedKey) && numberedMarker.test(block.lines[0] ?? ''))
+    || (block.sourceSection && numberedMarker.test(block.lines[0] ?? ''))
     || isMissingPrompt(block.lines[0].match(numberedMarker)?.[2] ?? block.lines[0])
     || ((!block.hint || block.hint === 'short') && (block.lines.some(isLiteral)
       || MULTI_PART_PROMPT.test(block.lines.slice(1).join('\n'))))
