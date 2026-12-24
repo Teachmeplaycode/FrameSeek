@@ -51,15 +51,20 @@
   gap: var(--sp-6);
   width: 30px;
   padding: var(--sp-14) 0;
-  border: var(--border-hairline);
+  border: 1px solid var(--border-strong);
   border-right: 0;
-  border-radius: 14px 0 0 14px;
+  border-radius: 12px 0 0 12px;
   background: var(--bg-surface);
   color: var(--text-secondary);
   transform: translateY(-50%);
   cursor: pointer;
+  transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease;
 }
-.bench__handle:not(.desktop-topbar__button, .topbar__bench):hover { color: var(--text-primary); }
+.bench__handle:not(.desktop-topbar__button, .topbar__bench):hover {
+  border-color: var(--text-primary);
+  background: var(--bg-surface-alt);
+  color: var(--text-primary);
+}
 .bench__handle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .bench__handle:not(.desktop-topbar__button, .topbar__bench) svg { transform: rotate(180deg); }
 .bench[data-open] .bench__handle svg { transform: none; }

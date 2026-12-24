@@ -73,20 +73,20 @@
 }
 :root[data-frameseek-theme='dark'] {
   color-scheme: dark;
-  --paper: #0A0D0B;
-  --wash: #1B211E;
-  --float: #151A17;
-  --ink: #EDF1EA;
-  --ink-hover: #CBD3CD;
-  --on-ink: #0F1311;
-  --muted: #B4BCB6;
-  --faint: #8C958F;
-  --line: #272E2A;
-  --line-strong: #47514B;
+  --paper: #141716;
+  --wash: #232826;
+  --float: #1C201E;
+  --ink: #EFEFEB;
+  --ink-hover: #D4DBD6;
+  --on-ink: #121514;
+  --muted: #B2B8B4;
+  --faint: #878F8A;
+  --line: #2B312E;
+  --line-strong: #48504C;
   --alert: #FF7A78;
   --amber: #F2B24C;
-  --scrim: rgb(0 0 0 / 62%);
-  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 72%);
+  --scrim: rgb(0 0 0 / 60%);
+  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 62%);
   --signal-ink: var(--signal);
   --signal-mark: #63FFA7;
   --signal-text: var(--signal-lit);
@@ -120,7 +120,7 @@
   background: var(--paper);
   color: var(--ink);
 }
-:root[data-frameseek-theme='dark'] .ink { --paper: #181D1A; --wash: #242B27; --float: #222925; --line: #2E3632; }
+:root[data-frameseek-theme='dark'] .ink { --paper: #1A1E1C; --wash: #242A27; --float: #202523; --line: #303733; --line-strong: #4A534E; }
 .pixel { --sans: var(--pixel-text); --mono: var(--pixel-text); font-family: var(--pixel-text); font-size: var(--pixel-size); font-synthesis: none; font-weight: 400; letter-spacing: 0; line-height: 24px; }
 .pixel :is(h2, h3, h4, strong, button, input, textarea, select, code, pre, small, summary, label, dt, dd) { font-weight: 400; letter-spacing: 0; }
 
@@ -168,7 +168,6 @@ summary { cursor: pointer; }
 :is(.btn-dark, .btn-outline, .btn-ghost, .mini-command) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink); font-weight: 500; white-space: nowrap; text-decoration: none; }
 :is(.btn-dark, .btn-outline, .btn-ghost, .mini-command) > svg { flex: none; }
 .btn-dark { --btn: var(--ink); --btn-hover: var(--ink-hover); --btn-on: var(--on-ink); height: 40px; padding: 0 18px; border-radius: var(--radius); background: var(--btn); color: var(--btn-on); font: 600 15px/24px var(--sans); text-decoration: none; }
-:where(:root[data-frameseek-theme='dark'], .ink) .btn-dark { --btn: var(--signal); --btn-hover: var(--signal); --btn-on: var(--signal-on); }
 .btn-dark:not(:disabled):hover { background: var(--btn-hover); }
 .btn-dark:disabled { background: var(--wash); color: var(--faint); opacity: 1; }
 .btn-dark.btn-sm { height: 34px; padding: 0 14px; font-size: 14px; }

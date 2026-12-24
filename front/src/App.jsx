@@ -1087,11 +1087,6 @@ export default function App() {
                 </button>
               ) : null}
               {inConversation ? <div ref={setDirectorySlot} className="chat__directory" /> : null} {/* ChatStage puts its directory here */}
-              {inConversation ? <button type="button" className="desktop-topbar__button desktop-topbar__bench bench__handle"
-                aria-expanded={workbenchOpen} aria-controls="bench-body" onClick={() => setWorkbenchOpen(!workbenchOpen)}>
-                <IconPanel side="right" size={17} /><span>工作台</span>
-                {workbenchBusy ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
-              </button> : null}
             </>
           ) : mobile && inConversation ? (
             <>

@@ -158,11 +158,12 @@
   overflow: clip;
   border: 0;
   border-radius: calc(var(--radius-term) - 6px);
-  background: var(--signal);
-  color: var(--signal-on);
+  background: var(--bg-inverse);
+  color: var(--text-inverse);
   white-space: nowrap;
   cursor: pointer;
 }
+.term__run:hover:not(:disabled) { background: var(--bg-inverse-hover); }
 .term__run > * { position: relative; }
 /* Slashes run through it while it is pointed at. */
 .term__run::before {
