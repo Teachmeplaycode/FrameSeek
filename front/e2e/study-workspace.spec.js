@@ -1297,7 +1297,7 @@ test('generation sends selected history, multiple question types, and the chosen
 
 // The dark theme mirrors the ink: a control is ink on the page itself, a choice is told by its weight, and
 // only the main action is a solid shape.
-const DARK_INK = 'rgb(237, 241, 234)'
+const DARK_INK = 'rgb(239, 239, 235)'
 const NO_FILL = 'rgba(0, 0, 0, 0)'
 
 test('study controls are ink without a fill in the dark theme, the main action is the only solid', async ({ page }) => {
@@ -1325,7 +1325,7 @@ test('study controls are ink without a fill in the dark theme, the main action i
   await expect(choice).toHaveCSS('color', DARK_INK)
   await expect(choice).toHaveCSS('font-weight', '600')
   await expect(dialog.getByRole('button', { name: '出题', exact: true })).toHaveCSS('font-weight', '600')
-  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-image', /linear-gradient.*rgb\(204, 244, 63\)/)
+  await expect(dialog.getByRole('button', { name: '确认', exact: true })).toHaveCSS('background-color', DARK_INK)
   await page.screenshot({ path: test.info().outputPath('question-settings-dark.png'), animations: 'disabled' })
 })
 

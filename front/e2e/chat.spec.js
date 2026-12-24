@@ -410,9 +410,9 @@ test('theme: dark on a first visit, then light, then the system, and is remember
   const button = page.locator('.topbar .top-tools__theme')
   await expect(html).toHaveAttribute('data-theme', 'dark') // whatever the system prefers
   await expect(button).toHaveAttribute('aria-label', '主题：深色')
-  await expect(ground).toHaveAttribute('content', '#0A0D0B')
-  await expect(rail).toHaveCSS('background-color', 'rgb(10, 13, 11)')
-  await expect(button).toHaveCSS('color', 'rgb(180, 188, 182)')
+  await expect(ground).toHaveAttribute('content', '#0F1211')
+  await expect(rail).toHaveCSS('background-color', 'rgb(15, 18, 17)')
+  await expect(button).toHaveCSS('color', 'rgb(174, 181, 176)')
   await button.click()
   await expect(html).toHaveAttribute('data-theme', 'light')
   await expect(button).toHaveAttribute('aria-label', '主题：浅色')
