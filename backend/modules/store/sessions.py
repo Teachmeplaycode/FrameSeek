@@ -362,7 +362,7 @@ class SessionStore:
                 slot.status, slot.reason = "missing", "interrupted"
         job.created = row["created"]
         job.restored = True
-        job.transcript = Transcript.from_dict(json.loads(row["transcript"]) if row["transcript"] else None)
+        job.transcript = Transcript.from_dict(json.loads(row["transcript"]) if row["transcript"] else None, job_id=session_id)
         job.screentext = ScreenText.from_dict(json.loads(row["screentext"]) if row["screentext"] else None)
         raw_ctx = row["context_terms"] if "context_terms" in row.keys() else None
         job.context_terms = ContextTerms.from_dict(json.loads(raw_ctx) if raw_ctx else None)

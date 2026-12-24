@@ -63,7 +63,7 @@ export default function ChatStage({
   active, video, frames, duration = null, onSeek = null, coverage = null, transcript = null, screentext = null,
   chapters = null, pictures = false, visionEnabled = true, activeChapter = null, onChapterSelect = null,
   onChapterHover = null, initialMessages, importActivity = null, notice = '', onRetryImport,
-  onShowAccounts, selected, onClearSelection, onRemoveFrame, onPickFrames, onExtras = null, onCited = null,
+  onShowAccounts, publicDemo = false, selected, onClearSelection, onRemoveFrame, onPickFrames, onExtras = null, onCited = null,
   onBusy = null, replayRequest = null, clip = null, onClearClip = null, framesPanel = null, onOpenSession = null,
   desktopLayout = false, directorySlot = null, timelineTray = null, workbenchOpen = false, onWorkbenchOpenChange = null,
   workbenchEvidence = null, onWorkbenchBusyChange = null, agentSessions, conversationKey,
@@ -474,13 +474,14 @@ export default function ChatStage({
         setCommand('卡点'); setDraft(`我做到第 ${s.n} 步「${s.action}」卡住了，下一步该怎么做？（可以附上截图）`)
       }}
       onToNotes={() => { setStepsToNotes((n) => n + 1); setBenchTab('notes') }} />,
-    transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} time={time} onSeek={onSeek} />,
+    transcript: <TranscriptPanel key={jobId} jobId={jobId} transcript={transcript} time={time} onSeek={onSeek} publicDemo={publicDemo}
+      visible={benchIsOpen && bench.tab === 'transcript'} source={sources?.find((item) => item.id === jobId)} onRetry={onRetryImport} />,
     notes: <NotesTab video={video} messages={primaryMessages} conversation={conversation} stepsToNotes={stepsToNotes}
       library={library} onOpenLibraryNote={onOpenLibraryNote} />,
   }
 
   const activityCard = sources && (importActivity.showActivity || sources.length > 1 || sources.some((source) => source.status !== 'done' || hasSourceIssue(source))) ? (
-    <ImportActivity sources={sources} primaryId={jobId} onOpen={navigation.open}
+    <ImportActivity sources={sources} primaryId={jobId} onOpen={navigation.open} publicDemo={publicDemo}
       onShowAccounts={onShowAccounts} onRetry={onRetryImport} />
   ) : null
   // The monitor now lives inside the workbench's「监看」tab so the right sidebar stays unified and predictable.

@@ -2,6 +2,7 @@ import React, { useLayoutEffect, useRef } from 'react'
 import gsap from 'gsap'
 import { IconAlert, IconArrowRight, IconCheck, IconRefresh } from '../components/Icons'
 import { fmtBytes, fmtTime } from '../lib/format'
+import { engineNames } from '../lib/transcriptView'
 import { EASE, prefersReducedMotion } from '../lib/motion'
 import '../styles/analysis-hud.css'
 
@@ -12,13 +13,15 @@ const StepState = ({ state }) =>
 // Transcript status from the backend → step state and the short value shown beside it.
 export function speechStep(t) {
   if (!t) return { state: 'pending', value: '' }
+  const engines = engineNames(t.diagnostics)
+  const withEngine = (value) => engines ? `${value} · ${engines}` : value
   switch (t.status) {
-    case 'running': return { state: 'running', value: t.message || '转写中' }
-    case 'done': return { state: 'done', value: `${t.count} 句` }
+    case 'running': return { state: 'running', value: withEngine(t.message || '转写中') }
+    case 'done': return { state: 'done', value: withEngine(`${t.count} 句`) }
     case 'empty': return { state: 'done', value: '没有语音' }
     case 'none': return { state: 'done', value: '没有音轨' }
-    case 'unavailable': return { state: 'warn', value: '未安装识别' }
-    case 'failed': return { state: 'warn', value: '失败' }
+    case 'unavailable': return { state: 'warn', value: '暂不可用' }
+    case 'failed': return { state: 'warn', value: withEngine(t.count ? `保留 ${t.count} 句` : '失败') }
     default: return { state: 'pending', value: '' }
   }
 }

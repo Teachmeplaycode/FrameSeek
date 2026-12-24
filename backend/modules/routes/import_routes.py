@@ -434,11 +434,13 @@ def create_router(
             )
         return FileResponse(path, media_type="image/jpeg", headers={"Cache-Control": "max-age=86400"})
 
-    async def _retry_media(job) -> dict:
+    async def _retry_media(job, *, transcript_only=False) -> dict:
         store = get_store()
         spawn = get_spawn()
         is_busy = get_busy()
         if images.is_images(job.video):
+            if transcript_only:
+                raise HTTPException(409, "图集没有可重试的语音")
             if is_busy(job):
                 raise HTTPException(409, "仍在读取图片，请稍后再试")
             since = len(job.events)
@@ -454,11 +456,13 @@ def create_router(
             job.screentext.status = "running"
             spawn(again())
             return {"retrying": len(indexes), "transcript": False, "screentext": True, "since": since}
-        redo_frames = not (job.running or job.filling) and any(
+        redo_frames = not transcript_only and not (job.running or job.filling) and any(
             slot.status == "missing" and slot.reason != "trial" for slot in job.slots
         )
         redo_transcript = job.transcript.status in {"failed", "unavailable"}
-        redo_screen = job.screentext.status == "failed" and sampling.saved(job.video).get("ocr_fps") != 0
+        redo_screen = not transcript_only and job.screentext.status == "failed" and sampling.saved(job.video).get("ocr_fps") != 0
+        if transcript_only and not redo_transcript:
+            raise HTTPException(409, "语音转写仍在进行" if job.transcript.running else "没有待重试的语音转写")
         if not (redo_frames or redo_transcript or redo_screen):
             if is_busy(job):
                 raise HTTPException(409, "仍在抓取中，请稍后再试")
@@ -482,6 +486,7 @@ def create_router(
         indexes = await job.retry_missing() if redo_frames else []
         if redo_transcript:
             job.transcript.status, job.transcript.message = "running", "正在重试语音转写"
+            job.transcript.diagnostics = None
             job.emit({"type": "transcript", **job.transcript.summary()})
         if redo_screen:
             job.screentext.status, job.screentext.message = "running", "正在重试画面文字识别"
@@ -498,7 +503,7 @@ def create_router(
         return {"retrying": len(indexes), "transcript": redo_transcript, "screentext": redo_screen, "since": since}
 
     @router.post("/api/link-jobs/{job_id}/retry")
-    async def retry_missing(job_id: str):
+    async def retry_missing(job_id: str, transcript_only: bool = False):
         """Retry missing frames, unfinished transcription and failed on-screen text."""
         job = get_own_job()(job_id)
         media_retrying = get_media_retrying()
@@ -506,7 +511,7 @@ def create_router(
             raise HTTPException(409, "正在准备重试，请稍候")
         media_retrying.add(job_id)
         try:
-            return await _retry_media(job)
+            return await _retry_media(job, transcript_only=transcript_only)
         finally:
             media_retrying.discard(job_id)
 

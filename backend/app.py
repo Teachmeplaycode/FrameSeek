@@ -296,16 +296,17 @@ async def transcribe(job: FrameJob) -> None:
     timer = log.Timer()
     try:
         async with concurrency.account_import_slot(getattr(job, "import_owner", ""), job):
-            await run_transcript(job)
+            await run_transcript(job, checkpoint=store.save_transcript)
     except Exception as exc:
-        log.error("transcript", exc, job_id=job.id)
+        # Tracebacks and provider text can include signed URLs, credentials or local file paths.
+        log.event("error", where="transcript", type=type(exc).__name__, job_id=job.id)
         raise
     finally:
         store.save_transcript(job)
         store.save_context_terms(job)  # transcript_done recorded terms and post-corrections (#168)
         t = job.transcript
         log.event("transcript", job_id=job.id, status=t.status if t else None, segments=len(t.segments) if t else 0,
-                  message=(t.message if t and t.status != "done" else ""), ms=timer.ms,
+                  diagnostics=t.diagnostics.summary() if t and t.diagnostics else None, ms=timer.ms,
                   **(t.stages if t else {}))  # read / asr and the recognizer's own stages (modules/transcript/timing.py)
 
 

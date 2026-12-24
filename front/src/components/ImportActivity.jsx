@@ -1,6 +1,7 @@
 import React from 'react'
 import { linkPlatform, platformName } from '../lib/platforms'
 import { hasSourceIssue, retryLabel, speechRetryable, uploadDetail } from '../lib/importProgress'
+import { asrMessage } from '../lib/transcriptView'
 import { screenStep, speechStep } from '../stages/AnalyzeHud'
 import '../styles/terminal.css'
 import '../styles/import-activity.css'
@@ -23,7 +24,7 @@ export function readStatus(source) {
 
 // What is being read, as the log of a terminal: a line for each video or link, how far it is, and what to do
 // about the part that did not come through.
-export default function ImportActivity({ sources, primaryId, onOpen, onShowAccounts, onRetry }) {
+export default function ImportActivity({ sources, primaryId, onOpen, onShowAccounts, onRetry, publicDemo }) {
   return (
     <section className="import-activity term ink" aria-label="来源和解析进度">
       <ul className="term__log">
@@ -31,11 +32,11 @@ export default function ImportActivity({ sources, primaryId, onOpen, onShowAccou
           const link = linkPlatform(source.url)
           const platform = source.platform ? platformName(source.platform) : link?.name
           const account = /元宝|视频号/.test(source.error || '') ? 'yuanbao' : source.platform || link?.id
-          const speechError = speechRetryable(source.transcript) ? source.transcript.message || '语音转写未完成' : ''
+          const speechError = speechRetryable(source.transcript) ? asrMessage(source.transcript, publicDemo) || '语音转写未完成' : ''
           const screenError = source.screentext?.status === 'failed' ? source.screentext.message || '画面文字识别未完成' : ''
           const error = [source.retryError || source.error, speechError, screenError].filter(Boolean).join(' · ')
-          const speechNotice = !speechError && /已跳过|已回退/.test(source.transcript?.message || '') ? source.transcript.message : ''
-          const speech = speechError ? '' : speechStep(source.transcript).value
+          const speechNotice = !speechError && /已跳过|已回退|未能保存|补齐/.test(source.transcript?.message || '') ? source.transcript.message : ''
+          const speech = speechError && !source.transcript.count ? '' : speechStep(source.transcript).value
           const screen = screenError ? '' : screenStep(source.screentext).value
           const stats = [
             source.status === 'uploading' && uploadDetail(source),
