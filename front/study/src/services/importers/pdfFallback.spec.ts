@@ -2,6 +2,7 @@ import { mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { h } from 'vue'
 import { afterEach, expect, it, vi } from 'vitest'
+import { xhrOver } from '../../testing/xhrOver'
 import * as db from '../db/indexedDb'
 import { useReviewStore } from '../../stores/review'
 import type { ImportedText, StudyAsset, StudySet } from '../../types'
@@ -43,6 +44,7 @@ async function runJob(result: Record<string, unknown>, name = '扫描件.pdf', i
     id: 'scan', status: 'failed', errorKind: 'model_output', canResume: true, error: '这个 PDF 没有可读取的文字层', ...result,
   })).mockResolvedValueOnce(Response.json(imported))
   vi.stubGlobal('fetch', fetch)
+  vi.stubGlobal('XMLHttpRequest', xhrOver(fetch))
   const wrapper = mount({ setup() { useBankOrganization(store); return () => h('div') } })
   try {
     await vi.waitFor(() => expect(['complete', 'failed']).toContain(store.currentSet?.aiOrganization?.status))

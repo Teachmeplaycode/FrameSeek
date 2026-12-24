@@ -59,7 +59,7 @@ function onDrop(event: DragEvent) {
     <strong v-else-if="mode === 'material'"><span class="file-drop__touch">上传讲义、笔记或教材章节</span><span class="file-drop__mouse">把讲义、笔记或教材章节拖到这里</span></strong>
     <strong v-else><span class="file-drop__touch">上传题库文件</span><span class="file-drop__mouse">把题库文件拖到这里</span></strong>
     <span v-if="!busy" class="file-drop__pick" aria-hidden="true">选择文件</span>
-    <small v-if="!busy && publicStudyMode()">Word、Markdown、TXT 最大 25 MB，可一次选多个<br />PDF 和图片登录后可上传，最大 8 MB、20 页</small>
+    <small v-if="!busy && publicStudyMode()">Word、Markdown、TXT 最大 25 MB，可一次选多个<br />PDF 和图片登录后可上传，每份最多 20 MB、60 页</small>
     <small v-else-if="!busy">Word、PPT、PDF、Markdown、TXT、图片，单个最大 25 MB<br />可一次选多个，每个文件独立建库</small>
   </label>
 </template>

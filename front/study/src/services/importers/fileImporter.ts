@@ -3,11 +3,15 @@ import { publicStudyMode, publicStudySignedIn, studyRequestHeaders } from '../st
 import { isDynamicModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } from '../moduleLoadError'
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { parseImportedQuestions } from './importedQuestions'
+import type { OnStep } from './importStep'
+import { shrinkPicture } from './shrinkPicture'
+import { uploadDocument } from './uploadDocument'
 
 const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
 const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
 const OCR_EXTENSIONS = new Set(['pdf', ...IMAGE_EXTENSIONS])
 const PPT_EXTENSIONS = new Set(['ppt', 'pptx'])
+const UPLOAD_MB = 20 // the public site's limit for a PDF or a picture (public_documents.py)
 
 export { isDynamicModuleLoadError }
 
@@ -30,7 +34,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
   }
 
   if (OCR_EXTENSIONS.has(extension)) {
-    return importOcrFile(file, signal)
+    return importOcrFile(file, signal, options.onStep)
   }
 
   if (extension === 'docx') {
@@ -94,35 +98,38 @@ export function isOcrAutoFile(fileName: string): boolean {
   return OCR_EXTENSIONS.has(getExtension(fileName))
 }
 
-async function requestOcr(path: string, init: RequestInit, fallback: string): Promise<ImportedText> {
-  studyRequestHeaders() // Do not send a file while the host identity is still unknown.
+/** Never send a file while the host identity is still unknown, or for somebody who is not signed in. */
+function requireUploader() {
+  studyRequestHeaders()
   if (publicStudyMode() && !publicStudySignedIn()) throw new Error('请先登录再导入 PDF 或图片。')
-  const response = await studyFetch(path, init)
-  if (!response.ok) {
-    const payload = await response.json().catch(() => null) as { detail?: string } | null
-    throw new Error(payload?.detail ?? fallback)
-  }
-  const payload = await response.json() as ImportedText
-  studyRequestHeaders() // The account may have changed while reading a large response body.
-  return payload
 }
 
-async function importOcrFile(file: File, signal?: AbortSignal): Promise<ImportedText> {
-  if (publicStudyMode() && file.size > 8 * 1024 * 1024) throw new Error('单个 PDF 或图片不能超过 8 MiB。')
-  const body = new FormData()
-  body.append('file', file)
-  const payload = await requestOcr('/api/ocr/import', { method: 'POST', body, signal },
-    publicStudyMode() ? '文档导入失败，请稍后重试。' : 'OCR 识别失败，请确认本地后端已启动')
+async function importOcrFile(file: File, signal?: AbortSignal, onStep?: OnStep): Promise<ImportedText> {
+  requireUploader()
+  const sent = publicStudyMode() ? await shrinkPicture(file, onStep) : file
+  signal?.throwIfAborted()
+  if (publicStudyMode() && sent.size > UPLOAD_MB << 20) {
+    throw new Error(`这个文件有 ${Math.ceil(sent.size / (1 << 20))} MB，一份最多 ${UPLOAD_MB} MB。请拆成几份再传。`)
+  }
+  const payload = await uploadDocument<ImportedText>('/api/ocr/import', sent, signal, onStep)
   return {
     ...payload,
     title: payload.title || withoutExtension(file.name),
-    sourceFile: payload.sourceFile || file.name,
+    sourceFile: sent === file && payload.sourceFile || file.name,
     text: normalizeText(payload.text),
   }
 }
 
 export async function fetchOcrUpdate(jobId: string, afterPage: number, signal?: AbortSignal): Promise<ImportedText> {
-  return requestOcr(`/api/ocr/jobs/${encodeURIComponent(jobId)}?afterPage=${afterPage}`, { signal }, 'OCR 轮询失败')
+  requireUploader()
+  const response = await studyFetch(`/api/ocr/jobs/${encodeURIComponent(jobId)}?afterPage=${afterPage}`, { signal })
+  if (!response.ok) {
+    const payload = await response.json().catch(() => null) as { detail?: string } | null
+    throw new Error(payload?.detail ?? '文字识别的进度读取失败，请稍后重试。')
+  }
+  const payload = await response.json() as ImportedText
+  studyRequestHeaders() // The account may have changed while reading a large response body.
+  return payload
 }
 
 export function readTextFile(file: File): Promise<string> {

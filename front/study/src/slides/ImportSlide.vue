@@ -3,6 +3,7 @@ import { accountBanksEnabled, publicStudyMode, publicStudySignedIn } from '../se
 import { isDynamicModuleLoadError } from '../services/moduleLoadError'
 import { requestStudyImport, requestStudyLogin } from '../services/hostMessages'
 import { needsAccount, takeFiles, waitingFiles } from '../services/importers/intake'
+import { stepShare, stepText } from '../services/importers/importStep'
 import { computed, onMounted, watch } from 'vue'
 import { ArrowRight, BrainCircuit, Check, Loader2, Minus, Plus, Swords, X } from 'lucide-vue-next'
 import FileDrop from '../components/FileDrop.vue'
@@ -35,14 +36,20 @@ const batchCancelled = computed(() => batch.value.filter((item) => item.status =
 const needsReloadForImport = computed(() => batch.value.some((item) => item.status === 'failed'
   && (Boolean(item.error?.includes('刷新页面')) || isDynamicModuleLoadError(item.error))))
 const batchHandled = computed(() => batchCompleted.value + batchFailed.value + batchCancelled.value)
+const batchHeading = computed(() => {
+  if (store.importing) return batch.value.length > 1 ? `正在导入 ${Math.min(batchHandled.value + 1, batch.value.length)} / ${batch.value.length}` : '正在导入'
+  if (batch.value.length === 1) return batchFailed.value ? '这个文件没有导入成功' : batchCancelled.value ? '已取消导入' : '已保存到题库'
+  return [`${batchCompleted.value} 个已保存`, batchFailed.value && `${batchFailed.value} 个失败`, batchCancelled.value && `${batchCancelled.value} 个取消`].filter(Boolean).join('，')
+})
 
 function reloadWorkspace() {
   window.location.reload()
 }
-const showBatch = computed(() => batch.value.length > 1 || batchFailed.value > 0 || batchCancelled.value > 0
-  || batch.value.some((item) => item.importWarnings?.length))
+// Every import is a row with its own progress. Only the desktop's AI job has a picture of its own.
+const showBatch = computed(() => batch.value.length > 1 || (store.importing && batch.value.length > 0 && !job.value)
+  || batchFailed.value > 0 || batchCancelled.value > 0 || batch.value.some((item) => item.importWarnings?.length))
 const batchStatus = {
-  queued: '排队中', processing: '处理中', complete: '已保存', failed: '导入失败', cancelled: '已取消',
+  queued: '等待导入', processing: '正在读取文件', complete: '已保存', failed: '没有成功', cancelled: '已取消',
 }
 
 const stages = computed(() => {
@@ -162,17 +169,14 @@ onMounted(() => {
 
         <section v-if="showBatch" class="import-batch" aria-label="批量导入">
           <div class="import-batch__heading">
-            <div role="status" aria-live="polite">
-              <h2>{{ store.importing ? '正在导入文件' : '文件导入结果' }}</h2>
-              <p class="muted small">{{ batchHandled }} / {{ batch.length }} 个已处理 · {{ batchCompleted }} 个已保存<template v-if="batchFailed"> · {{ batchFailed }} 个失败</template><template v-if="batchCancelled"> · {{ batchCancelled }} 个取消</template></p>
-            </div>
+            <h2 role="status" aria-live="polite">{{ batchHeading }}</h2>
             <button v-if="store.importing" type="button" class="btn-ghost" :disabled="store.importCancelRequested" @click="store.cancelFileImports()"><X :size="15" /> {{ store.importCancelRequested ? '正在取消…' : '取消导入' }}</button>
           </div>
-          <progress v-if="store.importing" :value="batchHandled" :max="batch.length" aria-label="批量导入进度" />
           <ul class="import-batch__list">
             <li v-for="item in batch" :key="item.id">
               <span class="import-batch__name" :title="item.name">{{ item.name }}</span>
-              <span class="import-batch__status" :class="`import-batch__status--${item.status}`">{{ batchStatus[item.status] }}</span>
+              <span class="import-batch__status" :class="`import-batch__status--${item.status}`">{{ item.step ? stepText(item.step) : batchStatus[item.status] }}</span>
+              <progress v-if="item.status === 'processing'" :value="stepShare(item.step) ?? undefined" max="1" :aria-label="`${item.name}的导入进度`" />
               <p v-if="item.error" class="import-batch__error">{{ item.error }}</p>
               <ImportNotices class="import-batch__notice" :warnings="item.importWarnings" />
             </li>
@@ -207,12 +211,11 @@ onMounted(() => {
 
         <div v-if="publicStudyMode() && !store.importing" class="composer-options">
           <label v-if="accountBanksEnabled()" class="check"><input v-model="store.syncNewBanks" type="checkbox" /> 同步新题库到账号，手机可直接练习</label>
-          <small v-if="store.syncNewBanks" class="muted">同步题目、答案、解析、题图和知识点。原文件和作答记录留在本机。</small>
-          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 辅助整理，补全答案建议和解析</label>
-          <small v-if="materialMode" class="muted">将资料文字、图表和 PDF 原页发送给站点 AI 生成练习，每次最多 16000 字、8 张图或原页。</small>
-          <small v-else-if="store.aiImportEnabled" class="muted">按题补写答案建议和逐项解析。将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时改用提取的全文整理。</small>
-          <small v-else class="muted">Word 和文本在浏览器内处理。</small>
-          <small class="muted">PDF 和图片需登录后上传解析。扫描页保留原图。</small>
+          <small v-if="store.syncNewBanks" class="muted">只同步题目、答案、解析和题图，原文件和作答记录留在本机。</small>
+          <label v-if="!materialMode && publicStudySignedIn()" class="check"><input v-model="store.aiImportEnabled" type="checkbox" /> 用 AI 补全答案建议和解析</label>
+          <small v-if="materialMode" class="muted">资料的文字、图表和 PDF 原页会发送给站点 AI，每次最多 16000 字、8 张图。</small>
+          <small v-else-if="store.aiImportEnabled" class="muted">将待补题目的文字发送给站点 AI，含图题会附上题图。</small>
+          <small v-else class="muted">Word 和文本只在你的浏览器里处理，不会上传。</small>
         </div>
         <div v-else-if="materialMode && !store.importing" class="composer-options">
           <div class="stepper" role="group" aria-label="每个知识点出题数">
@@ -302,10 +305,12 @@ onMounted(() => {
 <style scoped>
 .import-batch { display: grid; gap: 14px; min-width: 0; padding: 22px 0; border-bottom: 1px solid var(--line); }
 :is(.import-batch__heading, .import-batch__actions) { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 6px 24px; }
+.import-batch h2 { font-variant-numeric: tabular-nums; }
 .import-batch__list { display: grid; max-height: 240px; margin: 0; padding: 0; overflow-y: auto; border-top: 1px solid var(--line); list-style: none; }
-.import-batch__list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.import-batch__list > li { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 2px 16px; padding: 12px 0; border-bottom: 1px solid var(--line); font-size: 14px; }
+.import-batch__list progress { grid-column: 1 / -1; width: 100%; margin-top: 8px; }
 .import-batch__name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.import-batch__status { color: var(--muted); white-space: nowrap; }
+.import-batch__status { color: var(--muted); font-variant-numeric: tabular-nums; white-space: nowrap; }
 .import-batch__status--processing { color: var(--ink); font-weight: 600; }
 .import-batch__status--failed, .import-batch__error { color: var(--alert); }
 .import-batch__notice, .import-batch__error { grid-column: 1 / -1; }

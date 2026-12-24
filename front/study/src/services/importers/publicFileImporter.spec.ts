@@ -1,4 +1,5 @@
 import { afterEach, expect, it, vi } from 'vitest'
+import { xhrOver } from '../../testing/xhrOver'
 
 const upload = '/course/api/study/recall/api/ocr/import'
 const guest = { public: true, study_scope: 'visitor', user: null }
@@ -8,6 +9,7 @@ async function openStudy(health: object) {
   window.history.replaceState(null, '', '/course/study/')
   const requests = vi.fn().mockResolvedValueOnce(Response.json(health))
   vi.stubGlobal('fetch', requests)
+  vi.stubGlobal('XMLHttpRequest', xhrOver(requests))
   const { verifyStudyIdentity } = await import('../studyIdentity')
   expect(await verifyStudyIdentity()).toBe(true)
   requests.mockClear()
@@ -37,7 +39,7 @@ it('sends scoped multipart uploads and polling without overriding the browser bo
   const file = new File(['sample'], 'quiz.pdf')
   const { signal } = new AbortController()
   await expect(importStudyFile(file, undefined, signal)).resolves.toEqual(result)
-  expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST', signal }))
+  expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST' }))
   expect(requests.mock.calls[0][1].body.get('file')).toBe(file)
   await fetchOcrUpdate('job', 1, signal)
   expect(requests).toHaveBeenCalledWith('/course/api/study/recall/api/ocr/jobs/job?afterPage=1',
@@ -50,7 +52,7 @@ it('sends scoped multipart uploads and polling without overriding the browser bo
 
 it('prevents oversized public uploads and ignores results from an expired session', async () => {
   const { requests, importStudyFile, verifyStudyIdentity } = await openStudy(member)
-  await expect(importStudyFile(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'scan.png'))).rejects.toThrow('8 MiB')
+  await expect(importStudyFile(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'scan.pdf'))).rejects.toThrow('一份最多 20 MB')
   expect(requests).not.toHaveBeenCalled()
   requests.mockImplementationOnce(async () => {
     expect(await verifyStudyIdentity()).toBe(false)
@@ -62,9 +64,9 @@ it('prevents oversized public uploads and ignores results from an expired sessio
 it('preserves the local upload path without requiring an account or a public file cap', async () => {
   const { requests, importStudyFile } = await openStudy({ public: false })
   requests.mockResolvedValueOnce(Response.json({ text: '' }))
-  await importStudyFile(new File([new Uint8Array(8 * 1024 * 1024 + 1)], 'large.png'))
+  await importStudyFile(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'large.png'))
   expect(requests).toHaveBeenCalledWith(upload, expect.objectContaining({ method: 'POST' }))
-  expect(requests.mock.calls[0][1].headers?.['X-Study-Scope']).toBeUndefined()
+  expect(requests.mock.calls[0][1].headers.has('X-Study-Scope')).toBe(false)
 })
 
 it('recognizes stale-deploy dynamic module load errors across Safari and Chromium', async () => {
@@ -76,6 +78,10 @@ it('recognizes stale-deploy dynamic module load errors across Safari and Chromiu
   expect(isDynamicModuleLoadError(new Error('Invalid zip archive'))).toBe(false)
   expect(formatModuleLoadError(new TypeError('Importing a module script failed.'), '导入失败')).toBe(MODULE_LOAD_ERROR_MESSAGE)
   expect(formatModuleLoadError(new Error('文件损坏'), '导入失败')).toBe('文件损坏')
+  // Never the browser's own English: its network, its database, its storage.
+  expect(formatModuleLoadError(new TypeError('Load failed'), '导入失败')).toBe('网络中断了，请检查网络后重试。')
+  expect(formatModuleLoadError(new DOMException('Error preparing Blob/File data to be stored in object store', 'UnknownError'), '导入失败')).toBe('导入失败')
+  expect(formatModuleLoadError(new DOMException('The quota has been exceeded.', 'QuotaExceededError'), '导入失败')).toContain('存储空间满了')
   expect(formatStudyModuleError(new TypeError('Importing a module script failed.'), '判题服务暂时不可用')).toBe(STUDY_RELOAD_MESSAGE)
   expect(formatStudyModuleError(new Error('模型超时'), '判题服务暂时不可用')).toBe('模型超时')
 })
