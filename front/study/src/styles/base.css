@@ -73,20 +73,20 @@
 }
 :root[data-frameseek-theme='dark'] {
   color-scheme: dark;
-  --paper: #1D201F;
-  --wash: #2C312F;
-  --float: #252927;
+  --paper: #141716;
+  --wash: #232826;
+  --float: #1C201E;
   --ink: #EFEFEB;
   --ink-hover: #D4DBD6;
-  --on-ink: #171A19;
-  --muted: #B6BCB8;
-  --faint: #8E9691;
-  --line: #333936;
-  --line-strong: #505854;
+  --on-ink: #121514;
+  --muted: #B2B8B4;
+  --faint: #878F8A;
+  --line: #2B312E;
+  --line-strong: #48504C;
   --alert: #FF7A78;
   --amber: #F2B24C;
-  --scrim: rgb(0 0 0 / 54%);
-  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 52%);
+  --scrim: rgb(0 0 0 / 60%);
+  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 62%);
   --signal-ink: var(--signal);
   --signal-mark: #63FFA7;
   --signal-text: var(--signal-lit);
@@ -120,7 +120,7 @@
   background: var(--paper);
   color: var(--ink);
 }
-:root[data-frameseek-theme='dark'] .ink { --paper: #232725; --wash: #2E3431; --float: #2A2F2D; --line: #39403C; --line-strong: #535C57; }
+:root[data-frameseek-theme='dark'] .ink { --paper: #1A1E1C; --wash: #242A27; --float: #202523; --line: #303733; --line-strong: #4A534E; }
 .pixel { --sans: var(--pixel-text); --mono: var(--pixel-text); font-family: var(--pixel-text); font-size: var(--pixel-size); font-synthesis: none; font-weight: 400; letter-spacing: 0; line-height: 24px; }
 .pixel :is(h2, h3, h4, strong, button, input, textarea, select, code, pre, small, summary, label, dt, dd) { font-weight: 400; letter-spacing: 0; }
 
