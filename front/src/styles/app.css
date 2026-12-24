@@ -283,10 +283,13 @@ dialog.sheet:not([open]) { display: none; }
   .sheet__name { font-size: 22px; }
   .sheet__body { padding: var(--sp-4) var(--sp-16) var(--sp-16); }
   .sheet__foot { padding: var(--sp-12) var(--sp-16) max(var(--sp-16), env(safe-area-inset-bottom, 0px)); }
+  .sampling { gap: var(--sp-14); }
+  .sampling > .sheet__note { display: none; }
   .sampling__presets { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--sp-8); }
   .sampling__modes { grid-template-columns: minmax(0, 1fr); border-bottom: 0; }
   .sampling__mode { border-bottom: 1px solid var(--border-strong); }
   :is(.sampling__preset, .sampling__mode)[data-on]::after { right: 0; bottom: -1px; }
+  .sampling-dialog .sheet__foot .btn--dark { width: 100%; min-height: 46px; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {
