@@ -73,20 +73,20 @@
 }
 :root[data-frameseek-theme='dark'] {
   color-scheme: dark;
-  --paper: #0A0D0B;
-  --wash: #1B211E;
-  --float: #151A17;
-  --ink: #EDF1EA;
-  --ink-hover: #CBD3CD;
-  --on-ink: #0F1311;
-  --muted: #B4BCB6;
-  --faint: #8C958F;
-  --line: #272E2A;
-  --line-strong: #47514B;
+  --paper: #1D201F;
+  --wash: #2C312F;
+  --float: #252927;
+  --ink: #EFEFEB;
+  --ink-hover: #D4DBD6;
+  --on-ink: #171A19;
+  --muted: #B6BCB8;
+  --faint: #8E9691;
+  --line: #333936;
+  --line-strong: #505854;
   --alert: #FF7A78;
   --amber: #F2B24C;
-  --scrim: rgb(0 0 0 / 62%);
-  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 72%);
+  --scrim: rgb(0 0 0 / 54%);
+  --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -16px rgb(0 0 0 / 52%);
   --signal-ink: var(--signal);
   --signal-mark: #63FFA7;
   --signal-text: var(--signal-lit);
@@ -120,7 +120,7 @@
   background: var(--paper);
   color: var(--ink);
 }
-:root[data-frameseek-theme='dark'] .ink { --paper: #181D1A; --wash: #242B27; --float: #222925; --line: #2E3632; }
+:root[data-frameseek-theme='dark'] .ink { --paper: #232725; --wash: #2E3431; --float: #2A2F2D; --line: #39403C; --line-strong: #535C57; }
 .pixel { --sans: var(--pixel-text); --mono: var(--pixel-text); font-family: var(--pixel-text); font-size: var(--pixel-size); font-synthesis: none; font-weight: 400; letter-spacing: 0; line-height: 24px; }
 .pixel :is(h2, h3, h4, strong, button, input, textarea, select, code, pre, small, summary, label, dt, dd) { font-weight: 400; letter-spacing: 0; }
 
