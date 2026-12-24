@@ -8,7 +8,7 @@ import { fileURLToPath } from 'node:url'
 const __dirname = path.dirname(fileURLToPath(import.meta.url))
 const DESKTOP_ROOT = path.resolve(__dirname, '..')
 const BIN_DIR = path.join(DESKTOP_ROOT, 'build', 'bin')
-const VERSION = process.env.ALCEDO_VERSION || '0.2.0'
+const VERSION = process.env.ALCEDO_VERSION || '0.5.0'
 const FORCE = process.argv.includes('--force')
 
 function targetSpec() {

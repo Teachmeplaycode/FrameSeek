@@ -5,9 +5,9 @@
 # copies: alcedo, the browser and the Python packages stay cached. Deployment settings (public demo,
 # ASR/OCR, threads) live in compose.yaml and app.env, not here.
 
-# alcedo (github.com/hiyufan/alcedo, MIT): the parser for 抖音, 小红书, 快手, YouTube and 30 more platforms.
+# alcedo (github.com/hiyufan/alcedo, MIT): parses 59 sources including 抖音, 小红书, 快手 and YouTube.
 FROM node:22-slim AS alcedo
-ARG ALCEDO_VERSION=0.2.0
+ARG ALCEDO_VERSION=0.5.0
 # Set by BuildKit: amd64 on the server, arm64 on an M-series Mac; empty with the old builder, which gets x64.
 ARG TARGETARCH
 RUN arch=$([ "$TARGETARCH" = arm64 ] && echo arm64 || echo x64) \
