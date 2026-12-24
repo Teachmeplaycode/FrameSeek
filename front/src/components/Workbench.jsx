@@ -32,6 +32,7 @@ export default function Workbench({
   const returnFocusRef = useRef(null)
   const query = workbenchOverlayQuery(desktopLayout)
   const [overlay, setOverlay] = useState(() => window.matchMedia(query).matches)
+  const [verticalTabs, setVerticalTabs] = useState(() => window.matchMedia('(min-width: 761px)').matches)
   useEffect(() => {
     const media = window.matchMedia(query)
     const update = () => setOverlay(media.matches)
@@ -39,6 +40,13 @@ export default function Workbench({
     media.addEventListener('change', update)
     return () => media.removeEventListener('change', update)
   }, [query])
+  useEffect(() => {
+    const media = window.matchMedia('(min-width: 761px)')
+    const update = () => setVerticalTabs(media.matches)
+    update()
+    media.addEventListener('change', update)
+    return () => media.removeEventListener('change', update)
+  }, [])
   const desktopOverlay = desktopLayout && overlay
   const close = () => {
     onOpenChange(false)
@@ -63,10 +71,11 @@ export default function Workbench({
     if (!open) return
     tabsRef.current?.querySelector(`[data-tab="${shown}"]`)?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
   }, [open, shown])
-  // Arrow keys move between tabs (WAI-ARIA tabs pattern); the focused tab is the shown one.
+  // Arrow keys move between tabs (WAI-ARIA tabs pattern); supports both vertical rail and horizontal strip.
   const onKeyDown = (e) => {
     const i = tabs.findIndex((t) => t.key === shown)
-    const step = e.key === 'ArrowRight' ? 1 : e.key === 'ArrowLeft' ? -1 : 0
+    const step = (e.key === 'ArrowRight' || e.key === 'ArrowDown') ? 1
+      : (e.key === 'ArrowLeft' || e.key === 'ArrowUp') ? -1 : 0
     if (!step) return
     e.preventDefault()
     const next = tabs[(i + step + tabs.length) % tabs.length].key
@@ -83,11 +92,12 @@ export default function Workbench({
     else if (!e.shiftKey && document.activeElement === last) { e.preventDefault(); first?.focus() }
   }
   const tabList = (
-    <div ref={tabsRef} className="bench__tabs" role="tablist" aria-label="工作台功能" onKeyDown={onKeyDown}>
+    <div ref={tabsRef} className="bench__tabs" role="tablist" aria-label="工作台功能"
+      aria-orientation={verticalTabs ? 'vertical' : 'horizontal'} onKeyDown={onKeyDown}>
       <LiquidIndicator
         containerRef={tabsRef}
-        activeKey={`${shown}:${tabs.length}:${open ? 'open' : 'closed'}`}
-        axis="horizontal"
+        activeKey={`${shown}:${tabs.length}:${open ? 'open' : 'closed'}:${verticalTabs ? 'v' : 'h'}`}
+        axis={verticalTabs ? 'vertical' : 'horizontal'}
         blur={3.8}
         radius="var(--radius-sm)"
         className="bench__liquid"
@@ -96,7 +106,7 @@ export default function Workbench({
         <button key={t.key} type="button" role="tab" data-tab={t.key} id={`bench-tab-${t.key}`}
           aria-selected={shown === t.key} aria-controls={`bench-panel-${t.key}`} tabIndex={shown === t.key ? 0 : -1}
           className="bench__tab" onClick={() => onTab(t.key)}>
-          {t.label}
+          <span className="bench__tab-label">{t.label}</span>
           {badges[t.key] === 'busy' ? <span className="bench__busy" aria-label="正在处理" />
             : badges[t.key] ? <span className="bench__badge mono-sm">{badges[t.key]}</span> : null}
         </button>
@@ -117,19 +127,21 @@ export default function Workbench({
           {Object.values(badges).includes('busy') ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
         </button> : null}
         <div className="bench__body" id="bench-body" hidden={!open}>
-          {desktopLayout && open && evidence ? <div className="bench__evidence">{evidence}</div> : null}
+          <div className="bench__content">
+            {desktopLayout && open && evidence ? <div className="bench__evidence">{evidence}</div> : null}
+            {tabs.map((t) => (
+              <section key={t.key} id={`bench-panel-${t.key}`} role="tabpanel" aria-labelledby={`bench-tab-${t.key}`}
+                className="bench__panel" hidden={shown !== t.key}>
+                {panels[t.key]}
+              </section>
+            ))}
+          </div>
           {desktopOverlay ? <div className="bench__tabbar">
-            {tabList}
             <button ref={closeRef} type="button" className="icon-btn bench__close" onClick={close} aria-label="收起工作台">
               <IconClose size={16} />
             </button>
+            {tabList}
           </div> : tabList}
-          {tabs.map((t) => (
-            <section key={t.key} id={`bench-panel-${t.key}`} role="tabpanel" aria-labelledby={`bench-tab-${t.key}`}
-              className="bench__panel" hidden={shown !== t.key}>
-              {panels[t.key]}
-            </section>
-          ))}
         </div>
       </aside>
     </>

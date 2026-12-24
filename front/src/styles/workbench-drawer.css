@@ -5,32 +5,54 @@
 .chat-shell > .chat { flex: 1; min-width: 0; }
 .bench { --bench-pad: var(--sp-20); position: relative; flex: none; width: 0; height: 100%; }
 .bench[data-open] { width: clamp(360px, 32vw, 500px); }
-.bench__body { display: flex; flex-direction: column; height: 100%; overflow: hidden; border-left: var(--border-hairline); background: var(--bg-canvas); }
+.bench__body { display: flex; flex-direction: row; height: 100%; overflow: hidden; border-left: var(--border-hairline); background: var(--bg-canvas); }
 .bench__body[hidden] { display: none; }
+.bench__content { display: flex; flex: 1; flex-direction: column; min-width: 0; min-height: 0; overflow: hidden; }
 .bench__backdrop { display: none; }
 
-.bench__tabs { position: relative; flex: none; display: flex; gap: var(--sp-24); height: 52px; padding: 0 var(--bench-pad); overflow-x: auto; scrollbar-width: none; border-bottom: var(--border-hairline); }
+/* Desktop: vertical tab rail docked on the far right edge of the screen. */
+.bench__tabs {
+  position: relative;
+  flex: none;
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--sp-4);
+  width: 56px;
+  padding: var(--sp-10) 0;
+  overflow-y: auto;
+  overflow-x: hidden;
+  scrollbar-width: none;
+  border-left: var(--border-hairline);
+}
 .bench__tabs::-webkit-scrollbar { display: none; }
+.bench__liquid { --liquid-inset: 10px; }
+.bench__liquid[data-axis='vertical'] .liquid-goo__blob {
+  transform: translate3d(0, calc(var(--liq-y, 0px) + var(--liquid-inset, 0px)), 0);
+}
 .bench__tab {
   position: relative;
   flex: none;
   display: inline-flex;
+  flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 5px;
-  padding: 0;
+  gap: 2px;
+  min-height: 48px;
+  padding: var(--sp-6) var(--sp-4);
   border: 0;
   background: none;
   color: var(--text-secondary);
-  font-size: 15px;
+  font-size: 13px;
+  line-height: 1.25;
   white-space: nowrap;
   cursor: pointer;
 }
 .bench__tab:is(:hover, [aria-selected='true']) { color: var(--text-primary); }
 .bench__tab[aria-selected='true'] { font-weight: 600; }
-.bench__tab:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -6px; border-radius: var(--radius-sm); }
-.bench__badge { color: var(--text-tertiary); font-family: var(--font-sans); font-weight: 400; font-variant-numeric: tabular-nums; }
-.bench__busy { flex: none; display: inline-block; width: 7px; height: 7px; border-radius: 50%; background: var(--text-primary); }
+.bench__tab:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -4px; border-radius: var(--radius-sm); }
+.bench__badge { color: var(--text-tertiary); font-family: var(--font-sans); font-size: 11px; font-weight: 400; line-height: 1.1; font-variant-numeric: tabular-nums; }
+.bench__busy { flex: none; display: inline-block; width: 6px; height: 6px; border-radius: 50%; background: var(--text-primary); }
 @media (prefers-reduced-motion: no-preference) { .bench__busy { animation: bench-busy 1s ease-in-out infinite alternate; } }
 @keyframes bench-busy { from { opacity: 0.25; } }
 
@@ -92,16 +114,26 @@
     color: var(--text-primary);
     transform: none;
   }
+  .bench[data-open] .bench__body { flex-direction: column; }
+  .bench[data-open] .bench__tabbar { order: -1; flex-direction: row; width: auto; border-left: 0; border-bottom: var(--border-hairline); }
   .bench[data-open] .bench__tabs {
+    order: -1;
+    flex-direction: row;
+    align-items: center;
+    width: auto;
     height: 48px;
     margin-left: 44px;
     padding: 0 var(--sp-16) 0 var(--sp-12);
     gap: var(--sp-16);
+    border-left: 0;
+    border-bottom: var(--border-hairline);
     overflow-x: auto;
+    overflow-y: hidden;
     -webkit-overflow-scrolling: touch;
     touch-action: pan-x;
   }
-  .bench__tab { min-height: 44px; font-size: 14px; }
+  .bench__liquid { --liquid-inset: 0px; }
+  .bench__tab { flex-direction: row; gap: 5px; min-height: 44px; padding: 0; font-size: 14px; }
 }
 @media (max-width: 360px) {
   .bench[data-open] .bench__tabs { padding: 0 var(--sp-12); gap: 12px; }
