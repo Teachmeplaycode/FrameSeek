@@ -12,7 +12,7 @@ import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvid
 import FeatureRoutingCard from './FeatureRoutingCard'
 import '../styles/settings.css'
 import {
-  IconBook, IconCheck, IconClose, IconCloud, IconCpu,
+  IconArrowLeft, IconBook, IconCheck, IconChevron, IconClose, IconCloud, IconCpu,
   IconKey, IconListChecks, IconRefresh, IconTerminal, IconTheme, IconUser,
 } from './Icons'
 
@@ -274,11 +274,20 @@ export default function SettingsPage({
     return () => dialog.close()
   }, [])
   const frame = useWindowMotion(entranceOrigin)
+  const [mobileView, setMobileView] = useState(() => (accountFocus || effectiveTab !== 'model' ? 'detail' : 'menu'))
+  const prevTabRef = useRef(effectiveTab)
+  useEffect(() => {
+    if (prevTabRef.current !== effectiveTab) {
+      prevTabRef.current = effectiveTab
+      setMobileView('detail')
+    }
+  }, [effectiveTab])
   useLayoutEffect(() => {
-    bodyRef.current.scrollTop = 0
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
+    if (frame.current) frame.current.scrollTop = 0
     setError('')
     setSaved(false)
-  }, [effectiveTab])
+  }, [effectiveTab, mobileView, frame])
 
   const [groups, setGroups] = useState([])
   const [values, setValues] = useState({})
@@ -774,6 +783,15 @@ export default function SettingsPage({
   const needsSaveBar = effectiveTab === 'routing' || (!['accounts', 'env'].includes(effectiveTab) && Boolean(activeGroup))
   const pendingEdits = edits()
   const isDirty = !readonly && (Object.keys(pendingEdits.values).length > 0 || pendingEdits.clear.length > 0)
+  const activeModelName = (form.LLM_MODEL || values.LLM_MODEL?.value || '').trim()
+  const tabSubtitle = {
+    model: hasCloudConfigured ? (activeModelName ? `已配置 · ${activeModelName}` : '已配置 API Key') : '配置模型服务商与 API Key',
+    env: ollamaDot === 'ok' ? 'Ollama 运行中' : '安装本地 Ollama 与运行依赖',
+    routing: '分配问答、笔记、出题与转写',
+    accounts: 'B 站、微信视频号与小红书登录',
+    storage: '本地备份与云端对象存储',
+    runtime: '推理架构与本地运行参数',
+  }
 
   return (
     <dialog ref={dialogRef} className="settings-page" aria-labelledby="settings-title"
@@ -784,7 +802,7 @@ export default function SettingsPage({
         if (event.target === event.currentTarget && startedOnBackdrop.current) close()
         startedOnBackdrop.current = false
       }}>
-      <div ref={frame} className="settings-frame">
+      <div ref={frame} className="settings-frame" data-mobile-view={mobileView}>
         <aside className="settings-rail ink">
           <h1 id="settings-title">设置</h1>
           <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
@@ -813,17 +831,14 @@ export default function SettingsPage({
                   aria-selected={isActive} aria-controls="settings-content"
                   tabIndex={isActive ? 0 : -1}
                   className={`settings-tab${isActive ? ' is-active' : ''}`}
-                  onClick={() => onTabChange(t.id)}>
-                  <t.icon size={16} />
-                  <span className="settings-tab__label">
-                    {t.shortLabel ? (
-                      <>
-                        <span className="settings-tab__full">{t.label}</span>
-                        <span className="settings-tab__short" aria-hidden="true">{t.shortLabel}</span>
-                      </>
-                    ) : t.label}
+                  onClick={() => { onTabChange(t.id); setMobileView('detail') }}>
+                  <span className="settings-tab__icon" aria-hidden="true"><t.icon size={16} /></span>
+                  <span className="settings-tab__copy">
+                    <span className="settings-tab__label">{t.label}</span>
+                    <span className="settings-tab__sub" aria-hidden="true">{tabSubtitle[t.id]}</span>
                   </span>
                   {dotClass !== null ? <i className={`settings-tab__dot${dotClass ? ` is-${dotClass}` : ''}`} aria-hidden="true" /> : null}
+                  <IconChevron size={16} className="settings-tab__chevron" />
                 </button>
               )
             })}
@@ -837,19 +852,25 @@ export default function SettingsPage({
                 onClick={onToggleStudyNav}
                 title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
               >
-                <IconListChecks size={14} />
-                <span>
+                <span className="settings-tool__icon" aria-hidden="true"><IconListChecks size={15} /></span>
+                <span className="settings-tool__text">
                   <span className="settings-tool__full">学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
-                  <span className="settings-tool__short" aria-hidden="true">学习：{studyNavEnabled ? '开' : '关'}</span>
+                  <span className="settings-tool__short" aria-hidden="true">学习入口</span>
                 </span>
+                <span className="settings-tool__switch" aria-hidden="true" />
               </button>
             ) : null}
             {onCycleTheme ? (
               <button type="button" className="settings-rail__tool btn--theme" onClick={(e) => onCycleTheme(e.currentTarget)}
                 title={`主题：${THEME_LABEL[themeChoice] || '跟随系统'}（点击切换）`}
                 aria-label={`主题：${THEME_LABEL[themeChoice] || '跟随系统'}`}>
-                <IconTheme size={14} />
-                <span className="btn--theme__label">主题：{THEME_LABEL[themeChoice] || '跟随系统'}</span>
+                <span className="settings-tool__icon" aria-hidden="true"><IconTheme size={15} /></span>
+                <span className="settings-tool__text">
+                  <span className="btn--theme__label settings-tool__full">主题：{THEME_LABEL[themeChoice] || '跟随系统'}</span>
+                  <span className="settings-tool__short" aria-hidden="true">外观主题</span>
+                </span>
+                <span className="settings-tool__value" aria-hidden="true">{THEME_LABEL[themeChoice] || '跟随系统'}</span>
+                <IconChevron size={16} className="settings-tool__chevron" />
               </button>
             ) : null}
             {onOpenDocs ? (
@@ -858,8 +879,9 @@ export default function SettingsPage({
                 close()
                 onOpenDocs(origin)
               }}>
-                <IconBook size={14} />
-                <span>使用文档</span>
+                <span className="settings-tool__icon" aria-hidden="true"><IconBook size={15} /></span>
+                <span className="settings-tool__text">使用文档</span>
+                <IconChevron size={16} className="settings-tool__chevron" />
               </button>
             ) : null}
             <p className="settings-rail__note">Key 只保存在本机后端，页面不暴露明文。</p>
@@ -868,6 +890,10 @@ export default function SettingsPage({
 
         <section className="settings-surface" aria-labelledby="settings-section-title">
           <header className="settings-page__head">
+            <button type="button" className="settings-mobile-back" aria-label="返回设置目录" onClick={() => setMobileView('menu')}>
+              <IconArrowLeft size={17} />
+              <span>设置</span>
+            </button>
             <div className="settings-page__heading">
               <h2 id="settings-section-title">{activeTab?.label}</h2>
               {activeTab?.note && !(publicDemo && readonly && effectiveTab === 'model') ? <p>{activeTab.note}</p> : null}
@@ -881,6 +907,9 @@ export default function SettingsPage({
           <div ref={bodyRef} className="settings-body" role="tabpanel" id="settings-content"
             aria-labelledby={`settings-tab-${effectiveTab}`}
             aria-busy={!['env', 'accounts'].includes(effectiveTab) && loading}>
+            {activeTab?.note && !(publicDemo && readonly && effectiveTab === 'model') ? (
+              <p className="settings-mobile-note">{activeTab.note}</p>
+            ) : null}
             {loading && !['env', 'accounts'].includes(effectiveTab) ? <p role="status">正在读取设置…</p> : null}
             {error && !groups.length && !['env', 'accounts'].includes(effectiveTab) ? <button type="button" onClick={() => setRetry((n) => n + 1)}>重试</button> : null}
             {error ? <p className="field-error" role="alert">{error}</p> : null}

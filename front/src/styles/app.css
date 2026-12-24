@@ -47,7 +47,6 @@ img { display: block; }
 :is(.btn, .chip-btn, .link-btn, .icon-btn):focus-visible { outline: 2px solid var(--border-focus); outline-offset: 2px; }
 .btn--dark { padding: 0 var(--sp-18); background: var(--bg-inverse); color: var(--text-inverse); font: 400 13.75px/24px var(--font-pixel); }
 .btn--dark:hover:not(:disabled) { background: var(--bg-inverse-hover); }
-:is(:root[data-theme='dark'], .ink) .btn--dark, :is(:root[data-theme='dark'], .ink) .btn--dark:hover:not(:disabled) { background: var(--signal); color: var(--signal-on); }
 .btn--dark:disabled { background: var(--bg-surface-alt); color: var(--text-tertiary); opacity: 1; }
 :is(:root[data-theme='dark'], .ink) .btn--dark:disabled { background: var(--bg-surface-alt); color: var(--text-tertiary); }
 .btn--ghost { height: 34px; padding: 0 var(--sp-8); background: none; color: var(--text-primary); }

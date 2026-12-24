@@ -8,39 +8,80 @@
 .bank-body { display: grid; }
 .bank-page--ocr .bank-body { grid-template-columns: minmax(320px, 0.95fr) minmax(0, 1.05fr); align-items: start; gap: clamp(28px, 4vw, 56px); padding-top: 28px; }
 .bank-inspector { position: sticky; top: calc(var(--header-height) + 16px); max-height: calc(100dvh - var(--header-height) - 32px); overflow: auto; }
-.bank-list { container: editors / inline-size; min-width: 0; }
+.bank-list { container: editors / inline-size; display: grid; gap: 14px; min-width: 0; margin-top: 14px; }
 .bank-list > .empty-panel { border-top: 0; }
 .question-editor-row { cursor: grab; }
 .question-editor-row:active { cursor: grabbing; }
 .question-editor-row.dragging { opacity: 0.4; }
-.question-editor { position: relative; min-width: 0; padding: 22px 0 30px; border-bottom: 1px solid var(--line); cursor: auto; }
-.bank-page--ocr .question-editor.selected::before { content: ''; position: absolute; top: -1px; left: 0; width: 44px; height: var(--stroke); background: var(--signal-ink); }
-.question-editor:is(.disabled, .ignored) > :not(header, footer) { opacity: 0.5; }
-.question-editor > header { display: flex; align-items: center; justify-content: space-between; gap: 18px; min-height: 36px; }
-.question-editor .switch { display: inline-flex; align-items: center; gap: 10px; font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; cursor: pointer; }
-.question-editor .visual-index { font-size: 19px; font-weight: 600; }
-.editor-meta { display: flex; flex: 1; flex-wrap: wrap; gap: 2px 14px; min-width: 0; color: var(--faint); font-size: 13px; }
+.question-editor { position: relative; min-width: 0; padding: 20px 22px; border: 1px solid var(--line); border-radius: var(--radius-block); background: var(--float); cursor: auto; transition: border-color 0.16s ease; }
+.question-editor.selected { border-color: var(--line-strong); box-shadow: 0 0 0 1px var(--line-strong); }
+.bank-page--ocr .question-editor.selected::before { content: ''; position: absolute; top: -1px; left: 20px; width: 44px; height: var(--stroke); background: var(--signal-ink); }
+.question-editor.ignored > :not(header, footer) { opacity: 0.48; }
+.question-editor.disabled:not(.selected) { border-style: dashed; }
+.question-editor > header { display: flex; align-items: center; justify-content: space-between; gap: 16px; min-height: 36px; padding-bottom: 12px; border-bottom: 1px solid var(--line); }
+.question-editor .switch { display: inline-flex; align-items: center; gap: 10px; font-size: 18px; font-weight: 700; font-variant-numeric: tabular-nums; cursor: pointer; }
+.question-editor .visual-index { font-size: 18px; font-weight: 700; }
+.editor-meta { display: flex; flex: 1; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; color: var(--muted); font-size: 13px; }
 :is(.confidence, .page-meta, .engine-meta) { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .warning { color: var(--amber); overflow-wrap: anywhere; }
-.question-editor > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; margin-top: 14px; }
-.question-editor > footer .mini-command { color: var(--muted); font-weight: 400; }
-.question-editor > footer .mini-command:not(:disabled):hover { color: var(--ink); }
-.question-editor > footer .mini-command > svg { display: none; }
-.question-editor .field label { color: var(--faint); font-size: 13px; }
-.option-list { display: grid; gap: 2px; margin-top: 14px; }
-.option-list label { display: grid; grid-template-columns: 26px minmax(0, 1fr) 32px; align-items: center; gap: 14px; }
-.option-list input.option-label { font-weight: 600; text-align: left; }
+.question-editor .field { gap: 6px; margin-top: 14px; }
+.question-editor .field > span, .question-editor .field > label { color: var(--muted); font-size: 13px; font-weight: 600; }
+.question-editor :is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select) {
+  padding: 8px 12px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  font-size: 15px;
+  line-height: 1.65;
+}
+.question-editor :is(input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select) { min-height: 38px; }
+.question-editor :is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select):hover:not(:disabled, :focus) { border-color: var(--line-strong); }
+.question-editor :is(textarea, input:not([type='checkbox'], [type='radio'], [type='range'], [type='file'], [type='color']), select):focus { border-color: var(--ink); box-shadow: 0 0 0 1px var(--ink); }
+.question-editor > footer { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--line); }
+.question-editor > footer .mini-command {
+  height: 32px;
+  padding: 0 11px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.question-editor > footer .mini-command:not(:disabled):hover { border-color: var(--ink); background: var(--wash); }
+.option-list { display: grid; gap: 8px; margin-top: 14px; }
+.option-list label { display: grid; grid-template-columns: 40px minmax(0, 1fr) 32px; align-items: center; gap: 10px; }
+.option-list input.option-label { padding: 0; font-weight: 700; text-align: center; }
 .option-list label button { display: grid; place-items: center; width: 32px; height: 32px; padding: 0; border: 0; border-radius: 50%; background: none; color: var(--faint); }
 .option-list label button:hover { background: var(--wash); color: var(--ink); }
-.option-list > .mini-command { justify-self: start; }
-.visual-editor-note { color: var(--muted); font-size: 14px; }
-.type-review-note { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 20px; margin: 10px 0; font-size: 14px; }
-.type-review-note small { font-size: 13px; }
-@container editors (min-width: 52rem) {
-  .question-editor { display: grid; grid-template-columns: minmax(0, var(--anchor)) minmax(0, 1fr); }
-  .question-editor > * { grid-column: 1; min-width: 0; margin-right: clamp(32px, 5cqi, 72px); }
-  .question-editor > footer { grid-row: 1 / span 24; grid-column: 2; flex-direction: column; align-items: flex-start; gap: 2px; margin: 0; padding-top: 1px; }
+.option-list > .mini-command {
+  justify-self: start;
+  height: 32px;
+  margin-top: 2px;
+  padding: 0 12px;
+  border: 1px dashed var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: none;
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
 }
+.option-list > .mini-command:not(:disabled):hover { border-color: var(--ink); color: var(--ink); background: var(--wash); }
+.visual-editor-note { color: var(--muted); font-size: 14px; }
+.type-review-note { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; margin: 10px 0; font-size: 14px; }
+.type-review-note small { font-size: 13px; }
+.type-review-note > .mini-command {
+  height: 32px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius-sm);
+  background: var(--paper);
+  color: var(--ink);
+  font-size: 13px;
+  text-decoration: none;
+}
+.type-review-note > .mini-command:not(:disabled):hover { border-color: var(--ink); background: var(--wash); }
 /* The page picture of a scanned bank. */
 .ocr-inspector header { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .ocr-inspector > p { margin-top: 10px; color: var(--muted); font-size: 13px; }
@@ -75,7 +116,8 @@
 .file-drop__icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-block); background: var(--wash); color: var(--signal-lit); }
 .file-drop strong { font-size: 22px; font-weight: 600; line-height: 1.45; text-wrap: balance; }
 .file-drop__touch { display: none; }
-.file-drop__pick { display: inline-flex; align-items: center; justify-content: center; min-width: 168px; height: 48px; padding: 0 28px; border-radius: var(--radius); background: var(--signal); color: var(--signal-on); font-size: 17px; font-weight: 600; }
+.file-drop__pick { display: inline-flex; align-items: center; justify-content: center; min-width: 168px; height: 48px; padding: 0 28px; border-radius: var(--radius); background: var(--ink); color: var(--on-ink); font-size: 17px; font-weight: 600; transition: background-color 0.16s ease; }
+.file-drop:hover .file-drop__pick { background: var(--ink-hover); }
 .file-drop small { color: var(--muted); font-size: 14px; line-height: 1.8; text-wrap: balance; }
 .file-drop:not(.busy):is(:hover, .dragging)::before { border-color: var(--signal-lit); }
 .file-drop:has(:focus-visible) { outline: 2px solid var(--signal-mark); outline-offset: 3px; }

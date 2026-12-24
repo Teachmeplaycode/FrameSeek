@@ -152,42 +152,42 @@
 /* Dark theme. main.jsx sets data-theme before first paint (the stored choice, else the system setting). */
 :root[data-theme='dark'] {
   color-scheme: dark;
-  --bg-canvas: #0A0D0B;
-  --bg-surface: #0A0D0B;
-  --bg-surface-alt: #1B211E;
-  --bg-float: #151A17;
-  --bg-inverse: #EDF1EA;
-  --grid-line: #1E2421;
+  --bg-canvas: #0F1211;
+  --bg-surface: #0F1211;
+  --bg-surface-alt: #1E2321;
+  --bg-float: #171B19;
+  --bg-inverse: #EFEFEB;
+  --grid-line: #1A1F1D;
 
-  --text-primary: #EDF1EA;
-  --text-secondary: #B4BCB6;
-  --text-tertiary: #8C958F;
-  --text-inverse: #0F1311;
+  --text-primary: #EFEFEB;
+  --text-secondary: #AEB5B0;
+  --text-tertiary: #828A85;
+  --text-inverse: #0E1110;
   --brand-accent-ink: var(--signal-lit);
   --signal-ink: var(--signal);
   --signal-text: var(--signal-lit);
 
-  --panel-bg: #121714;
-  --panel-bg-alt: #1F2623;
-  --panel-line: #303935;
+  --panel-bg: #141816;
+  --panel-bg-alt: #1E2321;
+  --panel-line: #2B322E;
 
-  --accent-active: #EDF1EA;
-  --accent-active-dim: #C4CCC6;
-  --text-on-accent: #0F1311;
+  --accent-active: #EFEFEB;
+  --accent-active-dim: #C7CECA;
+  --text-on-accent: #0E1110;
   --accent-processing: #F2B24C;
   --accent-error: #FF7A78;
-  --accent-success: #B4BCB6;
+  --accent-success: #AEB5B0;
 
-  --border-default: #272E2A;
-  --border-strong: #47514B;
-  --border-focus: #EDF1EA;
-  --bg-inverse-hover: #CBD3CD;
+  --border-default: #262C29;
+  --border-strong: #414945;
+  --border-focus: #EFEFEB;
+  --bg-inverse-hover: #D4DBD6;
 
-  --shadow-float: 0 24px 60px -16px rgb(0 0 0 / 72%);
-  --scrim: rgb(0 0 0 / 62%);
+  --shadow-float: 0 24px 60px -16px rgb(0 0 0 / 68%);
+  --scrim: rgb(0 0 0 / 64%);
 
-  --diff-added: #1F3320;
-  --diff-removed: #3F2021;
+  --diff-added: #1D311E;
+  --diff-removed: #3E1F20;
 }
 :root[data-theme='light'] { color-scheme: light; }
 
@@ -232,7 +232,7 @@
   background: var(--bg-canvas);
   color: var(--text-primary);
 }
-:root[data-theme='dark'] .ink { --bg-canvas: #141917; --bg-surface: #141917; --bg-surface-alt: #232A26; --bg-float: #1E2421; --border-default: #2C3430; }
+:root[data-theme='dark'] .ink { --bg-canvas: #151917; --bg-surface: #151917; --bg-surface-alt: #1F2522; --bg-float: #1B201E; --border-default: #2A312D; --border-strong: #444D48; }
 
 /* Larger screens get a larger raster. */
 @media (min-width: 1680px) { :root { --cell: 7px; } }

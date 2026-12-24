@@ -4,18 +4,23 @@
   gap: 0;
 }
 
-.chat-shell[data-desktop] > .chat { position: relative; flex: none; width: var(--anchor); margin: 0; gap: 0; }
+.chat-shell[data-desktop] > .chat { position: relative; flex: 1; width: auto; margin: 0; gap: 0; }
+.chat-shell[data-desktop]:has(> .bench[data-open]) > .chat { flex: none; width: var(--anchor); }
 .chat-shell[data-desktop] .chat__scroll {
   padding: var(--sp-32) var(--conversation-gutter) var(--sp-40);
   overscroll-behavior-y: contain;
 }
-.chat-shell[data-desktop] .chat__thread { max-width: var(--conversation-width); margin: 0; }
+.chat-shell[data-desktop] .chat__thread { max-width: var(--conversation-width); margin: 0 auto; }
+.chat-shell[data-desktop]:has(> .bench[data-open]) .chat__thread { margin: 0; }
 .chat-shell[data-desktop] :is(.composer, .chat__vision-note) {
   width: calc(100% - 2 * var(--conversation-gutter));
   max-width: var(--conversation-width);
   min-width: 0;
-  margin: 0 var(--conversation-gutter);
+  margin: 0 auto;
   flex: none;
+}
+.chat-shell[data-desktop]:has(> .bench[data-open]) :is(.composer, .chat__vision-note) {
+  margin: 0 var(--conversation-gutter);
 }
 .chat-shell[data-desktop] .composer { padding-bottom: var(--sp-16); }
 .chat-shell[data-desktop] .msg--assistant { flex-direction: column; align-items: stretch; }
@@ -37,7 +42,10 @@ body:has(.chat__directory .turn-nav-entry__button[aria-expanded='true']) .turn-d
 .chat-shell[data-desktop] .bench .source-player { position: static; inset: auto; width: 100%; padding: 0; border: 0; box-shadow: none; }
 
 @media (max-width: 1179px) {
-  .chat-shell[data-desktop] > .chat { flex: 1; width: auto; }
+  .chat-shell[data-desktop] > .chat,
+  .chat-shell[data-desktop]:has(> .bench[data-open]) > .chat { flex: 1; width: auto; }
+  .chat-shell[data-desktop]:has(> .bench[data-open]) .chat__thread,
+  .chat-shell[data-desktop]:has(> .bench[data-open]) :is(.composer, .chat__vision-note) { margin: 0 auto; }
   .chat-shell[data-desktop] > .bench {
     position: fixed;
     inset: var(--desktop-topbar-height) 0 0 auto;

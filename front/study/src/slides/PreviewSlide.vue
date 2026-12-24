@@ -821,7 +821,45 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
 .page-head__left { display: grid; gap: 2px; }
 .back-pill { justify-self: start; color: var(--muted); font-size: 14px; font-weight: 400; text-decoration: none; }
 .back-pill:hover { color: var(--ink); }
-.page-head:not(.bank-head) .page-head__actions > :is(.btn-outline, .menu-wrap) :deep(svg), .page-head__actions > .btn-outline svg { display: none; }
+.page-head:not(.bank-head) .page-head__actions { gap: 8px 10px; }
+.page-head:not(.bank-head) .page-head__actions :is(.btn-outline, .menu-wrap > .btn-outline, .icon-btn--flat),
+.bank-page .banner__actions .btn-outline,
+.bank-page .banners .btn-outline {
+  height: 36px;
+  padding: 0 12px;
+  border: 1px solid var(--line-strong);
+  border-radius: var(--radius);
+  background: var(--float);
+  color: var(--ink);
+  font-size: 13.5px;
+  font-weight: 500;
+  text-decoration: none;
+}
+.page-head:not(.bank-head) .page-head__actions .icon-btn--flat { width: 36px; padding: 0; }
+.page-head:not(.bank-head) .page-head__actions :is(.btn-outline, .menu-wrap > .btn-outline, .icon-btn--flat):not(:disabled):hover,
+.bank-page .banner__actions .btn-outline:not(:disabled):hover,
+.bank-page .banners .btn-outline:not(:disabled):hover {
+  border-color: var(--ink);
+  background: var(--wash);
+}
+.bank-page .banners .banner--triage {
+  padding: 12px 16px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  background: var(--float);
+}
+.bank-page .banners .banner--triage strong { color: var(--ink); }
+.bank-page .banner__actions { gap: 8px 10px; }
+.bank-page .banner__actions .btn-ghost {
+  height: 32px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  color: var(--muted);
+  font-size: 13px;
+  text-decoration: none;
+}
+.bank-page .banner__actions .btn-ghost:not(:disabled):hover { border-color: var(--line-strong); color: var(--ink); background: var(--wash); text-decoration: none; }
 .source-section-filter { display: flex; flex-wrap: wrap; align-items: center; gap: 0 20px; border-bottom: 1px solid var(--line); }
 .source-section-filter :is(.source-section-filter__label, .source-section-filter__count) { color: var(--faint); font-size: 13px; }
 .source-section-filter button { position: relative; min-height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
@@ -866,7 +904,7 @@ const missingTypeOptions = [{ value: 'short', label: '简答题' }, { value: 'bl
   .bank-toolbar__page { margin-left: auto; }
   .bank-toolbar__page[aria-expanded='true'] svg { rotate: 180deg; }
   .bank-page--ocr .bank-body { gap: 16px; padding-top: 0; }
-  .question-editor-row :deep(.question-editor) { padding: 2px 0 20px; }
+  .question-editor-row :deep(.question-editor) { padding: 12px 14px 16px; }
   .question-editor-row :deep(.question-editor)::before, .question-editor-row :deep(:is(.confidence, .engine-meta)) { display: none; }
   .question-editor-row { scroll-margin-top: var(--header-height); }
 }
