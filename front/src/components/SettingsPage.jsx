@@ -303,6 +303,7 @@ export default function SettingsPage({
   const [probing, setProbing] = useState('')
   const [ollamaDot, setOllamaDot] = useState('unknown')
   const probeRequest = useRef(null)
+  const focusQwen = useRef(false)
   const pendingRecall = useRef(new Set())
 
   const alive = useRef(true)
@@ -933,7 +934,7 @@ export default function SettingsPage({
 
             {effectiveTab === 'env' ? (
               <Suspense fallback={<p role="status">正在加载本地 Ollama 与运行环境…</p>}>
-                <EnvironmentModelsPanel publicDemo={publicDemo} />
+                <EnvironmentModelsPanel publicDemo={publicDemo} focusQwen={focusQwen} />
               </Suspense>
             ) : effectiveTab === 'routing' ? (
               <>
@@ -979,6 +980,12 @@ export default function SettingsPage({
                             { compact: true, showHint: true },
                           ))}
                         </ul>
+                        {!publicDemo && !readonly ? (
+                          <button type="button" className="settings-control-button" disabled={disabled || isDirty}
+                            onClick={() => { focusQwen.current = true; onTabChange('env') }}>
+                            {isDirty ? '保存后可检查本机千问' : '检查本机千问与模型文件'}
+                          </button>
+                        ) : null}
                       </section>
                     </div>
                   </details>

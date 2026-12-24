@@ -292,6 +292,11 @@
 .env-dep .term__word { margin-left: auto; color: var(--signal-lit); }
 .env-dep .term__word:is(:hover, :focus-visible) { color: var(--signal-on); }
 .env-dep code { color: var(--text-secondary); font: inherit; overflow-wrap: anywhere; }
+.env-qwen { margin-top: var(--sp-6); overflow-wrap: anywhere; }
+.env-qwen p { margin: 0; color: var(--text-secondary); font: 400 13px/1.65 var(--font-sans); }
+.env-qwen__checks { display: flex; flex-wrap: wrap; gap: 0 var(--sp-16); }
+.env-qwen__confirm { display: flex; flex-wrap: wrap; gap: var(--sp-8) var(--sp-20); margin-top: var(--sp-8); }
+.env-qwen__confirm :is(p, code) { width: 100%; white-space: pre-wrap; }
 .env-deps__job { padding: var(--sp-12) 0 var(--sp-18); border-top: var(--border-hairline); }
 .env-deps__job :is(p, pre) { margin: 0; padding: 0 var(--term-pad) var(--sp-6); font: inherit; white-space: pre-wrap; overflow-wrap: anywhere; }
 .env-deps__job pre { color: var(--text-tertiary); }

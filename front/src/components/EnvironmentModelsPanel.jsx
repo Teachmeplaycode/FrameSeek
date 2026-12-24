@@ -13,7 +13,11 @@ const ROLE_LABELS = {
   typeReviewProvider: '题型复核',
 }
 
-const PLATFORM_LABELS = { macos: 'macOS', windows: 'Windows', linux: 'Linux' }
+const PLATFORM_LABELS = { macos: 'macOS', darwin: 'macOS', windows: 'Windows', win32: 'Windows', linux: 'Linux' }
+const QWEN_STATUS = {
+  unsupported: '设备不支持', dependencies: '缺少推理依赖', model: '缺少识别模型',
+  aligner: '缺少对齐模型', models: '缺少两份模型', ready: '已就绪',
+}
 
 function formatSize(bytes) {
   if (!Number.isFinite(bytes) || bytes <= 0) return ''
@@ -42,19 +46,81 @@ async function fetchJson(path, options) {
 }
 
 /** One line of what the machine has: [x] there, [ ] optional, [!] missing. */
-function Dependency({ label, purpose, state, status, command, action }) {
+function Dependency({ label, purpose, state, status, command, action, children }) {
   return (
     <li data-state={state}>
       <div className="env-dep">
         <p><strong>{label}</strong><span>{status}</span>{action}</p>
         <p className="term__help">{purpose}</p>
+        {children}
         {command ? <code>{command}</code> : null}
       </div>
     </li>
   )
 }
 
-export default function EnvironmentModelsPanel({ publicDemo }) {
+function QwenDependency({ item, job, busy, onInstall, focusQwen }) {
+  const [confirm, setConfirm] = useState(false)
+  const info = useRef(null)
+  useEffect(() => {
+    if (!focusQwen?.current) return
+    focusQwen.current = false
+    info.current?.focus({ preventScroll: true })
+    info.current?.scrollIntoView({ block: 'center' })
+  }, [focusQwen])
+  const missing = item.missingDependencies || []
+  const hubMissing = missing.includes('huggingface_hub')
+  const modelState = (ready) => ready ? '已缓存' : hubMissing ? '待检测' : '缺失'
+  const models = item.modelDownloads || []
+  const target = models.length ? 'qwen_models' : item.id
+  const running = job?.status === 'running' && [item.id, 'qwen_models'].includes(job.target)
+  const retry = job?.target === target && job.status === 'failed'
+  const action = models.length ? '下载缺失模型' : item.installable ? '修复依赖' : ''
+  return (
+    <Dependency label={item.label} purpose={item.purpose}
+      state={running ? 'now' : item.installed ? 'done' : undefined}
+      status={running ? (job.target === 'qwen_models' ? '下载中' : '修复中') : QWEN_STATUS[item.status]}
+      action={action && !confirm && !running ? (
+        <button type="button" className="term__word" disabled={busy} onClick={() => setConfirm(true)}>
+          {retry ? '重试' : ''}{action}
+        </button>
+      ) : null}>
+      <div className="env-qwen" ref={info} tabIndex={-1} aria-label="本机千问检测" role="group">
+        {item.status !== 'unsupported' ? (
+          <p className="env-qwen__checks">
+            <span>推理依赖{missing.length ? `缺少 ${missing.join('、')}` : '已安装'}</span>
+            <span>识别模型{modelState(item.modelReady)}</span>
+            <span>对齐模型{modelState(item.alignerReady)}</span>
+          </p>
+        ) : null}
+        {item.manualHint ? <p>{item.manualHint}</p> : null}
+        {item.needsUv ? (
+          <a className="settings-control-button" href="https://docs.astral.sh/uv/getting-started/installation/"
+            target="_blank" rel="noopener noreferrer">查看 uv 官方安装说明</a>
+        ) : null}
+        {action && confirm ? (
+          <div className="env-qwen__confirm">
+            {models.length ? (
+              <>
+                <p>将从 Hugging Face 下载以下模型到本机缓存，建议预留 {models.length * (item.runtime === 'mlx' ? 1 : 2)} GB。已有文件也可在语音转写设置中指定目录。</p>
+                <code>{models.join('\n')}</code>
+              </>
+            ) : (
+              <p>将通过 uv 为当前后端安装推理依赖，建议预留 {item.runtime === 'mlx' ? '3' : '6'} GB。不会下载模型或上传音频，保留现有转写设置。</p>
+            )}
+            <button type="button" className="settings-control-button" disabled={busy}
+              onClick={() => { setConfirm(false); onInstall(target, models.length ? models : undefined) }}>
+              {models.length ? '确认下载模型' : '确认安装依赖'}
+            </button>
+            <button type="button" className="settings-control-button" onClick={() => setConfirm(false)}>暂时跳过</button>
+          </div>
+        ) : null}
+      </div>
+    </Dependency>
+  )
+}
+
+export default function EnvironmentModelsPanel({ publicDemo, focusQwen }) {
   const [localStatus, setLocalStatus] = useState(null)
   const [localUnavailable, setLocalUnavailable] = useState('')
   const [installedModels, setInstalledModels] = useState([])
@@ -206,7 +272,7 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
     }
   }
 
-  const runEnvInstall = async (target) => {
+  const runEnvInstall = async (target, models) => {
     if (envActionBusy || envJobRunning) return
     setEnvActionBusy(true)
     setEnvActionError('')
@@ -214,7 +280,7 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
       const result = await fetchJson('/api/environment/install', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ target }),
+        body: JSON.stringify({ target, models }),
       })
       if (result?.job) {
         setEnvStatus((old) => (old ? { ...old, job: result.job } : old))
@@ -542,7 +608,10 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
                   <span className="term__tags"><span data-on={envStatus.uvAvailable || undefined}>{envStatus.uvAvailable ? 'uv 可用' : '未检测到 uv'}</span></span>
                 </div>
                 <ul className="term__log">
-                  {envStatus.items.map((item) => (
+                  {envStatus.items.map((item) => item.id === 'qwen_asr' && QWEN_STATUS[item.status] ? (
+                    <QwenDependency key={`${item.id}-${item.runtime}-${item.status}-${item.modelDownloads}`} item={item} job={envJob}
+                      busy={envActionBusy || envJobRunning} onInstall={runEnvInstall} focusQwen={focusQwen} />
+                  ) : (
                     <Dependency key={item.id} label={item.label} purpose={item.purpose}
                       state={item.installed ? (item.updateAvailable ? 'now' : 'done') : item.optional ? undefined : 'failed'}
                       status={item.installed
