@@ -9,7 +9,7 @@ import pytest
 from fastapi import FastAPI
 
 from modules.study.recall.ai_import import AiImportService, create_ai_router
-from modules.study.recall.docx_import import bind_docx_figures, extract_docx_figures
+from modules.study.recall.docx_import import bind_docx_figures, extract_docx_figures, extract_docx_text
 
 
 def png(color):
@@ -193,3 +193,102 @@ def test_extract_docx_tracks_question_boundaries_inside_table_cells():
     result = extract_docx_figures(docx.getvalue())
     assert list(result.explanation_refs) == ["F001"]
     assert list(result.question_refs) == ["F002"]
+    questions = [{"stem": s, "raw": s, "options": []} for s in ("第一题题干。", "第二题题干。")]
+    bind_docx_figures(questions, result.text, result.question_refs, result.explanation_refs)
+    assert questions[0]["explanationFigureAssetIds"] == [result.assets[0]["id"]]
+    assert "figureAssetIds" not in questions[0]
+    assert questions[1]["figureAssetIds"] == [result.assets[1]["id"]]
+
+
+def _document(body):
+    source, _ = docx_bank()
+    output = io.BytesIO()
+    with zipfile.ZipFile(io.BytesIO(source)) as original, zipfile.ZipFile(output, "w") as archive:
+        for name in original.namelist():
+            data = original.read(name)
+            if name == "word/document.xml":
+                data = data.decode().split("<w:body>")[0] + (
+                    '<w:body xmlns:mc="http://schemas.openxmlformats.org/markup-compatibility/2006" '
+                    'xmlns:v="urn:schemas-microsoft-com:vml">' + body + "</w:body></w:document>"
+                )
+            archive.writestr(name, data)
+    return output.getvalue()
+
+
+def _p(text, image=None):
+    drawing = f'<w:drawing><a:blip r:embed="rId{image}"/></w:drawing>' if image else ""
+    return f"<w:p><w:r><w:t>{text}</w:t>{drawing}</w:r></w:p>"
+
+
+def _cell(text, properties="", image=None):
+    return f"<w:tc><w:tcPr>{properties}</w:tcPr>{_p(text, image)}</w:tc>"
+
+
+def test_word_spans_preserve_logical_columns_and_do_not_read_continuations_twice():
+    span = '<w:gridSpan w:val="2"/>'
+    continuation = _cell("", span + '<w:vMerge w:val="continue"/>')
+    merged = _cell("甲|乙", span + '<w:vMerge w:val="restart"/>', 1)
+    table = (
+        '<w:tbl><w:tblGrid><w:gridCol/><w:gridCol/><w:gridCol/></w:tblGrid>'
+        f'<w:tr>{merged}{_cell("数值")}</w:tr>'
+        f'<w:tr>{_cell("重复内容", "<w:vMerge/>", 1)}{_cell("11")}</w:tr>'
+        f'<w:tr>{continuation}{_cell("12")}</w:tr>'
+        f'<w:tr><w:trPr><w:gridBefore w:val="1"/></w:trPr>{_cell("末行")}</w:tr></w:tbl>'
+    )
+    data = _document(table)
+    expected = "| 甲\\|乙 |  | 数值 |\n| --- | --- | --- |\n|  |  | 11 |\n|  |  | 12 |\n|  | 末行 |  |"
+    assert extract_docx_text(data) == expected
+    result = extract_docx_figures(data)
+    assert result.text == expected.replace("乙", "乙〔DOCX 题图 F001〕")
+    assert list(result.question_refs) == ["F001"]
+
+
+def test_textbox_alternate_content_uses_one_branch_and_keeps_separate_paragraph_roles():
+    paragraphs = _p("1. 观察题图。", 1) + _p("解析：如图。", 2)
+    box = f"<w:txbxContent>{paragraphs}</w:txbxContent>"
+    data = _document(
+        '<w:p><w:r><mc:AlternateContent><mc:Choice Requires="a"><w:drawing>'
+        + box + '</w:drawing></mc:Choice><mc:Fallback><w:pict><v:textbox>'
+        + box + '</v:textbox></w:pict></mc:Fallback></mc:AlternateContent></w:r></w:p>'
+        '<mc:AlternateContent><mc:Choice Requires="v"><v:unknown/></mc:Choice>'
+        '<mc:Fallback>' + _p("2. 继续。", 3) + '</mc:Fallback></mc:AlternateContent>'
+    )
+    assert extract_docx_text(data) == "1. 观察题图。\n解析：如图。\n2. 继续。"
+    result = extract_docx_figures(data)
+    assert result.text == "1. 观察题图。〔DOCX 题图 F001〕\n解析：如图。〔DOCX 参考图 F002〕\n2. 继续。〔DOCX 题图 F003〕"
+    assert list(result.question_refs) == ["F001", "F003"]
+    assert list(result.explanation_refs) == ["F002"]
+
+
+def test_bind_flattened_prompt_and_numbered_table_rows_without_using_numeric_data_as_questions():
+    data = _document(
+        _p("三、简答题") + _p("1. 根据下表，") + _p("说明变化原因。")
+        + f'<w:tbl><w:tr>{_cell("次数")}{_cell("图片")}</w:tr>'
+        + f'<w:tr>{_cell("2")}{_cell("", image=1)}</w:tr></w:tbl>'
+        + _p("解：见图。", 2)
+        + f'<w:tbl><w:tr>{_cell("2. 请比较两幅图。")}{_cell("", image=3)}</w:tr>'
+        + f'<w:tr>{_cell("3. 写出结论。")}{_cell("", image=4)}</w:tr></w:tbl>'
+    )
+    result = extract_docx_figures(data)
+    questions = [{"stem": s, "raw": s, "options": []}
+                 for s in ["根据下表，说明变化原因。", "请比较两幅图。", "写出结论。"]]
+    bind_docx_figures(questions, result.text, result.question_refs, result.explanation_refs)
+    ids = [a["id"] for a in result.assets]
+    assert [q.get("figureAssetIds") for q in questions] == [[ids[0]], [ids[2]], [ids[3]]]
+    assert questions[0]["explanationFigureAssetIds"] == [ids[1]]
+
+
+def test_table_markers_stay_in_their_cells_with_local_figure_numbers():
+    text = "1. 从表中读数。\n| 甲 | 乙 |\n| --- | --- |\n| 〔DOCX 题图 F004〕 | 〔DOCX 题图 F008〕 |"
+    question = {"stem": text[3:], "raw": text, "options": []}
+    bind_docx_figures([question], text, {"F004": "red", "F008": "blue"})
+    assert question["figureAssetIds"] == ["red", "blue"]
+    for field in ("stem", "raw"):
+        assert question[field].endswith("| 见题图 1 | 见题图 2 |")
+
+def test_shared_opening_lines_need_a_unique_continuation_before_binding():
+    text = "1. 根据下表。\n说明原因。\n〔DOCX 题图 F001〕\n2. 根据下表。\n计算结果。\n〔DOCX 题图 F002〕"
+    questions = [{"stem": "根据下表。\n" + s, "raw": "根据下表。", "options": []}
+                 for s in ("计算结果。", "说明原因。")]
+    bind_docx_figures(questions, text, {"F001": "left", "F002": "right"})
+    assert [question["figureAssetIds"] for question in questions] == [["right"], ["left"]]

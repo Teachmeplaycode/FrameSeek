@@ -16,7 +16,10 @@ from . import omml
 
 WORD_NS = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 REL_NS = "http://schemas.openxmlformats.org/officeDocument/2006/relationships"
-PARAGRAPHS = f".//{{{WORD_NS}}}body//{{{WORD_NS}}}p"
+MC = "{http://schemas.openxmlformats.org/markup-compatibility/2006}"
+W = f"{{{WORD_NS}}}"
+TEXTBOX = W + "txbxContent"
+PARAGRAPHS = f".//{W}body//{W}p"
 MAX_DOCUMENT_BYTES = 16 * 1024 * 1024
 MAX_IMAGE_BYTES = 8 * 1024 * 1024
 MAX_TOTAL_IMAGE_BYTES = 24 * 1024 * 1024
@@ -60,7 +63,24 @@ def _document(archive):
     info = archive.getinfo("word/document.xml")
     if info.file_size > MAX_DOCUMENT_BYTES:
         raise ValueError("Word 解压后内容过大，请拆分文件")
-    return ElementTree.fromstring(archive.read(info))
+    root = ElementTree.fromstring(archive.read(info))
+    # Resolve the compatibility wrapper once, before either block or run
+    # traversal. A DrawingML choice and its VML fallback are the same content.
+    for parent in reversed(list(root.iter())):
+        if not any(child.tag == MC + "AlternateContent" for child in parent):
+            continue
+        children = []
+        for child in parent:
+            if child.tag != MC + "AlternateContent":
+                children.append(child)
+                continue
+            branch = next((choice for choice in child.findall(MC + "Choice")
+                           if any(part.tag.endswith(("}t", "}blip", "}imagedata"))
+                                  for part in choice.iter())), child.find(MC + "Fallback"))
+            if branch is not None:
+                children.extend(branch)
+        parent[:] = children
+    return root
 
 
 def _run_is_underlined(run) -> bool:
@@ -84,7 +104,7 @@ _UNDERLINED_SPACE_SEG_RE = re.compile(r"(?:[ \t\u00a0\u2000-\u200a\u3000]{2,}|[\
 
 
 def _iter_paragraph_tokens(paragraph):
-    """Yield ('text', str) and ('image', rel_id) tokens in document order, turning underlined whitespace into ______."""
+    """Yield text, images and nested text boxes in source order."""
     prev_was_blank = False
 
     def flush_run_text(parts, underlined):
@@ -113,13 +133,17 @@ def _iter_paragraph_tokens(paragraph):
     def run_parts(node):
         # A nested Office Math expression owns its text. Do not also emit its m:t leaves.
         for part in node:
-            if part.tag == omml.OMATH_TAG or part.tag.endswith(("}blip", "}imagedata")) or not len(part):
+            if part.tag in (omml.OMATH_TAG, TEXTBOX) or part.tag.endswith(("}blip", "}imagedata")) or not len(part):
                 yield part
             else:
                 yield from run_parts(part)
 
     def walk(node):
         nonlocal prev_was_blank
+        if node.tag == TEXTBOX:
+            prev_was_blank = False
+            yield ("textbox", node)
+            return
         if node.tag == omml.OMATH_TAG:
             prev_was_blank = False
             latex = omml.render_omml(node)
@@ -130,7 +154,7 @@ def _iter_paragraph_tokens(paragraph):
             underlined = _run_is_underlined(node)
             run_text_parts = []
             for child in run_parts(node):
-                if child.tag == omml.OMATH_TAG:
+                if child.tag in (omml.OMATH_TAG, TEXTBOX):
                     yield from flush_run_text(run_text_parts, underlined)
                     yield from walk(child)
                 elif child.tag.endswith("}t"):
@@ -159,26 +183,46 @@ def _iter_paragraph_tokens(paragraph):
     yield from walk(paragraph)
 
 
+def _iter_blocks(container):
+    for child in container:
+        if child.tag == W + "p":
+            yield ("p", child)
+        elif child.tag == W + "tbl":
+            yield ("tbl", child)
+        elif child.tag in {W + "sdt", W + "sdtContent", W + "ins", TEXTBOX}:
+            yield from _iter_blocks(child)
+
+
+def _render_blocks(container, render_tokens):
+    # A text box has its own paragraphs (and possibly tables). Flush the
+    # surrounding run first so question and solution state advances in order.
+    def render_paragraph(paragraph, *, in_table=False):
+        pieces, tokens = [], []
+        for kind, value in _iter_paragraph_tokens(paragraph):
+            if kind == "textbox":
+                if tokens:
+                    pieces.append(render_tokens(tokens, in_table=in_table))
+                    tokens = []
+                pieces.extend(_render_blocks(value, render_tokens))
+            else:
+                tokens.append((kind, value))
+        if tokens:
+            pieces.append(render_tokens(tokens, in_table=in_table))
+        return "\n".join(pieces)
+
+    for kind, elem in _iter_blocks(container):
+        if kind == "p":
+            yield render_paragraph(elem)
+        else:
+            yield from _extract_table_lines(elem, lambda p: render_paragraph(p, in_table=True))
+
+
 def _paragraph_text(paragraph):
-    return "".join(value for kind, value in _iter_paragraph_tokens(paragraph) if kind == "text")
+    return "\n".join(_render_blocks([paragraph], _token_text))
 
 
-def _iter_body_blocks(root):
-    """Yield ('p', elem) and ('tbl', elem) blocks in document order from word/document.xml."""
-    body = root.find(f"{{{WORD_NS}}}body")
-    if body is None:
-        return
-
-    def walk(container):
-        for child in container:
-            if child.tag == f"{{{WORD_NS}}}p":
-                yield ("p", child)
-            elif child.tag == f"{{{WORD_NS}}}tbl":
-                yield ("tbl", child)
-            elif child.tag in {f"{{{WORD_NS}}}sdt", f"{{{WORD_NS}}}sdtContent", f"{{{WORD_NS}}}ins"}:
-                yield from walk(child)
-
-    yield from walk(body)
+def _token_text(tokens, *, in_table=False):
+    return "".join(value for kind, value in tokens if kind == "text")
 
 
 def _escape_md_cell(text: str) -> str:
@@ -218,28 +262,57 @@ def _extract_cell_text(tc, render_paragraph) -> str:
                 nested = _extract_cell_text(sdt_content, render_paragraph)
                 if nested:
                     parts.append(nested)
-    return " ".join(parts)
+    # One-column layout tables become plain text, so keep paragraph
+    # boundaries there. Markdown cells are flattened by _escape_md_cell.
+    return "\n".join(parts)
+
+
+def _grid_width(element, name, default):
+    field = element.find(W + name) if element is not None else None
+    try:
+        width = int(field.get(W + "val", "")) if field is not None else default
+    except ValueError:
+        return default
+    # Do not let a malformed span expand a tiny XML document into a huge row.
+    return width if 0 <= width <= 256 else default
 
 
 def _extract_table_lines(table, render_paragraph=_paragraph_text) -> list[str]:
     rows: list[list[str]] = []
-    for tr in table.findall(f"{{{WORD_NS}}}tr"):
-        cells = [_extract_cell_text(tc, render_paragraph) for tc in tr.findall(f"{{{WORD_NS}}}tc")]
-        if any(cell.strip() for cell in cells):
+    vertical = {}
+    columns = len(table.findall(W + "tblGrid/" + W + "gridCol"))
+    for tr in table.findall(W + "tr"):
+        properties = tr.find(W + "trPr")
+        cells = [""] * _grid_width(properties, "gridBefore", 0)
+        continued = {}
+        for tc in tr.findall(W + "tc"):
+            props = tc.find(W + "tcPr")
+            merge = props.find(W + "vMerge") if props is not None else None
+            mode = merge.get(W + "val", "continue") if merge is not None else None
+            col = len(cells)
+            continuation = mode == "continue" and col in vertical
+            span = max(1, _grid_width(props, "gridSpan", vertical[col] if continuation else 1))
+            if continuation or mode == "restart":
+                continued[col] = span
+            cells.append("" if continuation else _extract_cell_text(tc, render_paragraph))
+            cells.extend([""] * (span - 1))
+        vertical = continued
+        cells.extend([""] * _grid_width(properties, "gridAfter", 0))
+        if any(cells) or continued:
+            columns = max(columns, len(cells))
+            if columns * (len(rows) + 1) > 1_000_000:
+                raise ValueError("Word 表格过大，请拆分文件")
             rows.append(cells)
+    if rows:
+        rows[0].extend([""] * (columns - len(rows[0])))
     return _table_rows_to_markdown(rows)
 
 
 def extract_docx_text(content):
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            lines: list[str] = []
-            for kind, elem in _iter_body_blocks(_document(archive)):
-                if kind == "p":
-                    lines.append(_paragraph_text(elem))
-                else:
-                    lines.extend(_extract_table_lines(elem))
-            return "\n".join(lines)
+            body = _document(archive).find(W + "body")
+            return "\n".join(_render_blocks(body, _token_text)) if body is not None else ""
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as error:
         raise ValueError("无法读取 Word 文件，请确认文件为有效的 docx") from error
 
@@ -296,7 +369,7 @@ def _read_asset(archive, path, remaining):
 def extract_docx_figures(content, *, mark_missing=False):
     try:
         with zipfile.ZipFile(io.BytesIO(content)) as archive:
-            blocks = list(_iter_body_blocks(_document(archive)))
+            body = _document(archive).find(W + "body")
             relationships = _image_relationships(archive)
             assets_by_path, question_refs, explanation_refs = {}, {}, {}
             lines = []
@@ -304,16 +377,16 @@ def extract_docx_figures(content, *, mark_missing=False):
             previous_number = None
             missing = seen = total_bytes = 0
 
-            def render_paragraph_with_figures(paragraph):
+            def render_tokens(tokens, *, in_table):
                 nonlocal missing, seen, total_bytes, in_solution, answer_section, previous_number
-                text = _paragraph_text(paragraph)
+                text = _token_text(tokens)
                 if REFERENCE_SECTION.fullmatch(text):
                     answer_section = True
                 elif QUESTION_SECTION.fullmatch(text) or CHAPTER_HEADING.match(text):
                     in_solution = answer_section = False
                     previous_number = None
                 number = QUESTION_NUMBER.match(unicodedata.normalize("NFKC", text))
-                if number and not answer_section:
+                if number and not answer_section and not (in_table and text.strip().isdigit()):
                     candidate = int(number[1] or number[2])
                     if not in_solution or previous_number is None or candidate == previous_number + 1 or QUESTION_CUE.search(text):
                         previous_number = candidate
@@ -322,7 +395,7 @@ def extract_docx_figures(content, *, mark_missing=False):
                 marker = reference.start() + len(reference[0]) - len(reference[0].lstrip()) if reference else None
                 fragments = []
                 offset = 0
-                for tok_kind, value in _iter_paragraph_tokens(paragraph):
+                for tok_kind, value in tokens:
                     if tok_kind == "text":
                         fragments.append(value)
                         offset += len(value)
@@ -352,11 +425,8 @@ def extract_docx_figures(content, *, mark_missing=False):
                     in_solution = True
                 return "".join(fragments)
 
-            for block_kind, elem in blocks:
-                if block_kind == "p":
-                    lines.append(render_paragraph_with_figures(elem))
-                else:
-                    lines.extend(_extract_table_lines(elem, render_paragraph_with_figures))
+            if body is not None:
+                lines.extend(_render_blocks(body, render_tokens))
     except (zipfile.BadZipFile, KeyError, ElementTree.ParseError) as error:
         raise ValueError("无法读取 Word 文件，请确认文件为有效的 docx") from error
     assets = [asset for asset in assets_by_path.values() if asset]
@@ -365,7 +435,7 @@ def extract_docx_figures(content, *, mark_missing=False):
 
 def _stem_anchor(text):
     text = unicodedata.normalize("NFKC", text)
-    text = re.sub(r"^\s*\d{1,4}[.、)]\s*", "", text)
+    text = re.sub(r"^\s*(?:第\s*\d{1,4}\s*题|\d{1,4}[.、)])\s*", "", text)
     return re.sub(r"\s+", "", text).rstrip("。.!?;；:：")
 
 
@@ -382,34 +452,77 @@ def _prompt_text(text):
     return text[:reference.start()] if reference else text
 
 
+def _figure_source_lines(text):
+    """Only explicitly numbered prompts can change ownership inside a data table."""
+    for line in text.splitlines():
+        table = line.strip().startswith("|") and line.strip().endswith("|")
+        cells = re.split(r"(?<!\\)\|", line.strip()[1:-1]) if table else [line]
+        for cell in cells:
+            clean = FIGURE_MARKER.sub("", cell).strip().replace(r"\|", "|")
+            if table and (clean.isdigit() or not QUESTION_NUMBER.match(unicodedata.normalize("NFKC", clean))):
+                clean = ""
+            yield cell, clean
+
+
+def _source_matches(lines, stems):
+    """Match a flattened model stem against consecutive source paragraphs."""
+    matches = []
+    for i, (_, clean) in enumerate(lines):
+        anchor = _stem_anchor(_prompt_text(clean))
+        if anchor and len(stems.get(anchor, ())) != 1 and QUESTION_NUMBER.match(unicodedata.normalize("NFKC", clean)):
+            for j in range(i + 1, min(len(lines), i + 16)):
+                extra = lines[j][1]
+                if (QUESTION_NUMBER.match(unicodedata.normalize("NFKC", extra)) or REFERENCE_START.search(extra)
+                        or QUESTION_SECTION.fullmatch(extra) or REFERENCE_SECTION.fullmatch(extra)):
+                    break
+                if not extra:
+                    continue
+                extended = _stem_anchor("".join(row[1] for row in lines[i:j + 1]))
+                if len(stems.get(extended, ())) == 1:
+                    anchor = extended
+                    break
+        matches.append(anchor)
+    return matches
+
+
+def _strip_markers(text, visible):
+    def replace(match):
+        return f"见题图 {match[1]}" if match[1] in visible else ""
+
+    return "\n".join(FIGURE_MARKER.sub(replace if row.lstrip().startswith("|") else "", row)
+                     for row in text.split("\n")).strip()
+
+
 def bind_docx_figures(questions, text, question_refs, explanation_refs=None):
     explanation_refs = explanation_refs or {}
     all_refs = {**question_refs, **explanation_refs}
     refs_in_batch = set(FIGURE_MARKER.findall(text)) & all_refs.keys()
     claimed = {}
     stems = {}
+    visible_prompt = refs_in_batch & question_refs.keys()
     for index, question in enumerate(questions):
         refs = set(question.pop("figureRefs", []))
         for target, field in [(question, "stem"), (question, "raw"), *[(option, "text") for option in question["options"]]]:
             field_text = target[field]
             field_refs = FIGURE_MARKER.findall(field_text)
             refs.update(field_refs)
-            cleaned = FIGURE_MARKER.sub("", field_text).strip()
+            cleaned = _strip_markers(field_text, visible_prompt)
             target[field] = cleaned or " / ".join(f"见题图 {ref}" for ref in field_refs if ref in question_refs and ref in refs_in_batch) or "题目文字待核对"
         for field in ("answer", "explanation"):
             if question.get(field):
                 question[field] = FIGURE_MARKER.sub("", question[field]).strip()
-        for ref in refs & refs_in_batch & question_refs.keys():
+        for ref in refs & visible_prompt:
             claimed.setdefault(ref, []).append(index)
         for anchor in {_stem_anchor(question["stem"]), _stem_anchor(question["stem"].split("\n")[0]),
                        _stem_anchor(question["raw"].split("\n")[0])}:
             if anchor:
                 stems.setdefault(anchor, []).append(index)
-    lines = [(line, FIGURE_MARKER.sub("", line).strip()) for line in text.splitlines()]
-    source_anchors = Counter(_stem_anchor(_prompt_text(clean)) for _, clean in lines if clean)
+    lines = list(_figure_source_lines(text))
+    anchors = _source_matches(lines, stems)
+    source_anchors = Counter(anchors)
     current = []
     answer_section = False
-    for line, clean in lines:
+    for (line, clean), anchor in zip(lines, anchors, strict=True):
         if REFERENCE_SECTION.fullmatch(clean):
             answer_section = True
             current = []
@@ -421,7 +534,6 @@ def bind_docx_figures(questions, text, question_refs, explanation_refs=None):
         if answer_section:
             continue
         stem_text = _prompt_text(clean)
-        anchor = _stem_anchor(stem_text)
         indices = stems.get(anchor, [])
         if len(indices) == 1 and source_anchors[anchor] == 1:
             current = indices
@@ -445,8 +557,8 @@ def bind_docx_figures(questions, text, question_refs, explanation_refs=None):
         if question.get("figureAssetIds"):
             positions = {ref: question["figureAssetIds"].index(asset_id) + 1
                          for ref, asset_id in question_refs.items() if asset_id in question["figureAssetIds"]}
-            for option in question["options"]:
-                option["text"] = FIGURE_OPTION.sub(
+            for target, field in [(question, "stem"), (question, "raw"), *[(o, "text") for o in question["options"]]]:
+                target[field] = FIGURE_OPTION.sub(
                     lambda match: f"见题图 {positions[match[1]]}" if match[1] in positions else match[0],
-                    option["text"],
+                    target[field],
                 )

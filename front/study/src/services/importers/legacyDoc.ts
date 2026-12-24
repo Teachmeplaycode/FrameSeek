@@ -1,6 +1,7 @@
 import * as CFB from 'cfb'
 import type { ImportedOcrAsset, ImportedText } from '../../types'
 import { parseQuestions } from '../parser/questionParser'
+import { formatWordTable, htmlTableRows } from './docxText'
 import { bindDocxFigures } from './docxFigures'
 
 const signature = [0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1]
@@ -28,7 +29,7 @@ async function extractHtml(bytes: Uint8Array, signal?: AbortSignal) {
   template.innerHTML = html
   const root = template.content
   root.querySelectorAll('style,title,script,noscript,iframe,template,[hidden]').forEach(n => n.remove())
-  root.querySelectorAll('svg,object,embed').forEach(n => n.replaceWith(picture))
+  root.querySelectorAll('svg,object,embed').forEach(n => n.replaceWith(document.createElement('img')))
   const figures: ImportedOcrAsset[] = []
   for (const img of Array.from(root.querySelectorAll('img'))) {
     signal?.throwIfAborted()
@@ -48,12 +49,17 @@ async function extractHtml(bytes: Uint8Array, signal?: AbortSignal) {
         }
       } catch { /* Report the missing image in place, never dereference a link. */ }
     }
-    img.replaceWith(picture)
+    // Use the same inert failure marker as DOCX so the correct row is flagged.
+    img.setAttribute('src', 'data:,')
   }
-  root.querySelectorAll('u').forEach(n => { if (n.textContent && !n.textContent.trim()) n.textContent = '______' })
+  root.querySelectorAll('u').forEach(n => { if (n.textContent && !n.textContent.trim() && !n.querySelector('img')) n.textContent = '______' })
   const blocks = 'p,div,tr,h1,h2,h3,h4,h5,h6,li,section,article,pre,blockquote'
-  const parts: string[] = []
-  function visit(node: Node) {
+  function readChildren(node: Node) {
+    const parts: string[] = []
+    node.childNodes.forEach(child => visit(child, parts))
+    return parts.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
+  }
+  function visit(node: Node, parts: string[]) {
     if (node.nodeType === 3) {
       const raw = node.textContent ?? ''
       parts.push(node.parentElement?.closest('pre') ? raw : raw.replace(/\s+/g, ' '))
@@ -61,28 +67,23 @@ async function extractHtml(bytes: Uint8Array, signal?: AbortSignal) {
     }
     if (node.nodeType !== 1) return
     const element = node as Element
-    // Distinguish rectangular data tables from layout grids used for choices.
-    if (element.tagName === 'TABLE' && !element.querySelector('table,img,[colspan],[rowspan]')) {
-      const rows = Array.from((element as HTMLTableElement).rows, row =>
-        Array.from(row.cells, cell => (cell.textContent ?? '').trim().replace(/\s+/g, ' ').replace(/\|/g, '\\|')))
-      if (rows.length > 1 && rows[0].length >= 2 && rows.every(row => row.length === rows[0].length) &&
-        !rows.flat().some(v => /^(?:[A-H][.、．]|(?:正确)?答案[:：]|\d+[、．])/.test(v))) {
-        const caption = element.querySelector('caption')?.textContent?.trim()
-        if (caption) parts.push('\n', caption)
-        rows.splice(1, 0, rows[0].map(() => '---'))
-        parts.push('\n', ...rows.map(row => '| ' + row.join(' | ') + ' |\n'))
-        return
-      }
+    if (element.tagName === 'IMG') {
+      if (element.getAttribute('src') === 'data:,') parts.push(picture)
+      return
+    }
+    if (element.tagName === 'TABLE') {
+      const table = element as HTMLTableElement
+      if (table.caption) parts.push('\n', readChildren(table.caption))
+      parts.push('\n', formatWordTable(htmlTableRows(table, readChildren)), '\n')
+      return
     }
     const block = element.matches(blocks)
     if (block || element.tagName === 'BR') parts.push('\n')
-    element.childNodes.forEach(visit)
+    element.childNodes.forEach(child => visit(child, parts))
     if (block) parts.push('\n')
-    if (element.matches('th,td')) parts.push('\t')
   }
-  root.childNodes.forEach(visit)
-  const text = parts.join('').split('\n').map(line => line.trim()).filter(Boolean).join('\n')
-  if (!figures.length) return { text }
+  const text = readChildren(root)
+  if (!figures.length && !text.includes(picture)) return { text }
   // Only read positions from the inert tree. Never render imported HTML.
   return { text, figureAssets: figures, ...bindDocxFigures(root, figures, parseQuestions(text)) }
 }

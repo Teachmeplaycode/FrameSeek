@@ -3,7 +3,7 @@ import { computed } from 'vue'
 import katex from 'katex'
 import 'katex/dist/katex.min.css'
 import { studyMathParts } from '../services/questions/mathText'
-import { hasRichMarkdownBlocks, parseRichTextBlocks } from '../services/questions/richTextBlocks'
+import { parseRichTextBlocks } from '../services/questions/richTextBlocks'
 
 const props = withDefaults(defineProps<{ text: string; mathOnly?: boolean; displayStyle?: boolean; infer?: boolean }>(), { infer: true })
 
@@ -25,11 +25,12 @@ function renderMathTokens(raw: string, allowMathOnly = props.mathOnly, allowDisp
   })
 }
 
-const isRich = computed(() => hasRichMarkdownBlocks(props.text))
+const blocks = computed(() => parseRichTextBlocks(props.text))
+const isRich = computed(() => blocks.value.some(block => block.kind !== 'text'))
 const parts = computed(() => (isRich.value ? [] : renderMathTokens(props.text)))
 const richBlocks = computed(() => {
   if (!isRich.value) return []
-  return parseRichTextBlocks(props.text).map((block) => {
+  return blocks.value.map((block) => {
     if (block.kind === 'text') {
       return { kind: 'text' as const, tokens: renderMathTokens(block.text, false, false) }
     }
@@ -60,11 +61,11 @@ const richBlocks = computed(() => {
           <template v-else>{{ part.source }}</template>
         </template>
       </span>
-      <div v-else-if="block.kind === 'table'" class="study-rich-table-wrap">
+      <div v-else-if="block.kind === 'table'" class="study-rich-table-wrap" role="region" aria-label="表格，可横向滚动" tabindex="0">
         <table class="study-rich-table">
           <thead>
             <tr>
-              <th v-for="(cellTokens, cIdx) in block.headers" :key="cIdx">
+              <th scope="col" v-for="(cellTokens, cIdx) in block.headers" :key="cIdx">
                 <template v-for="part in cellTokens" :key="part.start">
                   <span v-if="part.html" class="study-math-formula" v-html="part.html" />
                   <template v-else>{{ part.source }}</template>
@@ -91,12 +92,14 @@ const richBlocks = computed(() => {
 
 <style scoped>
 .study-math-text { min-width: 0; overflow-wrap: anywhere; white-space: pre-wrap; }
-.study-math-text--rich { display: flex; flex-direction: column; gap: 12px; white-space: normal; }
+.study-math-text--rich { display: flex; flex-direction: column; gap: 12px; max-width: 100%; white-space: normal; }
 .study-rich-prose { display: block; overflow-wrap: anywhere; white-space: pre-wrap; }
-.study-rich-table-wrap { width: 100%; overflow-x: auto; }
+.study-rich-table-wrap { min-width: 0; max-width: 100%; overflow-x: auto; overscroll-behavior-x: contain; contain: inline-size; }
+.study-rich-table-wrap:focus-visible { outline-offset: -2px; }
 .study-rich-table { width: 100%; border-collapse: collapse; font-size: 14px; font-weight: 400; line-height: 1.6; text-align: left; }
-.study-rich-table th, .study-rich-table td { padding: 9px 20px 9px 0; border-bottom: 1px solid var(--line); vertical-align: middle; }
-.study-rich-table th { border-bottom-color: var(--ink); font-weight: 600; white-space: nowrap; }
+.study-rich-table th, .study-rich-table td { min-width: 5em; padding: 8px 12px; border: 1px solid var(--line-strong); vertical-align: middle; }
+.study-rich-table th { background: var(--wash); color: var(--ink); font-weight: 600; white-space: nowrap; }
+.study-rich-table .study-math-formula { max-width: none; overflow: visible; white-space: nowrap; }
 .study-rich-code { max-height: 300px; }
 .study-rich-code code { font: inherit; }
 .study-math-formula { display: inline-block; max-width: 100%; overflow-x: auto; overflow-y: hidden; vertical-align: middle; white-space: normal; }

@@ -30,18 +30,41 @@ class Layout:
         return not self.lines or any(w["kind"] in {"partial_scan", "invalid_glyphs"} for w in self.warnings)
 
 
-def _graphics(page, lines):
+def _is_table(line):
+    return line.text.startswith("|") and "\n| --- |" in line.text
+
+
+def _graphic_bounds(page):
+    """Collect connected thin strokes before applying the illustration size cutoff."""
+    strokes = []
+    for kind, bounds in page.get_bboxlog():
+        if kind not in {"fill-image", "stroke-path", "fill-path"}:
+            continue
+        x, y, right, bottom = bounds
+        if min(right - x, bottom - y) >= 12:
+            yield kind, bounds
+        elif kind != "fill-image" and max(right - x, bottom - y) >= 12:
+            strokes.append({"rect": type(page.rect)(bounds)})
+    # A single underline cannot form a two-dimensional object. Bound the
+    # clustering cost on pages containing thousands of drawing operations.
+    if 2 <= len(strokes) <= 512 and hasattr(page, "cluster_drawings"):
+        for rect in page.cluster_drawings(drawings=strokes, x_tolerance=1, y_tolerance=1):
+            if min(rect.width, rect.height) >= 12:
+                yield "stroke-path", rect
+
+
+def _graphics(page, lines, table_cells=()):
     """Keep page-sized scans separate from individually assignable illustrations."""
     width, height = page.rect.width, page.rect.height
     seen = set()
     graphics = []
     raster_backed = False
-    tables = [line.box for line in lines if "|" in line.text and "---" in line.text]
-    for kind, (x, y, right, bottom) in page.get_bboxlog():
-        if kind not in {"fill-image", "stroke-path", "fill-path"}:
-            continue
-        if right - x < 12 or bottom - y < 12:
-            continue
+    tables = [line.box for line in lines if _is_table(line)]
+    cells = [normalize_box([(x, y), (r, b)], width, height) for x, y, r, b in table_cells]
+    # A three-line table has no physical vertical cell edges. Use its own
+    # outer boundary even when there is another, fully ruled table nearby.
+    cells.extend(t for t in tables if not any(_inside(t, cell, .001) for cell in cells))
+    for kind, (x, y, right, bottom) in _graphic_bounds(page):
         box = normalize_box([(x, y), (right, bottom)], width, height)
         if box.width * box.height > .48:
             raster_backed |= kind == "fill-image"
@@ -50,8 +73,11 @@ def _graphics(page, lines):
             continue
         if box.y < .065 and box.height < .075 or box in seen:
             continue
+        # Grid strokes can extend half a pen width outside the table. A
+        # picture inset within a cell must remain independently assignable.
         if kind != "fill-image" and any(_inside(t, box, .015) for t in tables):
-            continue
+            if not any(_inside(cell, box, -.003) for cell in cells):
+                continue
         seen.add(box)
         graphics.append(box)
     return graphics, raster_backed
@@ -64,9 +90,10 @@ def inspect_page(page, number: int, report: PdfExtraction | None = None) -> Layo
     try:
         if rotation:
             page.set_rotation(0)
-        lines = extract_pdf_text_lines(page, number, report)
+        table_cells = []
+        lines = extract_pdf_text_lines(page, number, report, table_cells=table_cells)
         try:
-            graphics, raster_backed = _graphics(page, lines)
+            graphics, raster_backed = _graphics(page, lines, table_cells)
         except (ValueError, RuntimeError):
             report.warn("ambiguous_layout", "未能读取图形位置，请核对原页。")
             graphics, raster_backed = [], False
@@ -249,7 +276,7 @@ def _diagram_labels(drawings, lines, left, right, top, bottom):
     for line in lines:
         text, box = line.text.strip(), line.box
         if (box.x < left or box.x + box.width > right or box.y < top or box.y + box.height > bottom
-                or not text or key_marker(text) or OPTION_RE.match(text)
+                or not text or _is_table(line) or key_marker(text) or OPTION_RE.match(text)
                 or text.endswith((".", "。", "?", "？", "!", "！", ":", "："))
                 or len(text) > 32 or (len(text.split()) > 4 and any(c.isalpha() for c in text))):
             continue
@@ -352,7 +379,8 @@ def _regions(page, layout, png, export_prompts, webp):
             # alone, the answer screen only needs that illustration beside the text.
             diagram = union_boxes(above, padding=0)
             if _inside(crop, diagram) and not any(
-                    _overlaps(diagram, line.box) and line.box not in labels for line in prompt):
+                    _overlaps(diagram, line.box) and line.box not in labels
+                    and not (_is_table(line) and _inside(line.box, diagram)) for line in prompt):
                 visual["figureBox"] = box_to_dict(rotate(diagram, layout.rotation))
         if drawings or layout.rotation or raster_prompt:
             _review(page, candidate, "请对照原页核对题图和答案的框选范围。")

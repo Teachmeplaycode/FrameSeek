@@ -107,3 +107,75 @@ def test_axis_ticks_keep_their_positions_without_the_adjacent_prompt_or_options(
     for x in (.025, .49, .97):
         tick = im.crop(((x - .024)*im.width, .78*im.height, (x + .024)*im.width, .9*im.height))
         assert tick.convert("L").getextrema()[0] < 40
+
+
+@pytest.mark.parametrize("rotation", [0, 90, 180, 270])
+def test_table_and_connected_thin_strokes_stay_in_prompt_without_solution_or_underline(rotation):
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        page.insert_text((48, 65), "1. Compare the graph and table.")
+        page.draw_line((50, 80), (220, 80))
+        for y in (100, 130, 165):
+            page.draw_line((50, y), (410, y))
+        for x, y, text in [(70, 120, "Time"), (270, 120, "Speed"), (70, 150, "2"), (270, 150, "8")]:
+            page.insert_text((x, y), text)
+        for start, stop in [((90, 205), (90, 300)), ((90, 300), (305, 300)), ((185, 300), (185, 245))]:
+            page.draw_line(start, stop, color=(1, 0, 0), width=2)
+        page.insert_text((48, 340), "Answer: 4")
+        page.insert_text((48, 365), "Explanation: see below.")
+        page.draw_rect((80, 395, 160, 440), fill=(0, 0, 1), color=None)
+        page.set_rotation(rotation)
+        data = pdf.tobytes()
+    result = json.loads(docs._render(data, ".pdf"))
+    original, = result["ocr"]["assets"]
+    question, = result["ocr"]["pages"][0]["candidates"]
+    assert "| Time | Speed |" in question["stem"] and question["answer"] == "4"
+    prompt = _image(original, question["visual"]["box"]).rotate(rotation, expand=True)
+    assert prompt.height / prompt.width > .6
+    assert question["hasPromptFigure"]
+    diagram = _image(original, question["visual"]["figureBox"]).rotate(rotation, expand=True)
+    assert diagram.width / diagram.height == pytest.approx(217 / 97, abs=.035)
+    doc = read_visual_document(data)
+    assert doc.tables == 1 and len(doc.assets) == 2
+    for image in [diagram, _image(doc.assets[0])]:
+        palette = {rgb for _, rgb in image.getcolors(100000)}
+        assert (255, 0, 0) in palette and (0, 0, 255) not in palette and (0, 0, 0) not in palette
+
+
+def test_bordered_table_is_not_a_figure_but_a_vector_picture_in_a_cell_is():
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        page.insert_text((48, 65), "1. Identify the colored object.")
+        for x in (50, 220, 400):
+            page.draw_line((x, 100), (x, 225))
+        for y in (100, 145, 225):
+            page.draw_line((50, y), (400, y))
+        for x, y, text in [(70, 120, "Name"), (240, 120, "Icon"), (70, 175, "First")]:
+            page.insert_text((x, y), text)
+        page.insert_text((48, 260), "Answer: circle")
+        plain = pdf.tobytes()
+        page.draw_circle((280, 185), 25, color=None, fill=(1, 0, 0))
+        data = pdf.tobytes()
+    doc = read_visual_document(plain)
+    assert doc.tables == 1 and not doc.assets and not doc.missing
+    doc = read_visual_document(data)
+    assert doc.tables == 1 and not doc.missing
+    image, = doc.assets
+    assert _image(image).getpixel((image["width"] // 2, image["height"] // 2)) == (255, 0, 0)
+    assert image["width"] == pytest.approx(image["height"], abs=1)
+    q, = doc.candidates
+    assert q["figureAssetIds"] == [image["id"]]
+    assert q["visual"]["figureBox"]["width"] == pytest.approx(50 / 600, abs=1e-6)
+    assert (q["visual"]["box"]["y"] + q["visual"]["box"]["height"]) * 800 >= 225
+
+
+def test_individually_drawn_cells_do_not_export_the_middle_of_a_grid_as_a_picture():
+    with fitz.open() as pdf:
+        page = pdf.new_page(width=600, height=800)
+        page.insert_text((45, 50), "1. Compare table entries.")
+        for x in (50, 180, 310):
+            for y in (90, 140, 190):
+                page.draw_rect((x, y, x + 130, y + 50))
+                page.insert_text((x + 10, y + 25), str(x*y))
+        doc = read_visual_document(pdf.tobytes())
+    assert doc.tables == 1 and not doc.assets and not doc.missing

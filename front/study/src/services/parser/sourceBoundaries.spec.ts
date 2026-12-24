@@ -63,3 +63,48 @@ it('leaves an empty choice key for review and only accepts suggestions as propos
   const conflict = reconcileInspectedWord({ ...original, questions: [reordered] }, original)
   expect(conflict.questions?.[0].suggestedAnswer).toBeUndefined()
 })
+
+it.each(['简答题', '分析题', '应用题', '综合题'])('preserves tables, subprompts and multiline answers in %s', section => {
+  const stem = '依据下表说明。\n\n项目 | 内容\n:--- | ---:\n1. 甲 | A. 示例\n2. 乙 | B. 示例\n\n（1）描述变化。\n①说明原因。'
+  const answer = '（1）见下表。\n\n| 项目 | 原因 |\n| --- | --- |\n| 甲 | **变化** |\n\n①结论。'
+  const raw = '1. ' + stem + '\n答案：\n' + answer + '\n解析：按表说明。'
+  const rows = parseQuestions(section + '\n' + raw + '\n2. 另一题。\n答：另一个答案。')
+  expect(rows).toHaveLength(2)
+  expect(rows[0]).toMatchObject({ type: 'short', sourceSection: section, stem, answer, explanation: '按表说明。', raw, options: [] })
+  expect(rows[1].answer).toBe('另一个答案。')
+})
+
+it.each(['（原题缺失/乱码，略）', '原题缺失', '（略）', '【题干乱码】', '���'])('quarantines placeholder %s even with a printed answer', placeholder => {
+  const text = '简答题\n1. ' + placeholder + '\n答案：原有答案。\n2. 为什么会出现乱码？\n答案：编码错误。'
+  const [missing, next] = parseQuestions(text)
+  expect(missing).toMatchObject({ stem: placeholder, answer: '原有答案。', answerNeedsReview: true })
+  expect(missing.warnings.join('')).toMatch(/题干.*核对/)
+  expect(isPracticeQuestion(missing)).toBe(false)
+  expect(isPracticeQuestion(next)).toBe(true)
+})
+
+it('retains missing prompts without a key in both plain text and mixed annotated banks', () => {
+  for (const text of ['1. （略）', '原题缺失', '1. 原题缺失\n2. 下一题。\n答：略']) {
+    const [row] = parseQuestions(text)
+    expect(row).toMatchObject({ answerNeedsReview: true, answer: '' })
+    expect(isPracticeQuestion(row)).toBe(false)
+  }
+})
+
+it('separates adjacent prompt and answer tables and preserves literal token text', () => {
+  const stem = '比较 \uE0020\uE003。\n| 项 | 值 |\n| --- | --- |\n| 甲 | 1 |'
+  const answer = '| 项 | 值 |\n| --- | --- |\n| 乙 | 2 |'
+  const raw = '1. ' + stem + '\n答案：' + answer
+  expect(parseQuestions(raw)[0]).toMatchObject({ stem, answer, raw })
+})
+
+it('keeps nested parts of an unnumbered unanswered section together', () => {
+  const stem = '依据以下条件。\n（1）列式。\n①说明理由。'
+  expect(parseQuestions('综合题\n' + stem)).toMatchObject([{ stem, answer: '', sourceSection: '综合题' }])
+})
+
+it('keeps a one-column table separate from a following key containing a pipe', () => {
+  const stem = '写出等价形式。\n| 表达式 |\n| --- |\n| x |'
+  expect(parseQuestions('1. ' + stem + '\n答案：x | x')[0]).toMatchObject({ stem, answer: 'x | x' })
+  expect(parseQuestions('1. ' + stem)[0]).toMatchObject({ stem, answer: '' })
+})

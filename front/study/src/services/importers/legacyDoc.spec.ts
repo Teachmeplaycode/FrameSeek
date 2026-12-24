@@ -122,3 +122,43 @@ it('keeps local images and simple data tables in HTML-based Word exports without
     expect(network).not.toHaveBeenCalled()
   } finally { vi.unstubAllGlobals() }
 })
+
+it('keeps merged HTML data cells, image positions, captions and multiline values inside a question layout', async () => {
+  const img = '<img src="data:image/png;base64,AA==">'
+  const grid = '<table><caption>记录</caption><tr><th colspan="2">对象</th><th>值</th></tr>' +
+    '<tr><td rowspan="2">甲</td><td><p>上</p><p>下 | 中</p></td><td>12</td></tr>' +
+    '<tr><td>' + img + '</td><td>27</td></tr></table>'
+  const html = '<p>简答题</p><table><tr><td>1.</td><td><p>比较数据。</p>' + grid + '<p>答案：略' + img + '</p></td></tr></table>' +
+    '<p>2. 说明原因。</p><p><object></object></p><p>答：略</p>'
+  vi.stubGlobal('Image', class { naturalWidth = 1; naturalHeight = 1; async decode() {} })
+  try {
+    const doc = await importStudyFile(new File([html], 'test.doc'))
+    const [first, second] = buildQuestionsFromImport(doc)
+    expect(first.stem).toContain('比较数据。\n记录\n| 对象 |  | 值 |\n| --- | --- | --- |\n| 甲 | 上 下 \\| 中 | 12 |\n|  | 〔题图〕 | 27 |')
+    expect(first.figureAssetIds).toEqual([doc.figureAssets![0].id])
+    expect(first.explanationFigureAssetIds).toEqual([doc.figureAssets![1].id])
+    expect(second.warnings.join('')).toContain('无法读取')
+  } finally { vi.unstubAllGlobals() }
+})
+
+it('leaves choice layouts parseable and preserves a header-only data table', async () => {
+  const html = '<p>选择题</p><p>1. 比较。</p><table><tr><th>甲</th><th>乙</th></tr></table>' +
+    '<table><tr><td>A. 甲</td><td>B. 乙</td></tr></table><p>答：B</p>'
+  const doc = await importStudyFile(new File([html], 'test.doc'))
+  const [row] = buildQuestionsFromImport(doc)
+  expect(row.stem).toContain('| 甲 | 乙 |\n| --- | --- |')
+  expect(row.options.map(o => o.text)).toEqual(['甲', '乙'])
+})
+
+it('associates picture options across paragraph or adjacent cell boundaries within a choice row', async () => {
+  const img = '<img src="data:image/png;base64,AA==">'
+  const html = '<p>选择题</p><p>1. 选择正确的图片。</p><table><tr><td>A.</td><td>' + img +
+    '</td><td><p>B.</p><p>' + img + '</p></td></tr></table><p>答案：B</p>'
+  vi.stubGlobal('Image', class { naturalWidth = 1; naturalHeight = 1; async decode() {} })
+  try {
+    const doc = await importStudyFile(new File([html], 'choices.doc'))
+    const [row] = buildQuestionsFromImport(doc)
+    expect(row.options.map(o => o.text)).toEqual(['见题图 1', '见题图 2'])
+    expect(row.figureAssetIds).toEqual(doc.figureAssets?.map(a => a.id))
+  } finally { vi.unstubAllGlobals() }
+})

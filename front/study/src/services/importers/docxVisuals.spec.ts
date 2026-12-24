@@ -26,12 +26,14 @@ const series = '<c:ser><c:tx><c:v>销售量</c:v></c:tx><c:cat><c:strRef><c:strC
 const table = '<w:tbl>' + [['门店', '数量'], ['甲店','12'],['乙店','27']].map(row =>
   '<w:tr>' + row.map(v => '<w:tc>' + p(v) + '</w:tc>').join('') + '</w:tr>').join('') + '</w:tbl>'
 
-async function read(body: string, chartData = series, title = '', axes = '') {
+async function read(body: string, chartData = series, title = '', axes = '', heading = '一、单选题') {
   const zip = new JSZip()
-  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="xml" ContentType="application/xml"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
-  zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="chart" Type="${rel}/chart" Target="charts/chart1.xml"/><Relationship Id="png" Type="${rel}/image" Target="media/a.png"/></Relationships>`)
+  zip.file('[Content_Types].xml', '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types"><Default Extension="png" ContentType="image/png"/><Default Extension="xml" ContentType="application/xml"/><Default Extension="wmf" ContentType="image/x-wmf"/><Default Extension="emf" ContentType="image/x-emf"/><Override PartName="/word/document.xml" ContentType="application/vnd.openxmlformats-officedocument.wordprocessingml.document.main+xml"/></Types>')
+  zip.file('word/_rels/document.xml.rels', `<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships"><Relationship Id="chart" Type="${rel}/chart" Target="charts/chart1.xml"/><Relationship Id="png" Type="${rel}/image" Target="media/a.png"/><Relationship Id="wmf" Type="${rel}/image" Target="media/a.wmf"/><Relationship Id="emf" Type="${rel}/image" Target="media/a.emf"/></Relationships>`)
   zip.file('word/charts/chart1.xml', `<c:chartSpace xmlns:c="${drawing}/chart" xmlns:a="${drawing}/main"><c:chart>${title}<c:plotArea><c:barChart>${chartData}</c:barChart>${axes}</c:plotArea></c:chart></c:chartSpace>`)
-  zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${rel}" xmlns:a="${drawing}/main" xmlns:wp="${drawing}/wordprocessingDrawing" xmlns:pic="${drawing}/picture" xmlns:c="${drawing}/chart"><w:body>${p('一、单选题')}${body}</w:body></w:document>`)
+  zip.file('word/document.xml', `<w:document xmlns:w="http://schemas.openxmlformats.org/wordprocessingml/2006/main" xmlns:r="${rel}" xmlns:a="${drawing}/main" xmlns:wp="${drawing}/wordprocessingDrawing" xmlns:pic="${drawing}/picture" xmlns:c="${drawing}/chart"><w:body>${heading ? p(heading) : ''}${body}</w:body></w:document>`)
+  zip.file('word/media/a.wmf', new Uint8Array([1]))
+  zip.file('word/media/a.emf', new Uint8Array([2]))
   zip.file('word/media/a.png', 'iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=', { base64: true })
   const bytes = await zip.generateAsync({ type: 'arraybuffer' })
   vi.stubGlobal('Image', class { naturalWidth = 1; naturalHeight = 1; async decode() {} })
@@ -152,4 +154,48 @@ it('keeps Word chart and axis titles in both the question and the redrawn figure
     expect(unsafe.stem).toContain('春季门店销量')
     expect(unsafe.stem).toContain('| 乙店 | 27 |')
   }
+})
+
+it('unwraps a numbered layout row and keeps a nested data grid, a picture-only row and the separate solution', async () => {
+  const grid = '<w:tbl><w:tr><w:tc>' + p('甲') + p('单位 | 米') + '</w:tc><w:tc>' + p('乙') +
+    '</w:tc></w:tr><w:tr><w:tc>' + p('', picture) + '</w:tc><w:tc>' + p('', picture) + '</w:tc></w:tr></w:tbl>'
+  const layout = '<w:tbl><w:tr><w:tc>' + p('59.') + '</w:tc><w:tc>' + p('分析数据。') + p('说明原因。') +
+    grid + p('答：略', picture) + '</w:tc></w:tr></w:tbl>'
+  const { rows, imported } = await read(p('二、简答题') + layout)
+  expect(rows).toHaveLength(1)
+  expect(rows[0]).toMatchObject({ stem: expect.stringContaining('分析数据。\n说明原因。'), answer: '略',
+    figureAssetIds: imported.figureAssets!.slice(0, 2).map(a => a.id), explanationFigureAssetIds: [imported.figureAssets![2].id] })
+  expect(parseRichTextBlocks(rows[0].stem)).toContainEqual({
+    kind: 'table', headers: ['甲 单位 | 米', '乙'], rows: [['〔题图〕', '〔题图〕']],
+  })
+})
+
+it('reports OLE without a preview and unsupported vector previews on their own questions', async () => {
+  const ole = '<w:object><o:OLEObject xmlns:o="urn:schemas-microsoft-com:office:office" r:id="ole"/></w:object>'
+  const { rows, imported } = await read(p('二、简答题') + p('1. 第一题。', ole) + p('答：略') +
+    p('2. 第二题。', picture.replace('r:embed="png"', 'r:embed="wmf"')) + p('答：略') + p('3. 第三题。', picture) + p('答：略') +
+    p('4. 第四题。', picture.replace('r:embed="png"', 'r:embed="emf"')) + p('答：略'))
+  expect(imported.importWarnings?.join('')).toContain('3 张')
+  expect(rows.map(q => q.warnings.join('').includes('无法读取'))).toEqual([true, true, false, true])
+  expect(rows[2].figureAssetIds).toHaveLength(1)
+})
+
+it('keeps an inline chart in a single-cell question layout before the solution in the same Word paragraph', async () => {
+  vi.spyOn(HTMLCanvasElement.prototype, 'getContext').mockReturnValue({ fillRect: vi.fn(), fillText: vi.fn() } as unknown as CanvasRenderingContext2D)
+  vi.spyOn(HTMLCanvasElement.prototype, 'toDataURL').mockReturnValue('data:image/png;base64,AA==')
+  const body = '<w:tbl><w:tr><w:tc>' + p('19. 比较两个门店。', chart + '<w:br/><w:t>答：乙店</w:t>' + picture) + '</w:tc></w:tr></w:tbl>'
+  const { rows, imported } = await read(p('二、简答题') + body, '<c:barDir val="col"/><c:grouping val="clustered"/>' + series)
+  expect(rows[0].stem).toContain('| 乙店 | 27 |')
+  expect(rows[0].answer).toBe('乙店')
+  expect(rows[0].figureAssetIds).toEqual([imported.figureAssets!.find(asset => asset.dataUrl.endsWith('AA=='))!.id])
+  expect(rows[0].explanationFigureAssetIds).toHaveLength(1)
+})
+
+it('imports a DOCX starting with a number, an empty paragraph and an image without a section heading', async () => {
+  const { rows, imported } = await read(p('59.') + '<w:p/>' + p('', picture) +
+    p('60. 简述原因。') + p('答：略', picture), series, '', '', '')
+  expect(rows).toHaveLength(2)
+  expect(rows[0]).toMatchObject({ stem: '第 59 题（题目见原图）', answerNeedsReview: true, figureAssetIds: [imported.figureAssets![0].id] })
+  expect(rows[1]).toMatchObject({ answer: '略', explanationFigureAssetIds: [imported.figureAssets![1].id] })
+  expect(imported.unassignedFigureAssetIds).toEqual([])
 })

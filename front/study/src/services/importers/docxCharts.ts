@@ -186,12 +186,20 @@ export async function restoreChartData(zip: JSZip, doc: Document) {
     }
     const data = path ? cache.get(path) : undefined
     const fragment = doc.createDocumentFragment()
-    if (data?.imageId) {
-      const picture = doc.createElementNS(WORD, 'w:pict')
-      const image = doc.createElementNS('urn:schemas-microsoft-com:vml', 'v:imagedata')
-      image.setAttributeNS(REL, 'r:id', data.imageId)
-      picture.append(image)
-      fragment.append(picture)
+    // Keep the original inline/anchor position. Mammoth moves w:pict out of
+    // the paragraph, which can put a prompt chart after an inline answer.
+    const graphic = chart.parentElement
+    const inlineImage = graphic?.namespaceURI === DRAWING && graphic.localName === 'graphicData' ? data?.imageId : undefined
+    if (inlineImage && graphic) {
+      const pic = 'http://schemas.openxmlformats.org/drawingml/2006/picture'
+      const picture = doc.createElementNS(pic, 'pic:pic')
+      const fill = doc.createElementNS(pic, 'pic:blipFill')
+      const image = doc.createElementNS(DRAWING, 'a:blip')
+      image.setAttributeNS(REL, 'r:embed', inlineImage)
+      fill.append(image)
+      picture.append(fill)
+      graphic.setAttribute('uri', pic)
+      graphic.replaceChildren(picture)
     }
     for (const line of data?.lines ?? [CHART_MISSING]) {
       fragment.append(doc.createElementNS(WORD, 'w:br'))
@@ -200,7 +208,8 @@ export async function restoreChartData(zip: JSZip, doc: Document) {
       fragment.append(text)
     }
     fragment.append(doc.createElementNS(WORD, 'w:br'))
-    drawing.replaceWith(fragment)
+    if (inlineImage) drawing.after(fragment)
+    else drawing.replaceWith(fragment)
   }
   if (addedBytes && relationships) {
     zip.file('word/_rels/document.xml.rels', new XMLSerializer().serializeToString(relationships))

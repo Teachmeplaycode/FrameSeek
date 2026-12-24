@@ -1,3 +1,4 @@
+import { inspectImportedRow } from './sourceIntegrity'
 import { describe, expect, it } from 'vitest'
 import { parseQuestions } from '../parser/questionParser'
 import { isPracticeQuestion } from '../questions/questionTypes'
@@ -82,5 +83,25 @@ describe('reconciliation boundaries', () => {
       { ...doc, questions: [{ ...row, explanationFigureAssetIds: ['answer'] }] })
     expect(result.questions?.[0].figureAssetIds ?? []).toEqual([])
     expect(result.questions?.[0].explanationFigureAssetIds).toEqual(['answer'])
+  })
+})
+
+describe('missing prompt text', () => {
+  const [row] = parseQuestions('简答题\n1. 请解释字符集。\n答：字符的集合。')
+  const reason = '原题文字疑似缺失或乱码，请对照原件补录或忽略。'
+  it.each(['（原题缺失/乱码，略）', '原题缺失', '乱码', '【题干乱码】', '12．（原题缺失，略）', '���'])('quarantines %s once', stem => {
+    const checked = inspectImportedRow({ ...row, stem, enabled: true })
+    expect(isPracticeQuestion(checked)).toBe(false)
+    expect(checked.verification).toMatchObject({ status: 'needs_review', issues: [reason] })
+    expect(inspectImportedRow(checked).warnings.filter(w => w === reason)).toHaveLength(1)
+    expect(checked.stem).toBe(stem)
+  })
+  it('keeps other warnings and respects explicit user decisions', () => {
+    const missing = { ...row, stem: '原题缺失' }
+    expect(inspectImportedRow(missing, true).warnings).toEqual(expect.arrayContaining([reason, '题干引用的图表没有定位到，请核对原件。']))
+    for (const q of [{ ...missing, ignored: true }, { ...missing, verification: { status: 'verified' as const, manuallyConfirmed: true } },
+      { ...row, stem: '为什么会出现乱码？' }, { ...row, stem: '原题缺失哪些条件才能唯一确定结果？' }]) {
+      expect(inspectImportedRow(q)).toEqual(q)
+    }
   })
 })

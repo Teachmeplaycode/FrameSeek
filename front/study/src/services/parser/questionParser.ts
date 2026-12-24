@@ -1,6 +1,9 @@
 import type { ParsedQuestion, QuestionOption, QuestionType } from '../../types'
 import { inspectChoiceLabels, normalizeBlankStem, repairQuestionStructure, splitGluedChoiceOptions } from '../questions/questionTypes'
-import { annotatedAnswerMarker, hasAnnotatedSections, letteredOptions, parseAnnotatedLines, parseWithFences, specializedPromptType, type FenceCheck } from './annotatedQuestions'
+import {
+  annotatedAnswerMarker, hasAnnotatedSections, isMissingPrompt, letteredOptions, parseAnnotatedLines,
+  parseWithFences, readMarkedParts, specializedPromptType, type FenceCheck,
+} from './annotatedQuestions'
 
 type Block = {
   title: string
@@ -34,16 +37,16 @@ export function parseQuestions(input: string): ParsedQuestion[] {
   return parseWithFences(input, parseSource).map(inspectChoiceLabels)
 }
 
-function parseSource(input: string, isFence: FenceCheck): ParsedQuestion[] {
+function parseSource(input: string, isLiteral: FenceCheck): ParsedQuestion[] {
   const text = normalizeSource(input)
   if (!text) return []
   if (text.split('\n').some((line) => annotatedAnswerMarker.test(line)) || hasAnnotatedSections(text)) {
-    const annotated = parseAnnotatedLines(text, isFence)
+    const annotated = parseAnnotatedLines(text, isLiteral)
     if (annotated.length) return annotated.map(repairQuestionStructure)
   }
 
   const blocks = splitNumberedBlocks(text)
-  const parsed = blocks.length > 0 ? blocks.map((block, i) => parseBlock(block, i, isFence)) : parseUnnumbered(text, isFence)
+  const parsed = blocks.length > 0 ? blocks.map((block, i) => parseBlock(block, i, isLiteral)) : parseUnnumbered(text, isLiteral)
 
   return parsed.map((question, index) => repairQuestionStructure({
     ...question,
@@ -63,10 +66,16 @@ function splitNumberedBlocks(text: string): Block[] {
   const blocks: Block[] = []
   let current: Block | null = null
 
+  let nestedParts = false
   for (const line of lines) {
-    const numbered = line.match(NUMBERED_PATTERN)
+    // Keep legacy banks numbered entirely with (1) or ①, but allow those labels inside a regular question.
+    if (current && /^\s*(?:[（(]1[）)]|①)/.test(line) && /^\s*(?:#{1,6}\s*)?(?:\d+|[一二三四五六七八九十]+[、.])/.test(current.raw)) {
+      nestedParts = true
+    }
+    const numbered = nestedParts && /^\s*(?:[（(]\d+[）)]|[①-⑳])/.test(line) ? null : line.match(NUMBERED_PATTERN)
     if (numbered) {
       if (current) blocks.push(current)
+      nestedParts = false
       current = {
         title: specializedPromptType(numbered[1]) ? numbered[1] : cleanMarkdown(numbered[1]),
         body: [],
@@ -85,65 +94,70 @@ function splitNumberedBlocks(text: string): Block[] {
   return blocks
 }
 
-function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQuestion {
-  const nonEmptyBody = block.body.map((line) => line.trim()).filter(Boolean)
-  const answerLineIndex = nonEmptyBody.findIndex((line) => ANSWER_PATTERN.test(line))
-  const answerFromMarker = answerLineIndex >= 0 ? nonEmptyBody[answerLineIndex].match(ANSWER_PATTERN)?.[1] ?? '' : ''
-  const contentBeforeAnswer = answerLineIndex >= 0 ? nonEmptyBody.slice(0, answerLineIndex) : nonEmptyBody
-  const prose = contentBeforeAnswer.filter(line => !isFence(line))
+function parseBlock(block: Block, index: number, isLiteral: FenceCheck): ParsedQuestion {
+  const answerLineIndex = block.body.findIndex(line => ANSWER_PATTERN.test(line))
+  const marked = answerLineIndex >= 0
+  const { prompt: contentBeforeAnswer, answer, explanation } = readMarkedParts(block.body, answerLineIndex, false)
+  const prose = contentBeforeAnswer.filter(line => line.trim() && !isLiteral(line))
   const options = parseOptions(prose)
-  const bodyWithoutOptions = stripOptionLines(prose)
   const specialty = options.length < 2 && specializedPromptType(block.title)
-  const inferredAnswer = specialty && answerLineIndex < 0 ? '' : answerFromMarker || bodyWithoutOptions.join('\n').trim()
-  const type = inferType(block.title, options, inferredAnswer)
+  const candidate = marked || specialty ? answer : stripOptionLines(prose).join('\n').trim()
+  const type = inferType(block.title, options, candidate)
+  // A single prose line can be a legacy unlabelled key. Structured input belongs to the prompt.
+  const continuation = contentBeforeAnswer.some(isLiteral) || prose.length > 1 ||
+    /[:：]$/.test(block.title) || /^\s*(?:[（(]\d+[）)]|[①-⑳]|已知|假设|条件[:：]|给定|设有)/.test(prose[0] ?? '')
+  const keepBody = specialty || (type === 'short' && (marked || continuation))
+  const inferredAnswer = keepBody && !marked ? '' : candidate
   const warnings = createWarnings(type, options, inferredAnswer)
+  const title = specialty ? block.title : cleanQuestionStem(block.title, type)
 
   return {
     id: createId(index),
     type,
-    stem: specialty ? [block.title, ...contentBeforeAnswer].join('\n')
-      : [cleanQuestionStem(block.title, type), ...contentBeforeAnswer.filter(isFence)].join('\n'),
-    options,
-    answer: specialty ? inferredAnswer : cleanAnswer(inferredAnswer),
+    stem: [title, ...(keepBody ? contentBeforeAnswer : contentBeforeAnswer.filter(isLiteral))].join('\n').trim(),
+    options: type === 'short' ? [] : options,
+    answer: specialty || (marked && type === 'short') ? inferredAnswer : cleanAnswer(inferredAnswer),
+    ...(explanation ? { explanation } : {}),
     raw: block.raw.trim(),
-    confidence: confidenceFor(type, options, inferredAnswer, answerLineIndex >= 0),
+    confidence: confidenceFor(type, options, inferredAnswer, marked),
     warnings,
     enabled: true,
   }
 }
 
-function parseUnnumbered(text: string, isFence: FenceCheck): ParsedQuestion[] {
-  const lines = text
-    .split('\n')
-    .map((line) => line.trim())
-    .filter(Boolean)
+function parseUnnumbered(text: string, isLiteral: FenceCheck): ParsedQuestion[] {
+  const lines = text.split('\n')
 
   const questions: ParsedQuestion[] = []
   let index = 0
 
   while (index < lines.length) {
-    const line = lines[index]
-
-    if (BLANK_PATTERN.test(line) && lines[index + 1] && !isFence(lines[index + 1])) {
-      const answer = lines[index + 1]
-      questions.push(makeQuestion(questions.length, 'blank', line, [], answer, [line, answer]))
-      index += 2
-      continue
+    const line = lines[index].trim()
+    if (BLANK_PATTERN.test(line)) {
+      let next = index + 1
+      while (next < lines.length && !lines[next].trim()) next++
+      if (lines[next] && !isLiteral(lines[next])) {
+        const answer = lines[next].trim()
+        questions.push(makeQuestion(questions.length, 'blank', line, [], answer, [line, answer]))
+        index = next + 1
+        continue
+      }
     }
 
-    if (isLikelyPrompt(line)) {
+    if (isLikelyPrompt(line) || isMissingPrompt(line)) {
       const body: string[] = []
       let cursor = index + 1
-
-      while (cursor < lines.length && !isLikelyPrompt(lines[cursor]) && !BLANK_PATTERN.test(lines[cursor])) {
-        body.push(lines[cursor])
-        cursor += 1
+      let marked = false
+      while (cursor < lines.length) {
+        const item = lines[cursor].trim()
+        if (ANSWER_PATTERN.test(item)) marked = true
+        else if ((!marked && isMissingPrompt(item)) || BLANK_PATTERN.test(item) ||
+          (marked ? /[？?]$/.test(item) : isLikelyPrompt(item))) break
+        body.push(lines[cursor++])
       }
 
-      const question = makeQuestion(questions.length, 'short', line, [], body.filter(item => !isFence(item)).join('\n'), [line, ...body])
-      question.stem = [question.stem, ...body.filter(isFence)].join('\n')
-      questions.push(question)
-      index = Math.max(cursor, index + 1)
+      questions.push(parseBlock({ title: line, body, raw: [line, ...body].join('\n') }, questions.length, isLiteral))
+      index = cursor
       continue
     }
 
@@ -244,7 +258,7 @@ function cleanQuestionStem(text: string, type?: QuestionType): string {
     const normalized = normalizeBlankStem(cleaned)
     return normalized.replace(/[ \t]+/g, ' ').trim()
   }
-  return cleaned.replace(/\s+/g, ' ').trim()
+  return cleaned.replace(/[ \t]+/g, ' ').trim()
 }
 
 function cleanAnswer(text: string): string {

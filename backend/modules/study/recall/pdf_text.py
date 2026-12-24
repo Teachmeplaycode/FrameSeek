@@ -154,12 +154,31 @@ def _table_regions(page: Any, report: PdfExtraction) -> list[_Table]:
 
 
 def _verified_rows(table: _Table, lines: list[_Line]) -> list[list[str]] | None:
-    """Verify text per physical cell, allowing line wrapping but not merged cells."""
-    if not table.cells or any(not row or any(not box for box in row) for row in table.cells):
+    """Require a complete, non-overlapping tiling and one text match per physical cell."""
+    boxes = [box for row in table.cells for box in row if box]
+    xs = sorted({box[0] for box in boxes})
+    ys = sorted({box[1] for box in boxes})
+    if (not boxes or len(table.cells) != len(ys) or len(table.rows) != len(ys)
+            or any(len(row) != len(xs) for row in table.cells + table.rows)):
         return None
-    xs = [cell[0] for cell in table.cells[0]]
-    ys = [row[0][1] for row in table.cells]
-    if any(len(row) != len(xs) for row in table.cells) or len(table.rows) != len(ys):
+    # MuPDF reports a spanning rectangle only at its top left. Text can be
+    # centred over any of the covered grid positions, including a None slot.
+    cols = {x: i for i, x in enumerate([*xs, table.box[2]])}
+    rows = {y: i for i, y in enumerate([*ys, table.box[3]])}
+    owners = {}
+    for r, cells in enumerate(table.cells):
+        for c, box in enumerate(cells):
+            if not box:
+                continue
+            left, top, right, bottom = box
+            if (left != xs[c] or top != ys[r] or cols.get(right, -1) <= c or rows.get(bottom, -1) <= r):
+                return None
+            for i in range(r, rows[bottom]):
+                for j in range(c, cols[right]):
+                    if (i, j) in owners:
+                        return None
+                    owners[i, j] = (r, c)
+    if len(owners) != len(xs) * len(ys):
         return None
     content = [[[] for _ in xs] for _ in ys]
     for line in lines:
@@ -168,16 +187,20 @@ def _verified_rows(table: _Table, lines: list[_Line]) -> list[list[str]] | None:
         row = bisect_right(ys, (y0 + y1) / 2) - 1
         if row < 0 or col < 0:
             return None
+        row, col = owners[row, col]
         left, top, right, bottom = table.cells[row][col]
         if x0 < left - 1 or x1 > right + 1 or not top <= line.baseline <= bottom:
             return None
         content[row][col].append(line)
     verified = []
-    for cells, row in zip(content, table.rows, strict=True):
-        if len(row) != len(xs):
-            return None
+    for cells, row, geometry in zip(content, table.rows, table.cells, strict=True):
         values = []
-        for parts, value in zip(cells, row, strict=True):
+        for parts, value, box in zip(cells, row, geometry, strict=True):
+            if not box:
+                if value:
+                    return None
+                values.append("")
+                continue
             if value is None:
                 return None
             text = "".join(part.text for part in sorted(parts, key=lambda line: (line.box[1], line.box[0])))
@@ -188,20 +211,95 @@ def _verified_rows(table: _Table, lines: list[_Line]) -> list[list[str]] | None:
     return verified
 
 
-def _insert_table(lines: list[_Line], table: _Table, report: PdfExtraction) -> None:
+def _insert_table(lines: list[_Line], table: _Table, report: PdfExtraction) -> bool:
     x0, y0, x1, y1 = table.box
     inside = [i for i, line in enumerate(lines)
               if x0 <= (line.box[0] + line.box[2]) / 2 <= x1 and y0 <= (line.box[1] + line.box[3]) / 2 <= y1]
     if not inside:
-        return
+        return False
     rows = _verified_rows(table, [lines[i] for i in inside])
     if not rows:
-        report.warn("ambiguous_layout", "表格含合并、跨界或无法核实的单元格，已保留文字层，请核对行列。")
-        return
-    lines[inside[0]] = _Line("\n".join(_table_rows_to_markdown(rows)), table.box, y1, 0)
+        report.warn("ambiguous_layout", "表格含跨界或无法核实的单元格，已保留文字层，请核对行列。")
+        return False
+    _replace_table(lines, inside, rows, table.box, report)
+    return True
+
+
+def _replace_table(lines, inside, rows, box, report):
+    lines[inside[0]] = _Line("\n".join(_table_rows_to_markdown(rows)), box, box[3], 0)
     for i in reversed(inside[1:]):
         del lines[i]
     report.tables += 1
+
+
+_LIST_ITEM = re.compile(
+    r"^(?:[（(]?[A-HＡ-Ｈ]\s*[.．、)）:：]|[（(]?\d+(?:[、)）:：]|[.．](?!\d))|[①-⑳]|第\s*\d+\s*题)", re.I,
+)
+
+
+def _aligned_rows(parts: list[_Line], divider: float) -> list[list[str]] | None:
+    """A single header and body rows must share column gutters and text alignment."""
+    rows: list[list[_Line]] = []
+    for line in sorted(parts, key=lambda item: item.baseline):
+        if (not line.size or _LIST_ITEM.match(line.text) or len(line.text) > 48
+                or re.search(r"[。！？!?；;]$|\.$", line.text) or len(line.text.split()) > 6):
+            return None
+        if not rows or line.baseline - rows[-1][0].baseline > .35 * line.size:
+            rows.append([])
+        rows[-1].append(line)
+    if len(rows) < 2 or len(rows[0]) < 2 or any(len(row) != len(rows[0]) for row in rows):
+        return None
+    # Two running columns can have aligned baselines between page dividers.
+    # Require at least one compact label or value in each row.
+    if any(all(len(line.text) > 12 or len(line.text.split()) > 3 for line in row) for row in rows):
+        return None
+    if any((line.baseline < divider) != (i == 0) for i, row in enumerate(rows) for line in row):
+        return None
+    for row in rows:
+        row.sort(key=lambda line: line.box[0])
+    previous_right = None
+    for column in zip(*rows, strict=True):
+        size = max(line.size for line in column)
+        left = [line.box[0] for line in column]
+        right = [line.box[2] for line in column]
+        center = [(a + b) / 2 for a, b in zip(left, right)]
+        if previous_right is not None and min(left) - previous_right < size:
+            return None
+        if min(max(axis) - min(axis) for axis in (left, right, center)) > max(3, .6 * size):
+            return None
+        previous_right = max(right)
+    return [[line.text for line in row] for row in rows]
+
+
+def _three_line_tables(lines: list[_Line], rules: list[Rule], report: PdfExtraction) -> set[Rule]:
+    """Consider consecutive horizontal strokes with matching ends, even in a single column."""
+    groups: list[list[Rule]] = []
+    for rule in sorted(rules, key=lambda item: item[2]):
+        x0, x1, _ = rule
+        if x1 - x0 < 60:
+            continue
+        for group in groups:
+            if abs(group[0][0] - x0) <= 2 and abs(group[0][1] - x1) <= 2:
+                group.append(rule)
+                break
+        else:
+            groups.append([rule])
+    used = set()
+    for group in groups:
+        for upper, middle, lower in zip(group, group[1:], group[2:]):
+            x0, x1, top = upper
+            divider, bottom = middle[2], lower[2]
+            if upper in used or min(divider - top, bottom - divider) < 8:
+                continue
+            inside = [i for i, line in enumerate(lines) if top < line.baseline < bottom
+                      and x0 < line.box[2] and line.box[0] < x1]
+            if not inside or any(lines[i].box[0] < x0 - 1 or lines[i].box[2] > x1 + 1 for i in inside):
+                continue
+            rows = _aligned_rows([lines[i] for i in inside], divider)
+            if rows:
+                _replace_table(lines, inside, rows, (x0, top, x1, bottom), report)
+                used.update((upper, middle, lower))
+    return used
 
 
 def _attach_blanks(lines: list[_Line], rules: list[Rule], width: float, report: PdfExtraction) -> None:
@@ -230,7 +328,8 @@ def _attach_blanks(lines: list[_Line], rules: list[Rule], width: float, report: 
         report.vector_blanks += 1
 
 
-def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> list[_Line]:
+def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False,
+               table_cells: list[Box] | None = None) -> list[_Line]:
     rules, grid = _rules(page, report)
     tables = _table_regions(page, report) if grid else []
     rules = [(a, b, y) for a, b, y in rules if not any(
@@ -245,10 +344,11 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
     width, height = float(payload.get("width", 0)), float(payload.get("height", 0))
     raw_lines = [line for block in payload.get("blocks", []) if block.get("type") == 0
                  for line in block.get("lines", [])]
+    horizontal = rules
     fractions = {rule for rule in rules if fraction_bar(rule, raw_lines)}
     rules = [rule for rule in rules if rule not in fractions and rule[1] - rule[0] >= 12]
     lines = []
-    formula = bool(fractions)
+    formula = False
     for line in raw_lines:
         spans = line.get("spans", [])
         for span in spans:
@@ -283,10 +383,15 @@ def _read_page(page: Any, report: PdfExtraction, *, geometric: bool = False) -> 
             # a raised glyph can become the previous page's answer continuation.
             x, y, right, bottom = base.box
             base.box = (x, min(y, index.box[1]), right, bottom)
-    if formula:
-        report.warn("formula", "含上下标或复杂公式，文字层可能丢失二维结构，请对照原页核对。")
     for table in tables:
-        _insert_table(lines, table, report)
+        if _insert_table(lines, table, report) and table_cells is not None:
+            table_cells.extend(cell for row in table.cells for cell in row if cell)
+    if len(horizontal) >= 3:
+        borders = _three_line_tables(lines, horizontal, report)
+        fractions -= borders
+        rules = [rule for rule in rules if rule not in borders]
+    if formula or fractions:
+        report.warn("formula", "含上下标或复杂公式，文字层可能丢失二维结构，请对照原页核对。")
     for rule in sorted(fractions):
         restore_fraction(lines, rule)
     _attach_blanks(lines, rules, width, report)
@@ -392,11 +497,12 @@ def extract_pdf_document(document: Any) -> PdfExtraction:
     return report
 
 
-def extract_pdf_text_lines(page: Any, page_number: int, report: PdfExtraction | None = None) -> list[OcrLine]:
+def extract_pdf_text_lines(page: Any, page_number: int, report: PdfExtraction | None = None, *,
+                           table_cells: list[Box] | None = None) -> list[OcrLine]:
     target = report or PdfExtraction()
     target.pages = page_number
     try:
-        lines = _read_page(page, target, geometric=True)
+        lines = _read_page(page, target, geometric=True, table_cells=table_cells)
     except (AttributeError, ValueError, RuntimeError, TypeError):
         target.warn("ambiguous_layout", "版面分析失败，请对照原页核对。")
         return []
