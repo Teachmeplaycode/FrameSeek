@@ -1,28 +1,33 @@
 import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { IconBook, IconChat, IconClose } from './Icons'
+import { IconChat, IconClose } from './Icons'
 import { useEscape } from '../lib/useEscape'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
+import '../styles/terminal.css'
 import '../styles/conversation.css'
+
+const KIND = { clip: '视频片段', replay: '手动慢放' }
+const STATUS = { running: '正在回答', error: '回答未完成' }
 
 function TurnList({ conversation, activeKey, onJump }) {
   const { turns, selecting, selectedKeys, onToggle, loading } = conversation
   return <ol className="turn-directory__list">
-    {turns.map((turn) => <li key={turn.key} data-active={turn.key === activeKey || undefined}>
-      {selecting ? <label className="turn-directory__check" title={turn.reason || `选择第 ${turn.number} 轮加入笔记`}>
-        <input type="checkbox" checked={turn.selectable && selectedKeys.has(turn.key)} disabled={loading || !turn.selectable}
-          onChange={() => onToggle(turn.key)} aria-label={`选择第 ${turn.number} 轮加入笔记`} />
-      </label> : null}
-      <button type="button" className="turn-directory__item" aria-current={turn.key === activeKey ? 'location' : undefined}
-        onClick={() => onJump(turn.key)}>
-        <span className="turn-directory__number">{String(turn.number).padStart(2, '0')}</span>
-        <span className="turn-directory__copy"><span className="turn-directory__question">{turn.title}</span>
-          <span className="turn-directory__status">{turn.kind === 'clip' ? '视频片段' : turn.kind === 'replay' ? '手动慢放'
-            : turn.status === 'running' ? '正在回答' : turn.status === 'error' ? '回答未完成' : '问答'}
-            {selecting && turn.reason && turn.kind === 'qa' ? ` · ${turn.reason}` : ''}</span>
-        </span>
-      </button>
-    </li>)}
+    {turns.map((turn) => {
+      const about = [KIND[turn.kind] || STATUS[turn.status], selecting && turn.kind === 'qa' && turn.reason].filter(Boolean).join(' · ')
+      return <li key={turn.key} data-active={turn.key === activeKey || undefined}>
+        {selecting ? <label className="turn-directory__check" title={turn.reason || `选择第 ${turn.number} 轮加入笔记`}>
+          <input type="checkbox" checked={turn.selectable && selectedKeys.has(turn.key)} disabled={loading || !turn.selectable}
+            onChange={() => onToggle(turn.key)} aria-label={`选择第 ${turn.number} 轮加入笔记`} />
+        </label> : null}
+        <button type="button" className="turn-directory__item" aria-current={turn.key === activeKey ? 'location' : undefined}
+          onClick={() => onJump(turn.key)}>
+          <span className="turn-directory__number">{String(turn.number).padStart(2, '0')}</span>
+          <span className="turn-directory__copy"><span className="turn-directory__question">{turn.title}</span>
+            {about ? <span className="turn-directory__status">{about}</span> : null}
+          </span>
+        </button>
+      </li>
+    })}
   </ol>
 }
 
@@ -69,23 +74,23 @@ export default function TurnNavigation({ conversation, activeKey, compact, onJum
   }
   const panel = open ? <>
     {compact ? <div className="turn-directory__backdrop" onClick={close} /> : null}
-    <section ref={panelRef} className={`turn-directory${compact ? ' turn-directory--compact' : ''}`}
+    <section ref={panelRef} className={`turn-directory ink${compact ? ' turn-directory--compact' : ''}`}
       role={compact ? 'dialog' : 'region'} aria-modal={compact || undefined} aria-label="对话目录" onKeyDown={focusTrap}>
       <header className="turn-directory__head"><div><strong>对话目录</strong><span>{turns.length} 轮</span></div>
         <button type="button" className="icon-btn" aria-label="关闭对话目录" onClick={close}><IconClose size={16} /></button>
       </header>
       <div className="turn-directory__tools">
-        <button type="button" className="link-btn" onClick={() => onSelectingChange(!selecting)}>
+        <button type="button" className="term__word" onClick={() => onSelectingChange(!selecting)}>
           {selecting ? '退出选材' : '选择加入笔记'}</button>
-        {selecting ? <><button type="button" className="link-btn" onClick={conversation.onSelectAll} disabled={conversation.loading}>全选</button>
-          <button type="button" className="link-btn" onClick={conversation.onClear}>清空</button></> : null}
+        {selecting ? <><button type="button" className="term__word" onClick={conversation.onSelectAll} disabled={conversation.loading}>全选</button>
+          <button type="button" className="term__word" onClick={conversation.onClear}>清空</button></> : null}
       </div>
       {conversation.error ? <p className="turn-directory__error" role="alert">{conversation.error}
-        <button type="button" className="link-btn" onClick={conversation.onRefresh}>重试读取</button></p> : null}
+        <button type="button" className="term__word" onClick={conversation.onRefresh}>重试读取</button></p> : null}
       <TurnList conversation={conversation} activeKey={activeKey} onJump={jump} />
       {selecting ? <footer className="turn-directory__footer"><span aria-live="polite">已选 {chosen.length} 轮问答</span>
-        <button type="button" className="btn btn--dark" disabled={!chosen.length || conversation.loading} onClick={() => { setOpening(null); onReview() }}>
-          <IconBook size={14} /> 整理已选问答</button>
+        <button type="button" className="term__run" disabled={!chosen.length || conversation.loading} onClick={() => { setOpening(null); onReview() }}>
+          <span>整理已选问答</span></button>
       </footer> : null}
     </section>
   </> : null

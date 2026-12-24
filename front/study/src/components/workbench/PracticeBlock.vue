@@ -1,10 +1,15 @@
 <script setup lang="ts">
 import { computed, defineAsyncComponent, ref } from 'vue'
-import { ArrowRight, Check, Circle, CircleDot, FileCode2, ListOrdered, Network, SquarePen, SquareTerminal, Table2, Terminal, Undo2 } from 'lucide-vue-next'
+import { ArrowRight, Check, Circle, SquareTerminal, Undo2 } from 'lucide-vue-next'
 import { isReference, type Block } from '../../services/workbench/spec'
 import { changeCell } from '../../services/workbench/interval'
 import IntervalTable from './IntervalTable.vue'
+import PracticeCurve from './PracticeCurve.vue'
 import PracticeFiles from './PracticeFiles.vue'
+import PracticeKeys from './PracticeKeys.vue'
+import PracticeMatch from './PracticeMatch.vue'
+import PracticeNodes from './PracticeNodes.vue'
+import PracticeParams from './PracticeParams.vue'
 import PracticeTerminal from './PracticeTerminal.vue'
 import PracticeTree from './PracticeTree.vue'
 import PracticeWriting from './PracticeWriting.vue'
@@ -12,7 +17,6 @@ const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'
 
 const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean; hideChart?: boolean }>()
 const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean]; toggleChart: [] }>()
-const icons = { files: FileCode2, table: Table2, terminal: Terminal, tree: Network, text: SquarePen, order: ListOrdered, select: CircleDot }
 const reference = computed(() => isReference(props.block))
 const blanks = computed(() => props.block.kind === 'table' ? props.block.rows.flat().flatMap((c, i) => c === null ? [i] : []) : [])
 const calculatorOpen = ref<boolean>()
@@ -54,7 +58,6 @@ function choose(i: number) {
 <template>
   <section class="pb" :class="'pb--' + block.kind" :aria-label="block.label">
     <header v-if="!omitTitle || blanks.length || reference">
-      <component :is="icons[block.kind]" :size="17" :stroke-width="1.8" aria-hidden="true" />
       <h3>{{ block.label }}</h3>
       <small v-if="reference">只读</small>
       <button v-else-if="block.kind === 'table' && block.interval" type="button" class="btn-ghost btn-sm"
@@ -67,6 +70,11 @@ function choose(i: number) {
     <PracticeFiles v-if="block.kind === 'files'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
     <PracticeTerminal v-else-if="block.kind === 'terminal'" :files="block.files" :cells="cells" :locked="locked" @change="emit('change', $event)" />
     <PracticeTree v-else-if="block.kind === 'tree'" :values="block.values" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeNodes v-else-if="block.kind === 'nodes'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeKeys v-else-if="block.kind === 'keys'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeParams v-else-if="block.kind === 'params'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeCurve v-else-if="block.kind === 'curve'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
+    <PracticeMatch v-else-if="block.kind === 'match'" :block="block" :cells="cells" :locked="locked" @change="emit('change', $event)" />
 
     <IntervalTable v-else-if="block.kind === 'table' && block.interval" :block="block" :cells="cells" :locked="locked"
       :hidden="!!hideChart" :target="calculatorOpen ? cell : undefined" @select="selectCell" @edit="update" />
@@ -116,36 +124,38 @@ function choose(i: number) {
 </template>
 
 <style scoped>
-.pb { min-width: 0; background: var(--panel-solid); border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
-.pb--text { border: 0; border-radius: 0; overflow: visible; }
-header { display: flex; flex-wrap: wrap; gap: 6px; align-items: center; color: var(--blue); min-height: 42px; padding: 5px 12px; }
-.pb--text header { padding-inline: 2px; }
-.pb--terminal > :first-child:not(header) { padding-top: 10px; }
-.table-calc { padding: 4px 8px; }
-.table-calc small, .table-calc p { margin-inline: 10px; }
-input.target { box-shadow: 0 0 0 2px var(--blue); }
-h3 { margin: 0; color: var(--ink); font-size: 14px; font-weight: 600; line-height: 1.5; flex: 1; overflow-wrap: anywhere; }
-small { font-size: 12px; margin-inline-start: auto; color: var(--faint); }
+/* One tool: its name, then what is to be filled in. */
+.pb { min-width: 0; }
+header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 18px; min-height: 42px; }
+h3 { flex: 1; font-size: 15px; overflow-wrap: anywhere; }
+small { color: var(--faint); font-size: 13px; }
+.table-calc { padding: 8px 0; }
+input.target { border-bottom-color: var(--ink); box-shadow: inset 0 -2px 0 var(--ink); }
 .grid-scroll { overflow-x: auto; }
-table { width: 100%; border-collapse: collapse; text-align: left; font-size: 13px; font-variant-numeric: tabular-nums; }
-/* Leave two full characters after padding, including WebKit's rounding of the table grid. */
-th, td { padding: 6px 9px; border-top: 1px solid var(--line); min-width: 3.6em; max-width: 22em; overflow-wrap: anywhere; }
-th { background: var(--soft); font-weight: 500; color: var(--muted); word-break: keep-all; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; font-variant-numeric: tabular-nums; }
+th, td { min-width: 3.6em; max-width: 22em; padding: 7px 16px 7px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+tbody tr:last-child td { border-bottom: 1px solid var(--line); }
+th { color: var(--faint); font-weight: 400; word-break: keep-all; }
 td { white-space: pre-wrap; }
-input { width: 100%; min-width: 60px; max-width: 17rem; min-height: 34px; height: 34px; padding: 4px 7px; background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 6px; }
-input:focus { outline: 2px solid var(--blue); outline-offset: 0; }
-.choices, .sequence, .choice { display:flex; flex-wrap: wrap; align-items: center; gap: 8px; font-size: 14px; overflow-wrap: anywhere; }
-.choices { padding: 0 18px 16px; }
-.choice { background: var(--panel-solid); border: 1px solid var(--line-strong); border-radius: 8px; padding: 9px 12px; text-align: left; }
-.choice:hover, .choice[aria-pressed=true] { background: var(--blue-wash); color: var(--blue); border-color: var(--blue-soft); }
-.sequence { width: 100%; padding: 12px; background: var(--soft); border-radius: 9px; }
+input:not([type='file']) { max-width: 17rem; min-width: 60px; min-height: 34px; height: 34px; font-size: 15px; font-weight: 600; }
+input:not([type='file'])::placeholder { font-weight: 400; }
+.choices { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 28px; padding: 4px 0 16px; border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+.choice { display: inline-flex; align-items: center; gap: 8px; min-height: 42px; padding: 0; border: 0; border-bottom: 2px solid transparent; background: none; color: var(--ink); font-size: 15px; text-align: left; }
+.choice svg { color: var(--faint); }
+.choice:not(:disabled):hover { border-bottom-color: var(--line-strong); }
+.choice[aria-pressed=true] { border-bottom-color: var(--ink); font-weight: 600; opacity: 1; }
+.choice[aria-pressed=true] svg { color: var(--ink); }
+.sequence { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; width: 100%; min-height: 48px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.sequence > span { color: var(--faint); }
+.sequence strong { font-weight: 600; }
+.sequence > svg { color: var(--faint); }
 .sequence button { margin-left: auto; }
-@media (pointer: coarse) { input { min-height: 40px; } }
+@media (pointer: coarse) {
+  input:not([type='file']) { height: 40px; min-height: 40px; }
+}
 @media (max-width: 650px) {
-  td, th { min-width: 2.7em; padding: 5px 3px; }
-  input { min-width: 48px; padding-inline: 5px; }
-  header { padding-inline: 8px; }
-  .pb--table header { gap: 4px; }
-  .pb--table button { padding-inline: 6px; }
+  td, th { min-width: 2.7em; padding: 5px 8px 5px 0; }
+  input:not([type='file']) { min-width: 48px; }
+  .pb--table header { gap: 2px 12px; }
 }
 </style>

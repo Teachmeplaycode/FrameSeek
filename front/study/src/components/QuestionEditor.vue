@@ -136,9 +136,9 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
     <header>
       <label v-if="!visualOnly" class="switch">
         <input type="checkbox" :checked="question.enabled" @change="patchEnabled" />
-        <span>{{ String(index + 1).padStart(2, '0') }}</span>
+        <span>{{ index + 1 }}</span>
       </label>
-      <span v-else class="mono visual-index">{{ String(index + 1).padStart(2, '0') }}</span>
+      <span v-else class="mono visual-index">{{ index + 1 }}</span>
 
       <div class="editor-meta">
         <span v-if="question.sourceSection && question.sourceSection !== visualQuestionTypeLabel(question)" class="muted">原文：{{ question.sourceSection }}</span>
@@ -369,158 +369,23 @@ function patchOption(optionIndex: number, field: keyof QuestionOption, event: Ev
 </template>
 
 <style scoped>
-.question-materials { font-size: 14px; margin-block: 10px; min-width: 0; }
-.question-materials summary { cursor: pointer; overflow-wrap: anywhere; }
-.question-materials pre { white-space: pre-wrap; overflow-wrap: anywhere; padding: 12px; border-radius: 10px; background: var(--soft); }
-.pending-answer-explanation {
-  margin: 4px 0 0;
-  white-space: pre-wrap;
-}
-
-.option-item {
-  display: grid;
-  gap: 6px;
-}
-
-.math-field-rendered {
-  padding: 10px 12px;
-  border: 1px solid var(--line, rgba(24, 24, 27, 0.1));
-  border-radius: 10px;
-  background: var(--panel-solid, #fff);
-  line-height: 1.75;
-  font-size: 0.96rem;
-}
-
-.math-option-rendered {
-  display: flex;
-  align-items: baseline;
-  gap: 8px;
-  padding: 6px 10px;
-  border: 1px solid var(--line, rgba(24, 24, 27, 0.1));
-  border-radius: 8px;
-  background: var(--panel-solid, #fff);
-  line-height: 1.65;
-  font-size: 0.94rem;
-}
-
-.editor-toggle-btn {
-  margin-left: auto;
-}
-
-.math-field-preview {
-  display: flex;
-  flex-direction: column;
-  gap: 4px;
-  margin-top: 6px;
-  padding: 8px 12px;
-  border: 1px solid var(--line, rgba(24, 24, 27, 0.1));
-  border-radius: 10px;
-  background: var(--surface-subtle, rgba(24, 24, 27, 0.025));
-  line-height: 1.7;
-  font-size: 0.94rem;
-}
-
-.math-field-preview--option {
-  margin-top: 0;
-  margin-left: 44px;
-  padding: 6px 10px;
-  font-size: 0.92rem;
-}
-
-.math-field-preview__tag {
-  font-size: 0.74rem;
-  letter-spacing: 0.02em;
-  color: var(--muted, #71717a);
-}
-
-.verification-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.75rem;
-  font-weight: 600;
-  line-height: 1.4;
-}
-
-.verification-badge--verified {
-  background: rgba(16, 185, 129, 0.14);
-  color: #047857;
-}
-
-.verification-badge--auto_fixed {
-  background: rgba(14, 165, 233, 0.14);
-  color: #0369a1;
-}
-
-.verification-badge--needs_review {
-  background: rgba(245, 158, 11, 0.18);
-  color: #b45309;
-}
-
-.source-origin-badge {
-  display: inline-flex;
-  align-items: center;
-  padding: 2px 8px;
-  border-radius: 999px;
-  font-size: 0.74rem;
-  font-weight: 600;
-  line-height: 1.4;
-  background: rgba(24, 24, 27, 0.08);
-  color: var(--ink, #27272a);
-}
-
-.source-origin-badge--authoritative {
-  background: rgba(37, 99, 235, 0.13);
-  color: #1d4ed8;
-}
-
-.source-origin-badge--source_variant {
-  background: rgba(124, 58, 237, 0.13);
-  color: #6d28d9;
-}
-
-.source-origin-badge--ai_generated {
-  background: rgba(113, 113, 122, 0.12);
-  color: #52525b;
-}
-
-.verification-callout {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: flex-start;
-  justify-content: space-between;
-  gap: 10px;
-  margin-bottom: 10px;
-  padding: 10px 12px;
-  border: 1px solid rgba(245, 158, 11, 0.42);
-  border-radius: 10px;
-  background: rgba(245, 158, 11, 0.08);
-  font-size: 0.86rem;
-}
-
-.verification-callout__body {
-  flex: 1 1 240px;
-  min-width: 0;
-}
-
-.verification-callout__list {
-  margin: 4px 0 0;
-  padding-left: 18px;
-  line-height: 1.55;
-}
-
-.verification-callout__action {
-  flex: none;
-}
-
-.verification-autofix-note {
-  margin-bottom: 10px;
-  padding: 7px 10px;
-  border: 1px solid rgba(14, 165, 233, 0.3);
-  border-radius: 8px;
-  background: rgba(14, 165, 233, 0.07);
-  font-size: 0.82rem;
-  color: var(--muted, #52525b);
-}
+.question-materials { min-width: 0; margin-block: 14px; font-size: 14px; }
+.question-materials summary { overflow-wrap: anywhere; }
+.question-materials pre { padding: 12px 0; border-block: 1px solid var(--line); white-space: pre-wrap; overflow-wrap: anywhere; }
+.pending-answer-explanation { margin-top: 4px; white-space: pre-wrap; }
+.option-item { display: grid; }
+.math-field-rendered { padding: 8px 0; font-size: 16px; line-height: 1.75; }
+.math-option-rendered { display: flex; align-items: baseline; gap: 12px; padding: 8px 0; border-bottom: 1px solid var(--line); }
+.math-option-rendered strong { font-weight: 600; }
+.math-field-preview { margin-top: 6px; padding-left: 14px; border-left: 1px solid var(--line-strong); line-height: 1.7; }
+.math-field-preview--option { margin: 6px 0 8px 40px; }
+.math-field-preview__tag { color: var(--faint); font-size: 12px; }
+.verification-badge--verified, .verification-badge--auto_fixed { color: var(--muted); }
+.verification-badge--needs_review { color: var(--amber); }
+.source-origin-badge--authoritative { color: var(--ink); }
+.verification-callout { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 6px 24px; margin: 12px 0; font-size: 14px; }
+.verification-callout__body { flex: 1 1 240px; min-width: 0; }
+.verification-callout__body strong { font-weight: 600; }
+.verification-callout__list { margin: 4px 0 0; padding-left: 18px; color: var(--muted); }
+.verification-autofix-note { margin: 10px 0; color: var(--muted); font-size: 13px; }
 </style>

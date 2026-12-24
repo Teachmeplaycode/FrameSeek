@@ -137,7 +137,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
   <header class="app-header" :data-embedded="embedded || undefined">
     <a class="skip-link" href="#review-content">跳到正文</a>
     <button v-if="!embedded" type="button" class="brand" aria-label="返回首页" @click="store.goTo(0)">
-      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="var(--blue)" /></svg>
+      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="currentColor" /></svg>
       <span>Recall</span>
     </button>
 
@@ -146,7 +146,7 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <nav ref="tabList" class="app-tabs" aria-label="工作区">
-      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
+      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' />
       <button
         v-for="tab in tabs"
         :key="tab.id"

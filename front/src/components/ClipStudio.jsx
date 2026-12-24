@@ -3,6 +3,7 @@ import { fetchClip, mediaUrl, saveBlob } from '../api/client'
 import { fmtBytes } from '../lib/format'
 import { useEvidence } from '../lib/evidence'
 import { REF_URL } from './TimelineSculpture'
+import '../styles/clip-studio.css'
 
 // The clip studio: the card a "我要这段的 GIF" message gets instead of an answer. Pick the stretch
 // on a strip of keyframes (it shows the stretch's neighbourhood, so a few seconds of a long video
@@ -203,102 +204,108 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     }
   }
 
+  // What comes out: frames and pixels as set; under 1 MB they are the most it may have.
+  const outcome = format === 'gif'
+    ? `${Math.max(1, Math.round((length / speed) * fps))} 帧 · ${width}×${Math.round((width * cropSize[1]) / (cropSize[0] || 1))}`
+    : `${(length / speed).toFixed(1)} 秒 · 带声音`
+
   return (
     <div className="clip-studio">
-      <header className="clip-studio__head">
-        <h3 className="clip-studio__title">{format === 'gif' ? 'GIF' : 'MP4'} · {title || '这段视频'}</h3>
-        <div className="clip-studio__formats" role="tablist" aria-label="格式">
-          {['gif', 'mp4'].map((f) => (
-            <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null) }}>
-              {f === 'gif' ? 'GIF 动图' : 'MP4 片段（带声音）'}
-            </button>
-          ))}
-        </div>
-      </header>
-      <p className="clip-studio__hint">先选一段：{format === 'gif' ? 'GIF 最长 30 秒' : 'MP4 最长 60 秒'}</p>
-      <div className="clip-studio__body">
-        <div className="clip-studio__left">
-          <div ref={playerRef} className="clip-studio__player">
-            {playable && jobId ? (
-              <video ref={videoRef} src={mediaUrl(jobId)} muted playsInline preload="metadata" onClick={toggle}
-                onLoadedMetadata={(e) => e.target.videoWidth && setNatural([e.target.videoWidth, e.target.videoHeight])}
-                onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
-            ) : (
-              thumbs[5]?.src ? <img src={thumbs[5].src} alt="" onLoad={(e) => e.target.naturalWidth && setNatural([e.target.naturalWidth, e.target.naturalHeight])} /> : null
-            )}
-            {crop && area.w ? (
-              <div className="clip-studio__crop-area" style={{ left: area.left, top: area.top, width: area.w, height: area.h }}
-                onPointerMove={onCropMove} onPointerUp={onCropUp} onPointerCancel={onCropUp}>
-                <div className="clip-studio__crop" style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
-                  onPointerDown={onCropDown('move')} aria-label="截取范围，拖动移动，拖四角调整大小">
-                  {['nw', 'ne', 'sw', 'se'].map((c) => <span key={c} className={`clip-studio__crop-handle clip-studio__crop-handle--${c}`} onPointerDown={onCropDown(c)} />)}
-                </div>
-              </div>
-            ) : null}
-            {playable && jobId && !playing ? <button type="button" className="clip-studio__play" onClick={toggle} aria-label="播放这一段">▶</button> : null}
-          </div>
-          <div className="clip-studio__aspects" role="radiogroup" aria-label="画面范围">
-            <span className="clip-studio__aspects-label">画面范围</span>
-            {ASPECTS.map(([a, label]) => (
-              <button key={a} type="button" role="radio" aria-checked={aspect === a} onClick={() => chooseAspect(a)}>{label}</button>
+      <section className="term ink" aria-label="片段工作室">
+        <header className="term__head clip-studio__head">
+          <h3 className="term__name clip-studio__title">片段工作室 <small>{title || '这段视频'}</small></h3>
+          <div className="clip-studio__formats" role="tablist" aria-label="格式">
+            {['gif', 'mp4'].map((f) => (
+              <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null) }}>
+                {f === 'gif' ? 'GIF 动图' : 'MP4 片段（带声音）'}
+              </button>
             ))}
-            <span className="mono-sm muted clip-studio__aspects-size">{cropSize[0]}×{cropSize[1]}</span>
           </div>
-          <div ref={stripRef} className="clip-studio__strip" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
-            {thumbs.map((f, i) => <span key={i} className="clip-studio__thumb" style={f?.src ? { backgroundImage: `url(${f.src})` } : undefined} />)}
-            <div className="clip-studio__sel" style={{ left: pct(sel[0]), width: `${(length / span) * 100}%` }} onPointerDown={onDown('move')}>
-              <span className="clip-studio__handle clip-studio__handle--start" onPointerDown={onDown('start')} role="slider"
-                aria-label="起点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[0]} />
-              <span className="clip-studio__handle clip-studio__handle--end" onPointerDown={onDown('end')} role="slider"
-                aria-label="终点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[1]} />
+        </header>
+        <div className="clip-studio__body">
+          <div className="clip-studio__left">
+            <div ref={playerRef} className="clip-studio__player">
+              {playable && jobId ? (
+                <video ref={videoRef} src={mediaUrl(jobId)} muted playsInline preload="metadata" onClick={toggle}
+                  onLoadedMetadata={(e) => e.target.videoWidth && setNatural([e.target.videoWidth, e.target.videoHeight])}
+                  onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
+              ) : (
+                thumbs[5]?.src ? <img src={thumbs[5].src} alt="" onLoad={(e) => e.target.naturalWidth && setNatural([e.target.naturalWidth, e.target.naturalHeight])} /> : null
+              )}
+              {crop && area.w ? (
+                <div className="clip-studio__crop-area" style={{ left: area.left, top: area.top, width: area.w, height: area.h }}
+                  onPointerMove={onCropMove} onPointerUp={onCropUp} onPointerCancel={onCropUp}>
+                  <div className="clip-studio__crop" style={{ left: `${crop.x * 100}%`, top: `${crop.y * 100}%`, width: `${crop.w * 100}%`, height: `${crop.h * 100}%` }}
+                    onPointerDown={onCropDown('move')} aria-label="截取范围，拖动移动，拖四角调整大小">
+                    {['nw', 'ne', 'sw', 'se'].map((c) => <span key={c} className={`clip-studio__crop-handle clip-studio__crop-handle--${c}`} onPointerDown={onCropDown(c)} />)}
+                  </div>
+                </div>
+              ) : null}
+              {playable && jobId && !playing ? <button type="button" className="clip-studio__play" onClick={toggle} aria-label="播放这一段">▶</button> : null}
+              {result ? (
+                <div className="clip-studio__result">
+                  {result.format === 'gif' ? <img src={result.url} alt="生成的 GIF" /> : <video src={result.url} controls playsInline />}
+                  <div>
+                    <p>{result.name}<button type="button" className="term__word" onClick={() => setResult(null)}>看原片</button></p>
+                    <p>{fmtBytes(result.size)}{result.format === 'gif' && result.fps ? ` · ${result.fps} fps · ${result.width} px` : ''}{result.note ? ` · ${result.note}` : ''}</p>
+                  </div>
+                </div>
+              ) : null}
+            </div>
+            <div ref={stripRef} className="clip-studio__strip" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
+              {thumbs.map((f, i) => <span key={i} className="clip-studio__thumb" style={f?.src ? { backgroundImage: `url(${f.src})` } : undefined} />)}
+              <div className="clip-studio__sel" style={{ left: pct(sel[0]), width: `${(length / span) * 100}%` }} onPointerDown={onDown('move')}>
+                <span className="clip-studio__handle clip-studio__handle--start" onPointerDown={onDown('start')} role="slider"
+                  aria-label="起点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[0]} />
+                <span className="clip-studio__handle clip-studio__handle--end" onPointerDown={onDown('end')} role="slider"
+                  aria-label="终点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[1]} />
+              </div>
+            </div>
+            <div className="clip-studio__readout">
+              <span>起点 <b>{clock(sel[0])}</b></span>
+              <span>选了 <b>{length.toFixed(1)} 秒</b>{tooLong ? `（只取前 ${MAX[format]} 秒）` : ''}</span>
+              <span>终点 <b>{clock(sel[1])}</b></span>
+            </div>
+            <div className="clip-studio__aspects" role="radiogroup" aria-label="画面范围">
+              {ASPECTS.map(([a, label]) => (
+                <button key={a} type="button" role="radio" aria-checked={aspect === a} onClick={() => chooseAspect(a)}>{label}</button>
+              ))}
+              <span className="clip-studio__aspects-size">{cropSize[0]}×{cropSize[1]}</span>
             </div>
           </div>
-          <div className="clip-studio__readout mono-sm">
-            <span>起点 <b>{clock(sel[0])}</b></span>
-            <span>选了 <b>{length.toFixed(1)} 秒</b>{tooLong ? `（只取前 ${MAX[format]} 秒）` : ''}</span>
-            <span>终点 <b>{clock(sel[1])}</b></span>
+          <div className="clip-studio__right">
+            {format === 'gif' ? (
+              <>
+                <Slider label="帧率" value={fps} unit="fps" min={5} max={30} step={1} onChange={(v) => { setFps(v); setResult(null) }} />
+                <Slider label="宽度" value={width} unit="px" min={160} max={960} step={16} onChange={(v) => { setWidth(v); setResult(null) }} />
+              </>
+            ) : null}
+            <Slider label="速度" value={speed} unit="×" min={0.5} max={2} step={0.25} onChange={(v) => { setSpeed(v); setResult(null) }} />
+            {format === 'gif' ? (
+              <>
+                <label className="clip-studio__field">
+                  <span>抖动</span>
+                  <select value={dither} onChange={(e) => { setDither(e.target.value); setResult(null) }}>
+                    {DITHER.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
+                  </select>
+                </label>
+                <label className="term__check">
+                  <input type="checkbox" checked={cap} onChange={(e) => { setCap(e.target.checked); setResult(null) }} />
+                  <span>压到 1 MB 以内<small className="term__help">微信里超过 1 MB 的 GIF 不会自动播放。勾着时帧率和宽度是上限，超了会自动往下降。</small></span>
+                </label>
+              </>
+            ) : <p className="term__help">MP4 保留声音，最长 60 秒，宽度最大 1280 px。</p>}
           </div>
         </div>
-        <div className="clip-studio__right">
-          {format === 'gif' ? (
-            <>
-              <Slider label="帧率" value={fps} unit="fps" min={5} max={30} step={1} onChange={(v) => { setFps(v); setResult(null) }} />
-              <Slider label="宽度" value={width} unit="px" min={160} max={960} step={16} onChange={(v) => { setWidth(v); setResult(null) }} />
-            </>
-          ) : null}
-          <Slider label="速度" value={speed} unit="×" min={0.5} max={2} step={0.25} onChange={(v) => { setSpeed(v); setResult(null) }} />
-          {format === 'gif' ? (
-            <>
-              <label className="clip-studio__field">
-                <span>抖动</span>
-                <select value={dither} onChange={(e) => { setDither(e.target.value); setResult(null) }}>
-                  {DITHER.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
-                </select>
-              </label>
-              <label className="clip-studio__check">
-                <input type="checkbox" checked={cap} onChange={(e) => { setCap(e.target.checked); setResult(null) }} />
-                <span><b>压到 1 MB 以内</b><small>微信里超过 1 MB 的 GIF 不会自动播放。勾着时帧率和宽度是上限，超了会自动往下降。</small></span>
-              </label>
-              <p className="clip-studio__note">想要文件小：降帧率、缩宽度、缩短时长。</p>
-            </>
-          ) : <p className="clip-studio__note">MP4 保留声音，最长 60 秒，宽度最大 1280 px。</p>}
-          <button type="button" className="btn btn--dark clip-studio__make" onClick={make} disabled={busy || !jobId}>
-            {busy ? '正在生成…' : result ? '重新生成' : `生成 ${format.toUpperCase()}`}
-          </button>
-          {error ? <p className="clip-studio__error" role="alert">{error}</p> : null}
-        </div>
-      </div>
-      {result ? (
-        <div className="clip-studio__result">
-          {result.format === 'gif' ? <img src={result.url} alt="生成的 GIF" /> : <video src={result.url} controls playsInline />}
-          <div className="clip-studio__result-meta">
-            <p className="mono-sm">{result.name}</p>
-            <p className="mono-sm muted">{fmtBytes(result.size)}{result.format === 'gif' && result.fps ? ` · ${result.fps} fps · ${result.width} px` : ''}</p>
-            {result.note ? <p className="caption muted">{result.note}</p> : null}
-            <button type="button" className="btn btn--dark" onClick={() => saveBlob(result.blob, result.name)}>下载</button>
-          </div>
-        </div>
-      ) : null}
+        {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
+        <footer className="term__foot clip-studio__foot">
+          {error ? <p className="clip-studio__error" role="alert">{error}</p> : <p>{format === 'gif' ? '最长 30 秒' : '最长 60 秒'} · {outcome}</p>}
+          {result && !busy ? <button type="button" className="term__word" onClick={make}>重新生成</button> : null}
+          {result && !busy
+            ? <button type="button" className="term__run" onClick={() => saveBlob(result.blob, result.name)}>下载<span aria-hidden="true">↓</span></button>
+            : <button type="button" className="term__run" onClick={make} disabled={busy || !jobId}>{busy ? '正在生成…' : `生成 ${format.toUpperCase()}`}<span aria-hidden="true">↵</span></button>}
+        </footer>
+      </section>
       <a className="clip-studio__ref" href={REF_URL} target="_blank" rel="noopener noreferrer">要整段无水印视频、原图，或做成实况照片？去「求原图」↗</a>
     </div>
   )
@@ -307,8 +314,8 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
 function Slider({ label, value, unit, min, max, step, onChange }) {
   return (
     <label className="clip-studio__slider">
-      <span className="clip-studio__slider-head"><span>{label}</span><b className="mono-sm">{value} {unit}</b></span>
-      <input type="range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))}
+      <span className="clip-studio__slider-head"><span>{label}</span><b>{value} {unit}</b></span>
+      <input type="range" className="term__range" min={min} max={max} step={step} value={value} onChange={(e) => onChange(Number(e.target.value))}
         style={{ '--fill': `${((value - min) / (max - min)) * 100}%` }} />
     </label>
   )

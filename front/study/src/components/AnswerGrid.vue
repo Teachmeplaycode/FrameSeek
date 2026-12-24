@@ -57,13 +57,17 @@ function extend(column: boolean) {
 </template>
 
 <style scoped>
-.answer-grid { display: grid; min-width: 0; gap: .55rem; margin-block: .7rem; }
-.answer-grid > header { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; margin: 0; }
-.answer-grid strong { font-size: .88rem; margin-right: auto; }
-.answer-grid__scroller { min-width: 0; overflow: auto; max-height: 46dvh; border: 1px solid var(--line-strong); border-radius: var(--radius-sm); }
-.answer-grid table { border-collapse: collapse; width: 100%; table-layout: auto; }
-.answer-grid td { border: 1px solid var(--line); padding: 0; min-width: 6rem; }
-.answer-grid tr:first-child td { position: sticky; top: 0; background: var(--soft); font-weight: 600; }
-.answer-grid input { border: 0; padding: .5rem; background: transparent; width: 100%; min-width: 0; color: var(--ink); border-radius: 0; font: inherit; }
-.answer-grid input:focus { outline: 2px solid var(--ink); outline-offset: -2px; }
+.answer-grid { display: grid; gap: 4px; min-width: 0; margin-block: 16px; }
+.answer-grid > header { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-height: 0; margin: 0; }
+.answer-grid strong { margin-right: auto; font-size: 14px; font-weight: 600; }
+.answer-grid__scroller { min-width: 0; max-height: 46dvh; overflow: auto; border-bottom: 1px solid var(--line-strong); }
+.answer-grid table { width: 100%; border-collapse: separate; border-spacing: 0; table-layout: auto; }
+.answer-grid td { min-width: 6rem; padding: 0; border-bottom: 1px solid var(--line); }
+.answer-grid td + td { border-left: 1px solid var(--line); }
+.answer-grid tr:last-child td { border-bottom: 0; }
+.answer-grid tr:first-child td { position: sticky; z-index: 1; top: 0; border-bottom-color: var(--ink); background: var(--paper); }
+.answer-grid input { min-width: 0; min-height: 40px; padding: 0 12px; border: 0; font-size: 15px; }
+.answer-grid td:first-child input { padding-left: 2px; }
+.answer-grid tr:first-child input { font-weight: 600; }
+.answer-grid input:focus { box-shadow: inset 0 -2px 0 var(--ink); }
 </style>

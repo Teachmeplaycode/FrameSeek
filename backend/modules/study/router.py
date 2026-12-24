@@ -11,7 +11,7 @@ from contextlib import AsyncExitStack, aclosing
 from typing import Annotated, Literal, get_args
 from uuid import uuid4
 
-from fastapi import APIRouter, File, Form, HTTPException, UploadFile
+from fastapi import APIRouter, File, Form, HTTPException, Request, UploadFile
 from pydantic import BaseModel, Field, StringConstraints
 
 from modules.accounts import visitors
@@ -22,7 +22,7 @@ from modules.llm.vision import VisionRouter
 from modules.llm import ChatClient, LLMError, OllamaClient, Usage
 
 from . import question_agent, question_sources, question_verifier, workbench
-from .answer_layout import ANSWER_LAYOUT_GUIDANCE, apply_answer_layout
+from .answer_layout import ANSWER_LAYOUT_GUIDANCE, DYNAMIC_UI_GUIDANCE, apply_answer_layout
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE, checked_choice_explanation
 from .code_statement import CODE_GUIDANCE, code_stem, complete_code_statement, is_listing, is_short_listing
 from .evidence import (MAX_SOURCES, MAX_STUDY_IMAGE_BYTES, MAX_VIDEO_IMAGES, Evidence, FrameImage, VideoFrame,
@@ -79,6 +79,7 @@ class QuestionRequest(BaseModel):
     verify_mode: Literal["basic", "tiered", "full"] | None = None
     source_mode: Literal["material_only", "prefer_authoritative"] = "material_only"
     allow_variants: bool = Field(default=False, strict=True)
+    dynamic_ui: bool = Field(default=False, strict=True)
 
 
 class SourceSearchRequest(BaseModel):
@@ -459,7 +460,7 @@ def parse_answer(raw: str, refs: dict[str, Evidence], wanted: int, allowed: set[
     for row, question in zip(accepted_rows, questions):
         figures.bind_explanation(row, question)
         apply_answer_layout(question, row.get("answerLayout"))
-        workbench.attach_to_question(question, row.get("workbench"))
+        workbench.attach_to_question(question, row.get("workbench"), original=False)
     new_assets = [asset for frame, asset in figures.assets.items()
                   if not accepted_figures or frame not in accepted_figures.assets]
     if accepted_figures:
@@ -678,6 +679,13 @@ def question_prompt(request, sources, wanted, adjustment=None):
         payload["允许题型"] = list(dict.fromkeys(request.question_types))
         if instructions := variant_prompt_instructions(request.question_types):
             payload["题型要求说明"] = instructions
+    if request.dynamic_ui:
+        payload["动态交互界面模式"] = (
+            "已开启：请根据当前资料所属领域，优先为适合动手交互的题目输出 type='short' 并附带 workbench "
+            "动态答题区（如节点连线 nodes、快捷键 keys、参数面板 params、曲线 curve、配对 match、"
+            "联动时间轴表格 table+interval、二叉树 tree、模拟终端 terminal、代码工程 files、步骤排序 order 等），"
+            "让用户以最贴合该领域的方式动手作答；每题仍须保留完整 answer、explanation、knowledgeIds 和 evidenceId。"
+        )
     if adjustment:
         payload.pop("上轮题干（修订时参考）", None)
         payload["本轮工作单"] = adjustment
@@ -693,6 +701,8 @@ def question_prompt(request, sources, wanted, adjustment=None):
         payload["已提供的画面证据"] = visual_refs
     content = [{"type": "text", "text": json.dumps(payload, ensure_ascii=False)}, *pictures]
     system = SYSTEM
+    if request.dynamic_ui:
+        system += "\n" + DYNAMIC_UI_GUIDANCE
     if request.material and request.material.section_lengths:
         system += ("\n每题必须依据一个选段，以该段的 E 编号标注 evidenceId。笔记题图与解析图必须来自该选段。"
                    "保留题目所需的全部条件，逐字保留代码块、公式与表格的 Markdown 格式，题干中不可引用未附上的内容。"
@@ -708,7 +718,8 @@ def question_prompt(request, sources, wanted, adjustment=None):
 
 async def draft_questions(client, request, sources, wanted, adjustment=None):
     prompt = question_prompt(request, sources, wanted, adjustment)
-    max_tokens = min(12000, 2300 + wanted * (450 if adjustment else 250))
+    per_question = 520 if (adjustment or getattr(request, "dynamic_ui", False)) else 250
+    max_tokens = min(12000, 2300 + wanted * per_question)
     async with aclosing(client.stream(prompt, Usage(), max_tokens=max_tokens)) as stream:
         return "".join([piece async for piece in stream])
 
@@ -946,9 +957,22 @@ def create_router(*, get_job: Callable, conversation_id: Callable, children: Cal
     public_providers = public_source_providers if public_source_providers is not None else [question_sources.CodeforcesProvider()]
 
     @router.post("/workbench")
-    async def build_workbench(request: workbench.WorkbenchRequest | workbench.ReviewRequest):
+    async def build_workbench(request: workbench.WorkbenchRequest | workbench.AdaptRequest | workbench.ReviewRequest, http: Request):
         if visitors.enabled():
             raise HTTPException(403, "请登录学习账号后出题或评阅")
+        # A page that asks for events is shown the exercise while it is being written.
+        if isinstance(request, (workbench.WorkbenchRequest, workbench.AdaptRequest)) and "text/event-stream" in http.headers.get("accept", ""):
+            async def events():
+                try:
+                    async with aclosing(workbench.compose_events(get_client, request)) as run:
+                        async for event, data in run:
+                            yield question_agent.sse(event, data)
+                except HTTPException as exc:
+                    yield question_agent.sse("error", {"status": exc.status_code, "detail": exc.detail})
+                except Exception:
+                    yield question_agent.sse("error", {"status": 500, "detail": "出题意外中断，请重试。"})
+            return question_agent.StudyEventStream(question_agent.keepalive(events()), media_type="text/event-stream",
+                                                   headers={"Cache-Control": "no-cache", "X-Accel-Buffering": "no"})
         return await workbench.compose_local(get_client, request, vision_enabled)
 
     @router.get("/sources")

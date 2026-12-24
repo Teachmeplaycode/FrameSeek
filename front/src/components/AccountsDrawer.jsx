@@ -1,8 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
-import { useEscape } from '../lib/useEscape'
 import { cancelLogin, listAccounts, logoutAccount, pasteCookie, pollLogin, startLogin } from '../api/client'
-import { IconClose, IconRefresh } from './Icons'
-import { useStaggeredDrawer } from './SessionList'
+import { IconRefresh } from './Icons'
 
 // Platform logins: scan a QR code with the platform's app and the backend keeps the cookie.
 // Cookie values never reach the page; it only sees whether one is set, whose it is and when it expires.
@@ -195,7 +193,8 @@ function AccountCard({ account, onChange, mine = false }) {
   )
 }
 
-// The account list, reusable inside the Settings panel's "平台账号" tab.
+// The 平台账号 tab of the settings. `mine`: the web demo, where these are the signed-in person's own
+// logins (scan only, kept encrypted, used only for their own imports).
 export function AccountsList({ focus = null, mine = false }) {
   const [accounts, setAccounts] = useState([])
   const [error, setError] = useState('')
@@ -206,38 +205,10 @@ export function AccountsList({ focus = null, mine = false }) {
   const ordered = focus ? [...accounts].sort((a, b) => (b.id === focus) - (a.id === focus)) : accounts
   return (
     <>
-      {error ? <p className="history__empty">{error}</p> : null}
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
       <ul className="account-list">
         {ordered.map((a) => <AccountCard key={a.id} account={a} onChange={replace} mine={mine} />)}
       </ul>
     </>
-  )
-}
-
-// `mine`: the web demo, where these are the signed-in person's own logins (scan only, kept encrypted,
-// used only for their own imports).
-export default function AccountsDrawer({ open, focus = null, onClose, mine = false }) {
-  useEscape(onClose, open)
-  const rootRef = useRef(null)
-  useStaggeredDrawer(rootRef, open)
-
-  return (
-    <div ref={rootRef} className="history" data-open={open || undefined} aria-hidden={!open} inert={open ? undefined : ''}>
-      <div className="history__backdrop" onClick={onClose} />
-      <span className="history__layer history__layer--accent" aria-hidden="true" />
-      <span className="history__layer history__layer--ink" aria-hidden="true" />
-      <aside className="history__panel" role="dialog" aria-label="平台账号">
-        <header className="history__head">
-          <span className="eyebrow">平台账号</span>
-          <button type="button" className="icon-btn history__close" aria-label="关闭" onClick={onClose}><IconClose /></button>
-        </header>
-        {mine ? (
-          <p className="history__empty account-list__note">
-            绑定你自己的平台账号后，解析时会用你的登录（比如 B 站可以看 1080P 和需要登录的视频）。登录凭证加密保存，只用于你自己导入的视频，随时可以解除绑定。
-          </p>
-        ) : null}
-        {open ? <AccountsList focus={focus} mine={mine} /> : null}
-      </aside>
-    </div>
   )
 }

@@ -9,16 +9,16 @@ export const STUDY_LABELS = { knowledge: '个人知识库', practice: '学习练
 export const STUDY_VIEWS = ['practice', 'knowledge', 'mistakes']
 
 const CORE_DESTINATIONS = [
-  { id: 'home', label: '首页', glyph: 'compass',
+  { id: 'home', label: '首页', icon: 'home',
     subtitle: '导入新视频或链接', keywords: 'home import 导入 新建' },
-  { id: 'chat', label: '对话', glyph: 'twirl',
+  { id: 'chat', label: '对话', icon: 'chat',
     subtitle: '进入视频分析与对话工作区', keywords: 'chat conversation 对话 视频 找东西 定位' },
 ]
 
 const LIBRARY_DESTINATION = {
   id: 'library',
   label: '笔记',
-  glyph: 'lily',
+  icon: 'notebook',
   subtitle: '浏览、搜索和编辑文件夹中的笔记',
   keywords: 'library notes 文件夹 Markdown 笔记',
 }
@@ -27,7 +27,7 @@ const STUDY_DESTINATION = {
   id: 'practice',
   label: '学习巩固',
   shortLabel: '学习',
-  glyph: 'burst',
+  icon: 'teach',
   subtitle: '题库练习、个人知识库与错题本',
   keywords: 'study practice quiz knowledge mistakes 学习 练习 刷题 测验 题库练习 导入 知识库 错题本 复习',
 }

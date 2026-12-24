@@ -1,10 +1,12 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSlashCommand, IconStop, IconSwarm } from './Icons'
 import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
+import { useMedia } from '../lib/useMobileViewport'
 import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
+import '../styles/terminal.css'
 import '../styles/chat-composer.css'
 
 // Input bar in the manner of React Bits' PromptBar, trimmed to what this app uses: a growing text
@@ -101,6 +103,18 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [manualMenu, setManualMenu] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const blurTimerRef = useRef(null)
+  useEffect(() => () => clearTimeout(blurTimerRef.current), [])
+  const onInputFocus = () => {
+    clearTimeout(blurTimerRef.current)
+    setFocused(true)
+  }
+  const onInputBlur = () => {
+    clearTimeout(blurTimerRef.current)
+    // Delay compacting past mouseup/click so clicking a control in the chat never shifts under the pointer.
+    blurTimerRef.current = setTimeout(() => setFocused(false), 220)
+  }
   const menuRef = useRef(null)
   const inputRef = useRef(null)
   const fileRef = useRef(null)
@@ -236,15 +250,18 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     }
   }
 
+  const phone = useMedia('(max-width: 640px)')
   const pills = !selectedCommand && !draft && !running && !blocked && onSuggest ? suggestions.slice(0, 4) : []
   const stuck = !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
-  const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '粘贴或拖入截图'].filter(Boolean).join('、')
+  const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '截图'].filter(Boolean).join('、')
   const placeholder = selectedCommand?.key === QUIZ_COMMAND ? '例如：出 3 道选择题，重点考操作顺序'
     : selectedCommand ? '补充你关注的问题（可选），直接发送也可以'
-    : attachmentHint ? `问点什么…  可${attachmentHint}，Enter 发送`
+    : phone ? `问点什么…${canImportLinks ? '  可粘贴视频链接' : ''}`
+    : attachmentHint ? `问点什么…  可以${attachmentHint}`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
+  const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport
   return (
-    <div className="composer" onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
+    <div className="composer" data-compact={idle || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       {pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">
@@ -297,14 +314,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           <button type="button" className="link-btn" onClick={onClearSelection}>清除</button>
         </div>
       ) : null}
-      <div className="composer__box">
-        <span className="composer__surface" aria-hidden="true" />
-        {timeline || (
-          <div className="composer__chrome" aria-hidden="true">
-            <span className="composer__marks"><i /><i /><i /></span>
-            <span className="composer__chrome-title">提问</span>
-          </div>
-        )}
+      <div className="composer__box term ink" data-compact={idle || undefined}>
+        {timeline}
         {sourceControl}
         {linksToImport > 0 ? (
           <div className="composer__links">
@@ -328,7 +339,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           </ul>
         ) : null}
         {selectedCommand ? <SelectedCommand key={selectedCommand.key} command={selectedCommand} onRemove={removeCommand} /> : null}
-        <div className="composer__field">
+        <div className="composer__field term__line">
+          <span className="term__mark" aria-hidden="true">&gt;</span>
           {ghost && !selectedCommand ? (
             <div className="composer__ghost" aria-hidden="true">
               <span className="composer__ghost-typed">{draft}</span><span className="composer__ghost-rest">{ghost}</span><kbd>Tab</kbd>
@@ -336,60 +348,69 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
           ) : null}
           <textarea
             ref={inputRef}
-            className="composer__input"
+            className="composer__input term__input"
             rows={1}
             value={draft}
             placeholder={placeholder}
+            onFocus={onInputFocus}
+            onBlur={onInputBlur}
             onChange={(e) => { setDraft(e.target.value); setActive(0); setDismissed(false); setManualMenu(false) }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
         </div>
-        <div className="composer__bar">
-          {onPickFrames && !quiz ? (
-            <button type="button" className="chip-btn" onClick={onPickFrames}
-              title={pictures ? '查看图文并选择图片作为附件' : '在时间轴上点选关键帧作为附件'}>
-              <IconPlus size={13} /> {pictures ? '选图' : '选帧'}
-            </button>
-          ) : null}
-          {onUpload && !quiz ? (
-            <button type="button" className="chip-btn" onClick={openImagePicker} disabled={images.length >= MAX_IMAGES}
-              title="附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）">
-              <IconImage size={13} /> 截图
-            </button>
-          ) : null}
-          {onUploadVideo && !quiz ? (
-            <button type="button" className="chip-btn" onClick={openVideoPicker}
-              title="上传新的本地视频加入当前对话（也可直接粘贴视频链接或拖入视频）">
-              <IconFilm size={13} /> 加视频
-            </button>
-          ) : null}
-          {(onUpload || onUploadVideo) && !quiz ? (
-            <input ref={fileRef} type="file" accept={onUploadVideo ? 'image/*,video/*,.mkv,.m4v' : 'image/*'} multiple hidden
-              onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
-          ) : null}
-          {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
-            const on = Boolean(switches[key])
-            return (
-              <button key={key} type="button" className="chip-btn" data-on={on || undefined} aria-pressed={on}
-                onClick={() => toggle(key)} title={`${title}（${on ? '已开启' : '已关闭'}）`}>
-                <Icon size={13} /> {label}
+        <div className="composer__bar term__foot">
+          <div className="composer__tools">
+            {onPickFrames && !quiz ? (
+              <button type="button" className="chip-btn" onClick={onPickFrames}
+                title={pictures ? '查看图文并选择图片作为附件' : '在时间轴上点选关键帧作为附件'}>
+                <IconPlus size={15} /> {pictures ? '选图' : '选帧'}
               </button>
-            )
-          })}
-          <button type="button" className="chip-btn chip-btn--ghost" aria-label="常用任务" aria-expanded={menuOpen} aria-controls="composer-task-menu"
-            onClick={() => { setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
-            <IconSlashCommand size={13} /> 命令
-          </button>
-          {scopeNote && !linksToImport ? <span className="composer__scope" title={scopeNote}>{scopeNote}</span> : null}
+            ) : null}
+            {onUpload && !quiz ? (
+              <button type="button" className="chip-btn" onClick={openImagePicker} disabled={images.length >= MAX_IMAGES}
+                title="附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）">
+                <IconImage size={15} /> 截图
+              </button>
+            ) : null}
+            {onUploadVideo && !quiz ? (
+              <button type="button" className="chip-btn" onClick={openVideoPicker}
+                title="上传新的本地视频加入当前对话（也可直接粘贴视频链接或拖入视频）">
+                <IconFilm size={15} /> 加视频
+              </button>
+            ) : null}
+            {(onUpload || onUploadVideo) && !quiz ? (
+              <input ref={fileRef} type="file" accept={onUploadVideo ? 'image/*,video/*,.mkv,.m4v' : 'image/*'} multiple hidden
+                onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
+            ) : null}
+            {!quiz ? <span className="composer__rule" aria-hidden="true" /> : null}
+            {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
+              const on = Boolean(switches[key])
+              return (
+                <button key={key} type="button" className="chip-btn composer__switch" data-on={on || undefined} aria-pressed={on}
+                  onClick={() => toggle(key)} title={`${title}（${on ? '已开启' : '已关闭'}）`}>
+                  <Icon size={15} /> {label}
+                </button>
+              )
+            })}
+            <button type="button" className="chip-btn" aria-label="常用任务" aria-expanded={menuOpen} aria-controls="composer-task-menu"
+              onClick={() => { setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
+              <IconSlashCommand size={15} /> 命令
+            </button>
+          </div>
           {running ? (
-            <button type="button" className="btn btn--dark btn--icon composer__action" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}><IconStop /></button>
+            <button type="button" className="composer__action composer__stop term__run" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}>
+              <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={11} fill="currentColor" /></span>
+            </button>
           ) : (
-            <button type="button" className="btn btn--dark btn--icon composer__action composer__send" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
-              aria-label="发送" title={uploading ? '图片还在上传' : '发送'}><span className="composer__send-label">发送</span><IconSend /></button>
+            <button type="button" className="composer__action composer__send term__run" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
+              aria-label="发送" title={uploading ? '图片还在上传' : '发送'}>
+              <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true">↵</span>
+            </button>
           )}
         </div>
       </div>
+      {scopeNote && !linksToImport ? <p className="composer__scope" title={scopeNote}>{scopeNote}</p> : null}
     </div>
   )
 }

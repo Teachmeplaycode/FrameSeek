@@ -290,195 +290,36 @@ onBeforeUnmount(() => { sourceCheck.reset(); abortInFlight() })
 </template>
 
 <style scoped>
-.tutor-sources { display: grid; gap: .25rem; border-top: 1px solid var(--line); padding-top: .45rem; }
-.tutor-sources a { color: var(--blue-deep); font-size: .8rem; overflow-wrap: anywhere; }
-.question-tutor__head {
-  flex: none;
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 0.5rem;
-}
-
-.question-tutor__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.4rem;
-  flex-wrap: wrap;
-  min-width: 0;
-}
-
-.question-tutor__mode {
-  padding: 2px 8px;
-  border-radius: 999px;
-  border: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 11.5px;
-  font-weight: 500;
-}
-
-.question-tutor__head-actions {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.2rem;
-}
-.question-tutor__head-actions button {
-  width: var(--quiz-tool-size);
-  min-width: var(--quiz-tool-size);
-  height: var(--quiz-tool-size);
-  border-radius: 8px;
-  padding-inline: 0;
-  justify-content: center;
-}
-
-.question-tutor__stem {
-  padding: .2rem .5rem;
-  font-size: .9rem;
-  line-height: 1.55;
-}
-.question-tutor__stem p { margin: .35rem 0; white-space: pre-wrap; }
-
-.question-tutor__messages {
-  grid-area: 1 / 1;
-  min-width: 0;
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-  padding: 0 .15rem .25rem 0;
-}
-
-.question-tutor__messages, .question-tutor__thread {
-  display: flex;
-  flex-direction: column;
-  gap: 0.65rem;
-}
-
-.question-tutor__msg {
-  display: flex;
-  flex-direction: column;
-  gap: 0.2rem;
-}
-
-.question-tutor__msg--user {
-  align-items: flex-end;
-}
-
-.question-tutor__msg--assistant {
-  align-items: flex-start;
-}
-
-.question-tutor__role {
-  font-size: 11px;
-  color: var(--muted);
-  padding: 0 0.25rem;
-}
-
-.question-tutor__bubble {
-  max-width: 100%;
-  padding: 0.6rem 0.8rem;
-  border-radius: 12px;
-  border: 1px solid var(--line);
-  font-size: 0.88rem;
-  line-height: 1.58;
-  overflow-wrap: anywhere;
-}
-
-.question-tutor__msg--user .question-tutor__bubble {
-  background: var(--soft);
-  border-color: var(--line-strong);
-  max-width: 88%;
-}
-
-.question-tutor__msg--assistant .question-tutor__bubble {
-  background: var(--paper, #f7f7f5);
-  width: 100%;
-}
-
-.question-tutor__bubble p {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.question-tutor__answer {
-  display: flex;
-  flex-direction: column;
-  gap: 0.45rem;
-}
-
-.tutor-md-heading {
-  margin: 0.25rem 0 0;
-  font-size: 0.94rem;
-  font-weight: 700;
-  line-height: 1.4;
-  color: var(--ink);
-}
-
-.tutor-md-heading[data-level='1'] {
-  font-size: 0.98rem;
-}
-
-.tutor-md-list {
-  margin: 0;
-  padding-left: 1.25rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.tutor-md-para {
-  margin: 0;
-  white-space: pre-wrap;
-}
-
-.tutor-md-code {
-  padding: 1px 5px;
-  border-radius: 5px;
-  background: rgb(16 18 23 / 7%);
-  font-family: var(--mono, ui-monospace, monospace);
-  font-size: 0.84em;
-}
-
-.question-tutor__loading {
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-  width: auto;
-  color: var(--muted);
-}
-
-.question-tutor__empty {
-  flex: 1 0 auto;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  text-align: center;
-  padding: 1rem 0.5rem;
-}
-
-.question-tutor__empty p {
-  margin: 0;
-  line-height: 1.6;
-}
-
-.question-tutor__error {
-  flex: none;
-  margin: 0;
-  display: flex;
-  align-items: center;
-  gap: 0.5rem;
-  flex-wrap: wrap;
-}
-
-.spin {
-  animation: tutor-spin 0.9s linear infinite;
-}
-
-@keyframes tutor-spin {
-  to {
-    transform: rotate(360deg);
-  }
-}
+.question-tutor__head { display: flex; flex: none; align-items: center; justify-content: space-between; gap: 12px; }
+.question-tutor__title { display: inline-flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; min-width: 0; }
+.question-tutor__title > svg { display: none; }
+.question-tutor__title strong { font-size: 17px; font-weight: 600; }
+.question-tutor__mode { color: var(--faint); font-size: 13px; }
+.question-tutor__head-actions { display: inline-flex; flex: none; align-items: center; gap: 2px; margin-right: -9px; }
+.question-tutor__head-actions button { width: var(--quiz-tool-size); height: var(--quiz-tool-size); min-height: 0; border-radius: 50%; }
+.question-tutor__head-actions button:hover { background: var(--wash); }
+.question-tutor__stem { font-size: 15px; line-height: 1.7; }
+.question-tutor__stem p { margin: 6px 0; white-space: pre-wrap; }
+/* The question asked is set heavier, the answer below it is plain text. */
+.question-tutor__messages { display: flex; flex-direction: column; grid-area: 1 / 1; gap: 14px; min-width: 0; min-height: 0; overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; }
+.question-tutor__thread { display: grid; gap: 22px; }
+.question-tutor__msg { display: grid; gap: 6px; min-width: 0; }
+.question-tutor__msg--user { padding-top: 14px; border-top: 1px solid var(--line); }
+.question-tutor__msg--user:first-child { padding-top: 0; border-top: 0; }
+.question-tutor__msg--user .question-tutor__role { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }
+.question-tutor__role { color: var(--faint); font-size: 13px; }
+.question-tutor__bubble { min-width: 0; font-size: 15px; line-height: 1.75; }
+.question-tutor__bubble p { line-height: inherit; white-space: pre-wrap; }
+.question-tutor__msg--user .question-tutor__bubble { font-weight: 600; }
+.question-tutor__answer { display: grid; gap: 10px; min-width: 0; }
+.tutor-md-heading { margin-top: 4px; font-size: 15px; }
+.tutor-md-heading[data-level='1'] { font-size: 16px; }
+.tutor-md-list { display: grid; gap: 4px; margin: 0; padding-left: 1.3em; }
+.tutor-md-code { font-size: 0.9em; }
+.tutor-sources { display: grid; gap: 4px; margin-top: 4px; padding-top: 10px; border-top: 1px solid var(--line); color: var(--faint); font-size: 13px; }
+.tutor-sources a { color: var(--ink); text-decoration-color: var(--line-strong); text-underline-offset: 4px; overflow-wrap: anywhere; }
+.tutor-sources a:hover { text-decoration-color: currentColor; }
+.question-tutor__loading { display: inline-flex; align-items: center; gap: 8px; color: var(--muted); }
+.question-tutor__empty { padding: 8px 0; }
+.question-tutor__error { display: flex; flex: none; flex-wrap: wrap; align-items: center; gap: 0 16px; }
 </style>

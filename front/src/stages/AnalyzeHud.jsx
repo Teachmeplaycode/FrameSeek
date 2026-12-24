@@ -41,7 +41,7 @@ export function screenStep(t) {
   }
 }
 
-// One compact progress panel keeps the animated sculpture unobstructed.
+// One compact progress panel.
 const PLATFORM_NAMES = { bilibili: 'B 站', wechat_channels: '视频号', local: '本地文件' }
 
 // canEnterEarly: enough link frames arrived to start chatting while the rest keep coming.

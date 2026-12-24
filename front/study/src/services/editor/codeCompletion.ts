@@ -161,14 +161,14 @@ export function localCompletions(file: string, peers?: () => string): Extension 
     ])),
     EditorView.theme({
       '.cm-tooltip.cm-tooltip-autocomplete': {
-        backgroundColor: 'var(--panel-solid)', color: 'var(--ink)', border: '1px solid var(--line-strong)',
-        boxShadow: '0 6px 20px #131f3820', borderRadius: '8px', overflow: 'hidden', maxWidth: 'min(400px, 88vw)',
+        padding: '6px 0', backgroundColor: 'var(--float)', color: 'var(--ink)', border: '0',
+        boxShadow: 'var(--shadow-float)', borderRadius: '12px', overflow: 'hidden', maxWidth: 'min(400px, 88vw)',
       },
-      '.cm-tooltip-autocomplete > ul': { font: '13px/1.8 var(--mono)', maxHeight: 'min(240px, 36vh)' },
-      '.cm-tooltip-autocomplete > ul > li': { padding: '1px 8px' },
-      '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--blue-wash)', color: 'var(--blue)' },
-      '.cm-completionMatchedText': { fontWeight: '700', textDecoration: 'none', color: 'var(--blue)' },
-      '.cm-completionDetail': { fontStyle: 'normal', fontSize: '11px', opacity: '.72', paddingRight: '4px' },
+      '.cm-tooltip-autocomplete > ul': { font: '16.5px/27px var(--pixel)', maxHeight: 'min(240px, 36vh)' },
+      '.cm-tooltip-autocomplete > ul > li': { padding: '1px 14px' },
+      '.cm-tooltip-autocomplete > ul > li[aria-selected]': { background: 'var(--wash)', color: 'var(--ink)' },
+      '.cm-completionMatchedText': { fontWeight: '600', textDecoration: 'none', color: 'var(--ink)' },
+      '.cm-completionDetail': { fontStyle: 'normal', opacity: '.6', paddingRight: '4px' },
     }),
   ]
 }

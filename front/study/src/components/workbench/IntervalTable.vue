@@ -133,91 +133,72 @@ function cancel(e: PointerEvent) {
 </template>
 
 <style scoped>
-.interval-grid {
-  --teal: #108378;
-  --red: color-mix(in srgb, var(--alert) 76%, var(--ink));
-  --step-width: 104px;
-  font-variant-numeric: tabular-nums;
-  container: interval / inline-size;
-}
-:global(:root[data-frameseek-theme='dark'] .interval-grid) { --teal: #56c6b8; }
-table { width: 100%; border-collapse: collapse; font-size: 13px; text-align: center; }
-th, td { padding: 5px 10px; border-block-start: 1px solid var(--line); overflow-wrap: anywhere; }
-th { font-weight: 500; color: var(--muted); background: var(--soft); line-height: 1.45; }
+/* A table whose last column is a picture of the same numbers: every row a bar on a scale.
+   The bar is ink; where two of them collide the shared part is hatched in the alert colour. */
+.interval-grid { --step-width: 104px; container: interval / inline-size; font-variant-numeric: tabular-nums; }
+table { width: 100%; border-collapse: collapse; font-size: 14px; text-align: left; }
+th, td { padding: 6px 16px 6px 0; border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+th { color: var(--faint); font-size: 13px; font-weight: 400; line-height: 1.45; }
 .given { width: 9%; max-width: 10em; }
-td.given:first-child { font-weight: 620; }
+td.given:first-child { font-weight: 600; }
 .folded .given { width: auto; }
-.start { width: calc(var(--step-width) + 20px); }
+.start { width: calc(var(--step-width) + 24px); }
 .wide { --step-width: 132px; }
-.position-editor { display: flex; align-items: center; width: var(--step-width); max-width: 100%; margin: auto; border: 1px solid var(--line-strong); border-radius: 7px; }
-.aiming .position-editor, .position-editor:focus-within { box-shadow: 0 0 0 1px var(--ink-soft); }
-.position-editor button, .position-editor input {
-  min-width: 0; min-height: 0; height: 32px; border: 0; border-radius: 6px; padding: 0;
-  background: transparent; color: var(--muted); font: inherit;
-}
-.position-editor button { flex: 1 0 28px; display: grid; place-items: center; }
-.position-editor button:hover:not(:disabled) { background: var(--blue-wash); color: var(--ink); }
-.position-editor input { width: 38%; color: var(--ink); text-align: center; font-weight: 600; }
-.position-editor input:focus { outline: 0; box-shadow: none; background: var(--soft); }
+.position-editor { display: flex; align-items: center; width: var(--step-width); max-width: 100%; border-bottom: 1px solid var(--line-strong); }
+.aiming .position-editor, .position-editor:focus-within { border-bottom-color: var(--ink); box-shadow: 0 1px 0 var(--ink); }
+.position-editor button, .position-editor input { min-width: 0; min-height: 0; height: 34px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--faint); box-shadow: none; }
+.position-editor button { display: grid; flex: 1 0 28px; place-items: center; }
+.position-editor button:hover:not(:disabled) { color: var(--ink); }
+.position-editor input { width: 38%; color: var(--ink); font-size: 16px; font-weight: 600; text-align: center; }
 .position-editor :focus-visible, .track:focus-visible { outline: 2px solid var(--ink); outline-offset: 1px; }
-.visual { padding-inline: 13px 18px; }
-.axis { position: relative; height: 1.45em; font-size: 12px; }
+.position-editor input:focus-visible { outline: none; }
+.visual { padding-inline: 8px 2px; }
+.axis { position: relative; height: 1.45em; font-size: 13px; }
 .axis span { position: absolute; white-space: nowrap; transform: translateX(-50%); }
 .axis span:first-child { transform: none; }
 .axis span:last-child { transform: translateX(-100%); }
-.track {
-  overflow: clip; border-radius: 3px; position: relative; height: 36px; touch-action: pan-y; user-select: none;
-  background: linear-gradient(90deg, var(--line) 1px, transparent 1px) left center / max(var(--tick), 4px) 82% repeat-x;
-  cursor: crosshair;
-}
+.track { position: relative; height: 36px; overflow: clip; background: linear-gradient(90deg, var(--line) 1px, transparent 1px) left center / max(var(--tick), 4px) 82% repeat-x; cursor: crosshair; touch-action: pan-y; user-select: none; }
 .track::before { content: ''; position: absolute; inset: 50% 0 auto; border-top: 1px solid var(--line); }
-.bar, .collision { position: absolute; top: 21%; height: 58%; min-width: 2px; max-width: 100%; }
-.bar { border-radius: 4px; background: var(--teal); cursor: grab; }
+.bar, .collision { position: absolute; top: 27%; height: 46%; min-width: 2px; max-width: 100%; }
+.bar { background: var(--ink); cursor: grab; }
 .track.dragging, .track.dragging .bar { cursor: grabbing; }
-.track.dragging .bar, .track:focus-visible .bar { box-shadow: 0 0 0 2px var(--panel-solid), 0 0 0 3px var(--teal); }
-.collision {
-  background: repeating-linear-gradient(135deg, var(--red) 0 3px, var(--alert-wash) 3px 6px);
-  box-shadow: inset 0 0 0 1px var(--red); pointer-events: none;
-}
+.track.dragging .bar, .track:focus-visible .bar { box-shadow: 0 0 0 2px var(--paper), 0 0 0 3px var(--ink); }
+.collision { background: repeating-linear-gradient(135deg, var(--alert) 0 3px, var(--paper) 3px 6px); box-shadow: inset 0 0 0 1px var(--alert); pointer-events: none; }
 .track[aria-disabled=true], .track[aria-disabled=true] .bar { cursor: default; }
-.overlap td:first-child, .conflict { color: var(--red); }
-.overlap .position-editor { border-color: var(--red); }
-.caption { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 2px 10px; padding: 7px 12px; font-size: 12px; line-height: 1.5; color: var(--muted); border-top: 1px solid var(--line); overflow-wrap: anywhere; }
+.overlap td:first-child, .conflict { color: var(--alert); }
+.overlap .position-editor { border-bottom-color: var(--alert); }
+.caption { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 16px; padding: 9px 0; border-block: 1px solid var(--line); color: var(--muted); font-size: 13px; line-height: 1.5; overflow-wrap: anywhere; }
 .mobile-label { display: none; }
 @media (pointer: coarse) {
   .position-editor button, .position-editor input, .track { height: 38px; }
   .position-editor button { flex-basis: 30px; }
-  .position-editor input { font-size: 16px; }
 }
 @container interval (max-width: 690px) {
   .given { width: 11%; }
-  th, td { padding-inline: 4px; }
-  .visual { padding-inline: 6px 10px; }
+  th, td { padding-inline: 0 8px; }
+  .visual { padding-inline: 6px 2px; }
   .start { width: calc(var(--step-width) + 9px); }
-  .caption { padding-inline: 8px; }
 }
 @container interval (max-width: 480px) {
-  table { font-size: 12px; }
-  th, td { padding-inline: 2px; }
+  table { font-size: 13px; }
+  th, td { padding-inline: 0 4px; }
   .axis span:not(:first-child,:last-child) { display: none; }
   .axis span:nth-child(3):not(:last-child) { display: inline; }
   .position-editor { width: 92px; }
   .start { width: 97px; }
   .given { width: 10.5%; }
-  .caption span:last-child { font-size: 11px; }
 }
-/* Break each wide record into a compact label/value line and its own track.
-   Column numbers and the bound field do not depend on this visual order. */
+/* Too narrow for a scale beside the numbers: every row stacks. */
 @container interval (max-width: 320px) or ((max-width: 600px) and style(--step-width: 132px)) {
   table, thead, tbody { display: block; }
-  tr { display: flex; align-items: center; flex-wrap: wrap; gap: 2px 8px; border-top: 1px solid var(--line); padding: 4px 8px; }
+  tr { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 8px; padding: 4px 0; border-top: 1px solid var(--line); }
   td, th { padding: 0; border: 0; }
-  .given, .start { width: auto; text-align: left; }
+  .given, .start { width: auto; }
   th:not(.visual), .folded thead { display: none; }
   .mobile-label { display: inline; color: var(--faint); font-weight: 400; }
-  .start { margin-left: auto; display: flex; align-items: center; gap: 4px; }
+  .start { display: flex; align-items: center; gap: 4px; margin-left: auto; }
   .position-editor { width: min(var(--step-width), 43cqi); }
-  .visual { flex: 1 1 100%; padding: 0; background: transparent; }
+  .visual { flex: 1 1 100%; padding: 0; background: none; }
   .track { height: 32px; }
 }
 </style>

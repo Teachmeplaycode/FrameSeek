@@ -6,7 +6,6 @@ import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSetting
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
-import SettingsAsciiBackground from './SettingsAsciiBackground'
 import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
@@ -566,7 +565,7 @@ export default function SettingsPage({
     }
     return (
       <section id="settings-role-text" className="settings-stack" aria-label="文本模型" tabIndex={-1}>
-        <SettingsProvider service={service} title="文本模型" disabled={disabled} layout="chips"
+        <SettingsProvider service={service} title="文本模型" disabled={disabled}
           onChoose={(id) => chooseProvider('LLM', service, id)} />
         {isQwen ? (
           <div className="qwen-suite-card" role="region" aria-label="千问一站式组合">
@@ -715,7 +714,7 @@ export default function SettingsPage({
             {drawStackedField(visionModeField, { formValue: visionMode, label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
             {hasConnection ? (
               <>
-                <SettingsProvider service={service} title="视觉模型" disabled={disabled} layout="chips"
+                <SettingsProvider service={service} title="视觉模型" disabled={disabled}
                   onChoose={(id) => chooseProvider('VISION', service, id)} />
                 {drawStackedField(field('BASE_URL'), { label: 'API 地址', placeholder: service.profile?.url || 'https://…/v1', hintOverride: '' })}
                 {drawStackedField(field('API_KEY'), {
@@ -782,9 +781,8 @@ export default function SettingsPage({
         if (event.target === event.currentTarget && startedOnBackdrop.current) close()
         startedOnBackdrop.current = false
       }}>
-      <SettingsAsciiBackground />
       <div ref={frame} className="settings-frame">
-        <aside className="settings-rail">
+        <aside className="settings-rail ink">
           <h1 id="settings-title">设置</h1>
           <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
             const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
@@ -798,8 +796,6 @@ export default function SettingsPage({
               containerRef={tabsRef}
               activeKey={effectiveTab}
               axis="auto"
-              blur={5}
-              radius="12px"
               className="settings-tabs__liquid"
             />
             {TABS.map((t) => {

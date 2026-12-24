@@ -1,5 +1,8 @@
-import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
-import { CloudUpload, Plus, BookOpen, BookPlus, CodeXml, Columns2, GitBranch, History, PanelLeft, PenLine, RefreshCw, Save, Star } from 'lucide-react'
+import React, { useDeferredValue, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { PanelLeft, Star } from 'lucide-react'
+import LiquidIndicator from '../components/LiquidIndicator'
+import MoreMenu from '../components/MoreMenu'
+import { formatShortcut } from '../lib/platform'
 import { renderMarkdown } from '../lib/markdown'
 import { resolveSource } from './sources.mjs'
 import { collectMaterials } from './materials.mjs'
@@ -18,7 +21,7 @@ import OutlineView from './outline/OutlineView'
 import '../styles/markdown.css'
 import './library.css'
 
-const modes = [['read', '阅读', BookOpen], ['live', '即时编辑', PenLine], ['edit', '源码', CodeXml], ['split', '分栏', Columns2], ['map', '思维导图', GitBranch]]
+const modes = [['read', '阅读'], ['live', '即时编辑'], ['edit', '源码'], ['split', '分栏'], ['map', '思维导图']]
 const lf = text => text.replace(/\r\n?/g, '\n')
 
 function readingRange(article, range, excerpt, draft) {
@@ -44,7 +47,7 @@ function readingRange(article, range, excerpt, draft) {
 
 const message = error => String(error.message || '无法操作文件').replace(/^(?:.*?Error:\s*)?(?:[A-Z_]+ )?/, '')
 
-export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef, video, sessions, onOpen, onAsk, onBackup }) {
+export default function LibraryWorkspace({ active, api, target, onPractice, unsavedRef, video, sessions, onOpen, onAsk, onBackup, tools = null }) {
   const [file, setFile] = useState(null)
   const [draft, setDraft] = useState('')
   const [history, setHistory] = useState(null)
@@ -69,6 +72,8 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
   const markdown = /\.(?:md|markdown|mdx)$/i.test(file?.path)
   const canvas = /\.canvas$/i.test(file?.path)
   const dirty = file && draft !== lf(file.text)
+  const settled = useDeferredValue(draft)
+  const size = useMemo(() => ({ words: settled.replace(/\s/g, '').length, sections: parseOutline(settled).nodes.length }), [settled])
   const safeToLeave = () => !dirty || window.confirm('草稿尚未保存。要放弃本次修改吗？')
   const run = async work => {
     if (pending.current) return
@@ -185,6 +190,14 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     }
     run(async () => {
       const ref = target.noteRef
+      if (ref.openDirect && ref.rootId && ref.path) {
+        if (!safeToLeave()) return
+        const doc = await api.read(ref.rootId, ref.path)
+        load(doc)
+        setMode('read')
+        if (window.innerWidth < 760) setPanel(false)
+        return
+      }
       const doc = await api.readById(ref.rootId, ref.documentId)
       const result = resolveSource(ref, [doc])
       if (result.status === 'changed' && api.history && !target.citation) {
@@ -290,14 +303,14 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
     return () => { live = false; window.removeEventListener('focus', check) }
   }, [active, file, api])
 
-  return <section ref={workspace} aria-label={api.hosted ? '网页笔记' : '本地笔记'} className="lib-workspace" hidden={!active} data-panel={panel}
+  return <section ref={workspace} aria-label={api.hosted && !api.local ? '网页笔记' : '本地笔记'} className="lib-workspace" hidden={!active} data-panel={panel}
     onKeyDown={e => {
       if (!history && !e.nativeEvent.isComposing && (e.metaKey || e.ctrlKey) && e.key.toLowerCase() === 's') { e.preventDefault(); save() }
     }}>
     {active && folder && <FolderPractice entry={folder} api={api} onPractice={onPractice} onClose={() => setFolder(null)} />}
     {active && inserting && <MaterialDialog title="插入笔记内容" onCancel={() => setInserting(false)}>
       <div className="material-list">
-        {embedTemplates.map(item => <button key={item.id} onClick={() => {
+        {embedTemplates.map(item => <button key={item.id} type="button" className="term__choice" onClick={() => {
           setDraft(draft + (draft ? '\n\n' : '') + item.create() + '\n')
           // Finish any active paragraph before appending a separate block.
           setInsertRevision(n => n + 1)
@@ -317,13 +330,13 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       }} run={run} refresh={refresh} busy={busy} />
     <div className="lib-main">
       <div className="lib-bar">
-        <button className="lib-icon" title="文件夹" aria-label="切换文件夹" onClick={() => setPanel(!panel)}><PanelLeft size={17}/></button>
-        <span className="lib-path" title={file?.path}>{file?.path || (api.hosted ? '网页笔记' : '本地笔记')}{dirty && ' • 未保存'}</span>
-        <button className="lib-icon" title="备份与迁移" aria-label="备份与迁移" disabled={busy}
-          onClick={() => onBackup(markdown && !dirty && !changed
-            ? new File([file.text], file.path.split('/').pop().replace(/\.(mdx|markdown)$/i, '.md'), { type: 'text/markdown' }) : null)}>
-          <CloudUpload size={16}/>
-        </button>
+        <button type="button" className="icon-btn" title="文件夹" aria-label="切换文件夹" onClick={() => setPanel(!panel)}><PanelLeft size={18}/></button>
+        <span className="lib-path" title={file?.path}>{file ? file.path.split('/').pop() : api.hosted && !api.local ? '网页笔记' : '本地笔记'}</span>
+        {(markdown || canvas) && <div className="lib-modes" role="group" aria-label="查看方式">
+          <LiquidIndicator activeKey={mode} selector='[aria-pressed="true"]' axis="horizontal"/>
+          {modes.filter(([id]) => markdown || id !== 'map').map(([id, label]) =>
+            <button type="button" key={id} aria-pressed={mode === id} onClick={() => setMode(id)}>{label}</button>)}
+        </div>}
         <NoteAgent api={api} file={file} video={video} disabled={busy || dirty || changed || !active}
           onOpen={onOpen} onRetry={onPractice}
           onPractice={(doc, ranges) => run(async () => onPractice(await collectMaterials(api, [doc], { ranges, scope: '助手选段' })))}
@@ -332,29 +345,27 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
             const updated = documents.find(d => d.rootId === file?.rootId && d.documentId === file.documentId)
             if (updated && !dirty) load(updated)
           }} />
-        {file && <>
-          {markdown && <button className="lib-icon" aria-label="插入笔记内容" title="插入画布或随堂练习" disabled={busy || changed}
-            onClick={() => setInserting(true)}><Plus size={16}/></button>}
-          <button className="lib-icon" title="收藏笔记" aria-label="收藏笔记" aria-pressed={favorites.selected} onClick={() => favorites.toggle()}>
-            <Star size={16} fill={favorites.selected ? 'currentColor' : 'none'}/></button>
-          {api.history && <button className="lib-icon" aria-label="版本历史" title="版本历史" disabled={busy} onClick={() => setHistory({})}><History size={16}/></button>}
-          {(markdown || canvas) && <div className="lib-modes">{modes.filter(([id]) => markdown || id !== 'map').map(([id, label, Icon]) =>
-            <button key={id} title={label} aria-label={label} aria-pressed={mode === id} onClick={() => setMode(id)}>
-              <Icon size={15}/><span>{label}</span>
-            </button>)}</div>}
-          <button className="lib-icon" title="重新读入" aria-label="重新读入" disabled={busy} onClick={() => open(file.rootId, file.path, true)}><RefreshCw size={16}/></button>
-          <button className="lib-icon" aria-label="保存文件" title="保存文件" disabled={busy || !dirty || changed} onClick={save}><Save size={17}/></button>
-          {!canvas && <button className="lib-primary" title="按选区或整篇笔记出题" disabled={busy}
-            onMouseDown={event => event.preventDefault()} onClick={() => practice()}><BookPlus size={16}/><span>{mode === 'map' ? '整篇出题' : '出题'}</span></button>}
-        </>}
+        {file && <button type="button" className="icon-btn" title="收藏笔记" aria-label="收藏笔记" aria-pressed={favorites.selected} onClick={() => favorites.toggle()}>
+          <Star size={18} fill={favorites.selected ? 'currentColor' : 'none'}/></button>}
+        <MoreMenu label="更多操作" className="lib-more">
+          {markdown && <button type="button" role="menuitem" className="more-menu__item" disabled={busy || changed} onClick={() => setInserting(true)}>插入画布或练习</button>}
+          {file && api.history && <button type="button" role="menuitem" className="more-menu__item" disabled={busy} onClick={() => setHistory({})}>版本历史</button>}
+          {file && <button type="button" role="menuitem" className="more-menu__item" disabled={busy} onClick={() => open(file.rootId, file.path, true)}>重新读入</button>}
+          <button type="button" role="menuitem" className="more-menu__item" disabled={busy}
+            onClick={() => onBackup(markdown && !dirty && !changed
+              ? new File([file.text], file.path.split('/').pop().replace(/\.(mdx|markdown)$/i, '.md'), { type: 'text/markdown' }) : null)}>备份与迁移</button>
+        </MoreMenu>
+        {file && !canvas && <button type="button" className="btn btn--dark lib-practice" title="按选区或整篇笔记出题" disabled={busy}
+          onMouseDown={event => event.preventDefault()} onClick={() => practice()}>{mode === 'map' ? '整篇出题' : '出题'}</button>}
+        {tools}
       </div>
       {changed && <div className="lib-notice" role="alert">{api.hosted ? '其他页面已更新这篇笔记。' : '磁盘上的版本已变化。'}请先复制要保留的草稿，再重新读入。</div>}
-      {error && <div className="lib-notice" role="alert">{error}<button onClick={() => setError('')}>关闭</button></div>}
+      {error && <div className="lib-notice" role="alert">{error}<button type="button" onClick={() => setError('')}>关闭</button></div>}
       {citation && <section className="lib-citation" aria-label="视频引用预览">
         <div className="lib-citation__head">
           <strong>视频引用预览</strong>
-          <button type="button" onClick={() => { setCitation(''); setFrame(null) }}>取消</button>
-          <button type="button" className="lib-primary" disabled={!markdown || busy || changed} onClick={appendCitation}>{frame ? '保存图片并追加到草稿' : '追加到草稿'}</button>
+          <button type="button" className="btn btn--ghost" onClick={() => { setCitation(''); setFrame(null) }}>取消</button>
+          <button type="button" className="btn btn--dark" disabled={!markdown || busy || changed} onClick={appendCitation}>{frame ? '保存图片并追加到草稿' : '追加到草稿'}</button>
         </div>
         {frame && <img alt="待保存的关键帧" src={'data:image/jpeg;base64,' + frame} style={{ maxHeight: '18vh', maxWidth: '100%' }}/>}
         {frame && <p>图片将立即保存到所选笔记的同一目录。取消正文编辑不会删除图片。</p>}
@@ -364,10 +375,12 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
       {moment && active && <ReviewVideoDialog moment={moment} onClose={() => setMoment(null)}
         onAsk={at => { setMoment(null); onAsk(at) }}
         onCite={(link, image) => { setCitation(link); setFrame(image); setMoment(null) }} />}
-      {!file ? <div className="lib-empty"><BookOpen size={34} strokeWidth={1.4}/>
-        <h2>打开一篇笔记</h2>{api.hosted
-          ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
-          : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
+      {!file ? <div className="lib-empty">
+        <h2>打开一篇笔记</h2>{api.local
+          ? <p>新建笔记目录，在目录菜单中创建笔记、导入附件，或从视频工作台直接加入本地笔记。<br/>文件保存在本机数据目录，含历史版本。</p>
+          : api.hosted
+            ? <p>新建笔记目录，在目录菜单中创建笔记或导入附件。<br/>文件保存在当前账号的服务器空间，含历史版本共 64 MiB。<br/>单份文本上限 4 MiB，附件上限 8 MiB。</p>
+            : <p>从左侧选择文档，或添加电脑上的文件夹。<br/>文件保留在原处，保存会更新原文件。</p>}
       </div> : mode === 'map' && markdown ?
         <OutlineView key={file.documentId} text={draft} file={file} api={api} video={video} sessions={sessions}
           mapTarget={mapTarget} onVideo={setMoment} revision={file.revision} onChange={busy ? undefined : setDraft} onLocate={locate} onPractice={practice} />
@@ -381,6 +394,13 @@ export default function LibraryWorkspace({ active, api, target, onPractice, unsa
           setMode('edit')
           setHistory(null)
         }} />}
+      {file && <footer className="status-line ink">
+        <span className="status-line__path">{file.path}</span>
+        {markdown && <span>{size.sections} 节</span>}
+        {!canvas && <span>{size.words.toLocaleString()} 字</span>}
+        <span className="status-line__state" data-state={changed ? 'failed' : dirty ? 'now' : 'done'}>{changed ? '原文件已变' : busy ? '处理中' : dirty ? '未保存' : '已保存'}</span>
+        <button type="button" className="term__word" aria-label="保存文件" disabled={busy || !dirty || changed} onClick={save}>保存 <kbd>{formatShortcut('S')}</kbd></button>
+      </footer>}
     </div>
   </section>
 }

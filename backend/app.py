@@ -573,6 +573,7 @@ async def health(request: Request, deep: int = 0):
         env = all_settings()
         payload["routing"] = routing_summary(env)
         payload["agent_mode"] = video_agent_mode(env)
+        payload["local_library_enabled"] = True
     return payload
 
 

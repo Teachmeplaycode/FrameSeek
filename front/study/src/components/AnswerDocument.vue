@@ -345,31 +345,21 @@ defineExpose({
 </template>
 
 <style scoped>
-.answer-document { min-width: 0; overflow: auto; flex: 1 1 auto; }
-.answer-document :deep(.ProseMirror) {
-  min-height: var(--answer-body-height, 156px); padding: 14px 16px; font: 400 clamp(15px, 1.55vw, 16px)/1.82 var(--sans);
-  outline: none; color: var(--ink); overflow-wrap: anywhere;
-}
-.answer-document :deep(.ProseMirror > p) { margin: 0; min-height: 1.82em; }
-.answer-document :deep(.ProseMirror:has(>p:only-child >br:only-child)::before) {
-  content: attr(data-placeholder); position: absolute; color: var(--faint, var(--muted)); pointer-events: none;
-}
+.answer-document { flex: 1 1 auto; min-width: 0; overflow: auto; }
+.answer-document :deep(.ProseMirror) { min-height: var(--answer-body-height, 156px); padding: 14px 0; outline: none; color: var(--ink); font: 400 16px/1.82 var(--sans); overflow-wrap: anywhere; }
+.answer-document :deep(.ProseMirror > p) { min-height: 1.82em; line-height: inherit; }
+.answer-document :deep(.ProseMirror:has(>p:only-child >br:only-child)::before) { content: attr(data-placeholder); position: absolute; color: var(--faint); pointer-events: none; }
 .answer-document :deep(.answer-block) { min-width: 0; cursor: default; }
-.answer-document :deep(.answer-block.ProseMirror-selectednode) { outline: 2px solid var(--blue); border-radius: 10px; }
-.photo { margin: 8px 0; border: 1px solid var(--line); border-radius: 10px; overflow: hidden; background: var(--soft); }
-button, figcaption { display: flex; align-items: center; gap: 5px; }
-button { padding: 6px 8px; font-size: 12px; color: var(--ink-soft); background: transparent; border: 0; border-radius: 6px; }
-button:hover:enabled { color: var(--ink); background: var(--blue-wash); }
-.photo .photo-zoom { justify-content: center; width: 100%; position: relative; cursor: zoom-in; background: white; border-radius: 0; }
-.photo-zoom svg { position: absolute; top: 8px; right: 8px; background: white; color: #35383c; padding: 4px; box-sizing: content-box; border-radius: 5px; }
-.photo img { max-height: 240px; max-width: 100%; object-fit: contain; }
-figcaption { justify-content: flex-end; padding: 3px 6px; border-top: 1px solid var(--line); }
-dialog { max-width: 95vw; max-height: 92dvh; padding: 10px; border: none; border-radius: 14px; background: var(--panel-solid); }
-dialog::backdrop { background: #0008; }
-dialog button { margin-left: auto; }
-dialog img { display: block; max-height: 78dvh; max-width: 100%; object-fit: contain; }
-small { margin: 6px 14px 8px; }
-@media (max-width: 640px) {
-  .answer-document :deep(.ProseMirror) { padding: 10px; }
-}
+.answer-document :deep(.answer-block.ProseMirror-selectednode) { outline: 2px solid var(--ink); outline-offset: 4px; border-radius: var(--radius-xs); }
+button { display: inline-flex; align-items: center; gap: 6px; min-height: 34px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+button:hover:enabled { color: var(--ink); }
+.photo { margin: 12px 0; }
+.photo .photo-zoom { position: relative; justify-content: flex-start; max-width: 100%; border-radius: var(--radius-xs); overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line); cursor: zoom-in; }
+.photo-zoom svg { position: absolute; top: 8px; right: 8px; box-sizing: content-box; padding: 5px; border-radius: 50%; background: #F7F7F4; color: #0F1311; }
+.photo img { display: block; max-width: 100%; max-height: 240px; object-fit: contain; }
+figcaption { display: flex; gap: 20px; }
+dialog { width: fit-content; max-width: 95vw; max-height: 92dvh; padding: 14px 18px 18px; }
+dialog button { display: flex; margin-left: auto; }
+dialog img { display: block; max-width: 100%; max-height: 78dvh; object-fit: contain; }
+small { margin: 6px 0 8px; color: var(--muted); font-size: 13px; }
 </style>

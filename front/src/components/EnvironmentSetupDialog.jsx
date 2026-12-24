@@ -1,5 +1,5 @@
 import React, { useEffect, useRef } from 'react'
-import { IconCloud, IconClose, IconKey } from './Icons'
+import { IconClose } from './Icons'
 import '../styles/env-setup-dialog.css'
 
 const QIANWEN_KEYS_URL = 'https://platform.qianwenai.com/home/api-keys'
@@ -26,32 +26,29 @@ export default function EnvironmentSetupDialog({
   return (
     <dialog
       ref={dialogRef}
-      className="env-setup-dialog"
+      className="sheet env-setup-dialog"
       aria-label="配置云端 API 推荐"
       onCancel={(e) => {
         e.preventDefault()
         onClose?.()
       }}
     >
-      <div className="env-setup-dialog__header">
-        <div>
-          <h2 className="env-setup-dialog__title">推荐使用云端 API Key 快速开始</h2>
-          <p className="env-setup-dialog__sub">
-            无需下载本地大模型或强制安装运行环境，配置一个云端 API Key 即可直接开始视频问答、笔记整理与刷题。
-          </p>
-        </div>
+      <div className="sheet__head">
+        <h2 className="sheet__name">推荐使用云端 API Key 快速开始</h2>
         <button
           type="button"
-          className="env-setup-dialog__close"
+          className="icon-btn"
           aria-label="关闭提醒"
           onClick={() => onClose?.()}
         >
-          <IconClose size={15} />
+          <IconClose />
         </button>
       </div>
 
-      <div className="env-setup-dialog__body">
-        <div className="env-setup-dialog__section-label">首选方案 · 开箱即用</div>
+      <div className="sheet__body env-setup-dialog__body">
+        <p className="sheet__note">
+          无需下载本地大模型或强制安装运行环境，配置一个云端 API Key 即可直接开始视频问答、笔记整理与刷题。
+        </p>
         <div className="env-setup-dialog__item">
           <div className="env-setup-dialog__item-main">
             <div className="env-setup-dialog__item-top">
@@ -63,13 +60,12 @@ export default function EnvironmentSetupDialog({
             </div>
           </div>
           <a
-            className="env-setup-dialog__item-btn"
+            className="btn btn--ghost"
             href={QIANWEN_KEYS_URL}
             target="_blank"
             rel="noopener noreferrer"
           >
-            <IconKey size={14} />
-            <span>获取 Key</span>
+            获取 Key
           </a>
         </div>
 
@@ -86,11 +82,11 @@ export default function EnvironmentSetupDialog({
         </div>
       </div>
 
-      <div className="env-setup-dialog__footer">
+      <div className="sheet__foot">
         {onOpenSettings ? (
           <button
             type="button"
-            className="env-setup-dialog__btn"
+            className="btn btn--ghost"
             onClick={() => {
               onClose?.()
               onOpenSettings()
@@ -102,7 +98,7 @@ export default function EnvironmentSetupDialog({
         <div className="env-setup-dialog__actions">
           <button
             type="button"
-            className="env-setup-dialog__btn"
+            className="btn btn--ghost"
             onClick={() => onClose?.()}
           >
             稍后再说
@@ -110,14 +106,13 @@ export default function EnvironmentSetupDialog({
           {onOpenModelSettings ? (
             <button
               type="button"
-              className="env-setup-dialog__btn env-setup-dialog__btn--primary"
+              className="btn btn--dark"
               onClick={() => {
                 onClose?.()
                 onOpenModelSettings()
               }}
             >
-              <IconCloud size={15} />
-              <span>去配置云端 API Key</span>
+              去配置云端 API Key
             </button>
           ) : null}
         </div>

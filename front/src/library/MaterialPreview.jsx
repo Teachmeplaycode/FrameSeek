@@ -8,8 +8,8 @@ export function MaterialDialog({ title, children, onCancel }) {
     dialog.showModal()
     return () => dialog.close()
   }, [])
-  return <dialog ref={ref} aria-label={title} className="material-dialog" onCancel={onCancel}>
-    <header><strong>{title}</strong><button onClick={onCancel}>取消</button></header>
+  return <dialog ref={ref} aria-label={title} className="material-dialog term ink" onCancel={onCancel}>
+    <header className="term__head"><strong className="term__name">{title}</strong><button type="button" className="term__word" onClick={onCancel}>取消</button></header>
     {children}
   </dialog>
 }
@@ -24,7 +24,7 @@ export default function MaterialPreview({ note, onAccept, onCancel }) {
         <img src={image.dataUrl} alt={image.alt}/><figcaption>{section.assetRefs[j].path}</figcaption>
       </figure>)}
     </section>)}</div>
-    <footer><span>{note.sections.length} 段 · {Array.from(note.text).length} 字</span>
-      <button className="material-accept" onClick={onAccept}>确认资料，前往出题</button></footer>
+    <footer className="term__foot"><span>{note.sections.length} 段 · {Array.from(note.text).length} 字</span>
+      <button type="button" className="term__run" onClick={onAccept}><span>确认资料，前往出题</span></button></footer>
   </MaterialDialog>
 }

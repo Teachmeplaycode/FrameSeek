@@ -1,16 +1,17 @@
 import React, { useState, useEffect } from 'react'
 import { fetchAntifraudReport } from '../api/client'
-import { IconAlert as IconAlertTriangle, IconCheck as IconCheckCircle, IconClose as IconX, IconRefresh as IconLoader, IconLink, IconUser as IconMessage } from './Icons'
-import { IconShield, IconQrCode, IconPhone } from './antifraud-icons'
-import './AntifraudPanel.css'
+import { IconClose, IconLink, IconUser } from './Icons'
+import { IconQrCode, IconPhone } from './antifraud-icons'
+import '../styles/terminal.css'
+import '../styles/reports.css'
 
-const VERDICT_STYLE = {
-  fraud: { bg: 'var(--bg-danger)', border: 'var(--border-danger)', text: 'var(--text-danger)', label: '高风险线索', Icon: IconX },
-  suspicious: { bg: 'var(--bg-warning)', border: 'var(--border-warning)', text: 'var(--text-warning)', label: '可疑', Icon: IconAlertTriangle },
-  safe: { bg: 'var(--bg-success)', border: 'var(--border-success)', text: 'var(--text-success)', label: '未见明显信号', Icon: IconCheckCircle },
+const VERDICT = {
+  fraud: { label: '高风险线索', tone: 'bad' },
+  suspicious: { label: '可疑', tone: 'warn' },
+  safe: { label: '未见明显信号', tone: 'ok' },
 }
-
 const RISK_LABEL = { high: '高', medium: '中', low: '低' }
+const RISK_TONE = { high: 'bad', medium: 'warn', low: 'ok' }
 
 function fmtTime(seconds) {
   if (!seconds && seconds !== 0) return '--:--'
@@ -18,60 +19,38 @@ function fmtTime(seconds) {
   return `${String(Math.floor(s / 60)).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`
 }
 
-function ClaimCard({ claim }) {
-  const style = VERDICT_STYLE[claim.verdict] || VERDICT_STYLE.safe
-  const { Icon } = style
+function Claim({ claim }) {
+  const verdict = VERDICT[claim.verdict] || VERDICT.safe
   return (
-    <article className="antifraud__claim" data-verdict={claim.verdict}>
-      <header className="antifraud__claim-head">
-        <span className="antifraud__verdict" style={{ background: style.bg, color: style.text, borderColor: style.border }}>
-          <Icon size={12} /> {style.label}
-        </span>
-        <span className="antifraud__risk">{claim.status === 'unverified' ? '待人工核实 · ' : ''}风险 {RISK_LABEL[claim.risk] || claim.risk}</span>
-        <span className="antifraud__time">{fmtTime(claim.timestamp?.start)}</span>
+    <li>
+      <header className="report__entry-head" data-tone={verdict.tone}>
+        <span className="report__mark">{verdict.label}</span>
+        <span>{claim.status === 'unverified' ? '待人工核实 · ' : ''}风险 {RISK_LABEL[claim.risk] || claim.risk}</span>
+        <time className="report__time">{fmtTime(claim.timestamp?.start)}</time>
       </header>
-      <p className="antifraud__claim-text">{claim.claim}</p>
-      {claim.original_text && (
-        <blockquote className="antifraud__original">
-          <span className="antifraud__label">原文</span>
-          <span>{claim.original_text}</span>
-        </blockquote>
-      )}
-      <p className="antifraud__reason">{claim.reason}</p>
-      {claim.sources?.length > 0 && (
-        <ul className="antifraud__sources">
-          {claim.sources.map((s, i) => (
-            <li key={i} className="antifraud__source" title={s.snippet}>
-              <span className="antifraud__source-kind">{s.kind || '来源'}</span>
-              <span className="antifraud__source-name">{s.name || s.title}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-    </article>
+      <p className="report__said">{claim.claim}</p>
+      {claim.original_text ? <p className="report__aside"><b>原文</b>{claim.original_text}</p> : null}
+      {claim.reason ? <p>{claim.reason}</p> : null}
+      {claim.sources?.length > 0 ? (
+        <p className="report__aside"><b>依据</b>{claim.sources.map((s, i) => (
+          <span key={i} title={s.snippet}>{i ? '、' : ''}{[s.kind || '来源', s.name || s.title].filter(Boolean).join(' · ')}</span>
+        ))}</p>
+      ) : null}
+    </li>
   )
 }
 
-function DrainageBadge({ signals = [], qrcodes = [] }) {
-  if (!signals.length && !qrcodes.length) return null
+function Drainage({ signals = [], qrcodes = [] }) {
   const byKind = {}
-  for (const s of signals) {
-    byKind[s.kind] = (byKind[s.kind] || 0) + 1
-  }
-  const items = []
-  if (byKind.wechat_id) items.push({ n: byKind.wechat_id, label: '微信号', Icon: IconMessage })
-  if (byKind.phone) items.push({ n: byKind.phone, label: '手机号', Icon: IconPhone })
-  if (byKind.phone_400) items.push({ n: byKind.phone_400, label: '400电话', Icon: IconPhone })
-  if (byKind.url || byKind.short_url) items.push({ n: (byKind.url || 0) + (byKind.short_url || 0), label: '网址', Icon: IconLink })
-  if (qrcodes.length) items.push({ n: qrcodes.length, label: '二维码', Icon: IconQrCode })
+  for (const s of signals) byKind[s.kind] = (byKind[s.kind] || 0) + 1
+  const items = [
+    [byKind.wechat_id, '微信号', IconUser], [byKind.phone, '手机号', IconPhone], [byKind.phone_400, '400 电话', IconPhone],
+    [(byKind.url || 0) + (byKind.short_url || 0), '网址', IconLink], [qrcodes.length, '二维码', IconQrCode],
+  ].filter(([n]) => n)
   if (!items.length) return null
   return (
-    <div className="antifraud__badges">
-      {items.map(({ n, label, Icon }) => (
-        <span key={label} className="antifraud__badge">
-          <Icon size={12} /> {label} ×{n}
-        </span>
-      ))}
+    <div className="report__signals" aria-label="引流线索">
+      {items.map(([n, label, Icon]) => <span key={label} className="antifraud__badge"><Icon size={14} /> {label} ×{n}</span>)}
     </div>
   )
 }
@@ -83,24 +62,28 @@ const INSTITUTION_STATUS = {
 
 function Institutions({ result }) {
   if (!result) return null
-  return <section className="antifraud__institutions" aria-label="机构公开证据核查">
+  return <section className="report__part" aria-label="机构公开证据核查">
     <h3>机构公开证据核查</h3>
-    <p className="caption muted">{result.message}</p>
+    <p className="report__aside">{result.message}</p>
     {result.omitted > 0 && <p role="status">另有 {result.omitted} 个机构超出本轮核查上限，尚未核实。</p>}
     {result.configuration_error && <p role="status">{result.configuration_error}</p>}
-    {result.items?.map((item) => <article key={item.name} className="antifraud__claim">
-      <header className="antifraud__claim-head"><strong>{item.name}</strong>
-        <span>{INSTITUTION_STATUS[item.status] || '未核实'}</span>
-        <time className="antifraud__time">{fmtTime(item.timestamp?.start)}</time>
+    <ul className="report__entries">{result.items?.map((item) => <li key={item.name}>
+      <header className="report__entry-head" data-tone={item.status === 'record_found' ? 'ok' : 'off'}>
+        <span className="report__mark">{INSTITUTION_STATUS[item.status] || '未核实'}</span>
+        <time className="report__time">{fmtTime(item.timestamp?.start)}</time>
       </header>
+      <p className="report__said">{item.name}</p>
       <p>{item.reason}</p>
-      {item.record && <p>记录状态：{item.record.registration_state} · 统一社会信用代码/注册号：{item.record.registration_code}</p>}
-      <ul>{item.sources?.map((source, i) => <li key={i}>
-        <span>{source.official ? '官方来源' : '第三方线索（未核实）'} · </span>
-        {/^https?:\/\//i.test(source.url || '') ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a> : <span>{source.title}</span>}
-        <blockquote>{source.snippet}</blockquote>
-      </li>)}</ul>
-    </article>)}
+      {item.record && <p className="report__aside">记录状态：{item.record.registration_state} · 统一社会信用代码/注册号：{item.record.registration_code}</p>}
+      {item.sources?.length ? <details className="report__sources" open>
+        <summary>来源 {item.sources.length} 条</summary>
+        <ul>{item.sources.map((source, i) => <li key={i} className="report__source">
+          {/^https?:\/\//i.test(source.url || '') ? <a href={source.url} target="_blank" rel="noopener noreferrer">{source.title || source.url}</a> : <strong>{source.title}</strong>}
+          <span data-trusted={source.official || undefined}>{source.official ? '官方来源' : '第三方线索（未核实）'}</span>
+          <blockquote>{source.snippet}</blockquote>
+        </li>)}</ul>
+      </details> : null}
+    </li>)}</ul>
   </section>
 }
 
@@ -129,89 +112,44 @@ export default function AntifraudPanel({ jobId, videoTitle, onClose, transcript,
     return () => { stopped = true; controller.abort() }
   }, [jobId, revision, given])
 
-  if (loading) {
+  if (loading || error || !report) {
     return (
-      <div className="antifraud antifraud--loading">
-        <IconLoader size={20} className="antifraud__spinner" />
-        <p>正在分析诈骗风险…</p>
+      <div className="term ink">
+        <ul className="term__log"><li data-state={loading ? 'now' : error ? 'failed' : 'none'}>{loading ? '正在分析诈骗风险' : error ? `反诈分析失败：${error}` : '暂无反诈分析结果'}</li></ul>
+        {error && onClose ? <div className="term__foot"><button type="button" className="term__word" onClick={onClose}>关闭</button></div> : null}
       </div>
     )
   }
 
-  if (error) {
-    return (
-      <div className="antifraud antifraud--error">
-        <IconAlertTriangle size={20} />
-        <p>反诈分析失败：{error}</p>
-        <button type="button" className="btn btn--ghost" onClick={onClose}>关闭</button>
-      </div>
-    )
-  }
-
-  if (!report) {
-    return (
-      <div className="antifraud antifraud--empty">
-        <p>暂无反诈分析结果</p>
-      </div>
-    )
-  }
-
-  const verdictStyle = VERDICT_STYLE[{ high: 'fraud', medium: 'suspicious', low: 'safe' }[report.assessment?.risk || report.score?.level]] || VERDICT_STYLE.suspicious
-  const { Icon: VerdictIcon } = verdictStyle
-
+  const risk = report.assessment?.risk || report.score?.level
   return (
-    <div className="antifraud" role="dialog" aria-label="反诈分析报告">
-      <header className="antifraud__header">
-        <div className="antifraud__title">
-          <IconShield size={16} />
-          <h2>反诈识别</h2>
-        </div>
-        <div className="antifraud__meta">
-          <span className="antifraud__module">v{report.version} · {report.module}</span>
-          {videoTitle && <span className="antifraud__video">{videoTitle}</span>}
-        </div>
-        {onClose ? (
-          <button type="button" className="btn btn--ghost btn--icon" onClick={onClose} aria-label="关闭">
-            <IconX size={14} />
-          </button>
-        ) : null}
-      </header>
-
-      {report.assessment?.reason && <p role="status">{report.assessment.reason}</p>}
-      {report.message && <p role="status" className="antifraud__disclaimer">{report.message}</p>}
-      {report.summary && <p className="antifraud__summary">{report.summary}</p>}
-
-      <section className="antifraud__score">
-        <div className="antifraud__score-total">
-          <span className="antifraud__score-label">规则评分</span>
-          <span className="antifraud__score-value">{report.score?.total ?? 0}</span>
-        </div>
-        <div className="antifraud__score-breakdown">
-          <span>话术 {report.score?.base ?? 0}</span>
-          <span>·</span>
-          <span>引流 {report.score?.drainage_bonus ?? 0}</span>
-        </div>
-        <div className="antifraud__score-level" style={{ background: verdictStyle.bg, color: verdictStyle.text, borderColor: verdictStyle.border }}>
-          <VerdictIcon size={14} /> 风险 {RISK_LABEL[report.assessment?.risk || report.score?.level] || '待定'}
-        </div>
-      </section>
-
-      <DrainageBadge signals={report.drainage_signals} qrcodes={report.qrcodes} />
+    <div className="report" role="dialog" aria-label="反诈分析报告">
+      {given ? null : (
+        <header className="report__head">
+          <div><h2>反诈识别</h2><p>{videoTitle}</p></div>
+          {onClose ? <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={16} /></button> : null}
+        </header>
+      )}
+      <dl className="report__figures">
+        <div className="antifraud__score-level"><dt>风险</dt>{' '}<dd data-tone={RISK_TONE[risk] || 'off'}>{RISK_LABEL[risk] || '待定'}</dd></div>
+        <div><dt>规则评分</dt><dd>{report.score?.total ?? 0}</dd></div>
+        <div><dt>话术</dt><dd data-zero={!report.score?.base || undefined}>{report.score?.base ?? 0}</dd></div>
+        <div><dt>引流</dt><dd data-zero={!report.score?.drainage_bonus || undefined}>{report.score?.drainage_bonus ?? 0}</dd></div>
+      </dl>
+      <Drainage signals={report.drainage_signals} qrcodes={report.qrcodes} />
+      <div className="report__part">
+        {report.assessment?.reason ? <p role="status">{report.assessment.reason}</p> : null}
+        {report.summary ? <p>{report.summary}</p> : null}
+        {report.message ? <p role="status" className="report__aside">{report.message}</p> : null}
+      </div>
       <Institutions result={report.institutions} />
-
-      {report.disclaimer && (
-        <p className="antifraud__disclaimer">{report.disclaimer}</p>
-      )}
-
       {report.claims?.length > 0 ? (
-        <section className="antifraud__claims">
-          {report.claims.map((c) => (
-            <ClaimCard key={c.id} claim={c} />
-          ))}
+        <section className="report__part">
+          <h3>说法</h3>
+          <ol className="report__entries">{report.claims.map((c) => <Claim key={c.id} claim={c} />)}</ol>
         </section>
-      ) : (
-        <p className="antifraud__empty">未生成任何 claim</p>
-      )}
+      ) : <p className="report__aside">没有找到需要留意的说法。</p>}
+      {report.disclaimer ? <p className="report__foot">{report.disclaimer}</p> : null}
     </div>
   )
 }

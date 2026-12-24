@@ -22,17 +22,7 @@ const url = computed(() => {
 </template>
 
 <style scoped>
-.reference-link {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 2px 8px;
-  margin: 0;
-  font-size: 13px;
-  overflow-wrap: anywhere;
-}
-
-.reference-link a {
-  color: var(--blue);
-  text-underline-offset: 2px;
-}
+.reference-link { display: flex; flex-wrap: wrap; gap: 2px 10px; margin-top: 10px; font-size: 14px; overflow-wrap: anywhere; }
+.reference-link a { color: var(--ink); text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+.reference-link a:hover { text-decoration-color: currentColor; }
 </style>

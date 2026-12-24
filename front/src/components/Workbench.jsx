@@ -12,12 +12,12 @@ import '../styles/workbench-drawer.css'
 export const BENCH_TABS = [
   { key: 'pictures', label: '图文' },
   { key: 'frames', label: '画面' }, // phones only: the frame grid instead of the timeline
+  { key: 'monitor', label: '监看' },
   { key: 'steps', label: '步骤' },
-  { key: 'compare', label: '对照' },
   { key: 'chapters', label: '章节' },
   { key: 'transcript', label: '转写' },
   { key: 'notes', label: '笔记' },
-  // 反诈 and 科普 are no longer tabs: they are skills the agent runs in an answer (modules/agent/skills.py).
+  // 反诈 and 科普 are skills the agent runs in an answer (modules/agent/skills.py); 对照 retired in favor of 监看.
 ]
 
 export const workbenchOverlayQuery = (desktopLayout) => desktopLayout ? '(max-width: 1179px)' : '(max-width: 900px)'

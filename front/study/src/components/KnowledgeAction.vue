@@ -70,11 +70,11 @@ watch([() => bank.value?.id, () => bank.value?.updatedAt, total, run], ([id], _,
 
 <style scoped>
 .knowledge-action { max-width: 100%; }
-.knowledge-allowance { display: block; margin-top: 4px; color: var(--muted); font-size: 12px; line-height: 1.5; }
-.knowledge-start { flex-wrap: wrap; gap: 4px 7px; min-height: 42px; height: auto; padding-block: 7px; max-width: 100%; }
-.knowledge-start small { font-size: 12px; font-weight: 400; opacity: .8; }
-.knowledge-progress { display: flex; flex-wrap: wrap; gap: 6px 12px; align-items: center; font-size: 13px; font-variant-numeric: tabular-nums; }
+.knowledge-allowance { display: block; color: var(--muted); font-size: 13px; line-height: 1.6; }
+.knowledge-start { flex-wrap: wrap; max-width: 100%; height: auto; min-height: 40px; }
+.knowledge-start small { color: var(--muted); font-size: 13px; font-weight: 400; }
+.knowledge-progress { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 18px; font-size: 14px; font-variant-numeric: tabular-nums; }
 .knowledge-progress small { color: var(--muted); font-size: inherit; }
-.knowledge-progress progress { display: block; width: 100%; min-width: 130px; height: 5px; margin-top: 6px; accent-color: var(--blue); }
-.knowledge-progress button { min-height: 42px; padding-inline: 6px; }
+.knowledge-progress progress { width: 100%; min-width: 130px; }
+.knowledge-progress button { min-height: 42px; }
 </style>

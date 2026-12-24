@@ -520,319 +520,55 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.ae-toolbar {
-  --ae-size: 28px;
-  --ae-accent: var(--study-accent, var(--ink));
-  --ae-accent-ink: var(--study-accent-ink, var(--paper));
-  --ae-edge: var(--study-control-edge, var(--ae-accent));
-  --ae-hover: var(--study-hover, var(--blue-wash));
-  position: relative;
-  min-width: 0;
-  container: ae-toolbar / inline-size;
-  border-bottom: 1px solid var(--line);
-  background: var(--soft);
-  color: var(--ink);
-}
-
-.ae-toolbar__bar,
-.ae-toolbar__tools {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 12px;
-  min-width: 0;
-}
-
-.ae-toolbar__bar {
-  padding: 6px 10px 6px 14px;
-}
-
-.ae-toolbar--compact .ae-toolbar__bar {
-  padding: 4px 8px 4px 12px;
-}
-
-.ae-toolbar__tools {
-  flex: 1 1 auto;
-}
-
-/* Without a title the first button lines up with the text below it. */
-.ae-toolbar__tools:first-child {
-  margin-left: -6px;
-}
-
-.ae-toolbar__heading {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px 10px;
-  min-width: 0;
-}
-
-.ae-toolbar__title {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  color: var(--muted);
-  font-size: 12.5px;
-  font-weight: 600;
-}
-
-.ae-toolbar__title svg {
-  flex: none;
-}
-
-.ae-toolbar__requirement {
-  padding: 1px 8px;
-  border-radius: 10px;
-  background: var(--blue-wash);
-  color: var(--ink-soft);
-  font-size: 12px;
-  overflow-wrap: anywhere;
-}
-
-.ae-toolbar__edit,
-.ae-toolbar__group,
-.ae-toolbar__utilities {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 2px;
-  min-width: 0;
-}
-
-.ae-toolbar__edit {
-  gap: 2px 6px;
-}
-
-.ae-toolbar__utilities {
-  margin-left: auto;
-  justify-content: flex-end;
-}
-
-.ae-toolbar__sep {
-  flex: none;
-  width: 1px;
-  height: 16px;
-  background: var(--line-strong);
-}
-
-.ae-toolbar__sep:first-child {
-  display: none;
-}
-
-.ae-btn,
-.ae-toolbar__group--math :slotted(button) {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-width: var(--ae-size);
-  height: var(--ae-size);
-  min-height: 0;
-  padding: 0 6px;
-  border: 1px solid transparent;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-  line-height: 1;
-  white-space: nowrap;
-  transition: background-color 140ms ease, color 140ms ease, border-color 140ms ease, transform 140ms var(--study-ease);
-}
-
-@media (prefers-reduced-motion: no-preference) {
-  .ae-btn:enabled:active,
-  .ae-toolbar__group--math :slotted(button:enabled:active) {
-    transform: scale(.94);
-  }
-}
-
-.ae-toolbar__group--math :slotted(button) {
-  color: var(--ink);
-  font-family: Georgia, 'Times New Roman', serif;
-  font-size: 15px;
-}
-
-.ae-btn svg {
-  flex: none;
-}
-
-.ae-btn--text {
-  padding: 0 8px;
-}
-
-.ae-btn:hover,
-.ae-toolbar__group--math :slotted(button:hover) {
-  background: var(--ae-hover);
-  color: var(--ink);
-}
-
-.ae-btn:focus-visible,
-.ae-menu__item:focus-visible,
-.ae-toolbar__group--math :slotted(button:focus-visible) {
-  outline: 2px solid var(--ae-edge);
-  outline-offset: -2px;
-  color: var(--ink);
-}
-
-/* A disabled button swallows the press and the browser then blurs the editor; let the bar handle it. */
-.ae-btn:disabled,
-.ae-toolbar__group--math :slotted(button:disabled) {
-  opacity: 0.38;
-  pointer-events: none;
-}
-
-.ae-btn[aria-expanded='true'],
-.ae-btn[aria-pressed='true'] {
-  border-color: var(--ae-edge);
-  background: var(--ae-accent);
-  color: var(--ae-accent-ink);
-}
-
-.ae-btn[aria-expanded='true']:focus-visible,
-.ae-btn[aria-pressed='true']:focus-visible {
-  outline-color: var(--ae-accent-ink);
-  outline-offset: -4px;
-}
-
-.ae-btn--done,
-.ae-btn--done:hover {
-  color: var(--mint, var(--ink));
-}
-
-.ae-btn--done svg {
-  animation: study-pop 220ms var(--study-ease);
-}
-
-.ae-btn--restore {
-  border-color: var(--line-strong);
-  color: var(--ink);
-}
-
-.ae-toolbar__chevron {
-  margin-left: -2px;
-  opacity: 0.7;
-}
-
-.ae-toolbar__tex {
-  font: 500 13px/1 Georgia, 'Times New Roman', serif;
-}
-
-.ae-toolbar__live {
-  position: absolute;
-  width: 1px;
-  height: 1px;
-  overflow: hidden;
-  clip-path: inset(50%);
-  white-space: nowrap;
-}
-
-@keyframes menu-in {
-  from { opacity: 0; transform: translateY(-4px) scale(.98); }
-}
-
-/* position, inset and margin also undo the browser's default popover centring. */
-.ae-menu {
-  animation: menu-in 150ms var(--study-ease);
-  transform-origin: top left;
-  position: fixed;
-  z-index: 60;
-  inset: auto;
-  width: 212px;
-  margin: 0;
-  padding: 4px;
-  overflow-y: auto;
-  overscroll-behavior: contain;
-  border: 1px solid var(--line-strong);
-  border-radius: 10px;
-  background: var(--panel-solid);
-  box-shadow: var(--shadow-lg);
-  color: var(--ink);
-}
-
-.ae-menu__group + .ae-menu__group {
-  margin-top: 4px;
-  padding-top: 4px;
-  border-top: 1px solid var(--line);
-}
-
-.ae-menu__item {
-  display: flex;
-  width: 100%;
-  min-height: 32px;
-  align-items: center;
-  gap: 10px;
-  padding: 4px 8px;
-  border: 0;
-  border-radius: 6px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  line-height: 1.3;
-  text-align: left;
-}
-
-.ae-menu__item svg {
-  flex: none;
-  color: var(--muted);
-}
-
-.ae-menu__item:hover,
-.ae-menu__item:focus-visible {
-  background: var(--ae-hover);
-}
-
-.ae-menu__hint {
-  display: inline;
-  min-width: 0;
-  height: auto;
-  margin: 0 0 0 auto;
-  padding: 0;
-  border: 0;
-  background: none;
-  color: var(--faint);
-  font: 500 11.5px/1 var(--mono, monospace);
-}
-
-/* No room for one row: the title shares the first with the utilities, the editing tools take the second.
-   Compact bars are short enough to wrap on their own. */
+.ae-toolbar { --ae-size: 28px; position: relative; container: ae-toolbar / inline-size; min-width: 0; border-bottom: 1px solid var(--line); }
+.ae-toolbar__bar, .ae-toolbar__tools { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.ae-toolbar__bar { padding: 5px 0; }
+.ae-toolbar--compact .ae-toolbar__bar { padding: 3px 0; }
+.ae-toolbar__tools { flex: 1 1 auto; }
+.ae-toolbar__tools:first-child { margin-left: -6px; }
+.ae-toolbar__heading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; min-width: 0; }
+.ae-toolbar__title { color: var(--ink); font-size: 14px; font-weight: 600; }
+.ae-toolbar__title svg { display: none; }
+.ae-toolbar__requirement { color: var(--faint); font-size: 13px; overflow-wrap: anywhere; }
+.ae-toolbar__edit, .ae-toolbar__group, .ae-toolbar__utilities { display: flex; flex-wrap: wrap; align-items: center; gap: 2px; min-width: 0; }
+.ae-toolbar__edit { gap: 2px 6px; }
+.ae-toolbar__utilities { justify-content: flex-end; margin-left: auto; }
+.ae-toolbar__sep { flex: none; width: 1px; height: 14px; background: var(--line-strong); }
+.ae-toolbar__sep:first-child { display: none; }
+.ae-btn, .ae-toolbar__group--math :slotted(button) { position: relative; display: inline-flex; align-items: center; justify-content: center; gap: 4px; min-width: var(--ae-size); height: var(--ae-size); min-height: 0; padding: 0 6px; border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font-size: 13px; line-height: 1; white-space: nowrap; }
+.ae-toolbar__group--math :slotted(button) { color: var(--ink); font-family: Georgia, 'Times New Roman', serif; font-size: 15px; }
+.ae-btn svg { flex: none; }
+.ae-btn--text { padding: 0 8px; }
+.ae-btn:hover, .ae-toolbar__group--math :slotted(button:hover) { background: var(--wash); color: var(--ink); }
+.ae-btn:focus-visible, .ae-menu__item:focus-visible, .ae-toolbar__group--math :slotted(button:focus-visible) { outline: 2px solid var(--ink); outline-offset: -2px; color: var(--ink); }
+.ae-btn:disabled, .ae-toolbar__group--math :slotted(button:disabled) { opacity: 0.38; pointer-events: none; }
+.ae-btn[aria-expanded='true'], .ae-btn[aria-pressed='true'], .ae-btn--done { color: var(--ink); }
+.ae-btn:is([aria-expanded='true'], [aria-pressed='true'])::after { content: ''; position: absolute; right: 6px; bottom: -1px; left: 6px; height: 2px; background: currentColor; }
+.ae-btn--restore { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.ae-toolbar__chevron { margin-left: -2px; color: var(--faint); }
+.ae-toolbar__tex { font: 500 13px/1 Georgia, 'Times New Roman', serif; }
+.ae-toolbar__live { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); white-space: nowrap; }
+.ae-menu { position: fixed; z-index: 60; inset: auto; width: 224px; margin: 0; padding: 8px 0; overflow-y: auto; overscroll-behavior: contain; border-radius: var(--radius); background: var(--float); box-shadow: var(--shadow-float); }
+.ae-menu__group + .ae-menu__group { margin-top: 6px; padding-top: 6px; border-top: 1px solid var(--line); }
+.ae-menu__item { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 36px; padding: 4px 18px; border: 0; background: none; color: var(--ink); font-size: 14px; line-height: 1.3; text-align: left; }
+.ae-menu__item svg { flex: none; color: var(--muted); }
+.ae-menu__item:is(:hover, :focus-visible) { background: var(--wash); }
+.ae-menu__hint { margin-left: auto; font-size: 11.5px; }
 @container ae-toolbar (max-width: 620px) {
-  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading {
-    flex: 1 1 120px;
-  }
-
-  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading + .ae-toolbar__tools {
-    display: contents;
-  }
-
-  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading + .ae-toolbar__tools .ae-toolbar__edit {
-    flex: 1 0 100%;
-    order: 1;
-    margin-left: -6px;
-  }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading { flex: 1 1 120px; }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading + .ae-toolbar__tools { display: contents; }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading + .ae-toolbar__tools .ae-toolbar__edit { flex: 1 0 100%; order: 1; margin-left: -6px; }
 }
-
 @container ae-toolbar (min-width: 621px) and (max-width: 790px) {
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn { padding-inline: 4px; }
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit { gap: 2px; }
 }
 @container ae-toolbar (max-width: 560px) {
-  .ae-btn__label {
-    display: none;
-  }
-
-  .ae-btn--text:not(.ae-btn--restore) {
-    padding: 0 6px;
-  }
-
-  .ae-toolbar__edit {
-    gap: 2px 4px;
-  }
+  .ae-btn__label { display: none; }
+  .ae-btn--text:not(.ae-btn--restore) { padding: 0 6px; }
+  .ae-toolbar__edit { gap: 2px 4px; }
 }
-
-/* Paired fields already have a heading. Keep code and image actions on the
-   same line as formatting where a pointer-sized toolbar fits. */
+/* With the code block button there is one more word to fit in. */
 @container ae-toolbar (min-width: 480px) and (max-width: 660px) {
   .ae-toolbar__tools:first-child:has(.ae-btn--calc) { column-gap: 6px; }
   .ae-toolbar__tools:first-child:has(.ae-btn--calc) .ae-toolbar__edit { gap: 2px; }
@@ -841,80 +577,27 @@ onBeforeUnmount(() => {
 }
 @container ae-toolbar (max-width: 460px) {
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__heading { display: none; }
-  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities { gap: 2px; margin-inline: 0; flex: 1 0 100%; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities { flex: 1 0 100%; gap: 2px; margin-inline: 0; }
   .ae-toolbar__bar:has(.ae-btn--calc) .ae-btn--calc { margin-right: auto; }
 }
-
-/* Phone width: let single buttons wrap instead of whole groups, and drop what could dangle at a line end. */
 @container ae-toolbar (max-width: 400px) {
-  .ae-toolbar__bar {
-    padding-inline: 12px 4px;
-    column-gap: 4px;
-  }
-  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading {
-    flex: 0 1 auto;
-  }
-
-  .ae-toolbar__edit {
-    gap: 2px 0;
-  }
-
-  .ae-toolbar__edit .ae-toolbar__group {
-    display: contents;
-  }
-
-  .ae-toolbar__edit .ae-btn,
-  .ae-toolbar__group--math :slotted(button) {
-    min-width: 34px;
-    padding: 0 2px;
-  }
-
-  .ae-toolbar__sep,
-  .ae-toolbar__chevron {
-    display: none;
-  }
+  .ae-toolbar__bar { column-gap: 4px; }
+  .ae-toolbar:not(.ae-toolbar--compact) .ae-toolbar__heading { flex: 0 1 auto; }
+  .ae-toolbar__edit { gap: 2px 0; }
+  .ae-toolbar__edit .ae-toolbar__group { display: contents; }
+  .ae-toolbar__edit .ae-btn, .ae-toolbar__group--math :slotted(button) { min-width: 34px; padding: 0 2px; }
+  .ae-toolbar__sep, .ae-toolbar__chevron { display: none; }
 }
-
-/* Fit the available tools into a single editing row on narrow phones.
-   Keep their full touch height and share the width among visible actions. */
 @container ae-toolbar (max-width: 322px) {
-  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit {
-    display: grid;
-    grid-auto-flow: column;
-    grid-auto-columns: minmax(0, 1fr);
-    flex: 1 0 100%;
-  }
-  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit .ae-btn,
-  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__group--math :slotted(button) {
-    min-width: 0;
-    padding-inline: 1px;
-  }
-  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities .ae-btn:not(.ae-btn--calc) {
-    min-width: min(34px, 11cqi);
-    padding-inline: 3px;
-  }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); flex: 1 0 100%; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__edit .ae-btn, .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__group--math :slotted(button) { min-width: 0; padding-inline: 1px; }
+  .ae-toolbar__bar:has(.ae-btn--calc) .ae-toolbar__utilities .ae-btn:not(.ae-btn--calc) { min-width: min(34px, 11cqi); padding-inline: 3px; }
 }
-
 @media (max-width: 640px) {
-  .ae-toolbar {
-    --ae-size: 34px;
-  }
+  .ae-toolbar { --ae-size: 34px; }
 }
-
 @media (pointer: coarse) {
-  .ae-toolbar {
-    --ae-size: 38px;
-  }
-
-  .ae-menu__item {
-    min-height: 40px;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .ae-btn,
-  .ae-toolbar__group--math :slotted(button) {
-    transition: none;
-  }
+  .ae-toolbar { --ae-size: 38px; }
+  .ae-menu__item { min-height: 42px; }
 }
 </style>

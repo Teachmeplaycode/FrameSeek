@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { accountBanksEnabled, publicStudyMode } from '../services/studyIdentity'
 import { computed, nextTick, onMounted, ref, watch } from 'vue'
-import { ArrowDownWideNarrow, BookOpen, BrainCircuit, ChartNoAxesCombined, Download, Ellipsis, FileJson, Folder, ListFilter, List, Network, RefreshCw, Search, Sparkles, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
+import { ArrowDownWideNarrow, BrainCircuit, ChartNoAxesCombined, Download, Ellipsis, FileJson, Folder, ListFilter, List, Network, RefreshCw, Search, SquarePen, Swords, Trash2, Upload, X } from 'lucide-vue-next'
 import BankSyncStatus from '../components/BankSyncStatus.vue'
 import { useAccountBanks } from '../stores/accountBanks'
 import type { BankEntry } from '../services/db/accountBanks'
@@ -17,6 +17,7 @@ import {
   filterLibraryRows,
   normalizeBankGroup,
 } from '../services/learning/dailyTasks'
+import QuestionPixels from '../components/QuestionPixels.vue'
 import StudyFilter from '../components/StudyFilter.vue'
 import { useReviewStore } from '../stores/review'
 import { QUESTION_TYPES, type QuestionType, type StudySet } from '../types'
@@ -111,6 +112,32 @@ watch(groupInfo, (info) => {
 })
 
 const totalQuestions = computed(() => banks.value.reduce((total, row) => total + row.questionCount, 0))
+const totalKnowledge = computed(() => banks.value.reduce((total, row) => total + row.knowledgeCount, 0))
+const continueRow = computed(() => banks.value.find((row) => row.id === dailyOverview.value.continueBankId))
+
+/** How far a bank has come: questions practised, questions in the mistake book. */
+function practised(row: LibraryRow) {
+  const summary = store.setSummaries[row.id]
+  const wrong = Math.min(row.questionCount, summary?.mistakes ?? 0)
+  return { wrong, seen: Math.min(row.questionCount, Math.max(wrong, summary?.attempted ?? 0)) }
+}
+const pixels = (total: number, seen: number, wrong: number) => ({
+  cells: [{ tone: 'lit' as const, count: seen - wrong }, { tone: 'wrong' as const, count: wrong }, { tone: 'dark' as const, count: total - seen }],
+  label: `${total} 道题，练过 ${seen} 道${wrong ? `，${wrong} 道在错题本` : ''}`,
+})
+function cover(row: LibraryRow) {
+  if (row.questionCount) {
+    const { seen, wrong } = practised(row)
+    return pixels(row.questionCount, seen, wrong)
+  }
+  const explored = Math.min(row.knowledgeCount, store.setSummaries[row.id]?.explored ?? 0)
+  return { cells: [{ tone: 'lit' as const, count: explored }, { tone: 'dark' as const, count: row.knowledgeCount - explored }], label: `${row.knowledgeCount} 个知识点，学过 ${explored} 个` }
+}
+const librarySum = computed(() => {
+  const sums = banks.value.map(practised)
+  const seen = sums.reduce((sum, item) => sum + item.seen, 0), wrong = sums.reduce((sum, item) => sum + item.wrong, 0)
+  return { ...pixels(totalQuestions.value, seen, wrong), seen, wrong }
+})
 const localOnly = computed(() => banks.value.filter(row => row.set && !row.set.bankSync && !row.entry).length)
 const filtered = computed(() => filterLibraryRows(banks.value, {
   query: query.value,
@@ -292,78 +319,66 @@ async function submitEdit() {
         <h1>我的题库</h1>
         <p class="muted">{{ banks.length }} 个题库 · {{ totalQuestions }} 道题</p>
       </div>
-      <div class="page-head__actions">
-        <input ref="archiveInput" type="file" accept=".json,application/json" hidden @change="onArchiveFileChange" />
+      <input ref="archiveInput" type="file" accept=".json,application/json" hidden @change="onArchiveFileChange" />
+      <div v-if="banks.length || account?.loading" class="page-head__actions">
         <button class="btn-outline" type="button" :disabled="locked" aria-label="导入题库包" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" /><span>导入题库包</span><small>题库包</small></button>
         <button class="btn-dark" type="button" :aria-label="requestPractice ? '导入资料' : '导入文件'" @click="openImport"><Upload :size="16" aria-hidden="true" /><span>{{ requestPractice ? '导入资料' : '导入文件' }}</span><small>导入</small></button>
       </div>
     </header>
 
-    <section v-if="store.recentSets.length" class="daily-card card" aria-label="今日任务">
-      <template v-if="dailyOverview.totalTasks > 0">
-        <div class="daily-card__head">
-          <div>
-            <p class="daily-card__eyebrow"><Sparkles :size="14" aria-hidden="true" /> 今日任务</p>
-            <h2>
-              <template v-if="dailyOverview.totalMistakes && dailyOverview.totalDue">
-                {{ dailyOverview.totalMistakes }} 道错题待巩固 · {{ dailyOverview.totalDue }} 个知识点到期
-              </template>
-              <template v-else-if="dailyOverview.totalMistakes">
-                {{ dailyOverview.totalMistakes }} 道待巩固错题
-              </template>
-              <template v-else>
-                {{ dailyOverview.totalDue }} 个到期知识点待背诵
-              </template>
-            </h2>
-            <p class="muted small">汇总全部 {{ dailyOverview.items.length }} 个题库，一键按优先级顺序开练</p>
-          </div>
-          <div class="daily-card__actions">
+    <section v-if="store.recentSets.length" class="plate plate--wide ink" aria-label="今日任务">
+      <div class="plate__main">
+        <template v-if="dailyOverview.totalTasks > 0">
+          <p class="plate__label pixel">今日任务</p>
+          <h2 class="plate__title pixel">
+            <template v-if="dailyOverview.totalMistakes && dailyOverview.totalDue">
+              {{ dailyOverview.totalMistakes }} 道错题待巩固 · {{ dailyOverview.totalDue }} 个知识点到期
+            </template>
+            <template v-else-if="dailyOverview.totalMistakes">
+              {{ dailyOverview.totalMistakes }} 道待巩固错题
+            </template>
+            <template v-else>
+              {{ dailyOverview.totalDue }} 个到期知识点待背诵
+            </template>
+          </h2>
+          <p class="muted small">汇总全部 {{ dailyOverview.items.length }} 个题库，一键按优先级顺序开练</p>
+          <div v-if="dailyOverview.items.length > 1" class="today__banks" role="list" aria-label="涉及题库">
             <button
-              v-if="dailyOverview.totalMistakes"
+              v-for="item in dailyOverview.items.slice(0, 6)"
+              :key="item.id"
               type="button"
-              class="btn-dark"
+              class="daily-chip"
               :disabled="locked"
-              @click="startDailyMistakes"
+              @click="openDailyBankChip(item.id, item.mistakes ? 'mistakes' : 'recite')"
             >
-              <Swords :size="16" aria-hidden="true" />
-              <span>开始今日错题巩固</span>
+              <span class="daily-chip__title">{{ item.title }}</span>
+              <span v-if="item.mistakes" class="daily-chip__badge">{{ item.mistakes }} 错</span>
+              <span v-if="item.due" class="daily-chip__badge">{{ item.due }} 到期</span>
             </button>
-            <button
-              v-if="dailyOverview.totalDue"
-              type="button"
-              :class="dailyOverview.totalMistakes ? 'btn-outline' : 'btn-dark'"
-              :disabled="locked"
-              @click="startDailyRecite"
-            >
-              <BrainCircuit :size="16" aria-hidden="true" />
-              <span>到期知识点背诵</span>
+            <span v-if="dailyOverview.items.length > 6" class="muted small">等 {{ dailyOverview.items.length }} 个题库</span>
+          </div>
+          <div class="plate__actions">
+            <button v-if="dailyOverview.totalMistakes" type="button" class="btn-dark" :disabled="locked" @click="startDailyMistakes">
+              <Swords :size="16" aria-hidden="true" /><span>开始今日错题巩固</span>
+            </button>
+            <button v-if="dailyOverview.totalDue" type="button" :class="dailyOverview.totalMistakes ? 'btn-outline' : 'btn-dark'" :disabled="locked" @click="startDailyRecite">
+              <BrainCircuit :size="16" aria-hidden="true" /><span>到期知识点背诵</span>
             </button>
           </div>
-        </div>
-        <div v-if="dailyOverview.items.length > 1" class="daily-card__chips" role="list" aria-label="涉及题库">
-          <button
-            v-for="item in dailyOverview.items.slice(0, 6)"
-            :key="item.id"
-            type="button"
-            class="daily-chip"
-            :disabled="locked"
-            @click="openDailyBankChip(item.id, item.mistakes ? 'mistakes' : 'recite')"
-          >
-            <span class="daily-chip__title">{{ item.title }}</span>
-            <span v-if="item.mistakes" class="daily-chip__badge daily-chip__badge--warn">{{ item.mistakes }} 错</span>
-            <span v-if="item.due" class="daily-chip__badge daily-chip__badge--due">{{ item.due }} 到期</span>
-          </button>
-          <span v-if="dailyOverview.items.length > 6" class="muted small">等 {{ dailyOverview.items.length }} 个题库</span>
-        </div>
-      </template>
-      <div v-else class="daily-card__clear">
-        <div>
-          <p class="daily-card__eyebrow"><Sparkles :size="14" aria-hidden="true" /> 今日任务已清空</p>
+        </template>
+        <template v-else>
+          <p class="plate__label pixel">今日任务已清空</p>
+          <p v-if="continueRow" class="plate__title pixel">{{ continueRow.title }}</p>
           <p class="muted small">暂无待巩固错题或到期知识点，可以继续自由刷题。</p>
-        </div>
-        <button v-if="dailyOverview.continueBankId" type="button" class="btn-outline" :disabled="locked" @click="openContinueBank">
-          <Swords :size="15" aria-hidden="true" /> 继续练习
-        </button>
+          <div v-if="dailyOverview.continueBankId" class="plate__actions">
+            <button type="button" class="btn-dark" :disabled="locked" @click="openContinueBank"><Swords :size="16" aria-hidden="true" /> 继续练习</button>
+          </div>
+        </template>
+      </div>
+      <div class="plate__sum pixel">
+        <p class="plate__figure"><strong>{{ totalQuestions || totalKnowledge }}</strong><span>{{ totalQuestions ? '道题' : '个知识点' }}</span></p>
+        <QuestionPixels v-if="totalQuestions" :cells="librarySum.cells" :width="360" :height="86" :largest="36" :label="librarySum.label" />
+        <p v-if="totalQuestions" class="plate__legend"><span>练过 {{ librarySum.seen }}</span><span v-if="librarySum.wrong" class="text-alert">错题 {{ librarySum.wrong }}</span></p>
       </div>
     </section>
 
@@ -423,9 +438,11 @@ async function submitEdit() {
       <p v-if="query || questionType || selectedGroup" class="library-result-count muted small" aria-live="polite">{{ filtered.length }} 个匹配题库</p>
 
       <ul v-if="filtered.length" class="library-banks" aria-label="已保存的题库">
-        <li v-for="row in filtered" :key="row.id" class="library-bank card">
+        <li v-for="row in filtered" :key="row.id" class="library-bank">
+          <div class="library-bank__cover ink">
+            <QuestionPixels v-bind="cover(row)" :width="80" :height="80" :largest="32" />
+          </div>
           <div class="library-bank__top">
-            <span class="library-bank__icon"><BookOpen :size="19" aria-hidden="true" /></span>
             <div class="library-bank__text">
               <div class="library-bank__title-row">
                 <h2>{{ row.title }}</h2>
@@ -521,11 +538,17 @@ async function submitEdit() {
     </template>
 
     <p v-else-if="account?.loading" class="muted" role="status">正在读取账号题库…</p>
-    <div v-else class="card empty-panel">
-      <BookOpen :size="28" aria-hidden="true" />
-      <h2>还没有题库</h2>
-      <p v-if="account && !account.message" class="muted">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
-      <p v-else class="muted">{{ requestPractice ? '从学习练习导入资料，或根据视频生成题库。' : '上传现成题库，或从讲义、笔记生成练习。' }}</p>
+    <div v-else class="empty-panel plate plate--wide ink">
+      <div class="plate__main">
+        <h2 class="plate__title pixel">还没有题库</h2>
+        <p v-if="account && !account.message" class="muted">其他设备上已有题库？在原浏览器登录同一账号，打开「我的题库」点「同步到账号」，再回到这里刷新题库。</p>
+        <p v-else class="muted">{{ requestPractice ? '从学习练习导入资料，或根据视频生成题库。' : '上传现成题库，或从讲义、笔记生成练习。' }}</p>
+        <div class="plate__actions">
+          <button class="btn-dark" type="button" :aria-label="requestPractice ? '导入资料' : '导入文件'" @click="openImport"><Upload :size="16" aria-hidden="true" />{{ requestPractice ? '导入资料' : '导入文件' }}</button>
+          <button class="btn-outline" type="button" :disabled="locked" aria-label="导入题库包" @click="triggerArchiveImport"><FileJson :size="16" aria-hidden="true" />导入题库包</button>
+        </div>
+      </div>
+      <div class="plate__sum pixel"><p class="plate__figure"><strong>0</strong><span>道题</span></p></div>
     </div>
 
     <dialog
@@ -574,480 +597,97 @@ async function submitEdit() {
 </template>
 
 <style scoped>
-.daily-card {
-  display: grid;
-  gap: 12px;
-  padding: clamp(14px, 2vw, 20px);
-  margin-bottom: 16px;
-}
-.daily-card__head {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 12px 16px;
-}
-.daily-card__eyebrow {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  margin: 0 0 4px;
-  font-size: 12px;
-  font-weight: 600;
-  color: var(--blue);
-}
-.daily-card__head h2 {
-  margin: 0 0 4px;
-  font-size: clamp(17px, 2.4vw, 20px);
-  line-height: 1.3;
-}
-.daily-card__head p:last-child,
-.daily-card__clear p:last-child { margin: 0; }
-.daily-card__actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 8px;
-}
-.daily-card__chips {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-.daily-chip {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  max-width: 100%;
-  min-height: 30px;
-  padding: 4px 10px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--soft);
-  color: var(--ink);
-  font-size: 12px;
-  cursor: pointer;
-}
-.daily-chip:hover:not(:disabled) { border-color: var(--ink); }
-.daily-chip__title {
-  max-width: 12rem;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-.daily-chip__badge {
-  padding: 1px 6px;
-  border-radius: 999px;
-  font-size: 11px;
-  font-weight: 600;
-}
-.daily-chip__badge--warn { background: color-mix(in srgb, var(--alert) 14%, transparent); color: var(--alert); }
-.daily-chip__badge--due { background: var(--blue-wash); color: var(--blue); }
-.daily-card__clear {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 10px;
-}
-
-.library-groups {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-bottom: 12px;
-}
-.group-pill {
-  display: inline-flex;
-  align-items: center;
-  gap: 5px;
-  min-height: 32px;
-  padding: 4px 11px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: var(--panel-solid);
-  color: var(--ink);
-  font-size: 13px;
-  cursor: pointer;
-}
-.group-pill small { color: var(--muted); font-size: 12px; }
-.group-pill[aria-selected='true'] {
-  border-color: var(--ink);
-  background: var(--ink);
-  color: var(--paper);
-}
-.group-pill[aria-selected='true'] small { color: color-mix(in srgb, var(--paper) 75%, transparent); }
-
-.library-bank__title-row {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 6px 8px;
-}
-.bank-group-tag {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 2px 8px;
-  border-radius: 999px;
-  background: var(--soft);
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 500;
-}
-.status-pill {
-  padding: 1px 7px;
-  border: 0;
-  border-radius: 999px;
-  font-size: 12px;
-  font-weight: 600;
-  cursor: pointer;
-}
-.status-pill--warn { background: color-mix(in srgb, var(--alert) 14%, transparent); color: var(--alert); }
-.status-pill--due { background: var(--blue-wash); color: var(--blue); }
-
-.library-bank__more {
-  position: relative;
-  display: none;
-  flex: none;
-}
-.library-more__trigger {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  height: 40px;
-  padding: 0 10px;
-  border-radius: 7px;
-  list-style: none;
-  cursor: pointer;
-}
-.library-more__trigger::-webkit-details-marker { display: none; }
-.library-more__menu {
-  position: absolute;
-  right: 0;
-  bottom: calc(100% + 6px);
-  z-index: 20;
-  display: grid;
-  min-width: 156px;
-  padding: 6px;
-  gap: 2px;
-  box-shadow: var(--shadow-lg);
-}
-.library-more__item {
-  display: flex;
-  align-items: center;
-  gap: 8px;
-  width: 100%;
-  min-height: 36px;
-  padding: 6px 10px;
-  border: 0;
-  border-radius: 7px;
-  background: transparent;
-  color: var(--ink);
-  font-size: 13px;
-  text-align: left;
-  cursor: pointer;
-}
-.library-more__item:hover:not(:disabled) { background: var(--soft); }
-.library-more__item--danger { color: var(--alert); }
-
-.account-banks {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  flex-wrap: wrap;
-  gap: 2px 12px;
-  padding-bottom: 14px;
-  margin-bottom: 16px;
-  border-bottom: 1px solid var(--line);
-}
-.account-banks .check { min-height: 40px; font-size: 14px; }
-.account-banks p { width: 100%; margin: 0; line-height: 1.6; }
-.account-banks button { font-size: 13px; }
-.bank-sync + .library-bank__actions { margin-top: 0; }
 .page-head__actions small { display: none; }
+.today__banks { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 24px; margin-top: 14px; }
+.empty-panel.plate { min-height: 280px; border: 0; }
+.empty-panel .muted { max-width: 34em; }
+.daily-chip { display: inline-flex; align-items: baseline; gap: 8px; max-width: 100%; min-height: 32px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 13px; }
+.daily-chip__title { max-width: 14rem; overflow: hidden; color: var(--ink); font-size: 14px; text-decoration: underline; text-decoration-color: var(--line-strong); text-overflow: ellipsis; text-underline-offset: 5px; white-space: nowrap; }
+.daily-chip:hover:not(:disabled) .daily-chip__title { text-decoration-color: currentColor; }
+.daily-chip__badge { font-variant-numeric: tabular-nums; }
 
-.library-page {
-  width: min(var(--page-width), 100%);
-  margin-inline: auto;
-  padding: clamp(20px, 4vh, 36px) var(--gutter) 56px;
-}
+.account-banks { display: flex; flex-wrap: wrap; align-items: center; gap: 0 24px; margin-bottom: 28px; }
+.account-banks .check { min-height: 40px; font-size: 14px; }
+.account-banks p { width: 100%; }
+.library-groups { display: flex; flex-wrap: wrap; gap: 0 24px; margin-bottom: 8px; }
+.group-pill { position: relative; display: inline-flex; align-items: center; gap: 6px; min-height: 40px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 15px; }
+.group-pill > svg { display: none; }
+.group-pill small { color: var(--faint); font-size: 12px; font-variant-numeric: tabular-nums; }
+.group-pill:hover, .group-pill[aria-selected='true'] { color: var(--ink); }
+.group-pill[aria-selected='true'] { font-weight: 600; }
+.group-pill[aria-selected='true']::after { content: ''; position: absolute; right: 0; bottom: 4px; left: 0; height: 2px; background: currentColor; }
 
-.library-filters {
-  display: grid;
-  grid-template-columns: minmax(0, 1fr) auto auto;
-  align-items: center;
-  gap: 4px;
-  margin-bottom: 16px;
-  padding: 5px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: var(--panel-solid);
-}
-
-.library-search {
-  display: flex;
-  height: 42px;
-  min-width: 0;
-  align-items: center;
-  gap: 10px;
-  padding-inline: 10px;
-  border-radius: 8px;
-  color: var(--muted);
-}
-
+/* The line you search on is the first line of the list. */
+.library-filters { display: flex; align-items: center; gap: 28px; border-bottom: 1px solid var(--ink); }
+.library-search { display: flex; flex: 1; align-items: center; gap: 12px; min-width: 0; height: 54px; color: var(--muted); }
 .library-search svg { flex: none; }
-.library-search input {
-  flex: 1;
-  height: 100%;
-  min-width: 0;
-  padding: 0;
-  border: 0;
-  background: transparent;
-  color: var(--ink);
-  font: inherit;
-  outline: 0;
-  box-shadow: none;
-}
-.library-search:focus-within { box-shadow: inset 0 0 0 1.5px var(--ink); }
-.library-filters :deep(.study-filter) { border-color: transparent; background: var(--soft); }
-.library-filters :deep(.study-filter:is(:hover, :focus-visible, [aria-expanded='true'])) {
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--paper));
+.library-search input { flex: 1; min-width: 0; height: 100%; border: 0; }
+.library-search input:focus { box-shadow: none; }
+.library-filters:focus-within { box-shadow: 0 1px 0 var(--ink); }
+.library-result-count { margin-top: 12px; }
+.library-page > .banner { margin-bottom: 16px; }
+
+.library-banks { container: banks / inline-size; margin: 0; padding: 0; list-style: none; }
+.library-bank { display: grid; grid-template-columns: 104px minmax(0, 1fr); align-content: start; column-gap: 26px; padding: 20px 0; border-bottom: 1px solid var(--line); }
+.library-bank > * { grid-column: 2; }
+.library-bank > .library-bank__cover { grid-row: 1 / span 9; grid-column: 1; margin: 0; }
+.library-bank > * + * { margin-top: 8px; }
+.library-page:not(:has(.library-filters)) .library-banks { border-top: 1px solid var(--ink); }
+/* The cover of a bank is made of its questions. */
+.library-bank__cover { display: grid; place-items: center; width: 104px; height: 104px; border-radius: var(--radius); }
+.library-bank__title-row { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 14px; }
+.library-bank__text h2 { overflow-wrap: anywhere; }
+.library-bank__text p { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bank-group-tag { color: var(--muted); font-size: 13px; }
+.bank-group-tag svg { display: none; }
+.library-bank__details { display: flex; flex-wrap: wrap; align-items: baseline; gap: 2px 18px; font-size: 14px; }
+.library-bank__tags { display: flex; flex-wrap: wrap; gap: 0 14px; }
+.status-pill { padding: 0; border: 0; background: none; font-size: 14px; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
+.status-pill:not(:disabled):hover { text-decoration-color: currentColor; }
+.library-bank__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 0 22px; }
+.library-bank__actions > button { color: var(--ink); font-size: 15px; text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; }
+.library-bank__actions > button:not(:disabled):hover { text-decoration-color: currentColor; }
+.library-bank__actions > button:is(.btn-dark) { text-decoration: none; }
+.library-bank__actions > button svg, .library-bank__actions > button small { display: none; }
+.library-action--primary { order: -1; }
+.library-bank__actions > .btn-ghost.library-action--primary { font-weight: 600; }
+.library-bank__manage { display: flex; flex-basis: 100%; margin-left: -9px; }
+.library-bank__more { position: relative; display: none; }
+.library-more__trigger { list-style: none; }
+.library-more__trigger::-webkit-details-marker { display: none; }
+.library-more__trigger svg { display: none; }
+.library-more__menu { position: absolute; z-index: 20; right: 0; bottom: calc(100% + 4px); display: grid; min-width: 180px; padding: 8px 0; border-radius: var(--radius); background: var(--float); box-shadow: var(--shadow-float); }
+.library-more__item { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 0 20px; border: 0; background: none; font-size: 14px; text-align: left; white-space: nowrap; }
+.library-more__item:hover:not(:disabled) { background: var(--wash); }
+.library-more__item--danger { color: var(--alert); }
+@container banks (min-width: 52rem) {
+  .library-bank { grid-template-columns: 104px minmax(0, calc(var(--anchor) - 130px)) minmax(0, 1fr); column-gap: 0; }
+  .library-bank > :not(.library-bank__cover) { margin-right: 48px; margin-left: 26px; }
+  .library-bank > .library-bank__cover { margin-right: 0; }
+  .library-bank > .library-bank__actions.library-bank__actions { grid-row: 1 / span 9; grid-column: 3; align-content: start; margin: -5px 0 0 26px; }
 }
 
-.library-result-count {
-  margin: 0 0 10px;
-}
+.library-dialog__form { display: grid; gap: 22px; }
+.library-dialog__label { display: grid; gap: 2px; color: var(--faint); font-size: 13px; }
+.library-dialog__form p { overflow-wrap: anywhere; }
+.library-dialog__head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.library-dialog__foot { display: flex; align-items: center; justify-content: flex-end; gap: 24px; }
+.library-dialog__foot .btn-outline { text-decoration: none; }
+.library-dialog__delete { background: var(--alert); color: var(--float); }
+.library-dialog__delete:not(:disabled):hover { background: color-mix(in srgb, var(--alert) 86%, var(--ink)); }
 
-.library-banks {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(min(100%, 32rem), 1fr));
-  gap: 14px;
-  padding: 0;
-  margin: 0;
-  list-style: none;
-}
-
-.library-bank {
-  container: bank / inline-size;
-  display: flex;
-  min-width: 0;
-  flex-direction: column;
-  gap: 12px;
-  padding: clamp(14px, 2vw, 21px);
-}
-
-.library-bank__top {
-  display: flex;
-  align-items: flex-start;
-  gap: 12px;
-}
-
-.library-bank__icon {
-  display: grid;
-  width: 38px;
-  height: 38px;
-  flex: none;
-  place-items: center;
-  border-radius: var(--radius-sm);
-  background: var(--blue-wash);
-  color: var(--blue);
-}
-
-.library-bank__text {
-  min-width: 0;
-}
-
-.library-bank__text h2,
-.library-bank__text p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.library-bank__text h2 {
-  font-size: 18px;
-  line-height: 1.35;
-}
-
-.library-bank__text p {
-  margin-top: 4px;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
-}
-
-.library-bank__details,
-.library-bank__tags,
-.library-bank__actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 6px 12px;
-}
-
-.library-bank__details time {
-  color: var(--muted);
-}
-
-.library-bank__actions {
-  flex-wrap: nowrap;
-  gap: 3px;
-  margin-top: auto;
-  padding-top: 10px;
-  border-top: 1px solid var(--line);
-}
-
-.library-bank__actions button {
-  min-width: 0;
-  height: 36px;
-  padding: 0 8px;
-  gap: 5px;
-  border-radius: 7px;
-}
-.library-bank__actions > button { flex: 1 1 auto; }
-.library-bank__actions > button small { display: none; }
-.library-bank__actions button svg { flex: none; }
-.library-bank__manage {
-  display: flex;
-  flex: none;
-  align-items: center;
-  gap: 2px;
-  margin-inline-start: auto;
-  padding-inline-start: 5px;
-  border-inline-start: 1px solid var(--line);
-}
-.library-bank__manage .icon-btn { width: 34px; padding: 0; }
-
-@container bank (max-width: 32rem) {
-  .library-bank__actions button { height: 44px; }
-  .library-bank__actions > button { flex: 1; flex-direction: column; gap: 3px; padding: 3px 2px; }
-  .library-bank__actions > button small { display: block; font-size: 11px; font-weight: 550; line-height: 1.2; }
-  .library-bank__actions > button span {
-    position: absolute;
-    width: 1px;
-    height: 1px;
-    overflow: hidden;
-    clip-path: inset(50%);
-    white-space: nowrap;
-  }
-}
-@container bank (max-width: 17rem) {
-  .library-bank__actions, .library-bank__manage { gap: 0; }
-  .library-bank__manage { padding-inline-start: 2px; }
-  .library-bank__manage .icon-btn { width: 30px; }
-}
-
-.library-page > .banner {
-  margin-bottom: 14px;
-}
-
-.library-page .empty-panel h2,
-.library-page .empty-panel p {
-  margin: 0;
-}
-
-.library-dialog {
-  width: min(430px, calc(100vw - 28px));
-  max-width: none;
-  max-height: calc(100dvh - 28px);
-  padding: 0;
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-  background: var(--panel-solid);
-  color: var(--ink);
-  box-shadow: var(--shadow-lg);
-}
-
-.library-dialog::backdrop {
-  background: rgb(16 18 23 / 45%);
-}
-
-.library-dialog__form,
-.library-dialog__label {
-  display: grid;
-  gap: 8px;
-}
-
-.library-dialog__form {
-  gap: 16px;
-  padding: 20px;
-}
-
-.library-dialog__form p {
-  margin: 0;
-  overflow-wrap: anywhere;
-}
-
-.library-dialog__head,
-.library-dialog__foot {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-}
-
-.library-dialog__head h2 {
-  margin: 0;
-  font-size: 19px;
-}
-
-.library-dialog__foot {
-  justify-content: flex-end;
-}
-
-.library-dialog__delete {
-  border-color: var(--alert);
-  background: var(--alert);
-  box-shadow: none;
-}
-
-.library-dialog__delete:not(:disabled):hover {
-  border-color: #a52b16;
-  background: #a52b16;
-}
-
+/* One solid button: while a round waits for you today, importing is a word. */
+.library-page:has(.plate .btn-dark) .page-head__actions .btn-dark { height: 40px; margin: 0; padding: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
 @media (max-width: 720px) {
-  .library-page--account { padding-top: 16px; }
-  .library-page--account .page-head { align-items: center; gap: 8px; margin-bottom: 10px; }
-  .library-page--account .page-head h1 { font-size: 24px; }
-  .library-page--account .page-head p { font-size: 12px; }
-  .library-page--account .page-head__actions button { padding-inline: 11px; gap: 5px; }
-  .library-page--account .page-head__actions span { display: none; }
-  .library-page--account .page-head__actions small { display: inline; font-size: 13px; }
-  .daily-card__actions { width: 100%; }
-  .daily-card__actions button { flex: 1; justify-content: center; }
-  .account-banks { padding-bottom: 12px; margin-bottom: 12px; }
-  .library-page--account .library-bank { gap: 9px; }
-  .library-banks {
-    grid-template-columns: minmax(0, 1fr);
-  }
+  /* The heading already counts the questions. */
+  .library-page > .plate .plate__figure { display: none; }
+  .library-bank { grid-template-columns: 64px minmax(0, 1fr); column-gap: 16px; }
+  .library-bank__cover { width: 64px; height: 64px; padding: 10px; border-radius: 12px; }
+  .library-page--account .page-head { align-items: center; }
   .library-action--desktop { display: none !important; }
   .library-bank__more { display: block; }
-  .library-bank__actions { gap: 6px; }
-  .library-bank__actions > button { flex-direction: row; height: 40px; gap: 6px; padding: 0 12px; }
-  .library-bank__actions > button small { display: none; }
-  .library-bank__actions > button span {
-    position: static;
-    width: auto;
-    height: auto;
-    overflow: visible;
-    clip-path: none;
-  }
-  .library-action--primary { flex: 1.4 1 auto; }
-  .library-action--secondary { flex: 1 1 auto; }
-
-  .library-filters {
-    grid-template-columns: repeat(2, minmax(0, 1fr));
-  }
-
-  .library-search { grid-column: 1 / -1; }
-  .library-filters :deep(.study-filter) { max-width: none; }
-}
-@media (max-width: 365px) {
-  .library-page--account .page-head__actions svg { display: none; }
+  .library-bank__actions button { height: 42px; }
+  .library-filters { flex-wrap: wrap; gap: 0 24px; padding-bottom: 6px; }
+  .library-search { flex-basis: 100%; border-bottom: 1px solid var(--line); }
 }
 </style>

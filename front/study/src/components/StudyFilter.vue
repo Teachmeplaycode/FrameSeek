@@ -16,6 +16,7 @@ const trigger = ref<HTMLButtonElement>()
 const menu = ref<HTMLElement>()
 const open = ref(false)
 const portal = shallowRef<HTMLElement>()
+const onInk = ref(false)
 const hasPopover = typeof HTMLElement !== 'undefined' && typeof HTMLElement.prototype.showPopover === 'function'
 const active = ref(0)
 const selected = computed(() => props.options.findIndex((option) => option.value === model.value))
@@ -79,6 +80,7 @@ function scrollActive() {
 function show() {
   if (props.disabled || !props.options.length) return
   const dialog = trigger.value?.closest<HTMLElement>('dialog, [role="dialog"]')
+  onInk.value = Boolean(trigger.value?.closest('.ink'))
   portal.value = hasPopover || dialog?.tagName === 'DIALOG' ? dialog ?? document.body : document.body
   active.value = Math.max(0, selected.value)
   trigger.value?.focus({ preventScroll: true })
@@ -142,7 +144,7 @@ function onKey(event: KeyboardEvent) {
     <ChevronDown class="study-filter__chevron" :size="14" aria-hidden="true" />
   </button>
   <Teleport v-if="open && portal" :to="portal">
-    <ul :popover="hasPopover ? 'manual' : undefined" :id="id" ref="menu" role="listbox" :aria-label="label" class="study-filter-menu" :style="menuStyle">
+    <ul :popover="hasPopover ? 'manual' : undefined" :id="id" ref="menu" role="listbox" :aria-label="label" class="study-filter-menu" :class="{ 'ink pixel': onInk }" :style="menuStyle">
       <li v-for="(option, index) in options" :id="id + '-' + index" :key="option.value" role="option"
         :aria-selected="option.value === model" :data-active="active === index || undefined"
         @pointermove="active = index" @mousedown.prevent @click="choose(index)">
@@ -153,69 +155,16 @@ function onKey(event: KeyboardEvent) {
 </template>
 
 <style scoped>
-.study-filter {
-  display: inline-flex;
-  align-items: center;
-  gap: 8px;
-  height: 42px;
-  min-width: 0;
-  max-width: min(17rem, 100%);
-  padding: 0 12px;
-  border: 1px solid var(--line);
-  border-radius: 9px;
-  background: var(--panel-solid);
-  color: var(--ink-soft);
-  font-size: 14px;
-  font-weight: 550;
-  line-height: 1;
-  cursor: pointer;
-  transition: color 150ms, background 150ms, border-color 150ms;
-}
-.study-filter--compact { height: 34px; gap: 6px; padding-inline: 9px; font-size: 13px; }
-.study-filter__text { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.study-filter__chevron { flex: none; margin-inline-start: auto; transition: transform 150ms; }
+.study-filter { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: 0; max-width: min(17rem, 100%); height: 42px; padding: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--muted); font-size: 15px; line-height: 1; }
+.study-filter--compact { height: 36px; font-size: 14px; }
+.study-filter:is(:not(:disabled):hover, [aria-expanded='true']) { color: var(--ink); }
+.study-filter__text { overflow: hidden; line-height: 1.6; text-overflow: ellipsis; white-space: nowrap; }
+.study-filter__chevron { flex: none; transition: transform 0.15s; }
 .study-filter[aria-expanded='true'] .study-filter__chevron { transform: rotate(180deg); }
-.study-filter[aria-expanded='true'], .study-filter:focus-visible {
-  border-color: var(--study-control-edge, var(--ink));
-  background: var(--study-accent, var(--ink));
-  color: var(--study-accent-ink, var(--paper));
-}
-@media (hover: hover) {
-  .study-filter:not(:disabled):hover { border-color: var(--study-control-edge, var(--ink)); background: var(--study-accent, var(--ink)); color: var(--study-accent-ink, var(--paper)); }
-}
-.study-filter-menu {
-  position: fixed;
-  inset: auto;
-  z-index: 100;
-  width: max-content;
-  max-width: min(22rem, calc(100vw - 16px));
-  overflow: auto;
-  overscroll-behavior: contain;
-  margin: 0;
-  padding: 5px;
-  list-style: none;
-  border: 1px solid var(--line-strong);
-  border-radius: 12px;
-  background: var(--panel-solid);
-  color: var(--ink);
-  box-shadow: 0 12px 32px -12px rgb(0 0 0 / 28%);
-  animation: filter-in 120ms ease-out;
-}
-.study-filter-menu li {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 16px;
-  min-height: 36px;
-  padding: 6px 10px;
-  border-radius: 7px;
-  overflow-wrap: anywhere;
-  font-size: 14px;
-  line-height: 1.45;
-  cursor: pointer;
-}
+
+.study-filter-menu { position: fixed; z-index: 100; inset: auto; width: max-content; max-width: min(22rem, calc(100vw - 16px)); margin: 0; padding: 8px 0; overflow: auto; overscroll-behavior: contain; border: 0; border-radius: var(--radius); background: var(--float); color: var(--ink); box-shadow: var(--shadow-float); list-style: none; }
+.study-filter-menu li { display: flex; align-items: center; justify-content: space-between; gap: 24px; min-height: 40px; padding: 6px 20px; font-size: 14px; line-height: 1.5; overflow-wrap: anywhere; cursor: pointer; }
 .study-filter-menu li > svg { flex: none; }
-.study-filter-menu li[aria-selected='true'] { font-weight: 650; }
-.study-filter-menu li[data-active] { color: var(--study-accent-ink, var(--paper)); background: var(--study-accent, var(--ink)); }
-@keyframes filter-in { from { opacity: 0; transform: translateY(2px); } }
+.study-filter-menu li[aria-selected='true'] { font-weight: 600; }
+.study-filter-menu li[data-active] { background: var(--wash); }
 </style>

@@ -41,7 +41,7 @@ test('suggestions: desktop starters are tailored and disappear when the conversa
 
 test('suggestions: without written ones the general questions show as pills', async ({ page }) => {
   await chat(page)
-  await expect(page.locator('.composer__pill:not(.composer__pill--stuck)')).toHaveCount(3)
+  await expect(page.locator('.composer__pill:not(.composer__pill--stuck)')).toHaveCount(4)
   await expect(page.locator('.composer__pill').first()).toHaveText(/卡住了？发截图/) // a tutorial's own question leads
 })
 
