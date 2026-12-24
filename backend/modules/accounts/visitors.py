@@ -25,7 +25,13 @@ from fastapi import HTTPException
 COOKIE = "fj_visitor"
 MAX_AGE = 180 * 24 * 3600
 SECRET_FILE = "visitor_secret"
-NAMES = {"bilibili": "B站", "local": "本地上传", "wechat_channels": "视频号", "alcedo": "小红书、抖音等"}
+NAMES = {
+    "bilibili": "B站",
+    "local": "本地上传",
+    "wechat_channels": "视频号",
+    "alcedo": "小红书、抖音等",
+    "extra_sites": "贴吧、即梦、豆包、小黑盒",
+}
 
 current: ContextVar[str] = ContextVar("visitor", default="")
 

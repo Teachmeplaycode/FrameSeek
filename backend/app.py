@@ -451,8 +451,12 @@ def find_job(job_id: str) -> FrameJob | None:
         record = store.get(job_id)
         if record is None:
             return None
-        platform = json.loads(record["video"])["platform"]
-        resolver = next((r for r in registry.resolvers if r.serves(platform)), None)
+        video_meta = json.loads(record["video"])
+        platform = video_meta["platform"]
+        recorded = (video_meta.get("extra") or {}).get("resolver")
+        resolver = next((r for r in registry.resolvers if recorded and r.platform == recorded), None)
+        if resolver is None:
+            resolver = next((r for r in registry.resolvers if r.serves(platform)), None)
         job = store.restore(job_id, resolver, DATA_DIR / job_id)
         kept = next((DATA_DIR / job_id).glob(f"{SOURCE}.*"), None)
         if job.video.platform == LOCAL and kept is not None:  # a kept upload can be read and played again

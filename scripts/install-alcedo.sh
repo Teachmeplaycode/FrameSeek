@@ -4,10 +4,10 @@
 # the npm package archive is downloaded with `npm pack` and unpacked.
 #
 #   ./scripts/install-alcedo.sh            the pinned version
-#   ALCEDO_VERSION=0.2.0 ./scripts/install-alcedo.sh
+#   ALCEDO_VERSION=0.5.0 ./scripts/install-alcedo.sh
 set -euo pipefail
 
-VERSION="${ALCEDO_VERSION:-0.2.0}"
+VERSION="${ALCEDO_VERSION:-0.5.0}"
 ROOT="$(cd "$(dirname "$0")/.." && pwd)"
 TOOLS="$(dirname "$ROOT")/tools"
 

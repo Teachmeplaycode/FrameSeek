@@ -4,6 +4,7 @@ from __future__ import annotations
 import importlib.util
 import os
 import platform
+import re
 import shutil
 import subprocess
 import sys
@@ -21,6 +22,8 @@ from pydantic import BaseModel
 from modules import BACKEND_DIR
 from modules.accounts import visitors
 from modules.config.settings import settings
+from modules.runtime.alcedo_installer import PINNED_VERSION
+from modules.runtime.subproc import no_window_kwargs
 
 PROJECT_ROOT = BACKEND_DIR.parent
 
@@ -60,12 +63,60 @@ def _has_playwright_browser() -> bool:
     return False
 
 
-def _has_alcedo() -> bool:
-    conf = settings()
-    if conf.get("ALCEDO_URL", "").strip():
+def _alcedo_version(binary: str) -> str | None:
+    # Avoid launching a subprocess on every status poll for managed installs.
+    path = Path(binary)
+    version = r"([0-9]{1,9}\.[0-9]{1,9}\.[0-9]{1,9})"
+    if path.parent.name == "bin" and path.parent.parent.name.startswith("alcedo-cli-"):
+        match = re.fullmatch(r"alcedo-" + version, path.parent.parent.parent.name)
+        if match:
+            return match.group(1)
+    try:
+        result = subprocess.run(
+            [str(path.absolute()), "--version"], stdin=subprocess.DEVNULL,
+            stdout=subprocess.PIPE, stderr=subprocess.STDOUT, timeout=1,
+            encoding="utf-8", errors="replace", check=True, **no_window_kwargs(),
+        )
+    except (OSError, subprocess.SubprocessError):
+        return None
+    match = re.fullmatch(r"(?:alcedo\s+)?v?" + version, result.stdout.strip(), re.IGNORECASE)
+    return match.group(1) if match else None
+
+
+def _alcedo_is_managed(binary: str | None) -> bool:
+    if not binary:
         return True
+    path = Path(binary)
+    return path.parent.name == "bin" and path.parent.parent.name.startswith("alcedo-cli-") and path.parent.parent.parent.name.startswith("alcedo-")
+
+
+def _alcedo_item() -> dict:
     from modules.video_source.alcedo import find_binary
-    return find_binary() is not None
+
+    remote = bool(settings().get("ALCEDO_URL", "").strip())
+    binary = None if remote else find_binary()
+    version = _alcedo_version(binary) if binary else None
+    update = version is not None and tuple(map(int, version.split("."))) < tuple(map(int, PINNED_VERSION.split(".")))
+    managed = not remote and _alcedo_is_managed(binary)
+    purpose = "可选扩展：抖音、YouTube、小红书、B站、今日头条等 59+ 平台链接解析"
+    manual_hint = "python -m modules.runtime.alcedo_installer"
+    if update:
+        purpose += f"（当前 {version}，可升级至 {PINNED_VERSION}）"
+        if not managed and binary:
+            manual_hint = f"当前使用外部程序 {binary}，请手动更新该程序或移除 ALCEDO_BIN 配置"
+    return {
+        "id": "alcedo",
+        "label": "Alcedo 多平台解析器",
+        "purpose": purpose,
+        "installed": remote or binary is not None,
+        "installable": True,
+        "managed": managed,
+        "optional": True,
+        "manualHint": manual_hint,
+        "version": version,
+        "latestVersion": PINNED_VERSION,
+        "updateAvailable": update,
+    }
 
 
 def _ffmpeg_hint() -> str:
@@ -123,8 +174,6 @@ def _default_runner(cmd: list[str], cwd: Path, on_line: Callable[[str], None]) -
     env = dict(os.environ)
     if sys.prefix != sys.base_prefix and not env.get("UV_PROJECT_ENVIRONMENT"):
         env["UV_PROJECT_ENVIRONMENT"] = sys.prefix
-    from modules.runtime.subproc import no_window_kwargs
-
     proc = subprocess.Popen(
         cmd,
         cwd=str(cwd),
@@ -173,15 +222,7 @@ class EnvironmentInstaller:
                 "optional": True,
                 "manualHint": _ffmpeg_hint(),
             },
-            {
-                "id": "alcedo",
-                "label": "Alcedo 多平台解析器",
-                "purpose": "可选扩展：抖音、YouTube、小红书等 35+ 平台链接解析",
-                "installed": _has_alcedo(),
-                "installable": True,
-                "optional": True,
-                "manualHint": "python -m modules.runtime.alcedo_installer",
-            },
+            _alcedo_item(),
             {
                 "id": "study",
                 "label": "学习工作台组件",

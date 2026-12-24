@@ -1,6 +1,6 @@
 """Links our own resolvers don't know, through alcedo (github.com/hiyufan/alcedo, MIT).
 
-alcedo is a Rust video-link parser for 35 platforms: 抖音, 快手, 小红书, YouTube, TikTok, 微博,
+alcedo is a Rust video-link parser for 59 platforms: 抖音, 快手, 小红书, YouTube, TikTok, 微博,
 西瓜 … It returns the same things our resolvers do: title, author, duration, and per quality a
 combined address or separate video/audio tracks, with the request headers the CDN checks. Bilibili
 and WeChat Channels keep their own resolvers (comments, danmaku, the Yuanbao login); alcedo is tried
@@ -33,14 +33,15 @@ import re
 import shutil
 import socket
 from pathlib import Path
-from urllib.parse import urlsplit
+from urllib.parse import parse_qs, parse_qsl, urlencode, urlsplit
 
 import httpx
 
 from modules.runtime import concurrency
 from modules.config.settings import settings
-from . import post_text, xhs_comments
+from . import cooldown, post_text, xhs_comments
 from .base import CommentPage, ResolveError, ResolvedVideo, Resolver, Stream
+from .bilibili import BilibiliResolver, SHORT_HOSTS, parse_target
 
 PLATFORM = "alcedo"
 TIMEOUT = 60.0  # seconds for one parse (alcedo's own total timeout is 45 s)
@@ -52,6 +53,7 @@ COOKIES = {"BILIBILI_COOKIE": "ALCEDO_BILI_COOKIE", "DOUYIN_COOKIE": "ALCEDO_DOU
 # alcedo's reasons → our codes; the message shown is ours plus alcedo's own explanation.
 REASONS = {
     "login": ("login_required", "这个平台要求登录才能读取"),
+    "rate_limited": ("rate_limited", "平台暂时限制了访问，过几分钟再试"),
     "blocked": ("rate_limited", "平台暂时限制了访问，过几分钟再试"),
     "restricted": ("restricted", "平台限制访问这条内容（账号、地区或权限）"),
     "deleted": ("not_found", "内容已删除、设为私密，或链接已过期"),
@@ -62,7 +64,12 @@ REASONS = {
     "parse": ("upstream", "平台返回的数据和预期不一致，可能改版了"),
 }
 RETRYABLE = {"rate_limited", "network", "timeout"}
-CODEC_RANK = {"": 0, "h.264": 0, "avc": 0, "h.265": 1, "hevc": 1, "vp9": 2, "av1": 3}  # cheapest to decode first
+CODEC_RANK = {"": 0, "h264": 0, "avc": 0, "h265": 1, "hevc": 1, "vp9": 2, "av1": 3}  # cheapest to decode first
+
+
+def _binary_version(path: Path) -> tuple:
+    match = re.fullmatch(r"alcedo-(\d+)\.(\d+)\.(\d+)", path.parents[2].name)
+    return tuple(map(int, match.groups())) if match else ()
 
 
 def find_binary() -> str | None:
@@ -78,9 +85,9 @@ def find_binary() -> str | None:
     roots.append(TOOLS)
     for root in roots:
         for pattern in ("alcedo-*/alcedo-cli-*/bin/alcedo", "alcedo-*/alcedo-cli-*/bin/alcedo.exe"):
-            found = sorted(p for p in root.glob(pattern) if p.is_file())
+            found = [p for p in root.glob(pattern) if p.is_file()]
             if found:
-                return str(found[-1])
+                return str(max(found, key=_binary_version))
     return None
 
 
@@ -110,71 +117,143 @@ def child_env() -> dict[str, str]:
 
 def failure(reason: str, detail: str) -> ResolveError:
     code, text = REASONS.get(reason, ("upstream", "解析失败"))
-    detail = re.sub(r"https?://\S+", "", detail or "").strip()[:160]
+    detail = re.sub(r"[a-z][a-z0-9+.-]*://\S+", "", detail or "", flags=re.I).strip()[:160]
     # alcedo's own explanation is already user-facing Chinese ("这条内容已经被删除…"): show it as is.
     return ResolveError(code, detail or text, retryable=code in RETRYABLE)
 
 
+def _is_hls(f: dict) -> bool:
+    path = urlsplit(f.get("video_url") or f.get("url") or "").path.lower()
+    return (path.endswith(".m3u8") or "/manifest/hls" in path
+            or (f.get("ext") or "").lower() in ("m3u8", "hls") or bool(f.get("hls")))
+
+
+def _audio_only(f: dict) -> bool:
+    return (not f.get("video_url") and not f.get("height") and not _is_hls(f)
+            and (f.get("ext") or "").lower() not in ("mp4", "mov")
+            and not urlsplit(f.get("url") or "").path.lower().endswith((".mp4", ".mov")))
+
+
 def _rank(f: dict) -> tuple:
-    codec = (f.get("codec") or "").lower()
-    return (CODEC_RANK.get(codec, 4), abs((f.get("height") or 720) - 720))
+    codec = (f.get("codec") or "").lower().replace("h.", "h")
+    return (_is_hls(f), CODEC_RANK.get(codec, 4), abs((f.get("height") or 720) - 720))
+
+
+def _headers(defaults: dict, *items: dict) -> dict[str, str]:
+    headers = defaults.copy()
+    for item in items:
+        headers.update(item.get("video_headers") or {})
+        headers.update(item.get("headers") or {})
+    return {k: str(v) for k, v in headers.items()}
+
+
+def _pictures(data: dict, assets: list[dict], headers: dict) -> list[dict]:
+    images = {i["url"]: i for i in data.get("images") or [] if i.get("url")}
+    ordered = [a for a in assets if a.get("kind") == "image"] or (data.get("images") or [])
+    pictures = []
+    for item in ordered:
+        if not (url := item.get("url")):
+            continue
+        # The images list can supply Live Photo metadata for an ordered asset.
+        image = images.get(url, {})
+        picture = {"url": url, "headers": _headers(headers, image, item)}
+        if live := (item.get("live_photo_url") or image.get("live_photo_url") or "").strip():
+            picture["live_photo_url"] = live
+        pictures.append(picture)
+        if len(pictures) == 60:
+            break
+    return pictures
 
 
 def to_video(data: dict, url: str) -> ResolvedVideo:
-    """alcedo's JSON → our ResolvedVideo. Video streams: H.264 first, nearest 720p first."""
-    headers = {k: str(v) for k, v in (data.get("video_headers") or {}).items()}
+    """Prefer directly seekable streams, then H.264 and resolutions near 720p."""
+    headers = _headers({}, data)
     expires = data.get("expires_at")
-    formats = sorted([f for f in data.get("formats") or [] if f.get("url") or f.get("video_url")], key=_rank)
+    assets = [a for a in data.get("assets") or [] if a.get("url")]
+    videos = [a for a in assets if a.get("kind") == "video"]
+    pictures = _pictures(data, assets, headers)
+    formats = [f for f in data.get("formats") or [] if f.get("url") or f.get("video_url")]
+    default = data.get("video_url")
 
-    def stream(address: str, label: str, height: int = 0) -> Stream:
-        return Stream(address, headers, label, height or 0, float(expires) if expires else None)
+    def stream(address: str, item: dict, *, audio: bool = False) -> Stream:
+        label = f"alcedo {item.get('label', '')}".strip()
+        return Stream(address, _headers(headers, item), label + (" audio" if audio else ""),
+                      0 if audio else item.get("height") or 0, float(expires) if expires else None)
 
     streams, audio, seen = [], [], set()
-    sound_only = []  # "仅音频": no picture height and no separate video track
-    for f in formats:
-        address = f.get("video_url") or f.get("url")
+    sound_only = []
+    video_assets = {a["url"]: a for a in videos}
+    for f in sorted(formats, key=_rank):
+        address = f.get("video_url") or f["url"]
         if address in seen:
             continue
         seen.add(address)
-        if not f.get("video_url") and not f.get("height"):
-            sound_only.append(stream(address, f"alcedo {f.get('label', '')} audio"))
+        if _audio_only(f) and address not in video_assets:
+            sound_only.append(stream(address, f, audio=True))
             continue
-        streams.append(stream(address, f"alcedo {f.get('label', '')}".strip(), f.get("height") or 0))
-        if f.get("audio_url") and f["audio_url"] not in {a.url for a in audio}:
-            audio.append(stream(f["audio_url"], f"alcedo {f.get('label', '')} audio"))
-        elif f.get("url") and not f.get("video_url"):
-            audio.append(stream(f["url"], f"alcedo {f.get('label', '')}"))  # a combined file carries its sound
+        item = {**video_assets.get(address, {}), **f}
+        streams.append(stream(address, item))
+        sound = f.get("audio_url") or (address if not f.get("video_url") else None)
+        if sound and sound not in {a.url for a in audio}:
+            audio.append(stream(sound, item, audio=True))
+
+    # Assets are independent files in post order, not quality variants of one video.
+    # Never append other videos from a multi-video post into streams/audio_streams, or
+    # frame sampling / OCR / transcript fallback would mix frames from different videos.
+    if not streams and videos:
+        primary = video_assets.get(default) if default in video_assets else videos[0]
+        seen.add(primary["url"])
+        streams.append(stream(primary["url"], primary))
+        audio.append(stream(primary.get("audio_url") or primary["url"], primary, audio=True))
+    extra_video_count = sum(1 for item in videos if item["url"] not in seen)
+    if default and not streams:
+        streams.append(stream(default, data))
+        audio.append(stream(default, data, audio=True))
+    elif default and default not in seen and not videos and not _is_hls(data):
+        # A default MP4 can sit outside formats even when the other qualities are HLS.
+        if all(_is_hls(f) or _audio_only(f) for f in formats):
+            streams.insert(0, stream(default, data))
+            audio.insert(0, stream(default, data, audio=True))
     audio += [a for a in sound_only if a.url not in {x.url for x in audio}]
-    if not streams and sound_only and not data.get("video_url"):
-        streams = sound_only  # nothing else to read: at least the sound is analysed
-    if not streams and data.get("video_url"):
-        streams.append(stream(data["video_url"], "alcedo"))
-        audio.append(stream(data["video_url"], "alcedo"))
+    if not streams and not pictures:
+        if data.get("is_directory"):
+            raise ResolveError("no_stream", "这是作品目录，请打开其中一条视频或图集后再导入")
+        if data.get("documents"):
+            raise ResolveError("no_stream", "这条作品只有文稿，没有可导入的视频或图片")
+        if not sound_only:
+            raise ResolveError("no_stream", data.get("notice") or "没有取到可播放的视频")
+        streams = sound_only
+
     page = data.get("page_url") or url
     source = data.get("source") or "web"
-    author = data.get("author") or {}
-    if not streams and data.get("images"):  # an image post (图集): pictures instead of a video
-        pictures = [{"url": i["url"], "headers": headers} for i in data["images"] if i.get("url")][:60]
-        return ResolvedVideo(
-            platform=source, video_id=f"{source}-{hashlib.sha1(page.encode()).hexdigest()[:12]}", canonical_url=page,
-            title=(data.get("title") or "").strip() or page, duration=float(len(pictures)), streams=[],
-            cover=data.get("cover_url") or "", author=author.get("name") or "",
-            notes=[f"经 alcedo 解析（{source}），图集 {len(pictures)} 张"],
-            extra={"resolver": PLATFORM, "kind": "images", "images": pictures})
-    if not streams:
-        raise ResolveError("no_stream", "没有取到可播放的视频")
+    notes = [f"经 alcedo 解析（{source}）"]
+    if extra_video_count:
+        notes.append(f"帖子里另有 {extra_video_count} 个视频，仅导入主视频")
+    extra = {"resolver": PLATFORM}
+    duration = float(data.get("duration") or 0)
+    if assets:
+        extra["assets"] = assets  # Preserve interleaving across media types for private consumers.
+    if pictures:
+        extra["images"] = pictures
+        if not streams:
+            extra["kind"] = "images"
+            notes[0] += f"，图集 {len(pictures)} 张"
+            duration = float(len(pictures))
+    if notice := data.get("notice"):
+        notes.append(notice)
+        extra["notice"] = notice
     return ResolvedVideo(
         platform=source,
         video_id=f"{source}-{hashlib.sha1(page.encode()).hexdigest()[:12]}",
         canonical_url=page,
         title=(data.get("title") or "").strip() or page,
-        duration=float(data.get("duration") or 0),
+        duration=duration,
         streams=streams[:MAX_STREAMS],
         cover=data.get("cover_url") or "",
-        author=author.get("name") or "",
+        author=(data.get("author") or {}).get("name") or "",
         audio_streams=audio[:MAX_STREAMS],
-        notes=[f"经 alcedo 解析（{source}）"],
-        extra={"resolver": PLATFORM},
+        notes=notes,
+        extra=extra,
     )
 
 
@@ -209,6 +288,38 @@ async def add_post_text(video: ResolvedVideo) -> None:
         video.extra["ip"] = note["ip"]
 
 
+async def _bilibili_target(url: str, part: int | None) -> str:
+    # A short-link redirect can discard an explicit P. Apply it to the destination
+    # in that case. With no explicit selection Alcedo follows the redirect itself.
+    if urlsplit(url).hostname in SHORT_HOSTS:
+        part = part if part is not None else _page_number(url)
+        if part is None:
+            return url
+        native = BilibiliResolver()
+        try:
+            url = await native._expand(url)
+        finally:
+            await native.aclose()
+    try:
+        kind, work, _ = parse_target(url)
+    except ResolveError:
+        return url  # e.g. a Bilibili image post
+    cooldown.identify(work if kind == "bvid" else f"av{work}")
+    if part is None:
+        return url
+    parsed = urlsplit(url)
+    query = [(k, v) for k, v in parse_qsl(parsed.query, keep_blank_values=True) if k != "p"]
+    query.append(("p", str(part)))
+    return parsed._replace(query=urlencode(query)).geturl()
+
+
+def _page_number(url: str) -> int | None:
+    try:
+        return max(1, int(parse_qs(urlsplit(url).query).get("p", [""])[0]))
+    except ValueError:
+        return None
+
+
 class AlcedoResolver(Resolver):
     platform = PLATFORM
 
@@ -220,7 +331,7 @@ class AlcedoResolver(Resolver):
 
     def serves(self, platform: str) -> bool:
         """Sessions it resolved carry the source platform (douyin, youtube …) as their platform."""
-        return platform not in ("bilibili", "wechat_channels", "local")
+        return platform not in ("bilibili", "wechat_channels", "local", "tieba", "jimeng", "doubao", "xiaoheihe")
 
     def audience_for(self, video) -> tuple[str, ...]:
         """小红书 comments are read with the user's login (xhs_comments); other sources have none here."""
@@ -232,15 +343,35 @@ class AlcedoResolver(Resolver):
         return await xhs_comments.comments(video.canonical_url, cursor)  # one order only: 小红书's own
 
     async def resolve(self, url: str, part: int | None = None) -> ResolvedVideo:
-        data = await (self._serve(url) if settings().get("ALCEDO_URL", "").strip() else self._run(url))
-        video = to_video(data, url)
-        video.description = (data.get("desc") or data.get("description") or "").strip()
-        await add_post_text(video)
-        if not video.duration and video.streams:  # some platforms (微博, 梨视频, Vimeo) give an address but no duration
-            video.duration = await probe_duration(video.streams[0])
-            if not video.duration:
-                raise ResolveError("no_stream", "读不到这个视频的时长，无法抽帧")
-        return video
+        source = cooldown.detect_source(url)
+        with cooldown.guard(source, url):
+            if source == "bilibili":
+                url = await _bilibili_target(url, part)
+            parse = self._serve if settings().get("ALCEDO_URL", "").strip() else self._run
+            data = await parse(url)
+            video = to_video(data, url)
+            if source == "bilibili":
+                # The redirect of a short link may be the only place that names the part.
+                requested = _page_number(url)
+                resolved = _page_number(video.canonical_url)
+                if requested and resolved and requested != resolved:
+                    raise ResolveError("identity_mismatch", "解析返回的分 P 与所选分 P 不一致")
+                video.part = resolved or requested or 1
+            video.description = (data.get("desc") or data.get("description") or "").strip()
+            await add_post_text(video)
+            if not video.duration and video.streams:
+                video.duration = await probe_duration(video.streams[0])
+                if not video.duration:
+                    raise ResolveError("no_stream", "读不到这个视频的时长，无法抽帧")
+            return video
+
+    async def refresh(self, video: ResolvedVideo) -> ResolvedVideo:
+        # The canonical page already encodes the P. Adding ?p=1 to an implicit
+        # first part would change its URL-derived identity on refresh.
+        fresh = await self.resolve(video.canonical_url, video.part if video.part > 1 else None)
+        if fresh.video_id != video.video_id or fresh.part != video.part:
+            raise ResolveError("identity_mismatch", "重新获取到的视频与原目标不一致")
+        return fresh
 
     async def _run(self, url: str) -> dict:
         binary = find_binary()
@@ -279,4 +410,15 @@ class AlcedoResolver(Resolver):
         body = r.json() if r.headers.get("content-type", "").startswith("application/json") else {}
         if r.status_code == 200:
             return body
-        raise failure(body.get("reason", ""), body.get("message") or body.get("detail") or f"HTTP {r.status_code}")
+        reason = body.get("reason", "")
+        message = body["message"].strip() if isinstance(body.get("message"), str) else ""
+        detail = body["detail"].strip() if isinstance(body.get("detail"), str) else ""
+        # serve often pairs a generic reason with a precise explanation (e.g. a missing P).
+        generic = (not re.search(r"[\u4e00-\u9fff]", message) or message.startswith((
+            "解析失败", "请求失败", "平台页面结构变了", "平台暂时限制", "这条内容已经被删除",
+            "还不支持这个链接", "这个平台现在要求登录", "平台没有对外提供", "解析成功但没有拿到",
+            "连不上对方平台", "对方平台响应太慢",
+        )))
+        if detail and (not message or (generic and re.search(r"[\u4e00-\u9fff]", detail))):
+            message = detail
+        raise failure(reason, message or f"HTTP {r.status_code}")

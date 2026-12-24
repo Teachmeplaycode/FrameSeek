@@ -96,6 +96,21 @@ test('buildRuntimePath prepends Homebrew and user bins without duplicates and bu
   assert.equal(env.FRAMESEEK_PORT, '18123')
 })
 
+test('Alcedo respects an explicit binary and allows backend discovery when the bundle is missing', () => {
+  const options = {
+    paths: { dataDir: '/data', alcedoBin: '/app/bin/alcedo' },
+    platform: 'darwin',
+    port: 18123,
+  }
+  const custom = buildBackendEnv({
+    ...options, baseEnv: { ALCEDO_BIN: '/custom/alcedo' }, existsSync: () => true,
+  })
+  assert.equal(custom.ALCEDO_BIN, '/custom/alcedo')
+  const missing = buildBackendEnv({ ...options, baseEnv: {}, existsSync: () => false })
+  assert.equal(missing.ALCEDO_BIN, undefined)
+  assert.equal(missing.GONGJING_DATA_DIR, '/data')
+})
+
 test('findFreePort and waitForBackendHealth succeed against a local HTTP server', async () => {
   const port = await findFreePort('127.0.0.1')
   assert.ok(port > 0)
