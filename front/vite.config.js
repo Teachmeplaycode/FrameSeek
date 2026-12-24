@@ -1,4 +1,5 @@
 import { renderBuiltUrl } from './scripts/asset-urls.ts'
+import { steady } from './scripts/steady.ts'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
@@ -11,7 +12,7 @@ export default defineConfig({
   experimental: { renderBuiltUrl },
   // VITE_BASE puts the built app under a path, e.g. /GongJing/ on linyi.work; set VITE_API_BASE to the same path.
   base: process.env.VITE_BASE || '/',
-  plugins: [react()],
+  plugins: [steady(), react()],
   // The OCR worker loads outside the page graph. Scan it at startup so its first
   // use cannot discover new dependencies and reload another open import form.
   optimizeDeps: { entries: ['index.html', 'src/lib/ocr.worker.js'] },

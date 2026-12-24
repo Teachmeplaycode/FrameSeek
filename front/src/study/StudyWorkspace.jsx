@@ -241,6 +241,20 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const searchByTopic = !context.sources.length && !context.material && !file && !selectedVideos.length && !wantsBank
     && Boolean(draft.trim()) && !links.length
 
+  // The study app's own page can get lost on a poor line too. Browsers put an error page in its place; WebKit says nothing.
+  const frameTries = useRef(0)
+  const askFrameAgain = useCallback((frame) => {
+    if (!frame || frame !== iframe.current || frame.contentDocument?.getElementById('app') || frameTries.current > 2) return
+    frameTries.current += 1
+    setFrameKey((key) => key + 1)
+  }, [])
+  useEffect(() => {
+    if (ready) frameTries.current = 0
+    if (ready || !mounted) return undefined
+    const timer = setTimeout(() => askFrameAgain(iframe.current), 4000 * (frameTries.current + 1))
+    return () => clearTimeout(timer)
+  }, [mounted, ready, frameKey, askFrameAgain])
+
   const post = useCallback((message) => {
     iframe.current?.contentWindow?.postMessage({
       channel: CHANNEL, ...message, ...(publicDemo ? { study_scope: studyScope } : {}),
@@ -1325,7 +1339,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               )}
             </div>
           ) : null}
-          <iframe key={frameKey} ref={iframe} title="学习工作台" src={STUDY_FRAME} data-opening={settingsOpen && !settingsReady || undefined} />
+          <iframe key={frameKey} ref={iframe} title="学习工作台" src={STUDY_FRAME} onLoad={({ currentTarget }) => setTimeout(() => askFrameAgain(currentTarget), 700)}
+            data-opening={settingsOpen && !settingsReady || undefined} />
         </dialog>
       ) : null}
       {frameVisible && review && <ReviewVideoDialog key={review.nonce} moment={review.moment}

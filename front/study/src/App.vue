@@ -55,7 +55,7 @@ const narrow = useNarrow()
 const inside = computed(() => embedded && narrow.value && (view.value === 'import' || view.value === 'result'
   || Boolean(store.currentSet) && (view.value === 'bank' || view.value === 'setup')))
 
-const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store, inside)
+const { quizExpanded, quizCompact, hostSection, placed, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store, inside)
 
 // A file let go beside the box must not take the browser away from the page. On the shelf and on the
 // import page it counts as put into the box; elsewhere nothing happens.
@@ -82,9 +82,9 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppHeader v-if="!quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" :narrow="narrow" :inside="inside" />
+  <AppHeader v-if="placed && !quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" :narrow="narrow" :inside="inside" />
 
-  <SlideDeck :active-index="viewIndex">
+  <SlideDeck v-if="placed" :active-index="viewIndex">
     <div class="view" :data-view="view">
       <KnowledgeStation v-if="view === 'graph'" :embedded="embedded" />
       <ReciteStation v-else-if="view === 'recite'" />

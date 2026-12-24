@@ -171,6 +171,8 @@ dialog.sheet:not([open]) { display: none; }
   background: #0F1311; box-shadow: 0 0 0 1px #2C3430; color: #F5F7F2; font: 400 13.75px/22px var(--font-pixel);
 }
 .clip-toast[data-error] { background: var(--accent-error); color: #fff; }
+.part-lost { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-20); width: max-content; }
+.part-lost button { min-height: 44px; padding: 0; border: 0; background: none; color: #63FFA7; font: inherit; cursor: pointer; }
 
 /* ---------- how densely a video is read (components/SamplingOptions.jsx) ---------- */
 .sampling { gap: var(--sp-20); }

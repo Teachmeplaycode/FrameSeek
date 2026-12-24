@@ -8,6 +8,7 @@ import './styles/settings.css'
 import App from './App.vue'
 import { startStudySession } from './services/studyIdentity'
 
+(window as { frameSeekStart?: () => void }).frameSeekStart?.() // scripts/steady/boot.js
 document.documentElement.toggleAttribute('data-frameseek-embedded', window.parent !== window)
 const root = document.querySelector<HTMLElement>('#app')!
 const notice = document.createElement('main')

@@ -1,4 +1,4 @@
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { createPinia } from 'pinia'
 import { expect, it, vi } from 'vitest'
 import App from './App.vue'
@@ -20,6 +20,11 @@ it('opens the embedded library without preview assets and reports a failed page 
   const errorHandler = vi.fn()
   const wrapper = mount(App, { global: { plugins: [pinia], config: { errorHandler } } })
   try {
+    // Which page to open is the host's to say. Before that there is none that could take a tap.
+    await flushPromises()
+    expect(wrapper.find('nav, .view').exists()).toBe(false)
+    window.dispatchEvent(new MessageEvent('message', { origin: location.origin, source: host.contentWindow,
+      data: { channel: 'frameseek-study', type: 'open-library', requestId: 'shelf' } }))
     await vi.waitFor(() => expect(wrapper.get('.library-page h1').text()).toBe('我的题库'))
     expect(loadPreview).not.toHaveBeenCalled()
 

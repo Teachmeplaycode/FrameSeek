@@ -17,9 +17,18 @@
         }
       } catch (e) {}
     </script>
+    <style>
+      /* What is seen until the styles and the script are here. */
+      html { background: #0A0D0B; color: #EDF1EA; }
+      html[data-theme='light'] { background: #F5F3EF; color: #0F1311; }
+      .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; margin: 0; font: 14px/1.6 system-ui, sans-serif; animation: boot 0.3s 1.2s both; }
+      .boot button { min-height: 44px; padding: 0 20px; border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+      .boot--lost { animation: none; }
+      @keyframes boot { from { opacity: 0; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><p class="boot" role="status">正在加载帧寻…</p></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

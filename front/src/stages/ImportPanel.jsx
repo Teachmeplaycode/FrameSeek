@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CommandIcon, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSlashCommand, IconSliders, IconSwarm } from '../components/Icons'
 import { COMMANDS } from '../lib/commands'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
@@ -14,8 +14,9 @@ import PromptReel from '../components/PromptReel'
 import StartTiles from '../components/StartTiles'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 import '../styles/terminal.css'
+import { lazyDecoration } from '../components/lazyPart'
 
-const HomeBackdrop = lazy(() => import('../components/HomeBackdrop'))
+const HomeBackdrop = lazyDecoration(() => import('../components/HomeBackdrop'))
 const MAX_PICTURES = 60
 const KNOWN_SOURCES = ['bilibili', 'douyin', 'redbook', 'kuaishou', 'wechat_channels'] // named in the terminal's bar
 const RECENT = 4

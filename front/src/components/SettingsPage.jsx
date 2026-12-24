@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazyPart } from './lazyPart'
 import { captureWindowOrigin, useWindowMotion } from '../lib/window-motion'
 import { THEME_LABEL } from '../lib/theme'
 import { apiUrl, getSettings, probeModel, saveSettings } from '../api/client'
@@ -15,8 +16,8 @@ import {
   IconKey, IconListChecks, IconRefresh, IconTerminal, IconTheme, IconUser,
 } from './Icons'
 
-const StudyQuizSettingsPanel = lazy(() => import('./StudyQuizSettingsPanel'))
-const EnvironmentModelsPanel = lazy(() => import('./EnvironmentModelsPanel'))
+const StudyQuizSettingsPanel = lazyPart(() => import('./StudyQuizSettingsPanel'))
+const EnvironmentModelsPanel = lazyPart(() => import('./EnvironmentModelsPanel'))
 
 const SOURCE_LABEL = { local: '设置面板', environment: '环境变量', env: 'backend/.env', accounts: '扫码登录', overlay: '本次请求' }
 const CHECK_LABELS = { connection: '连接', stream: '流式回复', usage: '用量', vision: '看图', tools: '工具调用', reasoning: '推理字段' }

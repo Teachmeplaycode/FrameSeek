@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import gsap from 'gsap'
 import TimelineTray from './components/TimelineTray'
@@ -44,31 +44,35 @@ import { captureWindowOrigin } from './lib/window-motion'
 import { keepImportDraft } from './lib/importDraft'
 import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
+import { lazyDecoration, lazyPart } from './components/lazyPart'
+import { askAgain, fetchAhead } from './lib/askAgain'
 import './styles/desktop-workspace.css'
 
 const loadChatStage = () => import('./stages/ChatStage')
-const ChatStage = lazy(loadChatStage)
-const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
-const KnowledgeWorkspace = lazy(() => import('./library/knowledge/KnowledgeWorkspace'))
-const SyncDialog = lazy(() => import('./storage/SyncDialog'))
-const MaterialPreview = lazy(() => import('./library/MaterialPreview'))
-const LibraryWorkspace = lazy(() => import('./library/LibraryWorkspace'))
-const StudyWorkspace = lazy(() => import('./study/StudyWorkspace'))
-const SettingsPage = lazy(() => import('./components/SettingsPage'))
-const MemberDialog = lazy(() => import('./components/MemberDialog'))
-const GuideDialog = lazy(() => import('./components/GuideDialog'))
-const DocsDialog = lazy(() => import('./components/DocsDialog'))
-const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'))
-const FramePicker = lazy(() => import('./components/FramePicker'))
-const ObjectFinder = lazy(() => import('./components/ObjectFinder'))
-const PictureGallery = lazy(() => import('./components/PictureGallery'))
+const loadStudyWorkspace = () => import('./study/StudyWorkspace')
+const loadMemberDialog = () => import('./components/MemberDialog')
+const ChatStage = lazyPart(loadChatStage)
+const TimelineSculpture = lazyDecoration(() => import('./components/TimelineSculpture'))
+const KnowledgeWorkspace = lazyPart(() => import('./library/knowledge/KnowledgeWorkspace'))
+const SyncDialog = lazyPart(() => import('./storage/SyncDialog'))
+const MaterialPreview = lazyPart(() => import('./library/MaterialPreview'))
+const LibraryWorkspace = lazyPart(() => import('./library/LibraryWorkspace'))
+const StudyWorkspace = lazyPart(loadStudyWorkspace)
+const SettingsPage = lazyPart(() => import('./components/SettingsPage'))
+const MemberDialog = lazyPart(loadMemberDialog)
+const GuideDialog = lazyPart(() => import('./components/GuideDialog'))
+const DocsDialog = lazyPart(() => import('./components/DocsDialog'))
+const ProfileDrawer = lazyPart(() => import('./components/ProfileDrawer'))
+const FramePicker = lazyPart(() => import('./components/FramePicker'))
+const ObjectFinder = lazyPart(() => import('./components/ObjectFinder'))
+const PictureGallery = lazyPart(() => import('./components/PictureGallery'))
 const STUDY_LOGIN_HINT = '登录后将切换学习空间，请先导出要保留的访客题库包。'
-const SourcePlayer = lazy(() => import('./components/SourcePlayer'))
-const UploadMask = lazy(() => import('./stages/UploadMask'))
-const AnalyzeHud = lazy(() => import('./stages/AnalyzeHud'))
-const MobileProcessing = lazy(() => import('./stages/MobileProcessing'))
-const CommandPalette = lazy(() => import('./components/CommandPalette'))
-const EnvironmentSetupDialog = lazy(() => import('./components/EnvironmentSetupDialog'))
+const SourcePlayer = lazyPart(() => import('./components/SourcePlayer'))
+const UploadMask = lazyPart(() => import('./stages/UploadMask'))
+const AnalyzeHud = lazyPart(() => import('./stages/AnalyzeHud'))
+const MobileProcessing = lazyPart(() => import('./stages/MobileProcessing'))
+const CommandPalette = lazyPart(() => import('./components/CommandPalette'))
+const EnvironmentSetupDialog = lazyPart(() => import('./components/EnvironmentSetupDialog'))
 
 // The standalone sample keeps its walkthrough; real imports open the conversation on send.
 const STEPS = [
@@ -185,8 +189,11 @@ export default function App() {
     reloadForMemberChange(view, announce)
   }, [])
   useStudySession(member, studyView, studyMounted || libraryOpened || studyView === 'library', switchMember)
+  useEffect(() => fetchAhead([loadChatStage, loadStudyWorkspace, loadMemberDialog]), [])
   useEffect(() => {
-    getHealth().then((health) => {
+    let gone = false
+    let timer
+    const settle = (health) => {
       setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
       setPublicDemo(Boolean(health?.public))
       setLocalLibraryEnabled(Boolean(!health?.public && health?.local_library_enabled))
@@ -231,7 +238,18 @@ export default function App() {
             .catch(() => {})
         }
       }
-    }).catch(() => setHealthStatus('unavailable'))
+    }
+    // A lost answer, or a server that is just being updated: the page finds its way back by itself.
+    const ask = () => askAgain(getHealth, [800, 2000]).then(
+      (health) => { if (!gone) settle(health) },
+      () => {
+        if (gone) return
+        setHealthStatus('unavailable')
+        timer = setTimeout(ask, 8000)
+      },
+    )
+    ask()
+    return () => { gone = true; clearTimeout(timer) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [pictureFocus, setPictureFocus] = useState(null) // { index, key }: an answer's 「第 n 张」 shows that picture

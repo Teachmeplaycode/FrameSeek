@@ -272,6 +272,9 @@ export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<bool
   const sendNavigation = () => send({ type: 'quiz-navigation', compact: quizCompact.value || ownBar.value, quiz: quizCompact.value })
   watch([quizCompact, ownBar], sendNavigation)
   const hostSection = shallowRef<HostSection>('practice')
+  // The host says which page to open. Until that page is there, none is shown: a page put in front of it would
+  // take a tap and then be taken away again.
+  const placed = shallowRef(!embedded)
   let syncingFromHost = false
   watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
 
@@ -747,6 +750,7 @@ export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<bool
         if (currentSection) hostSection.value = currentSection
         syncingFromHost = false
         store.hostNavigating = false
+        placed.value = true
       }
     }).catch((error) => { store.error = formatModuleLoadError(error, '无法打开学习工作区') })
   }
@@ -837,6 +841,7 @@ export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<bool
       ...(accountBanksEnabled() && { syncNewBanks: store.syncNewBanks }) })
     if (quizCompact.value || ownBar.value) sendNavigation()
     if (!initialScope) send({ type: 'material', material: currentMaterial(store.currentSet) })
+    setTimeout(() => { placed.value = true }, 3000) // Not a word from the host.
   })
 
   onUnmounted(() => {
@@ -852,6 +857,7 @@ export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<bool
     quizExpanded,
     quizCompact,
     hostSection,
+    placed,
     requestPractice: () => send({ type: 'open-practice' }),
     quizSettings,
     applyQuizSettings: (preferences: QuizPreferences) => finishQuizSettings(preferences),
