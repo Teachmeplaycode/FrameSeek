@@ -50,6 +50,25 @@ it('sends scoped multipart uploads and polling without overriding the browser bo
   }
 })
 
+it('knows a file by its first bytes when a picker left out the end of its name', async () => {
+  const { requests, importStudyFile } = await openStudy(member)
+  requests.mockImplementation(async () => Response.json({ text: '' }))
+  const bytes = { 'image:1024': [0xff, 0xd8, 0xff, 0xe0], 截图: [0x89, 0x50, 0x4e, 0x47], 期末卷: [0x25, 0x50, 0x44, 0x46] }
+  for (const [name, start] of Object.entries(bytes)) await importStudyFile(new File([new Uint8Array(start)], name))
+  expect(requests.mock.calls.map(([, init]) => init.body.get('file').name)).toEqual(['image:1024.jpg', '截图.png', '期末卷.pdf'])
+  await expect(importStudyFile(new File(['笔记正文'], '笔记', { type: 'text/plain' }))).resolves.toMatchObject({ title: '笔记', text: '笔记正文' })
+})
+
+it('says what to do with a file that cannot be opened, before anything is sent', async () => {
+  const { requests, importStudyFile } = await openStudy(member)
+  const said = (name: string) => importStudyFile(new File(['?'], name)).then(() => '', (error: Error) => error.message)
+  expect(await said('IMG_0412.HEIC')).toContain('另存为 JPG')
+  expect(await said('期末卷.wps')).toBe('.wps 文件打不开。请另存为 Word、PDF、TXT 或图片再传。')
+  expect(await said('未命名')).toBe('这个文件打不开。请另存为 Word、PDF、TXT 或图片再传。')
+  expect(await said('第三讲.pptx')).toContain('导出为 PDF')
+  expect(requests).not.toHaveBeenCalled()
+})
+
 it('prevents oversized public uploads and ignores results from an expired session', async () => {
   const { requests, importStudyFile, verifyStudyIdentity } = await openStudy(member)
   await expect(importStudyFile(new File([new Uint8Array(20 * 1024 * 1024 + 1)], 'scan.pdf'))).rejects.toThrow('一份最多 20 MB')

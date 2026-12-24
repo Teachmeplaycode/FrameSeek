@@ -4,13 +4,14 @@ import { isDynamicModuleLoadError, MODULE_LOAD_ERROR_MESSAGE } from '../moduleLo
 import type { ImportedOcr, ImportedText, ImportOptions, OcrLine, OcrPage } from '../../types'
 import { parseImportedQuestions } from './importedQuestions'
 import type { OnStep } from './importStep'
-import { shrinkPicture } from './shrinkPicture'
+import { isHeic, shrinkPicture } from './shrinkPicture'
 import { uploadDocument } from './uploadDocument'
 
 const TEXT_EXTENSIONS = new Set(['md', 'markdown', 'txt'])
-const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff'])
+const IMAGE_EXTENSIONS = new Set(['png', 'jpg', 'jpeg', 'webp', 'bmp', 'tif', 'tiff', 'heic', 'heif'])
 const OCR_EXTENSIONS = new Set(['pdf', ...IMAGE_EXTENSIONS])
 const PPT_EXTENSIONS = new Set(['ppt', 'pptx'])
+const FIRST_BYTES = { '25504446': 'pdf', ffd8ff: 'jpg', '89504e47': 'png', '504b0304': 'docx', d0cf11e0: 'doc' }
 const UPLOAD_MB = 20 // the public site's limit for a PDF or a picture (public_documents.py)
 
 export { isDynamicModuleLoadError }
@@ -27,10 +28,11 @@ async function loadImporterModule<T>(loader: () => Promise<T>): Promise<T> {
 }
 
 export async function importStudyFile(file: File, options: ImportOptions = { textOcrEnabled: false }, signal?: AbortSignal): Promise<ImportedText> {
+  file = await withItsName(file)
   const extension = getExtension(file.name)
 
   if (PPT_EXTENSIONS.has(extension)) {
-    throw new Error('PPT/PPTX 第一版暂缓支持，请先导出为 PDF 后再导入。')
+    throw new Error('这里还打不开 PPT。请在 PPT 里导出为 PDF 再传。')
   }
 
   if (OCR_EXTENSIONS.has(extension)) {
@@ -91,7 +93,7 @@ export async function importStudyFile(file: File, options: ImportOptions = { tex
     }
   }
 
-  throw new Error('暂时只支持 doc、docx、md、markdown、txt、pdf 和图片文件')
+  throw new Error(`${file.name.includes('.') ? `.${extension} 文件` : '这个文件'}打不开。请另存为 Word、PDF、TXT 或图片再传。`)
 }
 
 export function isOcrAutoFile(fileName: string): boolean {
@@ -106,8 +108,9 @@ function requireUploader() {
 
 async function importOcrFile(file: File, signal?: AbortSignal, onStep?: OnStep): Promise<ImportedText> {
   requireUploader()
-  const sent = publicStudyMode() ? await shrinkPicture(file, onStep) : file
+  const sent = publicStudyMode() || isHeic(file.name) ? await shrinkPicture(file, onStep) : file
   signal?.throwIfAborted()
+  if (isHeic(sent.name)) throw new Error('这张照片是 HEIC 格式，这个浏览器打不开。请在相册里另存为 JPG，或截一张图再传。')
   if (publicStudyMode() && sent.size > UPLOAD_MB << 20) {
     throw new Error(`这个文件有 ${Math.ceil(sent.size / (1 << 20))} MB，一份最多 ${UPLOAD_MB} MB。请拆成几份再传。`)
   }
@@ -139,6 +142,14 @@ export function readTextFile(file: File): Promise<string> {
     reader.onerror = () => reject(reader.error)
     reader.readAsText(file, 'utf-8')
   })
+}
+
+/** Some pickers on Android hand a file over without the end of its name: its first bytes say what it is. */
+async function withItsName(file: File): Promise<File> {
+  if (/\.\w+$/.test(file.name)) return file
+  const start = [...new Uint8Array(await file.slice(0, 4).arrayBuffer())].map((byte) => byte.toString(16).padStart(2, '0')).join('')
+  const kind = Object.entries(FIRST_BYTES).find(([bytes]) => start.startsWith(bytes))?.[1] ?? (file.type.startsWith('text/') ? 'txt' : '')
+  return kind ? new File([file], `${file.name}.${kind}`, { type: file.type }) : file
 }
 
 function getExtension(name: string): string {
