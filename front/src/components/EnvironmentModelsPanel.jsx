@@ -544,12 +544,17 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
                 <ul className="term__log">
                   {envStatus.items.map((item) => (
                     <Dependency key={item.id} label={item.label} purpose={item.purpose}
-                      state={item.installed ? 'done' : item.optional ? undefined : 'failed'}
-                      status={item.installed ? '已就绪' : item.optional ? '可选 · 未安装' : '未安装'}
+                      state={item.installed ? (item.updateAvailable ? 'now' : 'done') : item.optional ? undefined : 'failed'}
+                      status={item.installed
+                        ? (item.updateAvailable
+                          ? `可升级 · v${item.version} → v${item.latestVersion}`
+                          : (item.version ? `已就绪 · v${item.version}` : '已就绪'))
+                        : item.optional ? '可选 · 未安装' : '未安装'}
                       command={!item.installed && !item.installable ? item.manualHint : ''}
-                      action={!item.installed && item.installable ? (
+                      action={(!item.installed || item.updateAvailable) && item.installable ? (
                         <button type="button" className="term__word" disabled={envActionBusy || envJobRunning}
-                          aria-label={`安装 ${item.label}`} onClick={() => runEnvInstall(item.id)}>安装</button>
+                          aria-label={`${item.updateAvailable ? '升级' : '安装'} ${item.label}`}
+                          onClick={() => runEnvInstall(item.id)}>{item.updateAvailable ? '升级' : '安装'}</button>
                       ) : null} />
                   ))}
                   {judgeEnv ? (

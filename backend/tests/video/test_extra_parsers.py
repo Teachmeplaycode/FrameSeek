@@ -452,3 +452,18 @@ def test_the_pictures_are_ones_the_importer_reads(tmp_path):
             return await images._download(client, v.extra["images"][0])
 
     assert asyncio.run(run()) == b"picture" and str(seen[0].url) == f"{CDN}/a.png" and "Windows" in seen[0].headers["user-agent"]
+
+
+def test_default_registry_routes_extra_sites_before_alcedo_and_preserves_session_ownership():
+    from modules.video_source.alcedo import AlcedoResolver
+    from modules.video_source.registry import default_registry, fallback_preserves_target
+
+    reg = default_registry()
+    platforms = [r.platform for r in reg.resolvers]
+    assert platforms.index("extra_sites") < platforms.index("alcedo")
+    assert reg.find("https://tieba.baidu.com/p/123456").platform == "extra_sites"
+    assert reg.find("https://www.xiaoheihe.cn/app/bbs/link/182620889").platform == "extra_sites"
+    assert not fallback_preserves_target(ExtraSitesResolver(), "https://tieba.baidu.com/p/123456", None)
+    for site in ("tieba", "jimeng", "doubao", "xiaoheihe"):
+        assert ExtraSitesResolver().serves(site)
+        assert not AlcedoResolver().serves(site)

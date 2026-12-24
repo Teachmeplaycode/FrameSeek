@@ -326,7 +326,7 @@ class AlcedoResolver(Resolver):
 
     def serves(self, platform: str) -> bool:
         """Sessions it resolved carry the source platform (douyin, youtube …) as their platform."""
-        return platform not in ("bilibili", "wechat_channels", "local")
+        return platform not in ("bilibili", "wechat_channels", "local", "tieba", "jimeng", "doubao", "xiaoheihe")
 
     def audience_for(self, video) -> tuple[str, ...]:
         """小红书 comments are read with the user's login (xhs_comments); other sources have none here."""

@@ -33,6 +33,8 @@ FALLBACK_ON = {"risk_control", "upstream", "no_stream", "network", "timeout", "l
 
 
 def fallback_preserves_target(resolver: Resolver, url: str, part: int | None) -> bool:
+    if resolver.platform == "extra_sites":
+        return False
     if resolver.platform != "bilibili":
         return part is None
     # Alcedo >= 0.3 reads ?p=N both on video pages and after short-link redirects.
@@ -88,10 +90,13 @@ class Registry:
 
 def default_registry() -> Registry:
     from .bilibili import BilibiliResolver
+    from .extra_parsers import ExtraSitesResolver
     from .local import LocalResolver
     from .alcedo import AlcedoResolver
     from .wechat import WeChatChannelsResolver
 
+    # ExtraSitesResolver precedes AlcedoResolver so Tieba/Jimeng/Doubao/Xiaoheihe links and saved
+    # sessions stay on their native parser instead of being claimed by alcedo.
     # LocalResolver never matches a URL; it is listed so restored upload sessions find their resolver.
     # AlcedoResolver comes last: any other link, and a second try when the Bilibili resolver fails.
-    return Registry([BilibiliResolver(), WeChatChannelsResolver(), LocalResolver(), AlcedoResolver()])
+    return Registry([BilibiliResolver(), WeChatChannelsResolver(), ExtraSitesResolver(), LocalResolver(), AlcedoResolver()])
