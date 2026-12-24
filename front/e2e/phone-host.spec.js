@@ -154,6 +154,12 @@ for (const vp of VIEWPORTS) {
       expect(box.x).toBeGreaterThanOrEqual(0)
       expect(box.x + box.width).toBeLessThanOrEqual(vp.width + 1)
     }
+    // Drill into a category detail page and return cleanly to the menu
+    await tabs.first().click()
+    await expect(settingsDialog.locator('.settings-mobile-back')).toBeVisible()
+    await assertNoHorizontalScroll(page, `settings detail ${tag}`)
+    await settingsDialog.locator('.settings-mobile-back').click()
+    await expect(tabs.first()).toBeVisible()
     await settingsDialog.getByRole('button', { name: '关闭设置' }).click()
 
     // Login dialog (publicDemo)

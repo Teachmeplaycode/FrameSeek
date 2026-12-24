@@ -88,6 +88,7 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   mock.settingsValues.DASHSCOPE_API_KEY = { configured: true, source: 'env' }
   await openSettings(page)
   const form = page.getByRole('dialog', { name: '设置', exact: true })
+  await form.locator('.settings-tab', { hasText: '云端 API' }).click()
   await form.locator('details.settings-drawer > summary', { hasText: '语音转写' }).click()
   const asr = form.getByRole('region', { name: '语音转写' })
   const engine = asr.getByLabel('服务商')
@@ -156,6 +157,7 @@ test('模型与 API 可切换语音转写服务商并分别保存密钥', async 
   await expect(paraformerKey).toHaveAttribute('placeholder', /已配置/)
   expect(await save()).toEqual({ values: { ASR_BACKEND: 'paraformer' }, clear: [] })
   await page.reload()
+  await form.locator('.settings-tab', { hasText: '云端 API' }).click()
   await form.locator('details.settings-drawer > summary', { hasText: '语音转写' }).click()
   await expect(engine).toHaveValue('paraformer')
   await engine.selectOption('qwen-cloud')
@@ -280,6 +282,11 @@ for (const [width, theme] of [[1440, 'light'], [360, 'light'], [360, 'dark']]) {
     await start(page)
     await expect(page).toHaveTitle(/帧寻|Gong|井/i)
     await openSettings(page)
+    if (width <= 760) {
+      await expect(page.locator('.settings-tab', { hasText: '云端 API' })).toBeVisible()
+      expect(await page.locator('.settings-page').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
+      await page.locator('.settings-tab', { hasText: '云端 API' }).click()
+    }
     await expect(page.locator('#set-LLM_MODEL')).toBeVisible()
     await expect(page.locator('vite-error-overlay')).toHaveCount(0)
     expect(await page.locator('.settings-page').evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true)
