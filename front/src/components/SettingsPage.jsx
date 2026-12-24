@@ -869,7 +869,7 @@ export default function SettingsPage({
           <header className="settings-page__head">
             <div className="settings-page__heading">
               <h2 id="settings-section-title">{activeTab?.label}</h2>
-              {activeTab?.note ? <p>{activeTab.note}</p> : null}
+              {activeTab?.note && !(publicDemo && readonly && effectiveTab === 'model') ? <p>{activeTab.note}</p> : null}
             </div>
             <button ref={closeButtonRef} type="button" className="btn btn--ghost settings-close"
               aria-label="关闭设置" title="关闭设置" onClick={close}>

@@ -26,8 +26,17 @@
 .command-palette__empty { padding: var(--sp-28) var(--term-pad); color: var(--text-secondary); }
 .command-palette__footer { display: flex; flex: none; align-items: center; justify-content: space-between; gap: var(--sp-12); height: 40px; padding: 0 var(--term-pad); border-top: var(--border-hairline); color: var(--text-tertiary); font-size: 11px; }
 .command-palette__hints { display: flex; gap: var(--sp-20); }
-@media (max-width: 640px) {
-  .command-palette { inset-block-start: var(--sp-16); }
-  .command-palette__item { min-height: 46px; }
+@media (max-width: 760px) {
+  .command-palette {
+    inset: 0 0 auto;
+    width: 100%;
+    max-height: 86dvh;
+    border-radius: 0 0 var(--radius-term) var(--radius-term);
+  }
+  .command-palette__header { height: 54px; padding: 0 var(--sp-16); }
+  .command-palette__clear { width: 44px; height: 44px; margin-right: -8px; }
+  .command-palette__group-label { padding-inline: var(--sp-16); }
+  .command-palette__item { min-height: 46px; padding: 8px var(--sp-16); }
+  .command-palette__footer { padding: 0 var(--sp-16); }
   .command-palette__header .command-palette__kbd, .command-palette__hints { display: none; }
 }

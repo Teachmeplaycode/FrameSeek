@@ -277,7 +277,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
   const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport
   return (
-    <div className="composer" data-compact={idle || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
+    <div className="composer" data-compact={idle || undefined} data-focused={focused || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       {pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">

@@ -306,5 +306,9 @@
   .chat-lobby__import .recent--starts .recent__meta { display: none; }
 }
 @media (max-width: 360px) {
+  .term__foot.home-composer__toolbar { padding: 4px; }
+  .home-composer__tool { flex: 0 1 44px; min-width: 44px; }
+  .home-composer__upload { flex: 0 1 auto; min-width: 50px; padding: 0 6px 0 4px; gap: 3px; }
+  .term__run.home-composer__send { flex: 0 1 auto; min-width: 64px; padding: 0 8px; }
   .chat-lobby__import .recent--starts .recent__frame > pre { transform: translate(-50%, -50%) scale(0.84); }
 }

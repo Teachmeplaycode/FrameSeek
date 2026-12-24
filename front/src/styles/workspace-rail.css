@@ -101,12 +101,12 @@
     min-height: 0;
   }
 
-  /* Hide bottom navigation when the on-screen keyboard is open so the input hugs the keyboard.
-     Use :focus-within on the composer container so tapping Send/toolbar buttons never shifts layout mid-tap. */
-  .workspace-shell:has(.composer__box:focus-within) {
+  /* Hide bottom navigation when the on-screen keyboard is open (text input focused).
+     Composer uses data-focused (with a 220ms blur grace period) so tapping Send or toolbar buttons never shifts layout mid-tap. */
+  .workspace-shell:has(.composer[data-focused]) {
     --workspace-rail-bottom: 0px;
   }
-  .workspace-shell:has(:is(.composer__box, .home-composer__box):focus-within) > .workspace-rail {
+  .workspace-shell:has(.composer[data-focused], .home-composer__input:focus) > .workspace-rail {
     display: none;
   }
 }
