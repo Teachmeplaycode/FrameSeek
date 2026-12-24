@@ -459,6 +459,8 @@ export type ImportBatchItem = {
   importWarnings?: string[]
   studySetId?: string
   jobId?: string
+  /** The bank was shown at once, so the import page has nothing more to say about it. */
+  opened?: boolean
 }
 
 export type ImportedOcrAsset = {

@@ -7,6 +7,8 @@ import { Upload } from 'lucide-vue-next'
 
 const props = defineProps<{
   busy: boolean
+  /** What it is busy with, if not with a file. */
+  why?: string
   mode?: 'questions' | 'material' | 'knowledge'
 }>()
 
@@ -59,7 +61,7 @@ function onDrop(event: DragEvent) {
       @change="onInput"
     />
     <span v-if="!narrow" class="file-drop__icon" aria-hidden="true"><Upload :size="26" :stroke-width="2" /></span>
-    <strong v-if="busy">正在处理文件…</strong>
+    <strong v-if="busy">{{ why ?? '正在处理文件…' }}</strong>
     <template v-else-if="narrow" />
     <strong v-else-if="dragging">松开鼠标，开始上传</strong>
     <strong v-else-if="mode === 'material'"><span class="file-drop__touch">上传讲义、笔记或教材章节</span><span class="file-drop__mouse">把讲义、笔记或教材章节拖到这里</span></strong>

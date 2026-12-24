@@ -482,7 +482,7 @@ it('routes scoped practice uploads through the public importer without publishin
     channel, type: 'public-import-result', requestId: 'upload', study_scope: 'scope',
     ok: true, setId: 'bank', title: '练习', count: 0, warnings: [],
   })
-  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: true })
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: true, fromChat: true })
   expect(sent.mock.calls.some(([data]) => data.type === 'material' || data.type === 'material-result')).toBe(false)
   store.publicRepairNotes.other = ' unrelated '
   store.publicRepairNotes.bank = 'AI 已补充 1 题的解析'
@@ -502,7 +502,7 @@ it('keeps AI off for public guests, honours scoped cancellation and drops stale 
   const file = new File(['private document'], 'bank.docx')
   send({ type: 'public-import', requestId: 'a', mode: 'questions', file, useAi: true, study_scope: 'guest' })
   await flushPromises()
-  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: false })
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: false, fromChat: true })
   send({ type: 'cancel-public-import', requestId: 'a', study_scope: 'wrong' })
   send({ type: 'cancel-public-import', requestId: 'b', study_scope: 'guest' })
   expect(cancel).not.toHaveBeenCalled()
