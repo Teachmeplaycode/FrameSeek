@@ -1,5 +1,5 @@
 import { isPromptCrop } from '../questions/questionFigureFields'
-import { onUnmounted, watch } from 'vue'
+import { onScopeDispose, watch } from 'vue'
 import type { useReviewStore } from '../../stores/review'
 import type { ParsedQuestion, StudySet } from '../../types'
 import { getStoredStudySet, getStudyImage, updateBankSupplement } from '../db/indexedDb'
@@ -182,5 +182,5 @@ export function usePublicRepair(store: Review) {
       active?.controller.abort()
     }
   })
-  onUnmounted(() => { stopped = true; active?.controller.abort() })
+  onScopeDispose(() => { stopped = true; active?.controller.abort() })
 }
