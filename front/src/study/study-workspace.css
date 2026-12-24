@@ -227,6 +227,10 @@ select.study-chat__tool { appearance: none; padding-right: 20px; background: var
   .study-chat > .recent--starts > ul { grid-template-columns: minmax(0, 1fr); gap: var(--sp-14); }
   .study-chat__user p { font-size: 16px; }
 }
+@media (max-width: 760px) {
+  :root[data-round-open] .workspace-shell { --workspace-rail-bottom: env(safe-area-inset-bottom, 0px); }
+  :root[data-round-open] .workspace-rail { display: none; }
+}
 @media (max-width: 600px) {
   .study-chat__open, .study-steps__toggle { min-height: 40px; }
   .study-chat__tool[aria-label='出题设置'] > span:first-of-type { display: none; }

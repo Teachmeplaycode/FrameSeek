@@ -5,8 +5,9 @@ import { getStoredStudySet, saveImportedStudySet } from './services/db/indexedDb
 import { accountBanksEnabled, getStudyScope, publicStudySignedIn } from './services/studyIdentity'
 import { formatModuleLoadError } from './services/moduleLoadError'
 import { CHANNEL, postStudyMessage } from './services/hostMessages'
+import { stepText } from './services/importers/importStep'
 import { takeFiles } from './services/importers/intake'
-import { onMounted, onUnmounted, shallowRef, watch } from 'vue'
+import { onMounted, onUnmounted, shallowRef, watch, type Ref } from 'vue'
 import { aiRequest } from './services/importers/aiImporter'
 import { isPracticeQuestion } from './services/questions/questionTypes'
 import { annotatedAnswerMarker, hasAnnotatedSections, specializedPromptType } from './services/parser/annotatedQuestions'
@@ -246,7 +247,8 @@ async function existingQuestionBank(imported: ImportedText): Promise<ImportedTex
   return questions.length ? { ...imported, questions } : undefined
 }
 
-export function useFrameSeekBridge(store: ReviewStore) {
+/** `ownBar`: the app shows the only bar there is room for, so the host puts its own away. */
+export function useFrameSeekBridge(store: ReviewStore, ownBar: Readonly<Ref<boolean>> = shallowRef(false)) {
   const embedded = window.parent !== window
   const initialScope = getStudyScope()
   let publicRequest = ''
@@ -267,7 +269,8 @@ export function useFrameSeekBridge(store: ReviewStore) {
 
   const quizExpanded = shallowRef(false)
   const quizCompact = shallowRef(false)
-  watch(quizCompact, compact => send({ type: 'quiz-navigation', compact }))
+  const sendNavigation = () => send({ type: 'quiz-navigation', compact: quizCompact.value || ownBar.value, quiz: quizCompact.value })
+  watch([quizCompact, ownBar], sendNavigation)
   const hostSection = shallowRef<HostSection>('practice')
   let syncingFromHost = false
   watch(quizExpanded, expanded => send({ type: 'quiz-focus', expanded }))
@@ -382,6 +385,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
     }
     if (scope && message.type === 'public-import' && requestId) {
       void (async () => {
+        let quiet = () => {}
         try {
           if (disposed || getStudyScope() !== scope) return
           const { mode, file } = message
@@ -404,6 +408,10 @@ export function useFrameSeekBridge(store: ReviewStore) {
             noteSelection = message.noteSelection === undefined ? undefined : hostedSelection(message.noteSelection, scope, file)
           }
           if (noteSource && noteSelection) throw new Error('笔记来源重复，请重新选择。')
+          // Each word of progress also tells the chat that the import is alive.
+          quiet = watch(() => store.importing && store.importBatch[0]?.step, (step) => {
+            if (step) send({ type: 'public-import-progress', requestId, text: stepText(step) })
+          })
           await store.importFiles([file], {
             mode, useAi, ...(instruction ? { instruction } : {}), ...(noteSource && { noteSource }), ...(noteSelection && { noteSelection }),
           })
@@ -428,6 +436,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
         } catch (error) {
           send({ type: 'public-import-result', requestId, ok: false, error: formatModuleLoadError(error, '导入失败，请重试。') })
         } finally {
+          quiet()
           if (publicRequest === requestId) {
             publicRequest = ''
             cancelledPublicRequest = ''
@@ -637,8 +646,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
           } else if (action === 'practice') {
             store.viewingRevisionVersion = null
             hostSection.value = 'practice'
-            if (store.enabledQuestions.length) store.openPractice()
-            else store.goTo(1)
+            store.openPractice()
           } else {
             hostSection.value = 'practice'
             store.focusPreviewQuestionId = questionId ?? null
@@ -827,6 +835,7 @@ export function useFrameSeekBridge(store: ReviewStore) {
     window.addEventListener('message', receive)
     send({ type: 'ready', ...(initialScope ? { aiImportEnabled: store.aiImportEnabled } : {}),
       ...(accountBanksEnabled() && { syncNewBanks: store.syncNewBanks }) })
+    if (quizCompact.value || ownBar.value) sendNavigation()
     if (!initialScope) send({ type: 'material', material: currentMaterial(store.currentSet) })
   })
 

@@ -162,6 +162,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [review, setReview] = useState(null)
   const [quizExpanded, setQuizExpanded] = useState(false)
   const [quizCompact, setQuizCompact] = useState(false)
+  const [quizRunning, setQuizRunning] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
   const [backgroundReady, setBackgroundReady] = useState(null)
@@ -196,6 +197,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     if (!frameVisible) setReview(null)
   }, [frameVisible])
   const focusOpen = quizExpanded && showFrame && !settingsOpen
+  // On a phone a round has the screen to itself; its own ☰ brings the navigation back.
+  const roundOpen = quizRunning && active && view === 'practice' && practiceFrameOpen
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-round-open', roundOpen)
+    return () => root.removeAttribute('data-round-open')
+  }, [roundOpen])
   const videos = useMemo(() => {
     const recent = sessions.filter((item) => item.kind !== 'images')
     return conversationId && sourceId && !sessions.some((item) => item.id === conversationId)
@@ -250,7 +258,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         else resolve(result)
       }
       const cancel = () => complete(signal.reason)
-      const timer = setTimeout(() => complete(new Error('学习工作台响应超时，请重试。')), timeout)
+      let timer
+      // From the last sign of life on: a scan of many pages over a slow line takes minutes.
+      complete.alive = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => complete(new Error('学习工作台响应超时，请重试。')), timeout)
+      }
+      complete.alive()
       signal.addEventListener('abort', cancel, { once: true })
       pending.current.set(requestId, complete)
       post({ type, requestId, ...data })
@@ -389,12 +403,24 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         // The scoped web importer returns only a receipt. Keep raw materials,
         // model configuration and desktop agent commands inside their boundary.
-        if (!['ready', 'quiz-focus', 'quiz-navigation', 'section-changed', 'public-import-result', 'open-result'].includes(message.type)) return
+        if (!['ready', 'quiz-focus', 'quiz-navigation', 'section-changed', 'public-import-progress', 'public-import-result', 'open-result'].includes(message.type)) return
+      }
+      if (message.type === 'public-import-progress') {
+        const waiting = pending.current.get(message.requestId)
+        if (waiting && typeof message.text === 'string') {
+          waiting.alive()
+          setProgress(message.text.slice(0, 40))
+        }
+        return
       }
       if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
-      if (message.type === 'quiz-navigation') setQuizCompact(message.compact === true)
+      if (message.type === 'quiz-navigation') {
+        setQuizCompact(message.compact === true)
+        setQuizRunning(message.quiz === true)
+      }
       if (message.type === 'ready') {
         setQuizCompact(false)
+        setQuizRunning(false)
         setQuizExpanded(false)
         setReady(true)
         for (const done of [...frameWaiters.current]) done()
@@ -1414,7 +1440,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                 {generate ? (signedIn ? ('将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
                   : webImportAi ? '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。'
                     : 'Word 和文本在浏览器内解析。'}
-                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页）。' : ''}
+                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? signedIn ? '' : ' PDF 和图片登录后可上传。' : ''}
               </small>
             ) : null}
             {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}

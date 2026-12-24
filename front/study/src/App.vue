@@ -10,6 +10,7 @@ import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
 import { tryAgain, ViewFailed, ViewLoading } from './components/viewStatus'
 import { takeFiles } from './services/importers/intake'
+import { useNarrow } from './services/narrow'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
 
@@ -48,7 +49,13 @@ const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
 
-const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+// A phone has room for one bar on top. On the shelf it is the host's; one step further in (a file on its
+// way, a bank, its results) it is this app's own, with the way back at its start.
+const narrow = useNarrow()
+const inside = computed(() => embedded && narrow.value && (view.value === 'import' || view.value === 'result'
+  || Boolean(store.currentSet) && (view.value === 'bank' || view.value === 'setup')))
+
+const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store, inside)
 
 // A file let go beside the box must not take the browser away from the page. On the shelf and on the
 // import page it counts as put into the box; elsewhere nothing happens.
@@ -75,7 +82,7 @@ onUnmounted(() => {
 </script>
 
 <template>
-  <AppHeader v-if="!quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" />
+  <AppHeader v-if="!quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" :narrow="narrow" :inside="inside" />
 
   <SlideDeck :active-index="viewIndex">
     <div class="view" :data-view="view">
