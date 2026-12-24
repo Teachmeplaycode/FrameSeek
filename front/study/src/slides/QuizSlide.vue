@@ -962,8 +962,8 @@ onBeforeUnmount(() => {
 .quiz-card__controls { display: contents; }
 .drawer-mode, .quiz-page .mobile-grading, .quiz-page .mobile-dynamic, .quiz-bar .quiz-bar__answer { display: none; }
 
-/* The sheet below it. */
-.quiz-stage { grid-area: 2 / 1; min-width: 0; min-height: 0; margin-bottom: env(safe-area-inset-bottom); padding: clamp(20px, 4vh, 44px) var(--gutter); overflow: auto; overscroll-behavior: contain; }
+/* The sheet below it. What scrolls is the container itself: until Chromium 129 what grew out of a container inside it could not be scrolled to. */
+.quiz-stage { container: quiz-stage / inline-size; grid-area: 2 / 1; min-width: 0; min-height: 0; margin-bottom: env(safe-area-inset-bottom); padding: clamp(20px, 4vh, 44px) var(--gutter); overflow: auto; overscroll-behavior: contain; }
 .quiz-page:has(> .question-tutor--sidebar) .quiz-stage { padding-right: 24px; }
 @media (min-width: 1080px) {
   .quiz-page:has(.answer-layout--side) > .round-panel { display: none; }
@@ -974,8 +974,8 @@ onBeforeUnmount(() => {
   .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .instant-feedback__next:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink); }
 }
 .quiz-page .quiz-stage:has(.answer-layout--side), .quiz-page--code .quiz-stage.quiz-stage { padding: 0; }
-.quiz-stage__main { container: quiz-stage / inline-size; min-width: 0; height: 100%; }
-.quiz-stage__main:has(.quiz-card--pinned) { container-type: size; }
+.quiz-stage__main { min-width: 0; height: 100%; }
+.quiz-stage:has(.quiz-card--pinned) { container-type: size; }
 /* Two thirds of the page, not of what a side panel leaves: opening the panel moves no text. */
 .quiz-stage__main > .quiz-card { width: min(100%, max((100vw - 2 * var(--gutter)) * 0.66667, 660px)); max-width: 1080px; }
 .quiz-stage__main > .quiz-card:has(.answer-layout--side) { width: 100%; max-width: none; padding: 20px var(--gutter); }

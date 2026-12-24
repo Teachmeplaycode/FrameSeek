@@ -10,18 +10,23 @@
     started = true
     try { sessionStorage.removeItem(key) } catch (e) { /* private window */ }
   }
-  function lost() {
+  function lost(why) {
     try { sessionStorage.removeItem(key) } catch (e) { /* private window */ }
     var note = document.querySelector('.boot')
     if (!note) return
     note.className = 'boot boot--lost'
     note.setAttribute('role', 'alert')
-    note.textContent = '网络不稳定，页面没有加载出来。'
+    note.textContent = why || '网络不稳定，页面没有加载出来。'
+    if (why) return
     var again = document.createElement('button')
     again.type = 'button'
     again.textContent = '重新加载'
     again.onclick = function () { location.reload() }
     note.appendChild(again)
+  }
+  // Both apps are written with a pattern that Safari before 16.4 cannot read: it drops the whole script without a word.
+  try { new RegExp('(?<!a)b') } catch (e) {
+    return addEventListener('DOMContentLoaded', function () { lost('这个浏览器版本太旧，打不开帧寻。请更新系统，或换一台设备打开。') })
   }
   addEventListener('error', function (event) {
     var tag = event.target

@@ -1,3 +1,4 @@
+import './services/oldBrowsers'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
 import '../../src/styles/fonts-pixel.css'

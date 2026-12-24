@@ -1,5 +1,7 @@
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
 import test from 'node:test'
+import vm from 'node:vm'
 import { askAgain } from '../src/lib/askAgain.js'
 
 const lost = () => { throw new TypeError('Failed to fetch') }
@@ -12,6 +14,18 @@ test('a lost answer is asked for again after longer and longer pauses, then give
   assert.deepEqual([asked, pauses], [3, [800, 2000]])
   await assert.rejects(askAgain(async () => { asked += 1; lost() }, [800, 2000], pause), /Failed to fetch/)
   assert.equal(asked, 6)
+})
+
+test('a browser too old for the page is told so, instead of loading for ever', () => {
+  const boot = readFileSync(new URL('../scripts/steady/boot.js', import.meta.url), 'utf8')
+  const open = (RegExp) => {
+    const note = { setAttribute() {}, appendChild() {} }
+    vm.runInNewContext(boot, { RegExp, window: {}, location: { pathname: '/' }, sessionStorage: { getItem() {}, removeItem() {} },
+      document: { querySelector: () => note }, addEventListener: (name, run) => { if (name === 'DOMContentLoaded') run() } })
+    return note.textContent
+  }
+  assert.match(open(class { constructor() { throw new SyntaxError('invalid group specifier name') } }), /浏览器版本太旧/)
+  assert.equal(open(RegExp), undefined)
 })
 
 test('a part is imported only when all its files are here, and is brought anew after a failure', async (t) => {
