@@ -20,51 +20,90 @@ function escapeMarkdownCell(text: string): string {
   return text.trim().replace(/\s*\n\s*/g, ' ').replace(/\|/g, '\\|')
 }
 
-function formatMammothTable(tableNode: MammothNode): string {
-  const rows: string[][] = []
-  // Mammoth removes vertical continuation cells. Keep covered columns empty
-  // so a later value cannot slide under the wrong heading.
+type WordCell = {
+  text: string
+  image?: boolean
+  nested?: boolean
+  colSpan?: number
+  rowSpan?: number
+}
+
+const NUMBER_LABEL = /^(?:第\s*\d+\s*题[.、:]?|\d+\s*[.、:)])$/
+const QUESTION_START = /^(?:第\s*\d+\s*题|\d+\s*(?:[.:](?!\d)|[、)]))\s*\S/
+const ANSWER_LINE = /^(?:参考答案|正确答案|标准答案|答案|答|解|解析|answer|solution)\s*[:：]/im
+
+// A layout cell can contain a whole question, including another data table.
+// Only infer a number column from the first row, never from individual data values.
+export function isWordLayout(rows: WordCell[][]) {
+  if (rows.every(row => row.length <= 1 && (row[0]?.colSpan ?? 1) === 1)) return true
+  const cells = rows.flat()
+  if (cells.some(cell => cell.nested || ANSWER_LINE.test(cell.text))) return true
+  const first = rows[0]?.[0]?.text.trim().normalize('NFKC') ?? ''
+  if (QUESTION_START.test(first) || NUMBER_LABEL.test(first)) return true
+  const labels = new Set(cells.map(cell => cell.text.trim().normalize('NFKC').match(/^([A-H])\s*[.、]/i)?.[1].toUpperCase()))
+  return labels.has('A') && labels.has('B')
+}
+
+export function htmlTableRows(table: HTMLTableElement, readCell = (cell: HTMLTableCellElement) => cell.textContent ?? '') {
+  return Array.from(table.rows, row => Array.from(row.cells, cell => ({
+    text: readCell(cell),
+    image: Boolean(cell.querySelector('img')),
+    nested: Boolean(cell.querySelector('table')),
+    colSpan: cell.colSpan,
+    rowSpan: cell.rowSpan || table.rows.length - row.rowIndex,
+  })))
+}
+
+export function formatWordTable(rows: WordCell[][]): string {
+  if (!rows.length) return ''
+  if (isWordLayout(rows)) {
+    return rows.map(row => {
+      const lines = row.map(cell => cell.text.trim()).filter(Boolean)
+      if (lines.length === 2 && NUMBER_LABEL.test(lines[0].normalize('NFKC')) && !ANSWER_LINE.test(lines[1].split('\n')[0])) {
+        return lines.join(' ')
+      }
+      return lines.join('\n')
+    }).filter(Boolean).join('\n')
+  }
+
+  // Both Mammoth and HTML omit vertical continuations. Reinsert covered
+  // columns and keep an image-only row in its original position.
   const occupiedUntil: number[] = []
-  let row = 0
-  for (const rowNode of tableNode.children ?? []) {
-    if (rowNode.type !== 'tableRow') continue
-    const cells: string[] = []
-    const skipCovered = () => {
-      while (occupiedUntil[cells.length] > row) cells.push('')
-    }
-    for (const cellNode of rowNode.children ?? []) {
-      if (cellNode.type !== 'tableCell') continue
-      const cellText = (cellNode.children ?? [])
-        .map((child) => collectMammothText(child, { prevBlank: false }).trim())
-        .filter(Boolean)
-        .join(' ')
-      skipCovered()
-      const width = Math.min(63, Math.max(1, cellNode.colSpan || 1))
-      for (let i = 0; i < width; i++) {
-        occupiedUntil[cells.length] = row + (cellNode.rowSpan || 1)
-        cells.push(i ? '' : cellText)
+  let width = 0
+  const grid = rows.map((row, index) => {
+    const values: string[] = []
+    for (const cell of row) {
+      while (occupiedUntil[values.length] > index) values.push('')
+      const span = Math.min(63, Math.max(1, cell.colSpan || 1))
+      for (let i = 0; i < span; i++) {
+        occupiedUntil[values.length] = index + (cell.rowSpan || 1)
+        values.push(i ? '' : cell.text.trim() || (cell.image ? '〔题图〕' : ''))
       }
     }
-    row++
-    if (cells.some((cell) => cell.trim())) rows.push(cells)
-  }
-  if (!rows.length) return ''
-  // A Word layout grid containing just choice labels loses its images when
-  // flattened to text. Keep the labels parseable; bindDocxFigures resolves
-  // each picture by its position relative to its own label in the HTML.
-  const cells = rows.flat().filter(Boolean)
-  if (cells.length >= 2 && cells.every(cell => /^[A-H][.、]$/i.test(cell.normalize('NFKC')))) {
-    return cells.join('\n') + '\n\n'
-  }
-  const colCount = Math.max(...rows.map((row) => row.length))
-  if (colCount < 2) {
-    return `${rows.flat().filter(Boolean).join('\n\n')}\n\n`
-  }
-  const padded = rows.map((row) => [...row, ...Array.from({ length: colCount - row.length }, () => '')])
-  const header = `| ${padded[0].map(escapeMarkdownCell).join(' | ')} |`
-  const separator = `| ${Array.from({ length: colCount }, () => '---').join(' | ')} |`
-  const body = padded.slice(1).map((row) => `| ${row.map(escapeMarkdownCell).join(' | ')} |`)
-  return `${[header, separator, ...body].join('\n')}\n\n`
+    width = Math.max(width, values.length)
+    return values
+  })
+  if (!grid.some(row => row.some(Boolean))) return ''
+  const lines = grid.map(row => '| ' + Array.from({ length: width }, (_, i) => escapeMarkdownCell(row[i] ?? '')).join(' | ') + ' |')
+  lines.splice(1, 0, '| ' + Array(width).fill('---').join(' | ') + ' |')
+  return lines.join('\n')
+}
+
+function containsImage(node: MammothNode): boolean {
+  return node.type === 'image' || Boolean(node.children?.some(containsImage))
+}
+
+function formatMammothTable(table: MammothNode): string {
+  const rows = (table.children ?? []).filter(row => row.type === 'tableRow').map(row =>
+    (row.children ?? []).filter(cell => cell.type === 'tableCell').map(cell => ({
+      text: (cell.children ?? []).map(child => collectMammothText(child, { prevBlank: false }).trim()).filter(Boolean).join('\n'),
+      image: containsImage(cell),
+      nested: cell.children?.some(child => child.type === 'table'),
+      colSpan: cell.colSpan,
+      rowSpan: cell.rowSpan,
+    })))
+  const text = formatWordTable(rows)
+  return text ? text + '\n\n' : ''
 }
 
 function collectMammothText(node: MammothNode, state: { prevBlank: boolean }): string {

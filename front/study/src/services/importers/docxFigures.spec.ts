@@ -109,3 +109,54 @@ it('ends a per-question explanation at the next prompt and keeps the rest of a b
   expect(bound.questions[0].explanationFigureAssetIds).toEqual(['key'])
   expect(bound.questions[1].figureAssetIds).toEqual(['next'])
 })
+
+it('recovers standalone numbered pictures across empty paragraphs without creating a duplicate parser stub', () => {
+  const bound = bindDocxFigures('<p>59.</p> \n<p>&nbsp;</p><p><img src="data:,a"></p>' +
+    '<p>60．<img src="data:,b"></p><h2>参考答案</h2><p>61.</p><p><img src="data:,key"></p>',
+    assetIds('a', 'b', 'key'), parseQuestions('59.\n60．'))
+  expect(bound.questions.map(q => [q.stem, q.figureAssetIds, q.answerNeedsReview])).toEqual([
+    ['第 59 题（题目见原图）', ['a'], true], ['第 60 题（题目见原图）', ['b'], true],
+  ])
+  expect(bound.solutionFigureAssetIds).toEqual(['key'])
+  expect(bound.unassignedFigureAssetIds).toEqual(['key'])
+})
+
+it('matches a split mathematical prompt in a cell but refuses another source number with the same text', () => {
+  const questions = parseQuestions('简答题\n59. 求 \\(x^{2}+1\\) 的值？\n给出步骤。\n答：5\n60. 下题。\n答：略')
+  const bound = bindDocxFigures('<table><tr><td>59、求 x²+1 的值。</td><td><img src="data:,a"></td></tr></table>' +
+    '<p>给出步骤。</p><p>61. 下题。<img src="data:,other"></p><p>60. 下题。<img src="data:,b"></p>',
+    assetIds('a', 'other', 'b'), questions)
+  expect(bound.questions.map(q => q.figureAssetIds)).toEqual([['a'], ['b']])
+  expect(bound.unassignedFigureAssetIds).toEqual(['other'])
+})
+
+it('matches a Markdown table row to its numbered first cell without treating data as a new prompt', () => {
+  const [question] = parseQuestions('1. 说明变化。\n答：略')
+  const bound = bindDocxFigures('<table><tr><td>1. 说明变化。</td><td><img src="data:,a"></td></tr></table>' +
+    '<table><tr><th>序号</th><th>图</th></tr><tr><td>59.</td><td><img src="data:,b"></td></tr></table>',
+    assetIds('a', 'b'), [{ ...question, raw: '| 1. 说明变化。 | 单位 |\n| --- | --- |', stem: '| 说明变化。 | 单位 |' }])
+  expect(bound.questions.map(q => q.figureAssetIds)).toEqual([['a', 'b']])
+})
+
+it('quarantines unreadable prompt images even with only a number and leaves solution failures out of the prompt', () => {
+  const bound = bindDocxFigures('<p>59.</p><p><img src="data:,"></p><p>60. 下题。</p><p>解：略<img src="data:,"></p>',
+    [], parseQuestions('60. 下题。\n解：略'))
+  expect(bound.questions).toHaveLength(2)
+  expect(bound.questions[0].warnings.join('')).toContain('无法读取')
+  expect(bound.questions[1].answerNeedsReview).toBeFalsy()
+})
+
+it('recovers image-only prompts omitted by the parser and keeps appendix and inline answers separate', () => {
+  const bound = bindDocxFigures('<p>59.</p><p><br></p>\n<p><img src="data:,a"></p><p>60.<img src="data:,b"></p>' +
+    '<p>答：略</p><p>1.</p><p><img src="data:,step"></p><h2>参考答案</h2><p>61.<img src="data:,key"></p>',
+    assetIds('a', 'b', 'step', 'key'), [])
+  expect(bound.questions.map(q => [q.raw, q.figureAssetIds])).toEqual([['59', ['a']], ['60', ['b']]])
+  expect(bound.solutionFigureAssetIds).toEqual(['step', 'key'])
+})
+
+it('matches a missing equation only with sufficiently distinctive numbered prose', () => {
+  const questions = parseQuestions('简答题\n1. 根据 \\(x+y\\) 计算结果。\n答：略\n2. 求 \\(a\\)。\n答：略')
+  const bound = bindDocxFigures('<p>1. 根据计算结果。<img src="data:,a"></p><p>2. 求。<img src="data:,b"></p>', assetIds('a', 'b'), questions)
+  expect(bound.questions.map(q => q.figureAssetIds)).toEqual([['a'], undefined])
+  expect(bound.unassignedFigureAssetIds).toEqual(['b'])
+})

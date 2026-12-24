@@ -475,3 +475,45 @@ describe('Markdown fenced examples', () => {
     expect(questions[1].answer).toBe('正确内容')
   })
 })
+
+describe('short-answer prompt and key boundaries', () => {
+  const table = '| 作业 | 时长 |\n| :--- | ---: |\n| **A.** 甲 | `2` |\n| B. 乙 | 4 |'
+  const code = '~~~js\n  const n = 2\n\n  // 答案：示例\n~~~'
+
+  it('keeps tables, fenced examples and subprompts in an unmarked numbered prompt', () => {
+    const stem = ['分析以下作业。', '假设同时到达。', '', table, '', code, '（1）写出顺序。', '①解释原因。'].join('\n')
+    const rows = parseQuestions('1. ' + stem + '\n2. **下一题**  怎么做？\n按顺序处理。')
+    expect(rows).toHaveLength(2)
+    expect(rows[0]).toMatchObject({ type: 'short', stem, answer: '', options: [] })
+    expect(rows[0].warnings).toContain('未识别到标准答案')
+    expect(rows[1]).toMatchObject({ stem: '下一题 怎么做？', answer: '按顺序处理。' })
+  })
+
+  it('keeps unmarked multiline conditions even without a table', () => {
+    const stem = '已知以下条件：\n甲先到达。\n乙随后到达。\n写出执行顺序。'
+    expect(parseQuestions('1. ' + stem)[0]).toMatchObject({ stem, answer: '' })
+  })
+
+  it.each(['（1）', '一、', ''])('keeps a multiline marked answer in the fallback parser with prefix %s', prefix => {
+    const stem = '请说明调度结果。\n假设均可运行。\n' + table
+    const answer = ['首先选择甲。', '', table, code, '最后选择乙。'].join('\n')
+    const rows = parseQuestions(prefix + stem + '\n答案：' + answer)
+    expect(rows).toHaveLength(1)
+    expect(rows[0]).toMatchObject({ type: 'short', stem, answer, options: [] })
+  })
+
+  it('keeps unanswered tables in mixed banks and does not borrow the next key', () => {
+    const rows = parseQuestions('1. 分析下表。\n' + table + '\n2. 下一题。\n答案：乙')
+    expect(rows.map(q => [q.stem, q.answer])).toEqual([['分析下表。\n' + table, ''], ['下一题。', '乙']])
+  })
+
+  it('preserves an empty marker and treats a table after a bare marker as the entire answer', () => {
+    const rows = parseQuestions('一、请描述。\n假设条件成立。\n答：\n二、请列表。\n答案：\n' + table)
+    expect(rows.map(q => [q.stem, q.answer])).toEqual([['请描述。\n假设条件成立。', ''], ['请列表。', table]])
+  })
+})
+
+it('keeps the explanation out of an irregularly numbered multiline answer', () => {
+  const [row] = parseQuestions('一、说明原因。\n条件如下。\n答案：第一行\n第二行\n解析：第一段\n第二段')
+  expect(row).toMatchObject({ stem: '说明原因。\n条件如下。', answer: '第一行\n第二行', explanation: '第一段\n第二段' })
+})

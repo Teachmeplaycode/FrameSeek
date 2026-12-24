@@ -54,11 +54,18 @@ export function missingCondition(row: ParsedQuestion) {
     promptNeedsImage(row)
 }
 
+// Match the entire placeholder, not a real question discussing encoding errors.
+function missingStemText(stem: string) {
+  const text = compact(stem).replace(/^(?:第?\d+题|\d+[.、)])/, '').replace(/[()【】\[\]。，,、.：:;；/]/g, '')
+  return /^(?:(?:原题(?:文字)?|题干(?:文字)?|题目(?:文字)?)?(?:缺失(?:或?乱码)?|乱码)(?:略|省略)?|�{2,})$/.test(text)
+}
+
 export function inspectImportedRow(row: ParsedQuestion, lostFigure = false) {
   if (row.verification?.manuallyConfirmed || row.ignored || row.ocrReviewState === 'ignored') return row
-  const checked = inspectChoiceLabels(row)
-  return lostFigure || missingCondition(checked)
-    ? quarantine(checked, '题干引用的图表没有定位到，请核对原件。')
+  let checked = inspectChoiceLabels(row)
+  if (lostFigure || missingCondition(checked)) checked = quarantine(checked, '题干引用的图表没有定位到，请核对原件。')
+  return missingStemText(checked.stem)
+    ? quarantine(checked, '原题文字疑似缺失或乱码，请对照原件补录或忽略。')
     : checked
 }
 

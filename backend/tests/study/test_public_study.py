@@ -930,3 +930,59 @@ def test_upload_does_not_compete_with_ai_and_receiving_is_bounded(api, monkeypat
         service.receiving.clear()
         service.requests.clear()
         service.heavy_requests.clear()
+
+
+@pytest.mark.parametrize("mode", ["questions", "material"])
+def test_public_organize_rejects_placeholder_without_real_source(api, mode):
+    client, model = api
+    _register(client)
+    model.reply = {"questions": [{"type": "short", "stem": "（原题缺失/乱码，略）", "answer": "甲",
+                                   "figureRefs": ["F001"]}], "hasMore": False}
+    response = client.post(BASE + "/ai/organize", json={"mode": mode, "text": "资料不完整"})
+    assert response.status_code == 422 and "题干" in response.json()["detail"]
+
+
+def test_public_organize_preserves_source_table_math_and_only_source_prompt_refs(api):
+    client, model = api
+    _register(client)
+    stem = "根据下表计算 $x+1$。\n" + TABLE
+    text = "简答题\n59. " + stem + "\n〔DOCX 题图 F001〕\n答：21\n〔DOCX 参考图 F002〕"
+    model.reply = {"questions": [{"type": "short", "stem": "根据下表计算。", "sourceLabel": "简答题 59",
+                                   "figureRefs": ["F002", "F999"], "answer": "21"}], "hasMore": False}
+    response = client.post(BASE + "/ai/organize", json={"mode": "questions", "text": text})
+    assert response.status_code == 200, response.text
+    [row] = response.json()["questions"]
+    assert row["stem"] == row["raw"] == stem
+    assert row["figureRefs"] == ["F001"] and row["answerNeedsReview"] and "figureAssetIds" not in row
+
+
+def test_document_allows_exact_original_table_echo_only_and_rejects_placeholders(api):
+    client, model = api
+    _register(client)
+    prompt = "根据下表求两组人数之差 $x-y$。"
+    row = {"type": "short", "evidenceId": "E1", "answer": "5"}
+    model.reply = {"questions": [
+        {**row, "stem": "（原题缺失/乱码，略）"},
+        {**row, "stem": "另一题\n" + TABLE.replace("20", "22")},
+        {**row, "stem": prompt + "\n" + TABLE},
+    ]}
+    response = client.post(DOC_PATH, json=_document(TABLE, table_sections=[0]))
+    assert response.status_code == 200, response.text
+    [question] = response.json()["questions"]
+    assert question["stem"] == question["raw"] == prompt and question["materialSection"] == 0
+
+
+def test_public_material_rejects_dropped_or_changed_source_table(api):
+    client, model = api
+    _register(client)
+    path = BASE + "/ai/organize"
+    body = {"text": TABLE, "mode": "material"}
+    prompt = "根据下表，甲组人数是多少？"
+    for table in ("", TABLE.replace("20", "21"), TABLE):
+        model.reply = {"questions": [{"type": "short", "stem": prompt + "\n" + table, "answer": "20"}],
+                       "hasMore": False}
+        response = client.post(path, json=body)
+        if table == TABLE:
+            assert response.status_code == 200 and response.json()["questions"][0]["stem"].endswith(TABLE)
+        else:
+            assert response.status_code == 422

@@ -971,3 +971,98 @@ def test_local_text_pdf_mixed_scan_surfaces_affected_page_in_job(tmp_path):
     job = asyncio.run(import_pdf())
     assert job["status"] == "complete", job.get("error")
     assert any("第 2 页" in item and "扫描" in item for item in job["result"]["importWarnings"])
+
+
+@pytest.mark.parametrize("stem", [
+    "（原题缺失/乱码，略）", "第 59 题：（原题缺失／乱码，略）", "59. 原题缺失", "题干乱码",
+    "（略）", "略", "见原卷", "【原题无法识别，已省略】", "原题内容缺失", "乱码", "���",
+])
+def test_missing_stem_is_never_a_ready_question(stem):
+    from modules.study.recall.bank_intake import unusable_question
+    assert unusable_question(stem, [])
+    raw = serialize([{"type": "short", "stem": stem, "answer": "猜测"}])
+    [row] = normalize_batch(raw)["questions"]
+    assert row["answerNeedsReview"] and "题干" in row["warnings"][0]
+    with pytest.raises(ValueError, match="题干"):
+        normalize_batch(raw, generated=True)
+
+
+def test_placeholder_detection_preserves_real_questions_and_rich_passage():
+    from modules.study.recall.bank_intake import unusable_question
+    passage = "变量 | 值\n:--- | ---:\n$x$ | 1\n$y$ | 2"
+    for stem in ("为什么会发生乱码？", "简述策略（证明略）。", "请补充原题缺失的条件。", "略述下表的规律。"):
+        assert not unusable_question(stem, [])
+        [row] = normalize_batch(serialize([{"type": "short", "stem": stem, "passage": passage}]))["questions"]
+        assert row["passage"] == passage and not row.get("answerNeedsReview")
+
+
+def test_figure_placeholder_requires_actual_prompt_image_and_never_uses_solution(tmp_path, monkeypatch):
+    from types import SimpleNamespace
+    from modules.study.recall import ai_import
+    source = "〔DOCX 题图 F001〕\n〔DOCX 参考图 F002〕"
+    doc = SimpleNamespace(text=source, question_refs={"F001": "prompt"}, explanation_refs={"F002": "solution"},
+                          assets=[{"id": "prompt"}, {"id": "solution"}], missing=0)
+    monkeypatch.setattr(ai_import, "extract_docx_figures", lambda _: doc)
+    rows = [{"type": "short", "stem": "（原题缺失/乱码，略）", "figureRefs": [ref]}
+            for ref in ("F001", "F002", "F999")]
+    job = upload_docx(tmp_path, ["图片"], lambda _: model_response(serialize(rows)))
+    assert job["status"] == "complete", job.get("error")
+    [row] = job["result"]["questions"]
+    assert row["stem"] == row["raw"] == "题目见原图" and row["figureAssetIds"] == ["prompt"]
+    assert row["answerNeedsReview"] and "题干" in row["warnings"][0]
+    assert any("2 条" in warning for warning in job["result"]["importWarnings"])
+    assert all("选项" not in warning for warning in job["result"]["importWarnings"])
+
+
+@pytest.mark.parametrize("heading", ["四、简答题", "综合应用题", "分析题", "计算题", ""])
+def test_trailing_letter_data_in_open_question_is_not_an_answer_key(heading):
+    from modules.study.recall.bank_intake import SourceInspection
+    source = f"{heading}\n59. 比较以下两种方案。\n| A. 方案 | B. 方案 |\n| --- | --- |\n| 1 | 2 |\n参考答案\n59.A"
+    assert SourceInspection(source).apply(["link_answer_table"]) == (source, [], [])
+
+
+@pytest.mark.parametrize("model_stem", ["（原题缺失/乱码，略）", "根据下表计算。", "根据下表计算。\n|x|y|\n|---|---|\n|9|9|"])
+def test_short_import_recovers_unique_source_table_formula_and_excludes_answer(tmp_path, model_stem):
+    prompt = "根据下表计算。\n| 变量 | 值 |\n| :--- | ---: |\n| $x$ | 3 |\n求 $x^2$。"
+    original = ["三、简答题", *("59. " + prompt).splitlines(), "答：9", "60. 下一题。", "答：10"]
+    row = {"type": "short", "stem": model_stem, "sourceLabel": "简答题 59", "answer": "", "explanation": "平方。"}
+    job = upload_docx(tmp_path, original, lambda _: model_response(serialize([row])))
+    assert job["status"] == "complete", job.get("error")
+    [result] = job["result"]["questions"]
+    assert result["stem"] == result["raw"] == prompt and result["sourceLabel"] == "简答题 59"
+    assert result["answer"] == "9" and result["answerSource"] == "source"
+
+
+def test_ambiguous_or_conflicting_source_numbers_never_transplant_a_table():
+    original = "简答题\n1. 甲？\n|a|b|\n|---|---|\n|1|2|\n2. 乙？\n|c|d|\n|---|---|\n|3|4|"
+    row = {"type": "short", "stem": "乙？", "sourceLabel": "简答题 1"}
+    [result] = normalize_batch(serialize([row]), source_text=original)["questions"]
+    assert result["stem"] == "乙？"
+    ambiguous = original.replace("2. 乙", "1. 乙")
+    [result] = normalize_batch(serialize([{**row, "stem": "（略）"}]), source_text=ambiguous)["questions"]
+    assert result["answerNeedsReview"] and "|" not in result["stem"]
+
+
+def test_unnumbered_short_source_keeps_prompt_and_answer_tables_separate():
+    prompt = "根据下表计算。\n|变量|值|\n|---|---|\n|x|1|"
+    answer = "|变量|结果|\n|---|---|\n|y|$x+1$|"
+    original = prompt + "\n答案：\n" + answer
+    row = {"type": "short", "stem": "根据下表计算。", "answer": "2"}
+    [result] = normalize_batch(serialize([row]), source_text=original)["questions"]
+    assert result["stem"] == prompt and result["answer"] == answer and result["answerSource"] == "source"
+
+
+def test_open_prompt_keeps_code_examples_and_excludes_inline_key():
+    prompt = "说明 $x$。\n~~~text\n答案：示例\n2. 示例\n~~~\n求值。"
+    original = "简答题\n59. " + prompt + "答案：不能展示\n60. 下一题。"
+    raw = serialize([{"type": "short", "stem": "见原卷", "sourceLabel": "简答题 59"}])
+    [result] = normalize_batch(raw, source_text=original)["questions"]
+    assert result["stem"] == prompt and "不能展示" not in result["raw"]
+
+
+def test_unresolved_visual_dependency_is_flagged_without_inventing_an_answer(tmp_path):
+    rows = [{"type": "short", "stem": f"根据{visual}求和。"} for visual in ("下表", "题图")]
+    job = upload_docx(tmp_path, ["未识别出图表"], lambda _: model_response(serialize(rows)))
+    assert job["status"] == "complete"
+    for row in job["result"]["questions"]:
+        assert row["answerNeedsReview"] and "图表" in row["warnings"][0] and row["answer"] == ""
