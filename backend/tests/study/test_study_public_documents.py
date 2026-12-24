@@ -196,13 +196,57 @@ def test_image_pdf_and_response_budgets_are_enforced(monkeypatch):
             docs._render(_image(), ".png")
     with monkeypatch.context() as patch:
         patch.setattr(docs, "MAX_TOTAL_PIXELS", 400_000)
-        docs._render(_pdf(count=1), ".pdf")
+        assert "importWarnings" not in json.loads(docs._render(_pdf(count=1), ".pdf"))
+        cut = json.loads(docs._render(_pdf(count=2), ".pdf"))
+        assert len(cut["ocr"]["assets"]) == 1 and cut["importWarnings"] == ["文件共 2 页，本次导入了前 1 页，其余请拆分后再导入"]
+        patch.setattr(docs, "MAX_TOTAL_PIXELS", 100)
         with pytest.raises(docs._TooLarge):
-            docs._render(_pdf(count=2), ".pdf")
+            docs._render(_pdf(count=1), ".pdf")
     with monkeypatch.context() as patch:
         patch.setattr(docs, "MAX_RESPONSE_BYTES", 500)
         with pytest.raises(docs._TooLarge):
             docs._render(_image(), ".png")
+
+
+def _deck(pages):
+    """Slides: a printed question beside a photograph, which lossless compression cannot shrink."""
+    grain = Image.effect_noise((900, 800), 60).convert("RGB")
+    picture = io.BytesIO()
+    grain.save(picture, "JPEG", quality=80)
+    with pdf.open() as book:
+        for n in range(pages):
+            page = book.new_page(width=960, height=540)
+            page.insert_text((40, 80), f"{n + 1}. Which side is the key light on?")
+            if n:
+                page.insert_image(pdf.Rect(500, 80, 930, 460), stream=picture.getvalue())
+        return book.tobytes()
+
+
+def test_photographs_are_compressed_and_print_stays_lossless():
+    result = json.loads(docs._render(_deck(3), ".pdf", queue_scans=True))
+    encoded = [base64.b64decode(asset["dataUrl"].split(",", 1)[1]) for asset in result["ocr"]["assets"]]
+    assert encoded[0][12:16] == b"VP8L"
+    for data in encoded[1:]:
+        assert data[12:16] != b"VP8L"
+        with Image.open(io.BytesIO(data)) as page:
+            lossless = io.BytesIO()
+            page.convert("RGB").save(lossless, "WEBP", lossless=True, method=3)
+            assert page.size == (1536, 864) and len(data) < 300 << 10 < lossless.tell()
+    assert "importWarnings" not in result
+
+
+def test_a_file_too_heavy_to_send_back_keeps_the_pages_that_fit(monkeypatch):
+    whole = json.loads(docs._render(_deck(5), ".pdf"))
+    page = max(len(asset["dataUrl"]) for asset in whole["ocr"]["assets"])
+    # A megabyte is set aside for the text; the first page is print only.
+    monkeypatch.setattr(docs, "MAX_RESPONSE_BYTES", (1 << 20) + round(3.5 * page))
+    output = docs._render(_deck(5), ".pdf")
+    result = json.loads(output)
+    kept = len(result["ocr"]["pages"])
+    assert 2 <= kept < 5 and len(result["ocr"]["assets"]) == result["ocr"]["totalPages"] == kept
+    assert result["importWarnings"] == [f"文件共 5 页，本次导入了前 {kept} 页，其余请拆分后再导入"]
+    assert f"{kept}. Which" in result["text"] and f"{kept + 1}. Which" not in result["text"]
+    assert len(output) <= docs.MAX_RESPONSE_BYTES
 
 
 def test_linux_scan_worker_limits_native_allocations_without_inheriting_host_settings(monkeypatch):

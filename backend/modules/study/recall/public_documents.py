@@ -21,7 +21,7 @@ from modules.runtime.subproc import no_window_kwargs
 from .config import IMAGE_EXTENSIONS, PDF_EXTENSIONS, PDF_RENDER_SCALE
 from .import_queue import ImportJSON, ImportQueue, ImportStream
 from .ocr_core import OcrBox, OcrLine
-from .page_regions import Layout, inspect_page, supplement, visual_page
+from .page_regions import Layout, inspect_page, supplement, visual_page, webp_bytes
 from .payloads import text_from_pages
 
 MAX_FILE_BYTES = 20 << 20
@@ -310,38 +310,44 @@ def _pdf(content: bytes):
 def _render(content: bytes, extension: str, *, queue_scans=False, progress=None) -> bytes:
     is_pdf = extension in PDF_EXTENSIONS
     pages, assets, figures = [], [], []
-    size = chars = pixels = 0
+    chars = pixels = 0
+    size = 1 << 20  # The text comes once more, on its own.
     source = _pdf(content) if is_pdf else _image(content)
     for number, (count, image, layout) in enumerate(source, 1):
         pixels += image.width * image.height
-        chars += sum(len(line.text) for line in layout.lines)
+        chars += sum(len(line.text) + 2 for line in layout.lines)
         if pixels > MAX_TOTAL_PIXELS or len(layout.lines) > 1000 or chars > 200_000:
-            raise _TooLarge
-        output = io.BytesIO()
-        image.save(output, "WEBP", quality=84, method=3, lossless=not layout.needs_scan)
-        data = output.getvalue()
+            break
+        if layout.needs_scan:
+            output = io.BytesIO()
+            image.save(output, "WEBP", quality=84, method=3)
+            data = output.getvalue()
+        else:
+            data = webp_bytes(image)
         asset_id = f"asset_{uuid.uuid4().hex}"
         rendered = {"pageNumber": number, "width": image.width, "height": image.height}
         page, images = visual_page(rendered, asset_id, layout, data, image_file=not is_pdf, webp=True)
         if queue_scans and layout.needs_scan:
             page["_scan"] = asdict(layout)
-        size += (len(data) + 2) // 3 * 4 + sum(len(item["dataUrl"]) for item in images)
+        size += (len(data) + 2) // 3 * 4 + len(_json([page, images])) + 256
         if size > MAX_RESPONSE_BYTES:
-            raise _TooLarge
+            break
         pages.append(page)
         figures.extend(images)
         assets.append({"id": asset_id, "width": image.width, "height": image.height, "mimeType": "image/webp",
                        "dataUrl": "data:image/webp;base64," + base64.b64encode(data).decode("ascii")})
         if progress:
             progress(number, min(count, MAX_PAGES))
+    if not pages:
+        raise _TooLarge
 
     ocr = {"mode": "auto", "sourceKind": "pdf" if is_pdf else "image", "status": "complete",
            "processedPages": len(pages), "totalPages": len(pages), "pages": pages, "assets": assets}
     payload = {"text": text_from_pages(pages), "ocr": ocr}
     if figures:
         payload["figureAssets"] = figures
-    if count > MAX_PAGES:
-        payload["importWarnings"] = [f"文件共 {count} 页，本次导入了前 {MAX_PAGES} 页，其余请拆分后再导入"]
+    if count > len(pages):
+        payload["importWarnings"] = [f"文件共 {count} 页，本次导入了前 {len(pages)} 页，其余请拆分后再导入"]
     output = _json(payload)
     if len(output) > MAX_RESPONSE_BYTES or len(payload["text"]) > 200_000:
         raise _TooLarge

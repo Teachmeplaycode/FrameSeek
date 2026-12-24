@@ -42,7 +42,7 @@ def check_document(client, other):
     assert "FrameSeek PDF test 123" in result["text"]
     [page] = result["ocr"]["pages"]
     [asset] = result["ocr"]["assets"]
-    assert page["assetId"] == asset["id"] and asset["dataUrl"].startswith("data:image/png;base64,")
+    assert page["assetId"] == asset["id"] and asset["dataUrl"].startswith("data:image/webp;base64,")
     print("PASS PDF native text, rendered page and study scope isolation", flush=True)
 
 

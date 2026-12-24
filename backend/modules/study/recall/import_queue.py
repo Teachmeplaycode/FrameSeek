@@ -10,7 +10,8 @@ from fastapi import HTTPException
 from starlette.responses import JSONResponse, Response, StreamingResponse
 
 QUEUE_LIMIT = 20
-QUEUE_SECONDS = 120
+# A long scan takes minutes. Whoever waits behind it sees their place in the line.
+QUEUE_SECONDS = 600
 KEEP_ALIVE_SECONDS = 10
 
 

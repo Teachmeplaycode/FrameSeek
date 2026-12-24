@@ -191,18 +191,29 @@ def _raster_separator(image, rotation, left, right, prompt_bottom, key):
     return None
 
 
+def webp_bytes(image, limit=300 << 10):
+    """Lossless keeps print and thin lines sharp, and is small for them. A photograph is neither."""
+    for options in ({"lossless": True}, {"quality": 84}):
+        output = io.BytesIO()
+        image.save(output, "WEBP", method=3, **options)
+        if output.tell() <= limit:
+            break
+    return output.getvalue()
+
+
 def _asset(image, box, webp=False):
     crop = _crop(image, box)
     if min(crop.size) < 2:
         return None
-    output = io.BytesIO()
     if webp:
-        crop.save(output, "WEBP", lossless=True, method=3)
+        data = webp_bytes(crop, 200 << 10)
     else:
+        output = io.BytesIO()
         crop.save(output, "PNG")
+        data = output.getvalue()
     mime = "image/webp" if webp else "image/png"
     return {"id": "pdf_" + uuid.uuid4().hex, "mimeType": mime,
-            "dataUrl": f"data:{mime};base64," + base64.b64encode(output.getvalue()).decode("ascii"),
+            "dataUrl": f"data:{mime};base64," + base64.b64encode(data).decode("ascii"),
             "width": crop.width, "height": crop.height}
 
 

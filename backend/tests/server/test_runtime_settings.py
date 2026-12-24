@@ -278,6 +278,7 @@ DYNAMIC_READS = {
     ("modules/accounts/__init__.py", "key"): "Identifies the source of a platform login.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_ID'"): "OAuth client identifier supplied by the operator.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_SECRET'"): "OAuth client credential supplied by the operator.",
+    ("modules/study/recall/import_queue.py", "name"): "Study limits named by their callers: STUDY_IMPORT_CONCURRENCY, STUDY_UPLOAD_CONCURRENCY and STUDY_MAX_ACTIVE.",
 }
 
 
