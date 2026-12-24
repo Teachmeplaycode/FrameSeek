@@ -1,6 +1,6 @@
 import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconPlus, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconMore, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
 import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { prefersReducedMotion } from '../lib/motion'
@@ -103,6 +103,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
   const [active, setActive] = useState(0)
   const [dismissed, setDismissed] = useState(false)
   const [manualMenu, setManualMenu] = useState(false)
+  const [moreOpen, setMoreOpen] = useState(false)
+  const moreRef = useRef(null)
   const [focused, setFocused] = useState(false)
   const blurTimerRef = useRef(null)
   useEffect(() => () => clearTimeout(blurTimerRef.current), [])
@@ -146,6 +148,19 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     window.addEventListener(SWITCHES_EVENT, onSync)
     return () => window.removeEventListener(SWITCHES_EVENT, onSync)
   }, [])
+
+  useEffect(() => {
+    if (!moreOpen) return undefined
+    const close = (e) => {
+      if (e.type === 'keydown' ? e.key === 'Escape' : !moreRef.current?.contains(e.target)) setMoreOpen(false)
+    }
+    window.addEventListener('pointerdown', close)
+    window.addEventListener('keydown', close)
+    return () => {
+      window.removeEventListener('pointerdown', close)
+      window.removeEventListener('keydown', close)
+    }
+  }, [moreOpen])
 
   const toggle = (key) => setSwitches((s) => saveSwitches({ ...s, [key]: !s[key] }))
 
@@ -250,7 +265,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     }
   }
 
-  const phone = useMedia('(max-width: 640px)')
+  const phone = useMedia('(max-width: 760px)')
+  const visibleSwitches = SWITCHES.filter((item) => !pictures || !item.videoOnly)
   const pills = !selectedCommand && !draft && !running && !blocked && onSuggest ? suggestions.slice(0, 4) : []
   const stuck = !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
   const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '截图'].filter(Boolean).join('、')
@@ -261,7 +277,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
   const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport
   return (
-    <div className="composer" data-compact={idle || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
+    <div className="composer" data-compact={idle || undefined} data-focused={focused || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
       {pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">
@@ -373,7 +389,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
                 <IconImage size={15} /> 截图
               </button>
             ) : null}
-            {onUploadVideo && !quiz ? (
+            {!phone && onUploadVideo && !quiz ? (
               <button type="button" className="chip-btn" onClick={openVideoPicker}
                 title="上传新的本地视频加入当前对话（也可直接粘贴视频链接或拖入视频）">
                 <IconFilm size={15} /> 加视频
@@ -383,8 +399,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
               <input ref={fileRef} type="file" accept={onUploadVideo ? 'image/*,video/*,.mkv,.m4v' : 'image/*'} multiple hidden
                 onChange={(e) => { addFiles(e.target.files); e.target.value = '' }} />
             ) : null}
-            {!quiz ? <span className="composer__rule" aria-hidden="true" /> : null}
-            {!quiz && SWITCHES.filter((item) => !pictures || !item.videoOnly).map(({ key, label, Icon, title }) => {
+            {!phone && !quiz ? <span className="composer__rule" aria-hidden="true" /> : null}
+            {!phone && !quiz && visibleSwitches.map(({ key, label, Icon, title }) => {
               const on = Boolean(switches[key])
               return (
                 <button key={key} type="button" className="chip-btn composer__switch" data-on={on || undefined} aria-pressed={on}
@@ -394,18 +410,46 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
               )
             })}
             <button type="button" className="chip-btn" aria-label="常用任务" aria-expanded={menuOpen} aria-controls="composer-task-menu"
-              onClick={() => { setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
+              onClick={() => { setMoreOpen(false); setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
               <IconSlashCommand size={15} /> 命令
             </button>
+            {phone && !quiz && (onUploadVideo || visibleSwitches.length > 0) ? (
+              <div ref={moreRef} className="composer__more">
+                <button type="button" className="chip-btn composer__more-btn" aria-label="更多工具" aria-haspopup="menu" aria-expanded={moreOpen}
+                  onClick={() => { setManualMenu(false); setMoreOpen((v) => !v) }} title="更多工具">
+                  <IconMore size={18} />
+                </button>
+                {moreOpen ? (
+                  <div className="composer__more-menu" role="menu" aria-label="更多工具">
+                    {onUploadVideo ? (
+                      <button type="button" role="menuitem" className="composer__more-item"
+                        onClick={() => { setMoreOpen(false); openVideoPicker() }}>
+                        <IconFilm size={16} /><span>加视频</span>
+                      </button>
+                    ) : null}
+                    {visibleSwitches.map(({ key, label, Icon, title }) => {
+                      const on = Boolean(switches[key])
+                      return (
+                        <button key={key} type="button" role="menuitemcheckbox" className="composer__more-item"
+                          data-on={on || undefined} aria-checked={on} title={title}
+                          onClick={() => toggle(key)}>
+                          <Icon size={16} /><span>{label}</span><small>{on ? '已开' : '已关'}</small>
+                        </button>
+                      )
+                    })}
+                  </div>
+                ) : null}
+              </div>
+            ) : null}
           </div>
           {running ? (
             <button type="button" className="composer__action composer__stop term__run" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}>
-              <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={11} fill="currentColor" /></span>
+              <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={phone ? 14 : 11} fill="currentColor" /></span>
             </button>
           ) : (
             <button type="button" className="composer__action composer__send term__run" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
               aria-label="发送" title={uploading ? '图片还在上传' : '发送'}>
-              <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true">↵</span>
+              <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true">{phone ? <IconSend size={18} /> : '↵'}</span>
             </button>
           )}
         </div>

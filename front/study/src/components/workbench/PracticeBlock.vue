@@ -12,8 +12,9 @@ import PracticeNodes from './PracticeNodes.vue'
 import PracticeParams from './PracticeParams.vue'
 import PracticeTerminal from './PracticeTerminal.vue'
 import PracticeTree from './PracticeTree.vue'
-import PracticeWriting from './PracticeWriting.vue'
 const CodeCalculator = defineAsyncComponent(() => import('../CodeCalculator.vue'))
+// Brings the whole text editor along; the other kinds do without it.
+const PracticeWriting = defineAsyncComponent(() => import('./PracticeWriting.vue'))
 
 const props = defineProps<{ block: Block; cells: string[]; locked: boolean; omitTitle?: boolean; hideChart?: boolean }>()
 const emit = defineEmits<{ change: [cells: string[]]; busy: [value: boolean]; toggleChart: [] }>()

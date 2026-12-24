@@ -44,16 +44,39 @@
 .docs__api-path { font-family: var(--font-mono); font-size: 12.5px; word-break: break-all; }
 
 @media (max-width: 760px) {
-  .guide { display: flex; flex-direction: column; max-height: calc(100dvh - 24px); }
-  .guide__head { display: flex; align-items: center; justify-content: space-between; padding: var(--sp-10) var(--sp-10) 0 var(--sp-20); }
+  .guide-overlay { padding: 0; align-items: end; }
+  .guide {
+    display: flex;
+    flex-direction: column;
+    width: 100%;
+    max-height: 92dvh;
+    margin: 0;
+    border-radius: var(--radius-term) var(--radius-term) 0 0;
+  }
+  .guide__head { display: flex; flex: none; align-items: center; justify-content: space-between; padding: var(--sp-6) var(--sp-8) 0 var(--sp-16); }
   .guide__head-left { padding: 0; }
-  .guide__skip { margin: 0; }
-  .guide-shot { align-self: stretch; padding: 0 var(--sp-20); }
-  .guide__card { gap: var(--sp-10); padding: var(--sp-16) var(--sp-20) var(--sp-8); }
-  .guide__card h2 { font-size: 21px; }
-  .guide__foot { flex-direction: column; align-items: stretch; gap: var(--sp-8); padding: var(--sp-8) var(--sp-20) var(--sp-16); }
+  .guide__skip { margin: 0; min-height: 44px; padding: 0 var(--sp-10); }
+  .guide-shot { align-self: stretch; flex: none; padding: var(--sp-4) var(--sp-16) 0; }
+  .guide-shot__frame { max-height: 156px; aspect-ratio: 16 / 9; }
+  .guide-shot__caption { display: none; }
+  .guide__card { gap: var(--sp-8); padding: var(--sp-10) var(--sp-16) var(--sp-8); }
+  .guide__card h2 { font-size: 20px; line-height: 1.3; }
+  .guide__points { gap: var(--sp-4); font-size: 13.5px; line-height: 1.5; }
+  .guide__foot {
+    position: sticky;
+    bottom: 0;
+    flex: none;
+    flex-direction: column;
+    align-items: stretch;
+    gap: var(--sp-6);
+    padding: var(--sp-6) var(--sp-16) max(var(--sp-12), env(safe-area-inset-bottom, 0px));
+    border-top: var(--border-hairline);
+    background: var(--bg-float);
+  }
   .guide__dots { flex: none; }
-  .guide__nav { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; }
+  .guide__nav { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: var(--sp-10); }
+  .guide__nav .btn { min-height: 44px; }
+  .docs { width: 100%; height: 100dvh; max-height: 100dvh; border-radius: 0; }
   .docs__section { display: block; }
   .docs__section h2 { margin-bottom: var(--sp-8); }
   .docs__api-row { grid-template-columns: 52px 1fr; }

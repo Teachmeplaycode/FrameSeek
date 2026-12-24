@@ -1,19 +1,22 @@
-import React, { Suspense, lazy, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { CommandIcon, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSlashCommand, IconSliders, IconSwarm } from '../components/Icons'
 import { COMMANDS } from '../lib/commands'
 import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
+import { forgetImportDraft, readImportDraft } from '../lib/importDraft'
 import { linkFrameUrl, resolveLink } from '../api/client'
 import { fmtAgo, fmtBytes, fmtClock } from '../lib/format'
 import { animateWindowFrom, captureWindowOrigin } from '../lib/window-motion'
 import { PLATFORM_NAMES, linkPlatform, platformName } from '../lib/platforms'
 import { WORKSPACE_CONTENT } from '../config/workspace'
+import PromptReel from '../components/PromptReel'
 import StartTiles from '../components/StartTiles'
 import SamplingOptions, { DEFAULT_SAMPLING, customized, presetLabel, samplingSpec } from '../components/SamplingOptions'
 import '../styles/terminal.css'
+import { lazyDecoration } from '../components/lazyPart'
 
-const HomeBackdrop = lazy(() => import('../components/HomeBackdrop'))
+const HomeBackdrop = lazyDecoration(() => import('../components/HomeBackdrop'))
 const MAX_PICTURES = 60
 const KNOWN_SOURCES = ['bilibili', 'douyin', 'redbook', 'kuaishou', 'wechat_channels'] // named in the terminal's bar
 const RECENT = 4
@@ -73,17 +76,19 @@ function Recent({ sessions, onOpen, onAll, onAsk }) {
   )
 }
 
-export default function ImportPanel({ compact = false, showDesktopDetails = true, active = true, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
+export default function ImportPanel({ compact = false, active = true, covered = false, sessions = [], onOpenSession, onShowSessions, notice = '', onStart, slideRef, externalError = '', onClearError, onShowAccounts, publicDemo = false }) {
   const [file, setFile] = useState(null)
   const [pics, setPics] = useState([])
   const [picPreviews, setPicPreviews] = useState([])
-  const [draft, setDraft] = useState('')
+  const [draft, setDraft] = useState(readImportDraft)
   const [attachedLinks, setAttachedLinks] = useState([])
   const [resolvedMeta, setResolvedMeta] = useState({})
   const resolvedRef = useRef(new Set())
   const [sampling, setSamplingState] = useState(loadSampling)
   const [swarm, setSwarmState] = useState(() => Boolean(loadSwitches().swarm))
   const [samplingOpen, setSamplingOpen] = useState(false)
+
+  useEffect(forgetImportDraft, [])
 
   useEffect(() => {
     const onSync = (event) => setSwarmState(Boolean((event.detail || loadSwitches()).swarm))
@@ -104,6 +109,7 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
   const [menuActive, setMenuActive] = useState(0)
   const inputRef = useRef(null)
   const draftRef = useRef(null)
+  const offered = useRef('') // the request typed into the empty line just now
   const samplingButtonRef = useRef(null)
   const samplingDialogRef = useRef(null)
   const samplingOrigin = useRef(null)
@@ -246,6 +252,33 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
     setPics(nextPics)
     draftRef.current?.focus({ preventScroll: true })
   }
+  // A file may be let go anywhere on the page; without this the browser would leave the page to open it.
+  const acceptRef = useRef(accept)
+  acceptRef.current = accept
+  useEffect(() => {
+    if (!active) return undefined
+    const withFiles = (event) => event.dataTransfer?.types?.includes('Files')
+    const over = (event) => {
+      if (!withFiles(event)) return
+      event.preventDefault()
+      if (!covered) setDragging(true)
+    }
+    const leave = (event) => { if (!event.relatedTarget) setDragging(false) }
+    const drop = (event) => {
+      if (!withFiles(event)) return
+      event.preventDefault()
+      setDragging(false)
+      if (!covered) acceptRef.current(event.dataTransfer.files)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [active, covered])
   const paste = (event) => {
     const pastedImages = [...(event.clipboardData?.files || [])].filter(isImage)
     const pastedLinks = extractLinks(event.clipboardData?.getData('text/plain') || '')
@@ -307,9 +340,6 @@ export default function ImportPanel({ compact = false, showDesktopDetails = true
         <div
           ref={slideRef}
           className={`import-slide home-composer__box term ink${dragging ? ' is-dragging' : ''}${mode !== 'empty' ? ' has-file' : ''}`}
-          onDragOver={(event) => { event.preventDefault(); setDragging(true) }}
-          onDragLeave={(event) => { if (!event.currentTarget.contains(event.relatedTarget)) setDragging(false) }}
-          onDrop={(event) => { event.preventDefault(); setDragging(false); accept(event.dataTransfer.files) }}
         >
           <input ref={inputRef} type="file" accept="video/*,.mkv,.m4v,image/*" multiple hidden
             onChange={(event) => { accept(event.target.files); event.target.value = '' }} />
@@ -392,11 +422,17 @@ ${url}` : url} data-platform={source?.id || undefined}>
             ) : null}
             <div className="home-composer__prompt term__line">
               <span className="term__mark" aria-hidden="true">&gt;</span>
+              {mode === 'empty' && !draft && !selectedCommand ? <PromptReel lines={WORKSPACE_CONTENT.prompts} field={draftRef} offered={offered} /> : null}
               <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
-                placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : showDesktopDetails ? '粘贴任意视频链接，或输入 / 选择常用命令' : '粘贴视频链接，或写下问题'}
+                placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴视频链接，或写下问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
                 onKeyDown={(event) => {
+                  if (event.key === 'ArrowRight' && !draft && offered.current) { // as a shell completes what it suggests
+                    event.preventDefault()
+                    changeDraft(offered.current)
+                    return
+                  }
                   if (event.key === 'Backspace' && !draft && selectedCommand) {
                     event.preventDefault()
                     setSelectedCommand(null)
@@ -414,15 +450,6 @@ ${url}` : url} data-platform={source?.id || undefined}>
                   }
                 }} />
             </div>
-            {!task && !selectedCommand ? (
-              <p className="term__out term__offer">
-                <span className="term__lead">试试</span>
-                {WORKSPACE_CONTENT.tasks.map(({ label, task: words }) => (
-                  <button key={label} type="button" className="term__word" title={words}
-                    onClick={() => { changeDraft(words); draftRef.current?.focus() }}>{label}</button>
-                ))}
-              </p>
-            ) : null}
             <p id="import-link-hint" className={mode === 'empty' ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}</p>
           </div>
           {!compact && sessions.length ? (
@@ -444,17 +471,18 @@ ${url}` : url} data-platform={source?.id || undefined}>
             {mode !== 'images' ? (
               <>
                 <button ref={samplingButtonRef} type="button" className="home-composer__tool import-entry__sampling"
+                  data-custom={sampling.preset !== 'auto' || customized(sampling) || undefined}
                   onClick={(event) => {
                     samplingOrigin.current = captureWindowOrigin(event.currentTarget)
                     setSamplingOpen(true)
                   }} aria-haspopup="dialog" aria-expanded={samplingOpen} aria-controls="import-sampling-dialog">
-                  <IconSliders size={16} /> <span><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
+                  <IconSliders size={16} /> <span className="home-composer__tool-label"><span className="import-chip__prefix">解析设置 </span><span className="import-chip__value">{presetLabel(sampling)}{customized(sampling) ? ' · 自定义' : ''}</span></span>
                 </button>
                 <button type="button" className="home-composer__tool import-entry__swarm"
                   data-on={swarm || undefined} aria-pressed={swarm}
                   onClick={toggleSwarm}
                   title={`蜂群并行观看：派多个子代理并行切片预览与跨片核验，长视频更快（${swarm ? '已开启' : '已关闭'}）`}>
-                  <IconSwarm size={16} /> <span>蜂群</span>
+                  <IconSwarm size={16} /> <span className="home-composer__tool-label">蜂群</span>
                 </button>
               </>
             ) : null}
@@ -462,7 +490,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
               data-on={menuOpen || Boolean(selectedCommand) || undefined}
               aria-label="常用任务" aria-expanded={menuOpen} aria-controls="home-task-menu" title="常用任务命令"
               onClick={() => { setManualMenu(!menuOpen); setMenuDismissed(menuOpen); setMenuActive(0); draftRef.current?.focus({ preventScroll: true }) }}>
-              <IconSlashCommand size={15} /> <span>命令</span>
+              <IconSlashCommand size={15} /> <span className="home-composer__tool-label">命令</span>
             </button>
             <button type="button" className="import-control__submit home-composer__send term__run" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
@@ -505,13 +533,18 @@ ${url}` : url} data-platform={source?.id || undefined}>
   }
   return (
     <section className="magazine-hero">
-      <Suspense fallback={null}><HomeBackdrop active={active} quiet={Boolean(draft)} /></Suspense>
+      <Suspense fallback={null}><HomeBackdrop active={active && !covered && !samplingOpen} quiet={Boolean(draft)} /></Suspense>
       <div className="home-intro" data-exit>
         <h1 className="magazine-hero__title">
           {WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}
-          <span className="magazine-hero__lit" data-backdrop="" aria-hidden="true">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
+          <span className="magazine-hero__lit" data-backdrop="" aria-hidden="true">
+            <span className="magazine-hero__copy">{WORKSPACE_CONTENT.title.map((line) => <span key={line}>{line}</span>)}</span>
+          </span>
         </h1>
-        <p className="magazine-hero__description">{WORKSPACE_CONTENT.description}</p>
+        <p className="magazine-hero__description">
+          <span className="home-desc--desktop">{WORKSPACE_CONTENT.description}</span>
+          <span className="home-desc--mobile">{WORKSPACE_CONTENT.descriptionMobile}</span>
+        </p>
       </div>
       {entry}
     </section>

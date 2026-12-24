@@ -1,18 +1,24 @@
 <script setup lang="ts">
 import { computed, nextTick, ref, watch } from 'vue'
 import { Eye, EyeOff, RotateCw, RotateCcw, Shuffle } from 'lucide-vue-next'
+import QuestionLine from '../components/QuestionLine.vue'
 import ResultReview from '../components/ResultReview.vue'
 import RoundSummary from '../components/RoundSummary.vue'
 import LiquidPill from '../components/LiquidPill.vue'
 import QuestionPixels, { type PixelTone } from '../components/QuestionPixels.vue'
+import { useNarrow } from '../services/narrow'
+import { useOneOpen } from '../services/oneOpen'
 import { useReviewStore } from '../stores/review'
-import type { ResultFilter } from '../types'
+import type { GradedQuestion, ResultFilter } from '../types'
 import { isRoundMistake, isScoreIncluded, isUnansweredResult } from '../services/grading/grader'
 import { needsLanguageReview } from '../services/judge/languageReview'
 import { explanationComplete } from '../services/questions/choiceReasons'
 import { applyQuestionExplanation } from '../services/questions/questionExplanation'
 
 const store = useReviewStore()
+const narrow = useNarrow()
+const verdictKey = (result: GradedQuestion) => isUnansweredResult(result) ? 'unanswered' : result.status
+const verdict = (result: GradedQuestion) => statusParts.value.find((part) => part.key === verdictKey(result))?.label ?? ''
 const resultList = ref<HTMLElement | null>(null)
 const wrongJumpIndex = ref(0)
 
@@ -24,6 +30,11 @@ const filterOptions: { label: string; value: ResultFilter }[] = [
   { label: '正确', value: 'correct' },
 ]
 
+// A phone lists only the kinds there are.
+const shownFilters = computed(() => narrow.value
+  ? filterOptions.filter(({ value }) => value === 'all' || value === store.resultFilter
+    || statusParts.value.some(({ key }) => key === value || key === 'partial' && value === 'wrong'))
+  : filterOptions)
 const displayedResults = computed(() => {
   const currentQuestions = new Map(store.currentSet?.questions.map((question) => [question.id, question]))
   return store.filteredResults.map((result) => {
@@ -33,6 +44,7 @@ const displayedResults = computed(() => {
     return applyQuestionExplanation(question, current) ? { ...result, question } : result
   })
 })
+const { open, seen, toggle } = useOneOpen((id) => 'review-' + id, () => displayedResults.value.map((result) => result.question.id))
 
 const roundWrongResults = computed(() => store.results.filter((result) => (result.status === 'wrong' || result.status === 'partial') && !isUnansweredResult(result)))
 const correctionIds = computed(() => {
@@ -145,12 +157,12 @@ async function jumpToWrong() {
     <div class="result-toolbar">
       <div class="segmented" aria-label="筛选结果">
         <LiquidPill :watch="store.resultFilter" />
-        <button v-for="option in filterOptions" :key="option.value" type="button" :class="{ active: store.resultFilter === option.value }" :aria-pressed="store.resultFilter === option.value" @click="store.resultFilter = option.value">
+        <button v-for="option in shownFilters" :key="option.value" type="button" :class="{ active: store.resultFilter === option.value }" :aria-pressed="store.resultFilter === option.value" @click="store.resultFilter = option.value">
           {{ option.label }}
         </button>
       </div>
       <div class="result-toolbar__actions">
-        <button class="btn-ghost" type="button" :disabled="!wrongCount" @click="jumpToWrong"><RotateCw :size="14" /> 下一道错题</button>
+        <button v-if="!narrow" class="btn-ghost" type="button" :disabled="!wrongCount" @click="jumpToWrong"><RotateCw :size="14" /> 下一道错题</button>
         <button class="btn-ghost" type="button" @click="store.showStandardAnswers = !store.showStandardAnswers">
           <EyeOff v-if="store.showStandardAnswers" :size="14" /><Eye v-else :size="14" />
           {{ store.showStandardAnswers ? '隐藏答案' : '显示答案' }}
@@ -159,9 +171,12 @@ async function jumpToWrong() {
     </div>
 
     <div ref="resultList" class="result-list-v2">
+      <div v-for="(result, index) in displayedResults" :id="'review-' + result.question.id" :key="store.attemptId + ':' + result.question.id" class="result-row">
+      <QuestionLine v-if="narrow" :number="index + 1" :text="result.question.stem" :note="verdict(result)" :alert="['wrong', 'partial'].includes(verdictKey(result))"
+        :open="open === result.question.id" @toggle="toggle(result.question.id)" />
       <ResultReview
-        v-for="(result, index) in displayedResults"
-        :key="store.attemptId + ':' + result.question.id"
+        v-if="!narrow || seen.has(result.question.id)"
+        v-show="!narrow || open === result.question.id"
         :result="result"
         :index="index"
         :show-answer="store.showStandardAnswers"
@@ -174,7 +189,28 @@ async function jumpToWrong() {
         @request-ai-review="store.requestReviewForResult"
         @open-knowledge="store.openStation('graph', $event)"
       />
+      </div>
       <p v-if="!store.filteredResults.length" class="empty-panel muted">这个筛选下没有题目。</p>
     </div>
   </section>
 </template>
+
+<style scoped>
+@media (max-width: 760px) {
+  .result-page { padding-block: 14px 32px; }
+  .result-top { gap: 20px; }
+  .result-hero { padding: 16px 18px 10px; }
+  .result-hero__score > .metric-xxl { margin: 0 0 0 -8px; font-size: 88px; line-height: 72px; }
+  .result-hero__unit { font-size: 22px; }
+  .result-hero > .muted { margin: 10px 0 14px; font-size: 13px; }
+  .result-hero > .status-legend { gap: 0 20px; margin-top: 12px; }
+  .result-hero > .plate__actions { gap: 0 24px; padding-top: 14px; width: 100%; }
+  .result-hero > .plate__actions > .btn-dark { flex: 1 0 100%; height: 46px; }
+  .result-hero > .plate__actions > :not(.btn-dark) { height: 44px; }
+  .result-toolbar { flex-wrap: nowrap; gap: 16px; margin-top: 20px; }
+  .result-toolbar .segmented { flex: 1; min-width: 0; }
+  .result-toolbar__actions { flex: none; }
+  .result-row { scroll-margin-top: var(--header-height); }
+  .result-row > :deep(.result-review) { padding: 4px 0 18px; }
+}
+</style>

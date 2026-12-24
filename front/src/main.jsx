@@ -1,4 +1,4 @@
-import React, { Component, Suspense, lazy } from 'react'
+import React, { Component, Suspense } from 'react'
 import { createRoot } from 'react-dom/client'
 import './lib/layers'
 import '@fontsource/inter/400.css'
@@ -11,6 +11,7 @@ import './styles/app.css'
 import './styles/home.css'
 import App from './App'
 import { RECIPE_ON } from './components/SkillReports'
+import { lazyPart } from './components/lazyPart'
 import './styles/control-feedback.css'
 import './styles/dialog-motion.css'
 import './styles/layers/picture.css'
@@ -18,20 +19,10 @@ import './styles/layers/raster.css'
 import './styles/layers/mark.css'
 import './styles/layers/motion.css'
 
-const NoteEditor = lazy(() => import('./notes/NoteEditor'))
-const RecipeCanvas = lazy(() => import('./recipe/RecipeCanvas'))
+window.frameSeekStart?.() // scripts/steady/boot.js
 
-const PRELOAD_RELOAD_KEY = 'frameseek.preloadReloadAt'
-window.addEventListener('vite:preloadError', (event) => {
-  try {
-    const last = Number(sessionStorage.getItem(PRELOAD_RELOAD_KEY) || 0)
-    if (Date.now() - last > 15_000) {
-      sessionStorage.setItem(PRELOAD_RELOAD_KEY, String(Date.now()))
-      event.preventDefault()
-      window.location.reload()
-    }
-  } catch { /* ignore storage errors */ }
-})
+const NoteEditor = lazyPart(() => import('./notes/NoteEditor'))
+const RecipeCanvas = lazyPart(() => import('./recipe/RecipeCanvas'))
 
 class AppErrorBoundary extends Component {
   constructor(props) {

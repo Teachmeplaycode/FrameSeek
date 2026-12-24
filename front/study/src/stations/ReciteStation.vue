@@ -878,7 +878,7 @@ onBeforeUnmount(() => {
 .recite-sheet__tags { display: inline-flex; flex-wrap: wrap; gap: 2px 18px; }
 .recite-stage-tag { color: var(--ink); }
 .recite-mastery { font-variant-numeric: tabular-nums; }
-.recite-sheet__title { margin-top: 10px; font-size: 33px; line-height: 45px; overflow-wrap: anywhere; }
+.recite-sheet__title { margin-top: 10px; font-family: var(--pixel); font-size: 33px; line-height: 45px; overflow-wrap: anywhere; }
 .is-closed .recite-sheet__title { font-size: 44px; line-height: 60px; }
 .has-exercise .recite-sheet__title { margin-top: 2px; font-size: 22px; line-height: 33px; }
 .recite-prompt-box { display: grid; gap: 4px; margin-top: auto; padding-top: 32px; }

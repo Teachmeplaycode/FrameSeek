@@ -244,7 +244,7 @@ test('an open narrow phone library can refresh and practice an existing bank aft
     const mobile = await open(phone, service)
     await expect(button(phone, '我的题库')).toBeInViewport()
     await button(phone, '我的题库').click()
-    await expect(mobile.locator('.empty-panel')).toContainText('同步到账号')
+    await expect(mobile.locator('.library-empty')).toContainText('同步到账号')
     await expect(button(mobile, '刷新题库')).toBeEnabled()
     expect(service.state.puts).toHaveLength(0)
     const desktopRow = desktop.locator('.library-bank')
@@ -270,7 +270,7 @@ async function bankForKnowledge(page, service, count) {
   questions.push({ id: 'disabled', stem: '已忽略', type: 'short', answer: '忽略', enabled: false })
   const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [],
     studySet: { title: '整库归纳', sourceFile: '归纳.docx', questions } }
-  await frame.locator('.library-page input[type=file]').setInputFiles({
+  await frame.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '复习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await expect(frame.locator('.page-head')).toContainText('已同步')
@@ -330,6 +330,7 @@ test('full bank knowledge checkpoints, resumes after reload, merges and syncs on
     const mobile = await open(phone, service)
     await button(phone, '我的题库').click()
     await expect(mobile.locator('.library-bank')).toContainText('2 个知识点')
+    await button(mobile.locator('.library-bank'), '更多操作').click()
     await button(mobile.locator('.library-bank'), '背诵').click()
     await expect.poll(() => localCount(mobile)).toBe(1)
     const [copy] = await localBanks(mobile)

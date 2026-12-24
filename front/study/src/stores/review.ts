@@ -1,5 +1,6 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { formatModuleLoadError, formatStudyModuleError, isDynamicModuleLoadError } from '../services/moduleLoadError'
+import type { OnStep } from '../services/importers/importStep'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import { submittedQuestion } from '../services/workbench/submission'
@@ -105,6 +106,8 @@ const isBankArchiveFileName = (fileName: string) => /\.json$/i.test(String(fileN
 let ocrPollTimer: ReturnType<typeof setTimeout> | null = null
 let ocrPollGeneration = 0
 let fileImportController: AbortController | null = null
+/** What every question read from an image says about itself; anything else is a reason to look at that one. */
+const readFromImage = /^(?:请对照原页核对识别(?:内容|结果和题框)|扫描识别可能漏字或缺图|未识别到标准答案)/
 const retryingOrganizations = new Set<string>()
 const pendingExplanations = new Map<string, Promise<string>>()
 
@@ -263,9 +266,9 @@ export const useReviewStore = defineStore('review', {
         this.goTo(1)
         return
       }
-      const { origin, questions } = this.currentSet
-      if (!this.enabledQuestions.length && questions.some((question) =>
-        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || isCodeReferenceOnly(question) || needsReadingPassage(question, origin)))) {
+      // Asking to practise is the word a photo's questions wait for; the doubtful ones go on waiting.
+      if (!this.enabledQuestions.length && this.acceptCleanOcr()) void this.saveCurrentSet().catch(() => { this.error = '确认结果暂未保存，请重试保存。' })
+      if (!this.enabledQuestions.length && this.currentSet.questions.some((question) => !question.ignored)) {
         this.goTo(1)
         return
       }
@@ -388,6 +391,7 @@ export const useReviewStore = defineStore('review', {
           }
           item.status = 'processing'
           this.aiJob = null
+          const onStep: OnStep = (step) => { item.step = step }
           try {
             const file = this.importBatchFiles[item.id]
             const isArchive = isBankArchiveFileName(file.name)
@@ -407,8 +411,9 @@ export const useReviewStore = defineStore('review', {
             } else if (publicStudyMode()) {
               const imported = noteSelection
                 ? await (await import('../services/importers/noteExercise')).importHostedNotes(file, noteSelection, settings.instruction, signal)
-                : await (await import('../services/importers/publicImport')).importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
+                : await (await import('../services/importers/publicImport')).importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction, onStep)
               signal.throwIfAborted()
+              onStep({ stage: 'save' })
               if (noteSource) {
                 if (!noteIsCurrent()) throw new Error('学习账号已切换。')
                 // Older hosts sent no per-section evidence. Preserve all selected
@@ -437,7 +442,7 @@ export const useReviewStore = defineStore('review', {
               set = await this.persistImportedFile(imported, item.jobId)
             } else {
               const { importStudyFile } = await import('../services/importers/fileImporter')
-              let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr }, signal)
+              let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr, onStep }, signal)
               if (multiFile) imported = await this.collectOcrImport(imported, signal)
               signal.throwIfAborted()
               set = await this.persistImportedFile(imported, item.jobId,
@@ -463,11 +468,13 @@ export const useReviewStore = defineStore('review', {
               }
             } else {
               item.status = 'failed'
-              item.error = formatModuleLoadError(cause, '导入失败')
+              item.error = formatModuleLoadError(cause, '导入没有完成，请重试。')
               if (this.aiJob?.status === 'failed' || this.aiJob?.status === 'cancelled' || (cause instanceof Error && 'status' in cause && cause.status === 404)) {
                 item.jobId = undefined
               }
             }
+          } finally {
+            item.step = undefined
           }
         }
         if (singleResult) {
@@ -800,6 +807,7 @@ export const useReviewStore = defineStore('review', {
       // Visiting preview or graph here would load their assets even for a resumed quiz.
       const navigate = mode !== 'restore-draft' && mode !== 'refresh-bank'
       if (navigate) this.unlockTo(1)
+      const { station, slideIndex } = this
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -845,7 +853,8 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (navigate && studySet.knowledge?.length) this.openStation('graph')
+      // Whoever has already gone on to another page stays there.
+      if (navigate && studySet.knowledge?.length && this.station === station && this.slideIndex === slideIndex) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {
@@ -1050,14 +1059,38 @@ export const useReviewStore = defineStore('review', {
     },
 
     confirmOcrQuestion(id: string) {
-      const question = this.currentSet?.questions.find(item => item.id === id)
-      if (!question || question.ignored || question.ocrReviewState !== 'needs_review' || this.ocrConfirmationBlock(question)) return
-      question.ocrReviewState = 'confirmed'
-      question.warnings = question.warnings.filter(reason =>
-        !/^(?:请对照原页核对|请对照原页确认|题框|题干提到图表|未能分出单题|标答和题干同行)/.test(reason))
-      const page = this.currentSet?.ocr?.pages.find(item => item.assetId === question.visual?.assetId)
-      if (page) {
-        const pending = this.currentSet!.questions.some(q => q.visual?.assetId === page.assetId && !q.ignored && q.ocrReviewState === 'needs_review')
+      this.confirmOcrQuestions([id])
+    },
+
+    /** Questions read from a photo or a scan that nothing speaks against: they wait only because they were read. */
+    cleanOcrQuestions(): ParsedQuestion[] {
+      return (this.currentSet?.questions ?? []).filter(question => question.ocrReviewState === 'needs_review' && !question.ignored
+        && !question.visual?.hidePreview && question.warnings.every(reason => readFromImage.test(reason)) && !this.ocrConfirmationBlock(question))
+    },
+
+    /** Takes them all in at once; returns how many. */
+    acceptCleanOcr(): number {
+      const ids = this.cleanOcrQuestions().map(question => question.id)
+      this.confirmOcrQuestions(ids)
+      return ids.length
+    },
+
+    confirmOcrQuestions(ids: string[]) {
+      const set = this.currentSet
+      if (!set) return
+      const wanted = new Set(ids)
+      const questions = set.questions.filter(question => wanted.has(question.id) && !question.ignored
+        && question.ocrReviewState === 'needs_review' && !this.ocrConfirmationBlock(question))
+      if (!questions.length) return
+      for (const question of questions) {
+        question.ocrReviewState = 'confirmed'
+        question.warnings = question.warnings.filter(reason =>
+          !/^(?:请对照原页核对|请对照原页确认|题框|题干提到图表|未能分出单题|标答和题干同行)/.test(reason))
+      }
+      const touched = new Set(questions.map(question => question.visual?.assetId))
+      for (const page of set.ocr?.pages ?? []) {
+        if (!touched.has(page.assetId)) continue
+        const pending = set.questions.some(q => q.visual?.assetId === page.assetId && !q.ignored && q.ocrReviewState === 'needs_review')
         page.pageReviewState = pending ? 'needs_review' : 'confirmed'
       }
       this.touchCurrentSet()

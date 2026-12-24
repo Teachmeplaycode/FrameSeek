@@ -209,14 +209,115 @@
   .composer__scope { display: none; }
 }
 
-/* Phones: tools as icons. */
-@media (max-width: 640px) {
-  .composer__bar { flex-wrap: nowrap; gap: var(--sp-8); padding: 0 var(--sp-8) 0 var(--sp-6); }
-  .composer__tools { gap: 0; }
-  .composer__bar .chip-btn { justify-content: center; gap: 0; width: 34px; height: 44px; font-size: 0; }
+/* Phones: max 3-4 icons + more menu, 44px icon send button, borderless suggestion row. */
+@media (max-width: 760px) {
+  .composer { gap: 4px; }
+  .composer__pills { gap: 14px; padding: 0 2px; }
+  .composer__pill {
+    height: 32px;
+    padding: 0;
+    border: 0;
+    border-radius: 0;
+    background: none;
+    color: var(--text-secondary);
+    font-size: 13px;
+  }
+  .composer__pill:not(.composer__pill--stuck) { line-height: 32px; }
+  .composer__pill--stuck { color: var(--text-primary); }
+  .composer__pill--stuck > svg { color: var(--signal-lit); }
+
+  /* Keep full 44px touch targets on phones even in compact idle state. */
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) {
+    --term-pad: 12px;
+    --term-line-pad: 10px;
+    font-size: 13.75px;
+  }
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar {
+    min-height: 50px;
+    padding: 3px 6px;
+    font-size: 13.75px;
+  }
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__tools {
+    gap: 0;
+    opacity: 1;
+  }
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar .chip-btn {
+    height: 44px;
+    width: 44px;
+  }
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__bar .chip-btn > svg {
+    width: 19px;
+    height: 19px;
+  }
+  .composer__box[data-compact]:not(:has(.timeline-tray[data-open], .source-picker__panel)) .composer__action {
+    width: 44px;
+    height: 44px;
+    padding: 0;
+  }
+
+  .composer__box:has(.composer__more-menu) { z-index: 8; }
+  .term__foot.composer__bar {
+    position: relative;
+    flex-wrap: nowrap;
+    gap: var(--sp-6);
+    min-height: 50px;
+    padding: 3px 6px;
+  }
+  .composer__tools { gap: 0; overflow: visible; }
+  .composer__bar .chip-btn { justify-content: center; gap: 0; width: 44px; min-width: 44px; height: 44px; font-size: 0; }
   .composer__bar .chip-btn > svg { display: block; width: 19px; height: 19px; }
-  .composer__bar > .composer__action { flex: none; height: 38px; margin: 0; }
-  .slash-menu__item { gap: var(--sp-8); }
+  .composer__more { position: relative; flex: none; }
+  .composer__more-menu {
+    position: absolute;
+    right: 0;
+    bottom: calc(100% + 8px);
+    z-index: 24;
+    display: flex;
+    flex-direction: column;
+    min-width: 172px;
+    padding: 6px;
+    border: var(--border-hairline);
+    border-radius: var(--radius-lg);
+    background: var(--bg-float);
+    box-shadow: var(--shadow-float);
+    font-family: var(--font-sans);
+    font-size: 14px;
+  }
+  .composer__more-item {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    min-height: 44px;
+    padding: 0 12px;
+    border: 0;
+    border-radius: var(--radius-md);
+    background: none;
+    color: var(--text-primary);
+    text-align: left;
+    white-space: nowrap;
+    cursor: pointer;
+  }
+  .composer__more-item > small { margin-left: auto; color: var(--text-tertiary); font-size: 12px; }
+  .composer__more-item[data-on] > svg, .composer__more-item[data-on] > small { color: var(--signal-text); }
+  .term__run.composer__action {
+    flex: none;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    margin: 0 0 0 auto;
+    padding: 0;
+    gap: 0;
+  }
+  .composer__send-label {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    margin: -1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  .slash-menu__item { gap: var(--sp-8); min-height: 44px; }
   .slash-menu__key { min-width: 96px; }
   .composer__command { padding-top: var(--sp-4); }
   .composer__command + .composer__field { --term-line-pad: 4px; }

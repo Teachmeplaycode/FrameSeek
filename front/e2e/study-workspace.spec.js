@@ -2120,6 +2120,8 @@ test('answer workspace keeps tutor controls reachable and excludes scratch table
   await expect(preview).not.toContainText('私有草稿')
   await preview.getByLabel('关闭交卷预览').click()
   await quiz.locator('.submit-btn').click()
+  // On a phone the questions of a round are one line each; the chosen one opens.
+  await embed.locator('.question-line').filter({ hasText: '填表' }).click()
   await expect(embed.locator('.result-review .math-answer-view table')).toHaveCount(1)
   expect(sent).toHaveLength(2)
   expect(sent.join('')).not.toContain('私有草稿')

@@ -752,7 +752,8 @@ onBeforeUnmount(() => {
             @submit="onEditorSubmit"
           >
             <template #grading>
-              <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn mobile-dynamic"
+              <div class="quiz-card__controls">
+              <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn mobile-dynamic" :aria-label="isDynamicActive ? '动态界面' : '动态考法'"
                 :aria-pressed="isDynamicActive || dynamicAdaptingId === currentQuestion?.id"
                 :disabled="locked || currentChecking" @click="toggleDynamicCurrent">
                 <Sparkles :size="14" aria-hidden="true" />
@@ -760,6 +761,7 @@ onBeforeUnmount(() => {
               </button>
               <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
               <QuestionActionMenu :question="currentQuestion" allow-rewrite compact />
+              </div>
             </template>
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button
@@ -929,7 +931,7 @@ onBeforeUnmount(() => {
 .quiz-nav-toggle:hover { color: var(--ink); }
 .browse-btn { gap: 5px; height: var(--quiz-tool-size); padding: 0 4px; border: 0; background: none; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
 .browse-btn > svg:first-child { display: none; }
-.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel); }
+.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel-text); }
 .browse-btn .total { margin-left: 2px; word-spacing: -5px; }
 .browse-label { margin-right: 4px; }
 .browse-btn .total, .browse-btn svg:last-child { color: var(--faint); }
@@ -957,6 +959,7 @@ onBeforeUnmount(() => {
 .quiz-progress { position: relative; height: 1px; background: var(--line); }
 .quiz-progress__fill { position: absolute; bottom: 0; left: 0; height: var(--stroke); background: var(--signal-ink); transition: width 0.24s var(--ease); }
 .quiz-controls .banner { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
+.quiz-card__controls { display: contents; }
 .drawer-mode, .quiz-page .mobile-grading, .quiz-page .mobile-dynamic, .quiz-bar .quiz-bar__answer { display: none; }
 
 /* The sheet below it. */
@@ -1017,7 +1020,7 @@ onBeforeUnmount(() => {
 .practice-review__label { color: var(--faint); font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; }
 .practice-review__issues { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
 .practice-review__issue { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
-.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel); }
+.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel-text); }
 .practice-review__issue-body { display: grid; gap: 6px; min-width: 0; }
 .practice-review__quote { color: var(--muted); font-size: 13px; line-height: 1.55; }
 .practice-review__reason { color: var(--ink); font-size: 14px; line-height: 1.7; }
@@ -1044,14 +1047,18 @@ onBeforeUnmount(() => {
 }
 @media (max-width: 700px) {
   .quiz-bar__status, .browse-label, .quiz-bar__dynamic { display: none; }
-  .quiz-page .mobile-dynamic { display: inline-flex; height: 34px; margin-right: 0; }
+  .quiz-page .mobile-dynamic { display: inline-flex; margin-right: 0; }
+  /* One line at any text size: when the words find no room beside their sign they fall below the edge. */
+  .quiz-card__controls { display: flex; flex: 1 1 0; align-items: center; min-width: 200px; }
+  .quiz-card__controls .mobile-dynamic { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; min-width: 18px; padding: 0; overflow: hidden; }
+  .quiz-card__controls .mobile-dynamic > * { display: inline-flex; align-items: center; height: var(--quiz-tool-size); white-space: nowrap; }
   .quiz-bar { padding-block: 6px; }
   .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 2px; }
   .submit-btn { margin-left: 4px; padding-inline: 14px; }
 }
 @media (max-width: 540px) {
   .quiz-bar__actions .quiz-mode-switch { display: none; }
-  .quiz-page .mobile-grading { display: inline-flex; flex: none; height: 40px; margin-inline-start: auto; }
+  .quiz-page .mobile-grading { display: inline-flex; flex: none; margin-inline-start: auto; }
   .mobile-grading :deep(button) { font-size: 14px; touch-action: manipulation; }
   .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 }
@@ -1062,7 +1069,8 @@ onBeforeUnmount(() => {
   .browse-btn { gap: 3px; padding-inline: 2px; }
   .submit-btn { padding-inline: 12px; }
 }
-@media (max-width: 380px) and (pointer: coarse) {
+/* The bar at the foot turns the page there. */
+@media (max-width: 540px) and (pointer: coarse) {
   .quiz-bar button.quiz-bar__step { display: none; }
 }
 @media (max-width: 340px) {
@@ -1080,18 +1088,18 @@ onBeforeUnmount(() => {
 .quiz-mobile-nav { display: none; }
 @media (max-width: 768px) {
   .quiz-page { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
-  .quiz-bar { padding: 4px var(--gutter); }
-  .quiz-page .quiz-stage { margin-bottom: 0; padding: 12px var(--gutter) 16px; }
+  .quiz-bar { padding: 2px var(--gutter); }
+  .quiz-page .quiz-stage { margin-bottom: 0; padding: 4px var(--gutter) 16px; }
   .quiz-mobile-nav { z-index: 5; display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px var(--gutter) calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
-  .quiz-mobile-nav__btn { min-height: 38px; font-size: 14px; white-space: nowrap; touch-action: manipulation; }
+  .quiz-mobile-nav__btn { min-height: 44px; font-size: 14px; white-space: nowrap; touch-action: manipulation; }
   .quiz-mobile-nav__btn:first-child { justify-self: start; }
   .quiz-mobile-nav__answer { padding: 0 8px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
   .quiz-mobile-nav__next { justify-self: end; padding: 0 16px; }
   .quiz-page:has(.instant-check-bar) .quiz-mobile-nav__next { background: none; box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
   .instant-check-bar .btn-dark, .instant-feedback__next { width: 100%; }
   .instant-feedback { gap: 12px; margin-top: 18px; padding-top: 12px; }
-  .instant-feedback__badge { font-size: 15.5px; }
-  .instant-feedback__block > p { font-size: 14px; line-height: 1.65; }
+  .instant-feedback__badge { font-size: 16.5px; }
+  .instant-feedback__block > p { font-size: 15.5px; line-height: 1.7; }
   .instant-feedback__head { scroll-margin-block: 58px min(7rem, 16dvh); }
 }
 @media (max-width: 360px) {

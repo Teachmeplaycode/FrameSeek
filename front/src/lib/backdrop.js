@@ -60,6 +60,12 @@ export function createChoreography({ still = false } = {}) {
     state: s,
     turn,
     scene: activeScene,
+    /** Ends a change of scene at once, for a pattern that stands still from here on. */
+    settle() {
+      if (s.phase !== 'morph') return
+      if (s.page < 0) s.page = s.next
+      Object.assign(s, { next: (s.page + 1) % PAGES, phase: 'play', t: 0, morph: 0, progress: 0 })
+    },
     /** hand: normalized [x, y] under pointer, or null. quiet: user is typing, so soften calmly. */
     step(dt, { hand = null, quiet = false } = {}) {
       if (still) return s

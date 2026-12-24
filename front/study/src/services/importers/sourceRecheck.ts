@@ -212,7 +212,7 @@ export async function applySourceReport(store: Store, report: SourceReport, sign
     const assets = report.assets.filter(a => needed.has(a.id))
     loadImages = assets.length > 0
     return assets
-  })
+  }, report.assets)
   signal.throwIfAborted()
   if (store.currentSet !== current || !valid(current) || !saved) throw new Error('题目或原件已有更新，未覆盖新内容，请重新复查。')
   for (const item of changes.values()) conflicts.push({ position: item.position, id: item.id, detail: '内容或图片归属已变化，未覆盖新内容' })

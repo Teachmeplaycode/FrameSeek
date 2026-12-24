@@ -4,6 +4,7 @@ import { publicStudySignedIn } from '../studyIdentity'
 import { aiRequest } from './aiImporter'
 import { importStudyFile } from './fileImporter'
 import { parseImportedQuestions } from './importedQuestions'
+import type { OnStep } from './importStep'
 import { quarantine } from './sourceIntegrity'
 
 function notice(imported: ImportedText, message: string) {
@@ -48,9 +49,9 @@ export function reconcilePublicBank(imported: ImportedText, rows: ParsedQuestion
     notice(result, 'AI 整理结果与原件未能逐题对应，保留了原题和题图。请核对题目数量与标答。')
 }
 
-export async function importPublicFile(file: File, mode: ImportMode, useAi: boolean, signal?: AbortSignal, instruction?: string) {
+export async function importPublicFile(file: File, mode: ImportMode, useAi: boolean, signal?: AbortSignal, instruction?: string, onStep?: OnStep) {
   if (useAi && !publicStudySignedIn()) throw new Error('请先登录帧寻，再使用 AI 整理。')
-  const imported = await importStudyFile(file, { textOcrEnabled: false }, signal)
+  const imported = await importStudyFile(file, { textOcrEnabled: false, onStep }, signal)
   signal?.throwIfAborted()
   if (!useAi) return imported
   try {
@@ -60,6 +61,7 @@ export async function importPublicFile(file: File, mode: ImportMode, useAi: bool
       if (existing.length) return imported
       if (imported.ocr) return notice(imported, '未能识别题目，已保留原页，请核对后再生成解析。')
     }
+    onStep?.({ stage: mode === 'material' ? 'write' : 'organize' })
     if (mode === 'material') {
       const { generateDocumentExercise } = await import('./documentExercise')
       signal?.throwIfAborted()

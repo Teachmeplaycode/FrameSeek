@@ -54,7 +54,7 @@
 .ocr-box.ignored { border-color: #69716C; border-style: dashed; background: rgb(247 247 244 / 60%); cursor: default; }
 .ocr-box--draft { border-style: dashed; background: none; pointer-events: none; }
 .ocr-box > span { position: absolute; top: -1.5px; left: -1.5px; min-width: 20px; padding: 0 5px; background: #0F1311; color: #F5F7F2; font-size: 11px; line-height: 18px; text-align: center; font-variant-numeric: tabular-nums; }
-.ocr-box__resize { position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; padding: 0; border: 2px solid #F7F7F4; border-radius: 50%; background: #0F1311; cursor: nwse-resize; }
+.ocr-box__resize { position: absolute; right: -7px; bottom: -7px; width: 13px; height: 13px; padding: 0; border: 2px solid var(--paper); border-radius: 50%; background: #0F1311; cursor: nwse-resize; }
 .ocr-box__ignore { position: absolute; top: 0; right: 0; height: 20px; padding: 0 7px; border: 0; background: #0F1311; color: #F5F7F2; font-size: 11px; }
 .question-visual { position: relative; width: 100%; margin: 0 0 16px; overflow: hidden; border-radius: var(--radius-xs); background: #fff; box-shadow: 0 0 0 1px var(--line); }
 .question-visual img { position: absolute; display: block; max-width: none; object-fit: fill; user-select: none; }
@@ -68,19 +68,40 @@
 .composer-head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: 0 28px; border-bottom: 1px solid var(--line); }
 .composer-head .segmented { margin-bottom: -1px; border-bottom-color: transparent; }
 .ai-settings-entry { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; min-height: 42px; }
-.file-drop { position: relative; display: grid; grid-template-rows: 1fr; justify-items: start; gap: 10px; min-height: clamp(260px, 46vh, 440px); margin-top: 24px; cursor: pointer; }
+/* Where a file goes: a block of ink with a dashed frame, an arrow up and one lit button. */
+.file-drop { position: relative; display: grid; align-content: center; justify-items: center; gap: 14px; min-height: clamp(280px, 44vh, 420px); margin-top: 24px; padding: 40px 28px; text-align: center; cursor: pointer; }
+.file-drop::before { content: ''; position: absolute; inset: 12px; border: 1.5px dashed var(--faint); border-radius: 8px; pointer-events: none; transition: border-color 0.16s; }
 .file-drop input { position: absolute; width: 1px; height: 1px; opacity: 0; }
-.file-drop__icon { align-self: start; margin: -8px 0 auto -14px; font-size: 110px; line-height: 110px; }
-.file-drop strong { font-size: 33px; line-height: 45px; }
-.file-drop small { color: var(--muted); font-size: 14px; line-height: 1.8; }
-.file-drop small u { color: var(--ink); text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
-.file-drop:hover small u { text-decoration-color: currentColor; }
-.file-drop:has(:focus-visible) { outline: 2px solid var(--line-strong); outline-offset: 3px; }
-.file-drop.dragging { box-shadow: inset 0 0 0 var(--stroke) var(--ink); }
+.file-drop__icon { display: grid; place-items: center; width: 56px; height: 56px; border-radius: var(--radius-block); background: var(--wash); color: var(--signal-lit); }
+.file-drop strong { font-size: 22px; font-weight: 600; line-height: 1.45; text-wrap: balance; }
+.file-drop__touch { display: none; }
+.file-drop__pick { display: inline-flex; align-items: center; justify-content: center; min-width: 168px; height: 48px; padding: 0 28px; border-radius: var(--radius); background: var(--signal); color: var(--signal-on); font-size: 17px; font-weight: 600; }
+.file-drop small { color: var(--muted); font-size: 14px; line-height: 1.8; text-wrap: balance; }
+.file-drop:not(.busy):is(:hover, .dragging)::before { border-color: var(--signal-lit); }
+.file-drop:has(:focus-visible) { outline: 2px solid var(--signal-mark); outline-offset: 3px; }
+.file-drop.dragging { background: var(--wash); }
 .file-drop.busy { color: var(--muted); cursor: progress; }
+/* A finger does not drag files. */
+@media (hover: none) { .file-drop__touch { display: inline; } .file-drop__mouse { display: none; } }
+@media (max-width: 760px) {
+  .file-drop { justify-items: stretch; gap: 10px; min-height: 0; margin-top: 14px; padding: 14px 14px 12px; }
+  .file-drop::before { display: none; }
+  .file-drop.busy { padding-block: 26px; }
+  .file-drop strong { font-size: 17px; }
+  .file-drop__pick { gap: 8px; height: 52px; }
+  .file-drop small { font-size: 13px; line-height: 1.6; }
+}
 .composer-options { display: grid; align-content: start; }
 .composer-options > :is(.stepper, .question-type-picker, .switch-row, .check) { min-height: 58px; border-bottom: 1px solid var(--line); }
 .composer-options > .check { padding: 16px 0; }
+@media (max-width: 760px) {
+  .home-main.home-main { gap: 8px; }
+  .home--embedded { padding-top: 14px; }
+  .home-intro h1 { font-size: 22px; }
+  .composer-options { margin-top: 8px; }
+  .composer-options > :is(.stepper, .question-type-picker, .switch-row, .check) { min-height: 50px; }
+  .composer-options > .check { padding: 12px 0; }
+}
 .composer-options > small { padding: 10px 0; font-size: 13px; line-height: 1.7; }
 .composer-options__search { padding: 16px 0; }
 .composer-options__search:has(:disabled) { cursor: default; }
@@ -246,7 +267,7 @@
 .result-option p { line-height: inherit; }
 .result-option em { color: var(--muted); font-size: 13px; font-style: normal; }
 /* The letters are keys, as in the exercise: the right one is lit, a wrong pick is red. */
-:is(.result-option > strong, .mistake-options__label) { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong); font: 400 13.75px/1 var(--pixel); }
+:is(.result-option > strong, .mistake-options__label) { display: grid; flex: none; place-items: center; width: 26px; height: 26px; border-radius: var(--radius-xs); box-shadow: inset 0 0 0 1px var(--line-strong); font: 400 var(--pixel-size)/1 var(--pixel-text); }
 .result-option.user > strong { box-shadow: inset 0 0 0 1px var(--ink); }
 :is(.result-review:not(.review) .result-option.user > strong, .mistake-options .picked > .mistake-options__label) { background: var(--alert); box-shadow: none; color: var(--paper); }
 :is(.result-review .result-option.expected.expected > strong, .mistake-options .correct > .mistake-options__label) { background: var(--signal); box-shadow: none; color: var(--signal-on); }
@@ -411,7 +432,7 @@
 .source-text small { color: var(--faint); font-size: 13px; }
 
 /* How well a point is known is told by its shape: a dotted ring, a ring with a dot, a half disc, a disc, a star. */
-.kg-cluster { fill: var(--faint); font: 400 13.75px/1 var(--pixel); pointer-events: none; }
+.kg-cluster { fill: var(--faint); font: 400 var(--pixel-size)/1 var(--pixel-text); pointer-events: none; }
 .kg-edge { stroke: var(--faint); stroke-dasharray: 3 4; stroke-width: 1; }
 .kg-edge.prerequisite { stroke: var(--muted); stroke-dasharray: none; }
 .kg-edge.active { stroke: var(--ink); stroke-width: 2; }
@@ -425,9 +446,9 @@
 .kg-weak-dot { fill: var(--ink); }
 .kg-core { fill: none; stroke: var(--line-strong); stroke-width: 1; }
 :is(.kg-node:hover, .kg-node:focus-visible) .kg-shape { stroke-width: 3; }
-.kg-label { fill: var(--ink); stroke: var(--paper); stroke-linejoin: round; stroke-width: 4px; font: 400 13.75px/1 var(--pixel); paint-order: stroke; }
+.kg-label { fill: var(--ink); stroke: var(--paper); stroke-linejoin: round; stroke-width: 4px; font: 400 var(--pixel-size)/1 var(--pixel-text); paint-order: stroke; }
 .level-unseen .kg-label { fill: var(--muted); }
-.kg-meter { fill: var(--muted); stroke: var(--paper); stroke-width: 3px; font: 400 11px/1 var(--pixel); paint-order: stroke; }
+.kg-meter { fill: var(--muted); stroke: var(--paper); stroke-width: 3px; font: 400 11px/1 var(--pixel-text); paint-order: stroke; }
 .kg-due { fill: var(--alert); stroke: var(--paper); stroke-width: 1.5; }
 .kg-target { fill: none; stroke: var(--ink); stroke-width: 1.5; }
 
@@ -447,7 +468,7 @@
 .line-chart__tooltip { position: absolute; z-index: 5; display: grid; padding: 8px 14px; border-radius: 12px; background: var(--float); box-shadow: var(--shadow-float); font-size: 13px; white-space: nowrap; pointer-events: none; transform: translate(-50%, calc(-100% - 12px)); }
 .line-chart__tooltip strong { font-size: 15px; font-weight: 600; font-variant-numeric: tabular-nums; }
 .line-chart__tooltip span { color: var(--muted); }
-.ink .line-chart text { font: 400 11px/1 var(--pixel); }
+.ink .line-chart text { font: 400 11px/1 var(--pixel-text); }
 .ink .line-chart__line { stroke-width: 3; }
 
 /* ---------- 记忆曲线 ---------- */
@@ -463,8 +484,9 @@
   .map-detail { position: fixed; z-index: 35; inset: auto 0 0; width: 100%; max-height: 72dvh; padding: 22px var(--gutter) 28px; border-radius: 24px 24px 0 0; background: var(--float); box-shadow: var(--shadow-float); }
 }
 @media (max-width: 760px) {
+  .option-list label { grid-template-columns: 22px minmax(0, 1fr) 44px; gap: 10px; }
+  .option-list label button { width: 44px; height: 44px; margin-right: -12px; }
   .result-toolbar { margin-top: 36px; }
   .result-review h3, .mistake-card__stem { font-size: 17px; }
-  .mistake-card__count { flex-basis: 100%; margin-left: 0; }
   .result-hero__score > .metric-xxl { margin-left: -10px; font-size: 110px; line-height: 88px; }
 }

@@ -125,6 +125,14 @@ aside > .kw-switch { padding: 0 var(--sp-20); }
   .kw-map__stage { flex-direction: column; align-items: stretch; gap: var(--sp-8); }
   .kw-map__stage > * { flex: none; }
   .kw-map__wires { display: none; }
-  .kw-start { grid-template-columns: minmax(0, 1fr); }
-  .kw-start > button { gap: var(--sp-14); min-height: 0; }
+  .kw-empty { gap: var(--sp-6); margin: 0; padding: var(--sp-16); }
+  .kw-empty h2 { font-size: 22px; }
+  .kw-empty p { font-size: 14px; line-height: 1.6; }
+  /* One block with three lines to press. */
+  .kw-start { grid-template-columns: minmax(0, 1fr); gap: 0; margin: var(--sp-10) 0 var(--sp-6); }
+  .kw-start > button { gap: 0; min-height: 0; padding: var(--sp-12) var(--sp-16); border-radius: 0; }
+  .kw-start > button + button { box-shadow: 0 -1px 0 var(--border-default); }
+  .kw-start > button:first-child { border-radius: var(--radius-term) var(--radius-term) 0 0; }
+  .kw-start > button:last-child { border-radius: 0 0 var(--radius-term) var(--radius-term); }
+  .kw-empty > small { font-size: 13px; }
 }

@@ -1,4 +1,4 @@
-import React, { Suspense, lazy, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import gsap from 'gsap'
 import TimelineTray from './components/TimelineTray'
@@ -16,7 +16,7 @@ import useMobileViewport from './lib/useMobileViewport'
 import ImportPanel from './stages/ImportPanel'
 import { apiUrl, deleteSource, downloadClip, fetchChapters, fetchCuts, fetchSource, getHealth, getSession, signOut } from './api/client'
 import useSessionLibrary from './hooks/useSessionLibrary'
-import useStudySession, { reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
+import useStudySession, { announceMemberChange, reloadForMemberChange, resumeStudyView, studyScope } from './hooks/useStudySession'
 import { hostedLibrary, localBrowserLibrary } from './library/hosted'
 import {
   STUDY_NAV_EVENT,
@@ -41,33 +41,38 @@ import { EvidenceContext } from './lib/evidence'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
 import { EASE, prefersReducedMotion } from './lib/motion'
 import { captureWindowOrigin } from './lib/window-motion'
+import { keepImportDraft } from './lib/importDraft'
 import { formatShortcut } from './lib/platform'
 import { BRAND } from './config/workspace'
+import { lazyDecoration, lazyPart } from './components/lazyPart'
+import { askAgain, fetchAhead } from './lib/askAgain'
 import './styles/desktop-workspace.css'
 
 const loadChatStage = () => import('./stages/ChatStage')
-const ChatStage = lazy(loadChatStage)
-const TimelineSculpture = lazy(() => import('./components/TimelineSculpture'))
-const KnowledgeWorkspace = lazy(() => import('./library/knowledge/KnowledgeWorkspace'))
-const SyncDialog = lazy(() => import('./storage/SyncDialog'))
-const MaterialPreview = lazy(() => import('./library/MaterialPreview'))
-const LibraryWorkspace = lazy(() => import('./library/LibraryWorkspace'))
-const StudyWorkspace = lazy(() => import('./study/StudyWorkspace'))
-const SettingsPage = lazy(() => import('./components/SettingsPage'))
-const MemberDialog = lazy(() => import('./components/MemberDialog'))
-const GuideDialog = lazy(() => import('./components/GuideDialog'))
-const DocsDialog = lazy(() => import('./components/DocsDialog'))
-const ProfileDrawer = lazy(() => import('./components/ProfileDrawer'))
-const FramePicker = lazy(() => import('./components/FramePicker'))
-const ObjectFinder = lazy(() => import('./components/ObjectFinder'))
-const PictureGallery = lazy(() => import('./components/PictureGallery'))
+const loadStudyWorkspace = () => import('./study/StudyWorkspace')
+const loadMemberDialog = () => import('./components/MemberDialog')
+const ChatStage = lazyPart(loadChatStage)
+const TimelineSculpture = lazyDecoration(() => import('./components/TimelineSculpture'))
+const KnowledgeWorkspace = lazyPart(() => import('./library/knowledge/KnowledgeWorkspace'))
+const SyncDialog = lazyPart(() => import('./storage/SyncDialog'))
+const MaterialPreview = lazyPart(() => import('./library/MaterialPreview'))
+const LibraryWorkspace = lazyPart(() => import('./library/LibraryWorkspace'))
+const StudyWorkspace = lazyPart(loadStudyWorkspace)
+const SettingsPage = lazyPart(() => import('./components/SettingsPage'))
+const MemberDialog = lazyPart(loadMemberDialog)
+const GuideDialog = lazyPart(() => import('./components/GuideDialog'))
+const DocsDialog = lazyPart(() => import('./components/DocsDialog'))
+const ProfileDrawer = lazyPart(() => import('./components/ProfileDrawer'))
+const FramePicker = lazyPart(() => import('./components/FramePicker'))
+const ObjectFinder = lazyPart(() => import('./components/ObjectFinder'))
+const PictureGallery = lazyPart(() => import('./components/PictureGallery'))
 const STUDY_LOGIN_HINT = '登录后将切换学习空间，请先导出要保留的访客题库包。'
-const SourcePlayer = lazy(() => import('./components/SourcePlayer'))
-const UploadMask = lazy(() => import('./stages/UploadMask'))
-const AnalyzeHud = lazy(() => import('./stages/AnalyzeHud'))
-const MobileProcessing = lazy(() => import('./stages/MobileProcessing'))
-const CommandPalette = lazy(() => import('./components/CommandPalette'))
-const EnvironmentSetupDialog = lazy(() => import('./components/EnvironmentSetupDialog'))
+const SourcePlayer = lazyPart(() => import('./components/SourcePlayer'))
+const UploadMask = lazyPart(() => import('./stages/UploadMask'))
+const AnalyzeHud = lazyPart(() => import('./stages/AnalyzeHud'))
+const MobileProcessing = lazyPart(() => import('./stages/MobileProcessing'))
+const CommandPalette = lazyPart(() => import('./components/CommandPalette'))
+const EnvironmentSetupDialog = lazyPart(() => import('./components/EnvironmentSetupDialog'))
 
 // The standalone sample keeps its walkthrough; real imports open the conversation on send.
 const STEPS = [
@@ -76,6 +81,9 @@ const STEPS = [
   { n: '03', label: '对话分析', stages: ['chat', 'pictures'] }, // pictures: an image post's page, straight from import
 ]
 const CACHED_SOURCE = { state: 'cache' }
+const memberFrom = (health) => ({
+  user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true,
+})
 // Frames sampled before chat may start while the rest keep arriving in the background.
 const EARLY_CHAT_FRAMES = 16
 const HOME_LINKS = [
@@ -173,14 +181,19 @@ export default function App() {
   const [libraryOpened, setLibraryOpened] = useState(false)
   const unsavedNote = useRef(false)
   const [sessionEnded, setSessionEnded] = useState(false)
+  // What a visitor wanted to send or import in the study pages when signing in was asked for.
+  const [studyResume, setStudyResume] = useState(null)
   const switchMember = useCallback((view, announce) => {
     // A canceled navigation must never expose the old account's in-memory draft.
     flushSync(() => setSessionEnded(true))
     reloadForMemberChange(view, announce)
   }, [])
   useStudySession(member, studyView, studyMounted || libraryOpened || studyView === 'library', switchMember)
+  useEffect(() => fetchAhead([loadChatStage, loadStudyWorkspace, loadMemberDialog]), [])
   useEffect(() => {
-    getHealth().then((health) => {
+    let gone = false
+    let timer
+    const settle = (health) => {
       setHealthStatus(health?.ok || typeof health?.public === 'boolean' ? 'ready' : 'unavailable')
       setPublicDemo(Boolean(health?.public))
       setLocalLibraryEnabled(Boolean(!health?.public && health?.local_library_enabled))
@@ -188,7 +201,7 @@ export default function App() {
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
       if (health?.public) {
-        setMember({ user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true })
+        setMember(memberFrom(health))
         if (resume) setStudyView(resume)
       }
       let seen = false
@@ -225,7 +238,18 @@ export default function App() {
             .catch(() => {})
         }
       }
-    }).catch(() => setHealthStatus('unavailable'))
+    }
+    // A lost answer, or a server that is just being updated: the page finds its way back by itself.
+    const ask = () => askAgain(getHealth, [800, 2000]).then(
+      (health) => { if (!gone) settle(health) },
+      () => {
+        if (gone) return
+        setHealthStatus('unavailable')
+        timer = setTimeout(ask, 8000)
+      },
+    )
+    ask()
+    return () => { gone = true; clearTimeout(timer) }
   }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
   const [pictureFocus, setPictureFocus] = useState(null) // { index, key }: an answer's 「第 n 张」 shows that picture
@@ -367,6 +391,8 @@ export default function App() {
     retrySource,
     retryMissing,
     start,
+    waitingImport,
+    setWaitingImport,
     resetImportMedia,
   } = useVideoImport({
     mobile,
@@ -397,6 +423,25 @@ export default function App() {
     sessionRequestRef,
     navigationRef,
   })
+
+  // Signing in reloads the page, so that nothing of one account stays on screen for the next. A visitor
+  // who was signed out leaves no account behind: on the start pages they keep the page and the video
+  // they had chosen, and an import they had asked for goes on by itself (useVideoImport).
+  // The study pages start anew in the account's own space and are handed what was waiting (`studyResume`).
+  const onStartPage = (stage === 'idle' || chatLobby) && !libraryOpened
+  const signedIn = async () => {
+    const health = !member?.user && (waitingImport || onStartPage) ? await getHealth().catch(getHealth).catch(() => null) : null
+    if (!health?.user) {
+      switchMember(studyView)
+      return
+    }
+    flushSync(() => {
+      setMember(memberFrom(health))
+      setMemberDialog(null)
+    })
+    announceMemberChange()
+    refreshSessions()
+  }
 
   useEffect(() => {
     if (conversationId && video?.jobId) {
@@ -998,11 +1043,14 @@ export default function App() {
             <IconPanel size={17} />
           </button>
         ) : (
-          <div className="brand">
-            <SnakeMark className="brand__mark" state={brandMarkState} />
-            <Wordmark className="brand__name" />
-            {BRAND.product ? <span className="brand__sub">{BRAND.product}</span> : null}
-          </div>
+          <>
+            {mobile && inConversation && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
+            <div className="brand">
+              <SnakeMark className="brand__mark" state={brandMarkState} />
+              <Wordmark className="brand__name" />
+              {BRAND.product ? <span className="brand__sub">{BRAND.product}</span> : null}
+            </div>
+          </>
         )}
         {desktopLayout ? (desktopTitle ? (
           <h1 className="topbar__title desktop-topbar__title" title={desktopTitle}>{desktopTitle}</h1>
@@ -1045,6 +1093,34 @@ export default function App() {
                 {workbenchBusy ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
               </button> : null}
             </>
+          ) : mobile && inConversation ? (
+            <>
+              {!workbenchOpen ? (
+                <button type="button" className="btn btn--ghost topbar__bench bench__handle"
+                  aria-expanded={false} aria-controls="bench-body" onClick={() => setWorkbenchOpen(true)}>
+                  <IconPanel side="right" size={16} /><span>工作台</span>
+                  {workbenchBusy ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
+                </button>
+              ) : null}
+              <MoreMenu className="topbar__menu" label="更多操作">
+                <button type="button" role="menuitem" className="more-menu__item" onClick={() => setHistoryOpen(true)}>
+                  <IconHistory size={15} /> 历史会话
+                </button>
+                <button type="button" role="menuitem" className="more-menu__item" onClick={() => setPaletteOpen(true)}>
+                  <IconSearch size={15} /> 快捷搜索
+                </button>
+                {publicDemo ? (member?.user ? (
+                  <button type="button" role="menuitem" className="more-menu__item" onClick={() => setProfileOpen(true)}>
+                    <IconUser size={15} /> {member.user.name}
+                  </button>
+                ) : (
+                  <button type="button" role="menuitem" className="more-menu__item"
+                    onClick={(event) => setMemberDialog({ mode: 'login', entranceOrigin: captureWindowOrigin(event.currentTarget) })}>
+                    <IconUser size={15} /> 登录 / 注册
+                  </button>
+                )) : null}
+              </MoreMenu>
+            </>
           ) : (
             <>
               <button type="button" className="btn btn--ghost btn--search" onClick={() => setPaletteOpen(true)} aria-label="快捷搜索" title={`快捷搜索 (${formatShortcut('K')})`} aria-haspopup="dialog">
@@ -1055,7 +1131,7 @@ export default function App() {
               </button>
             </>
           )}
-          {publicDemo ? (member?.user ? (
+          {publicDemo && !(mobile && inConversation) ? (member?.user ? (
             <button type="button" className="btn btn--ghost btn--accounts member-chip" title="我的用量、平台账号和退出登录"
               onClick={() => setProfileOpen(true)} aria-haspopup="dialog">
               <IconUser size={14} /> {member.user.name}
@@ -1066,7 +1142,7 @@ export default function App() {
           ) : (
             <button type="button" className="btn btn--ghost btn--accounts"
               onClick={(event) => setMemberDialog({ mode: 'login', entranceOrigin: captureWindowOrigin(event.currentTarget) })} aria-haspopup="dialog">
-              <IconUser size={14} /> 登录 / 注册
+              <IconUser size={14} /> 登录<span className="btn--accounts__extra"> / 注册</span>
             </button>
           )) : null}
           {stage === 'idle' || stage === 'uploading' ? (
@@ -1076,7 +1152,7 @@ export default function App() {
               ))}
             </MoreMenu>
           ) : null}
-          {!desktopLayout && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
+          {!desktopLayout && !(mobile && inConversation) && stage !== 'idle' && !maskMounted ? <BackButton onClick={goBack} destination="首页" /> : null}
           {topTools}
         </div>
       </header>
@@ -1088,8 +1164,8 @@ export default function App() {
           <ImportPanel
             key={importPanelKey}
             compact={chatLobby}
-            showDesktopDetails={!mobile}
             active={(stage === 'idle' || chatLobby) && !settingsTab}
+            covered={Boolean(memberDialog || guideDialog || docsDialog || historyOpen || profileOpen || paletteOpen || envSetupOpen || backup || studyView)}
             sessions={sessions}
             notice={sessionsError}
             onOpenSession={openSession}
@@ -1216,7 +1292,8 @@ export default function App() {
       {memberDialog ? (
         <Suspense fallback={null}>
           <MemberDialog mode={memberDialog.mode} reason={memberDialog.reason} entranceOrigin={memberDialog.entranceOrigin} oauth={member?.oauth || []}
-            onDone={() => switchMember(studyView)} onClose={() => setMemberDialog(null)} />
+            importing={memberDialog.importing} onDone={signedIn} onLeave={() => keepImportDraft(waitingImport || {})}
+            onClose={() => { setWaitingImport(null); setStudyResume(null); setMemberDialog(null) }} />
         </Suspense>
       ) : null}
       <HistoryDrawer
@@ -1268,11 +1345,17 @@ export default function App() {
           view={showKnowledge ? 'home' : workspaceView} studyTarget={studyTarget} sessions={sessions} conversationId={studyConversation?.conversationId}
           sourceId={studyConversation?.sourceId} theme={theme} publicDemo={publicDemo} onStartVideo={start} tools={topTools}
           healthStatus={healthStatus} studyScope={member?.studyScope} signedIn={Boolean(member?.user)}
-          onSignIn={(control) => setMemberDialog({
-            mode: 'login',
-            reason: STUDY_LOGIN_HINT,
-            entranceOrigin: captureWindowOrigin(control),
-          })}
+          onSignIn={(control, next = null) => {
+            setStudyResume(next)
+            setMemberDialog({
+              mode: 'login',
+              // Somebody who has just chosen a first file has no banks to save.
+              reason: next?.banks === false ? '' : STUDY_LOGIN_HINT,
+              entranceOrigin: captureWindowOrigin(control),
+              importing: next?.name && { lead: next.file || next.files ? '已选好' : '已记下', name: next.name, then: '登录后自动继续' },
+            })
+          }}
+          resume={studyResume} onResumed={() => setStudyResume(null)}
           quizOpenerRef={quizOpenerRef} onQuizOpenerReady={flushPendingQuiz}
           onBackupBank={openBackup}
           onValidateNote={async note => (await import('./library/materials.mjs')).validateMaterials(library, note)}

@@ -14,6 +14,9 @@ body {
   -webkit-font-smoothing: antialiased;
 }
 button, input, textarea { font: inherit; color: inherit; }
+@supports (-webkit-touch-callout: none) {
+  :is(input, textarea, select):not([type=checkbox], [type=radio], [type=range]) { font-size: max(16px, 1em) !important; }
+}
 img { display: block; }
 
 /* Thin scrollbars everywhere: the default ones on Windows are 17px wide. */
@@ -168,6 +171,8 @@ dialog.sheet:not([open]) { display: none; }
   background: #0F1311; box-shadow: 0 0 0 1px #2C3430; color: #F5F7F2; font: 400 13.75px/22px var(--font-pixel);
 }
 .clip-toast[data-error] { background: var(--accent-error); color: #fff; }
+.part-lost { display: flex; flex-wrap: wrap; align-items: center; gap: 0 var(--sp-20); width: max-content; }
+.part-lost button { min-height: 44px; padding: 0; border: 0; background: none; color: #63FFA7; font: inherit; cursor: pointer; }
 
 /* ---------- how densely a video is read (components/SamplingOptions.jsx) ---------- */
 .sampling { gap: var(--sp-20); }
@@ -231,39 +236,62 @@ dialog.sheet:not([open]) { display: none; }
 @media (max-width: 760px) {
   /* Let the document itself scroll on phones so mobile browser address/bottom bars collapse naturally. */
   html, body, #root { height: auto; min-height: 100%; }
-  .app--chat-lobby { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom)); }
+  .app { gap: 6px; padding: 0; }
+  .app:not(.app--mobile-processing):not(.app--analyzing) { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom)); }
   .app--chat-lobby > .wireframe { overflow: visible; flex: 1 0 auto; }
   .app--chat-lobby .layer--ui { position: static; inset: auto; height: auto; }
-}
-
-/* Phones: one slim bar on top, answers over the full width, sheets nearly as wide as the screen. */
-@media (max-width: 640px) {
-  .app { gap: 6px; padding: 6px 8px; }
-  .app:not(.app--mobile-processing):not(.app--analyzing) { height: auto; min-height: calc(100svh - var(--workspace-rail-bottom)); }
   :is(.app--chat, .app--pictures) > .topbar { position: sticky; top: 0; z-index: 20; background: var(--bg-canvas); border-bottom: var(--border-hairline); }
   :is(.app--chat, .app--pictures) > .wireframe { flex: 1 0 auto; min-height: 0; overflow: visible; }
-  :is(.app--chat, .app--pictures) .layer--chat { position: static; inset: auto; display: flex; flex-direction: column; padding: 4px 6px 0; }
-  .topbar { flex-wrap: nowrap; gap: 6px; min-height: 40px; padding: 4px 10px; }
+  :is(.app--chat, .app--pictures) .layer--chat { position: static; inset: auto; display: flex; flex-direction: column; padding: 0; }
+  .topbar { flex-wrap: nowrap; gap: 4px; min-height: 48px; padding: 2px 16px; }
+  :is(.app--chat, .app--pictures) > .topbar { padding: 2px 8px; }
+  :is(.app--chat, .app--pictures) > .topbar > .brand { display: none; }
+  :is(.app--chat, .app--pictures) > .topbar > .btn--back {
+    flex: none;
+    justify-content: center;
+    gap: 0;
+    width: 44px;
+    min-width: 44px;
+    height: 44px;
+    padding: 0;
+    font-size: 0;
+  }
   .topbar .brand { flex: none; gap: 6px; }
   .topbar .brand__mark { width: 24px; height: 18px; }
   .brand__name { white-space: nowrap; }
+  .brand__name.wordmark { font-size: 19px; }
+  .brand__name .wordmark__en { font-size: 13px; }
   .topbar:has(.topbar__title) .brand__name, .topbar:has(.topbar__title) .topbar__right .btn--search,
   .app--chat-lobby .topbar__right .btn--back, .topbar__right .btn--demo, .stepper { display: none; }
-  .topbar__title { flex: 1 1 0; margin: 0; padding: 3px 8px; font-size: 13px; line-height: 1.3; text-align: left; }
-  .topbar__right { gap: 4px; margin-left: auto; }
-  .topbar__right .btn { justify-content: center; gap: 0; width: 34px; height: 34px; padding: 0; font-size: 0; } /* labels stay for screen readers */
+  .topbar__title { flex: 1 1 0; margin: 0; padding: 0 4px; font-size: 15px; line-height: 1.3; text-align: left; }
+  .topbar__right { gap: 2px; margin-left: auto; }
+  .topbar__right .btn { justify-content: center; gap: 0; min-width: 44px; min-height: 44px; height: 44px; padding: 0; font-size: 0; } /* labels stay for screen readers */
+  .topbar__right .topbar__bench {
+    width: auto;
+    gap: 5px;
+    padding: 0 10px;
+    font-size: 13px;
+    font-weight: 500;
+    color: var(--text-primary);
+  }
   .topbar__right .btn--more > span { font-size: var(--fs-body-sm); line-height: 1; }
-  .layer--chat { padding: 4px 6px; }
-  .overlay { padding: var(--sp-12); }
-  .sheet { width: 100%; }
-  .sheet__head { padding: var(--sp-16) var(--sp-10) var(--sp-8) var(--sp-20); }
+  .more-menu__item { min-height: 44px; }
+  .btn--accounts__extra { display: none; }
+  .layer--chat { padding: 0; }
+  .overlay { padding: 0; align-items: end; }
+  .sheet { width: 100%; border-radius: var(--radius-term) var(--radius-term) 0 0; }
+  .sheet__head { padding: var(--sp-16) var(--sp-8) var(--sp-8) var(--sp-16); }
+  .sheet__head > .icon-btn, .sheet__close { width: 44px; height: 44px; }
   .sheet__name { font-size: 22px; }
-  .sheet__body { padding: var(--sp-4) var(--sp-20) var(--sp-20); }
-  .sheet__foot { padding: var(--sp-12) var(--sp-20) var(--sp-16); }
-  .sampling__presets { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--sp-10); }
+  .sheet__body { padding: var(--sp-4) var(--sp-16) var(--sp-16); }
+  .sheet__foot { padding: var(--sp-12) var(--sp-16) max(var(--sp-16), env(safe-area-inset-bottom, 0px)); }
+  .sampling { gap: var(--sp-14); }
+  .sampling > .sheet__note { display: none; }
+  .sampling__presets { grid-template-columns: repeat(2, minmax(0, 1fr)); row-gap: var(--sp-8); }
   .sampling__modes { grid-template-columns: minmax(0, 1fr); border-bottom: 0; }
   .sampling__mode { border-bottom: 1px solid var(--border-strong); }
   :is(.sampling__preset, .sampling__mode)[data-on]::after { right: 0; bottom: -1px; }
+  .sampling-dialog .sheet__foot .btn--dark { width: 100%; min-height: 46px; justify-content: center; }
 }
 
 @media (prefers-reduced-motion: reduce) {

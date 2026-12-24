@@ -454,6 +454,7 @@ export type ImportBatchItem = {
   id: string
   name: string
   status: 'queued' | 'processing' | 'complete' | 'failed' | 'cancelled'
+  step?: import('./services/importers/importStep').ImportStep
   error?: string
   importWarnings?: string[]
   studySetId?: string
@@ -484,6 +485,7 @@ export type ImportOptions = {
   documentEdits?: DocumentTextEdit[]
   textOcrEnabled: boolean
   textOnly?: boolean
+  onStep?: import('./services/importers/importStep').OnStep
 }
 
 export type AiProvider = 'deepseek' | 'openai'

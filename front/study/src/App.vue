@@ -2,30 +2,32 @@
 import { accountBanksEnabled, publicStudyMode } from './services/studyIdentity'
 import { writeLocal } from './services/db/browserStorage'
 import { usePublicRepair } from './services/importers/publicRepair'
-import { watch, computed, defineAsyncComponent, h, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
+import { watch, computed, defineAsyncComponent, onMounted, onUnmounted, type AsyncComponentLoader, type Component } from 'vue'
 import { useFrameSeekBridge } from './frameSeekBridge'
 import { useBankOrganization } from './services/importers/bankOrganization'
 import AppHeader from './components/AppHeader.vue'
 import SlideDeck from './components/SlideDeck.vue'
 import SettingsDialog from './components/SettingsDialog.vue'
+import { tryAgain, ViewFailed, ViewLoading } from './components/viewStatus'
+import { takeFiles } from './services/importers/intake'
+import { useNarrow } from './services/narrow'
 import { useReviewStore } from './stores/review'
 import ImportSlide from './slides/ImportSlide.vue'
 
 // Keep the import page and the settings dialog synchronous. The host expects
 // the settings dialog to be available as soon as the bridge acknowledges it.
 function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
-  return defineAsyncComponent({
-    loader,
-    timeout: 15_000,
-    loadingComponent: () => h('p', { class: 'banner', role: 'status' }, '正在加载学习页面…'),
-    errorComponent: () => h('p', { class: 'banner banner--error', role: 'alert' }, '学习页面加载失败，请检查网络后刷新页面。'),
-  })
+  return defineAsyncComponent({ loader, timeout: 60_000, loadingComponent: ViewLoading, errorComponent: ViewFailed, onError: tryAgain })
 }
 
-const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
-const PreviewSlide = studyView(() => import('./slides/PreviewSlide.vue'))
-const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
-const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
+const preview = () => import('./slides/PreviewSlide.vue')
+const library = () => import('./stations/LibraryStation.vue')
+const setup = () => import('./slides/SetupSlide.vue')
+const quiz = () => import('./slides/QuizSlide.vue')
+const LibraryStation = studyView(library)
+const PreviewSlide = studyView(preview)
+const SetupSlide = studyView(setup)
+const QuizSlide = studyView(quiz)
 const ResultSlide = studyView(() => import('./slides/ResultSlide.vue'))
 const KnowledgeStation = studyView(() => import('./stations/KnowledgeStation.vue'))
 const ReciteStation = studyView(() => import('./stations/ReciteStation.vue'))
@@ -51,13 +53,54 @@ const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
 
-const { quizExpanded, quizCompact, hostSection, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store)
+// The pages most visits go to next are fetched once this one has settled, so that a tap finds them here.
+let ahead = 0
+function fetchSoon(...pages: (() => Promise<unknown>)[]) {
+  clearTimeout(ahead)
+  ahead = window.setTimeout(() => { for (const load of pages) load().catch(() => {}) }, 1200)
+}
+fetchSoon(setup, library)
+watch(view, (now) => { if (now === 'setup' && store.currentSet) fetchSoon(quiz) })
+onUnmounted(() => clearTimeout(ahead))
+// After an import comes the page with the questions: at once, while the file is still on its way.
+watch(() => store.importing, (importing) => { if (importing) preview().catch(() => {}) })
+
+// A phone has room for one bar on top. On the shelf it is the host's; one step further in (a file on its
+// way, a bank, its results) it is this app's own, with the way back at its start.
+const narrow = useNarrow()
+const inside = computed(() => embedded && narrow.value && (view.value === 'import' || view.value === 'result'
+  || Boolean(store.currentSet) && (view.value === 'bank' || view.value === 'setup')))
+
+const { quizExpanded, quizCompact, hostSection, placed, requestPractice, quizSettings, applyQuizSettings, closeQuizSettings, notifyQuizModelSettingsSaved } = useFrameSeekBridge(store, inside)
+
+// A file let go beside the box must not take the browser away from the page. Where files can be chosen (the
+// shelf, the import page, a round without questions yet) it counts as put into the box; elsewhere nothing happens.
+function overFiles(event: DragEvent) {
+  if (event.dataTransfer?.types.includes('Files')) event.preventDefault()
+}
+function dropFiles(event: DragEvent) {
+  const files = Array.from(event.dataTransfer?.files ?? [])
+  const taken = event.defaultPrevented
+  if (files.length) event.preventDefault()
+  if (taken || !files.length || store.importing || store.submitting || quizSettings.value) return
+  if (view.value === 'library' || (view.value === 'setup' && !store.currentSet)) store.importMode = 'questions'
+  else if (view.value !== 'import' && view.value !== 'home') return
+  takeFiles(store, files)
+}
+onMounted(() => {
+  window.addEventListener('dragover', overFiles)
+  window.addEventListener('drop', dropFiles)
+})
+onUnmounted(() => {
+  window.removeEventListener('dragover', overFiles)
+  window.removeEventListener('drop', dropFiles)
+})
 </script>
 
 <template>
-  <AppHeader v-if="!quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" />
+  <AppHeader v-if="placed && !quizExpanded && !quizCompact" :embedded="embedded" :host-section="hostSection" :narrow="narrow" :inside="inside" />
 
-  <SlideDeck :active-index="viewIndex">
+  <SlideDeck v-if="placed" :active-index="viewIndex">
     <div class="view" :data-view="view">
       <KnowledgeStation v-if="view === 'graph'" :embedded="embedded" />
       <ReciteStation v-else-if="view === 'recite'" />

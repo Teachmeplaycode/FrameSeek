@@ -308,6 +308,9 @@ def test_a_guest_tries_it_with_one_click_and_a_small_allowance(api, monkeypatch)
         assert TestClient(app.app).post("/api/auth/guest").status_code == 200
     assert TestClient(app.app).post("/api/auth/guest").status_code == 429
 
+    monkeypatch.setenv("GUESTS_PER_ADDRESS", "5")  # a school or a hall behind one address
+    assert [TestClient(app.app).post("/api/auth/guest").status_code for _ in range(3)] == [200, 200, 429]
+
 
 def test_a_guest_who_signs_up_keeps_what_they_imported(api, monkeypatch):
     app, store = api

@@ -1,7 +1,8 @@
-import React, { lazy, Suspense, useState } from 'react'
+import React, { Suspense, useState } from 'react'
+import { lazyPart } from '../components/lazyPart'
 import { getHealth } from '../api/client'
 
-const SyncDialog = lazy(() => import('./SyncDialog'))
+const SyncDialog = lazyPart(() => import('./SyncDialog'))
 
 // The standalone video-note editor has no App context. Resolve the current
 // account first and keep its scope fixed for this export and all later sends.

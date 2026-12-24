@@ -6,22 +6,23 @@
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-500-normal.woff2') format('woff2'); font-weight: 500; font-display: swap; }
 @font-face { font-family: Inter; src: url('../../../node_modules/@fontsource/inter/files/inter-latin-600-normal.woff2') format('woff2'); font-weight: 600; font-display: swap; }
+@font-face { font-family: 'JetBrains Mono'; src: url('../../../node_modules/@fontsource/jetbrains-mono/files/jetbrains-mono-latin-400-normal.woff2') format('woff2'); font-weight: 400; font-display: swap; }
 
 :root {
   color-scheme: light;
-  --paper: #F7F7F4;
-  --wash: #ECEDE8;        /* the row under the pointer, the first row of a table */
-  --float: #FFFFFF;       /* menus, dialogs, the picker */
+  --paper: #F5F3EF;
+  --wash: #EAE6DE;        /* the row under the pointer, the first row of a table */
+  --float: #FFFEFC;       /* menus, dialogs, the picker */
   --ink: #0F1311;
   --ink-hover: #2A312D;   /* the solid button under the pointer */
   --on-ink: #F5F7F2;
-  --muted: #4A524E;
-  --faint: #69716C;
-  --line: #DFE1DB;
-  --line-strong: #B4BAB3;
+  --muted: #524F48;
+  --faint: #6A655C;
+  --line: #DFDAD0;
+  --line-strong: #B8B1A4;
   --code: var(--ink);
   --alert: #C5272D;
-  --amber: #9A5B00;
+  --amber: #935700;
   --scrim: rgb(15 19 17 / 42%);
   --shadow-float: 0 0 0 1px var(--line), 0 24px 60px -24px rgb(15 19 17 / 32%);
   /* The signal: lime to mint. What to press, where you are, what has just happened. */
@@ -38,6 +39,9 @@
   --display: 'FrameSeek Sans SC', 'Noto Sans SC', 'Source Han Sans SC', 'PingFang SC', 'HarmonyOS Sans SC', 'MiSans', 'Microsoft YaHei UI', 'Microsoft YaHei', sans-serif;
   /* What a machine displays. 11 dots to the em: 11, 13.75, 16.5, 22, 33, 44 … (fonts-pixel.css). */
   --pixel: 'FrameSeek Pixel', 'PingFang SC', 'Microsoft YaHei', monospace;
+  /* The same voice in small sizes (see the rule for coarse screens below). */
+  --pixel-text: var(--pixel);
+  --pixel-size: 13.75px;
 
   --radius-xs: 4px;
   --radius-sm: 6px;
@@ -61,6 +65,11 @@
   font-family: var(--sans);
   text-rendering: optimizeLegibility;
   -webkit-font-smoothing: antialiased;
+}
+/* Below about two device pixels to the CSS pixel the small sizes fall between the dots of the type and
+   words get hard to read. There it is left to titles and figures; what is read is set in a plain mono. */
+@media (max-resolution: 1.74dppx) {
+  :root { --pixel-text: 'JetBrains Mono', 'SF Mono', 'Cascadia Mono', Consolas, 'PingFang SC', 'HarmonyOS Sans SC', 'Microsoft YaHei UI', 'Microsoft YaHei', monospace; --pixel-size: 14px; }
 }
 :root[data-frameseek-theme='dark'] {
   color-scheme: dark;
@@ -112,7 +121,7 @@
   color: var(--ink);
 }
 :root[data-frameseek-theme='dark'] .ink { --paper: #181D1A; --wash: #242B27; --float: #222925; --line: #2E3632; }
-.pixel { --sans: var(--pixel); --mono: var(--pixel); font-family: var(--pixel); font-size: 13.75px; font-synthesis: none; font-weight: 400; letter-spacing: 0; line-height: 24px; }
+.pixel { --sans: var(--pixel-text); --mono: var(--pixel-text); font-family: var(--pixel-text); font-size: var(--pixel-size); font-synthesis: none; font-weight: 400; letter-spacing: 0; line-height: 24px; }
 .pixel :is(h2, h3, h4, strong, button, input, textarea, select, code, pre, small, summary, label, dt, dd) { font-weight: 400; letter-spacing: 0; }
 
 * { box-sizing: border-box; scrollbar-width: thin; scrollbar-color: var(--line-strong) transparent; }
@@ -158,12 +167,12 @@ summary { cursor: pointer; }
    On paper the solid one is a small display of its own, on ink it is the one thing that is lit. */
 :is(.btn-dark, .btn-outline, .btn-ghost, .mini-command) { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 0; border: 0; border-radius: var(--radius-xs); background: none; color: var(--ink); font-weight: 500; white-space: nowrap; text-decoration: none; }
 :is(.btn-dark, .btn-outline, .btn-ghost, .mini-command) > svg { flex: none; }
-.btn-dark { --btn: var(--ink); --btn-hover: var(--ink-hover); --btn-on: var(--on-ink); height: 40px; padding: 0 18px; border-radius: var(--radius); background: var(--btn); color: var(--btn-on); font: 400 13.75px/24px var(--pixel); font-synthesis: none; text-decoration: none; }
+.btn-dark { --btn: var(--ink); --btn-hover: var(--ink-hover); --btn-on: var(--on-ink); height: 40px; padding: 0 18px; border-radius: var(--radius); background: var(--btn); color: var(--btn-on); font: 600 15px/24px var(--sans); text-decoration: none; }
 :where(:root[data-frameseek-theme='dark'], .ink) .btn-dark { --btn: var(--signal); --btn-hover: var(--signal); --btn-on: var(--signal-on); }
 .btn-dark:not(:disabled):hover { background: var(--btn-hover); }
 .btn-dark:disabled { background: var(--wash); color: var(--faint); opacity: 1; }
-.btn-dark.btn-sm { height: 34px; padding: 0 14px; }
-.btn-dark.btn-lg { height: 48px; padding: 0 24px; font-size: 16.5px; }
+.btn-dark.btn-sm { height: 34px; padding: 0 14px; font-size: 14px; }
+.btn-dark.btn-lg { height: 48px; padding: 0 24px; font-size: 17px; }
 .btn-dark.wide { width: 100%; }
 :is(.btn-outline, .btn-ghost, .mini-command) { height: 40px; padding: 0; font-size: 15px; }
 :is(.btn-outline, .btn-ghost, .mini-command) { text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
@@ -318,7 +327,9 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
 .page-head__actions > .btn-dark { margin-left: 4px; }
 .menu-wrap { position: relative; display: inline-flex; }
 .menu { position: absolute; z-index: 20; top: calc(100% + 6px); right: 0; display: grid; width: 270px; padding: 8px 0; border-radius: var(--radius); background: var(--float); box-shadow: var(--shadow-float); }
+.menu--up { top: auto; bottom: calc(100% + 6px); }
 .menu > button { display: flex; align-items: center; gap: 10px; min-height: 42px; padding: 8px 20px; border: 0; background: none; color: var(--ink); font-size: 14px; text-align: left; }
+.menu > button.text-alert { color: var(--alert); }
 .menu > button:not(:disabled):hover { background: var(--wash); }
 .menu > button:focus-visible { outline-offset: -3px; }
 .menu-field { display: grid; gap: 2px; padding: 8px 20px 12px; color: var(--faint); font-size: 13px; }
@@ -329,7 +340,7 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
 .plate--wide { display: grid; grid-template-columns: calc((100% + 2 * var(--side)) * 0.66667 - var(--side)) minmax(0, 1fr); margin-bottom: 40px; }
 .plate__main { display: flex; flex-direction: column; align-items: flex-start; min-width: 0; padding-right: 48px; }
 .plate__label { color: var(--faint); }
-.plate__title.plate__title { margin: 6px 0 10px; font-size: 33px; line-height: 45px; overflow-wrap: anywhere; text-wrap: pretty; word-spacing: -0.3em; }
+.plate__title.plate__title { margin: 6px 0 10px; font-family: var(--pixel); font-size: 33px; line-height: 45px; overflow-wrap: anywhere; text-wrap: pretty; word-spacing: -0.3em; }
 .plate__actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 28px; margin-top: auto; padding-top: 30px; }
 .plate__sum { display: grid; align-content: space-between; gap: 20px; min-width: 0; }
 .plate__figure { display: flex; align-items: baseline; gap: 14px; margin: 0; color: var(--muted); line-height: 1; }
@@ -353,6 +364,12 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
   .page-head__actions > .btn-dark { margin-left: 0; }
   :is(.library-page, .bank-page, .setup-page, .home--embedded, .mistakes-page, .memory-page, .result-page, .recite-studio, .tutorial-page) { padding-block: 24px 56px; }
   dialog { padding: 24px 20px max(20px, env(safe-area-inset-bottom)); }
+  .menu { width: max-content; min-width: 184px; max-width: min(270px, calc(100vw - 2 * var(--gutter))); }
+  .menu > button { min-height: 44px; padding-inline: 16px; font-size: 15px; }
+}
+/* Safari on a phone zooms into every line under 16px it is asked to write on, and does not zoom back. */
+@supports (-webkit-touch-callout: none) {
+  :is(input, textarea, select):not([type='checkbox'], [type='radio'], [type='range'], [type='file']) { font-size: max(16px, 1em) !important; }
 }
 /* A finger leaves no hover behind. */
 @media (hover: none) {
@@ -361,6 +378,10 @@ dialog .icon-btn { margin: -4px -8px -4px 0; }
 @media (pointer: coarse) {
   :is(.btn-outline, .btn-ghost, .mini-command, .chip, .segmented button) { min-height: 40px; }
   .icon-btn { width: 40px; height: 40px; }
+}
+@media (pointer: coarse) and (max-width: 760px) {
+  :is(.btn-outline, .btn-ghost, .mini-command, .chip:not(.chip--static), .segmented button, .assist-pill, .study-filter--compact) { min-height: 44px; }
+  .icon-btn { width: 44px; height: 44px; }
 }
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation: none !important; transition: none !important; }

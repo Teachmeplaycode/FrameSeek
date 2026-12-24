@@ -14,12 +14,18 @@ export const WORKSPACE_CONTENT = {
   title: ['以帧寻真，', '万物皆可寻。'],
   subtitle: '以帧寻真，万物皆可寻——主动补看定位每一秒原帧证据',
   description: '导入任意长视频或录像，凭一句描述或一张截图主动补看，秒级定位可回看的原帧证据。',
+  descriptionMobile: '凭描述或截图，秒级定位原帧证据。',
   sources: '支持 B 站、抖音、小红书、快手、视频号，也可附上截图提问',
-  tasks: [ // the words in the introduction that fill the question
-    { label: '寻找东西', task: '白色玻璃杯出现在哪几秒？逐处核对原帧并标上时间' },
-    { label: '列出步骤', task: '按顺序列出这个教程的操作步骤，每步标上时间' },
-    { label: '总结内容', task: '总结这份内容的主题和主要观点' },
-    { label: '核查说法', task: '核查这份内容中的主要说法，并给出依据' },
+  // Typed into the empty terminal one after the other: a thing it does, and how one asks for it.
+  // At most 15 letters, so that a line fits a narrow phone.
+  prompts: [
+    { text: '粘贴视频链接，或写下问题' },
+    { tag: '寻物', text: '白色玻璃杯藏在哪几秒？' },
+    { tag: '步骤', text: '把这个教程拆成图文步骤' },
+    { tag: '截图', text: '照着做卡住了，这是第几步？' },
+    { tag: '核查', text: '他说的有依据吗？查证一下' },
+    { tag: '慢放', text: '这个动作一帧一帧怎么做的？' },
+    { tag: '剪辑', text: '把 00:54 到 00:58 做成 GIF' },
   ],
   suggestions: [
     { title: '寻找东西', description: '一句话，找到它在哪几秒', question: '白色玻璃杯出现在哪几秒？逐处核对原帧并标上时间' },

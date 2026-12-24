@@ -36,10 +36,11 @@ async function quizFixture(page, questions = [problem]) {
   await expect(page).toHaveTitle(/帧寻|FrameSeek/)
   await openStudySection(page, 'quiz')
   const frame = page.frameLocator('iframe[title="学习工作台"]')
-  await button(frame, '题库').click()
+  // A phone has no second bar: the way to the shelf is on the page.
+  await button(frame, page.viewportSize().width <= 760 ? '从题库选题' : '题库').click()
   const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [],
     studySet: { title: '操作系统', sourceFile: '练习.docx', questions } }
-  await frame.locator('.library-page input[type=file]').setInputFiles({
+  await frame.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '练习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(frame, '保存并练习').click()
@@ -50,7 +51,8 @@ async function quizFixture(page, questions = [problem]) {
   await expect(page.locator('vite-error-overlay')).toHaveCount(0)
   await expect(frame.locator('vite-error-overlay')).toHaveCount(0)
   await quiz.getByRole('radio', { name: '逐题判' }).click()
-  const answer = quiz.getByRole('tabpanel', { name: '正式答案' })
+  // With no draft yet a phone shows the answer alone, without the two tabs.
+  const answer = page.viewportSize().width <= 760 ? quiz.locator('.answer-tabs__paper') : quiz.getByRole('tabpanel', { name: '正式答案' })
   const scratch = quiz.getByRole('tabpanel', { name: '草稿' })
   const tab = name => quiz.getByRole('tab', { name, exact: true }).click()
   return { quiz, frame, answer, scratch, tab, sent, errors }

@@ -46,9 +46,14 @@
 .session-item__confirm { flex: none; padding: var(--sp-4) 0 var(--sp-4) var(--sp-12); border: 0; background: none; color: var(--accent-error); font-size: var(--fs-caption); font-weight: 600; text-decoration: underline; text-underline-offset: 4px; cursor: pointer; }
 
 @media (hover: none) { :is(.session-item__move, .session-item__delete) { opacity: 1; } }
-@media (max-width: 640px) {
-  .history__list { padding-inline: var(--sp-20); }
-  .history__empty { padding-inline: var(--sp-20); }
-  .session-item[data-current]::before { left: calc(-1 * var(--sp-20)); }
+@media (max-width: 760px) {
+  .history__panel { width: 100vw; border-radius: 0; box-shadow: none; }
+  .history__list { padding: 0 var(--sp-16) max(var(--sp-24), env(safe-area-inset-bottom, 0px)); }
+  .history__empty { padding-inline: var(--sp-16); }
+  .session-item[data-current]::before { left: calc(-1 * var(--sp-16)); }
+  .session-item__open { gap: var(--sp-12); padding: var(--sp-12) 0; min-height: 44px; }
+  .session-item__cover { width: 76px; }
+  :is(.session-item__move, .session-item__delete) { width: 44px; height: 44px; margin-right: -8px; }
+  .session-item__confirm { min-height: 44px; padding: 0 var(--sp-4) 0 var(--sp-12); }
 }
 @media (prefers-reduced-motion: reduce) { .history__backdrop, .history__panel { transition: none; } }

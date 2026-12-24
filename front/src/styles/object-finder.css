@@ -67,13 +67,23 @@ body:has(.object-finder[open]) { overflow: hidden; }
 .object-finder__attach + .term__run { margin-left: 0; }
 
 @media (max-width: 760px) {
-  .object-finder { --object-height: 36dvh; width: min(540px, calc(100% - var(--sp-16))); max-height: calc(100dvh - var(--sp-24) - env(safe-area-inset-bottom)); }
+  .object-finder {
+    --object-height: 34dvh;
+    width: 100%;
+    max-width: 100%;
+    max-height: 96dvh;
+    margin: auto 0 0;
+    border-radius: var(--radius-term) var(--radius-term) 0 0;
+    padding-bottom: env(safe-area-inset-bottom, 0px);
+  }
+  .object-finder > .term__head > .icon-btn,
+  .object-view__rail .icon-btn { width: 44px; height: 44px; }
   .object-finder__body { grid-template-columns: minmax(0, 1fr); }
   .object-finder__side { border-top: var(--border-hairline); border-left: 0; }
-  .object-finder__side > * { padding-block: var(--sp-12); }
-  .object-period button, .object-finder .term__word { min-height: 40px; }
-  .object-period { padding-block: var(--sp-4); }
-  .object-matches { gap: var(--sp-6); }
+  .object-finder__side > * { padding: var(--sp-12) var(--sp-16); }
+  .object-period button, .object-finder .term__word { min-height: 44px; }
+  .object-period { padding-block: var(--sp-2); }
+  .object-matches { gap: var(--sp-6); padding-inline: var(--sp-16); }
   .object-matches button { width: calc((100% - 4 * var(--sp-6)) / 5); min-width: 56px; }
   .object-detail > div { height: 72px; }
   .object-detail span { width: min(100%, calc(72px * var(--detail-aspect))); }

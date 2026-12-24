@@ -1,4 +1,6 @@
 """Cross-path regressions. All pages and images in this file are synthetic."""
+import asyncio
+from contextlib import asynccontextmanager
 import base64
 import io
 import json
@@ -76,7 +78,9 @@ def test_columns_keep_stems_options_and_crops_separate(rotation):
             assert (box["x"] <= x <= box["x"] + box["width"] and
                     box["y"] <= y <= box["y"] + box["height"]) == inside
         ref, = q["explanationFigureAssetIds"]
-        assert pixel(next(a for a in result["figureAssets"] if a["id"] == ref)) == (0, 0, 255)
+        asset = next(a for a in result["figureAssets"] if a["id"] == ref)
+        assert asset["mimeType"] == "image/webp" and asset["dataUrl"].startswith("data:image/webp;base64,")
+        assert pixel(asset) == (0, 0, 255)
 
 
 def _lines(*texts):
@@ -338,7 +342,15 @@ def test_mixed_page_retains_native_lines_and_weak_question_boundaries(monkeypatc
     lines[5] = OcrLine("bad", lines[5].text, .3, lines[5].box)
     monkeypatch.setattr(ocr_engine, "recognize_scan", lambda *_: (lines, "vision"))
     rendered = docs._render(content, ".pdf", queue_scans=True)
-    result = json.loads(docs._scan_pages(json.loads(rendered)))
+    @asynccontextmanager
+    async def scanner():
+        async def scan(**request):
+            return docs._scan_page(**request)
+
+        yield scan
+
+    monkeypatch.setattr(docs, "_scanner", scanner)
+    result = asyncio.run(docs._scan_pages(json.loads(rendered), lambda *_: None))
     page, = result["ocr"]["pages"]
     assert "_scan" not in page and "Misspelt" not in result["text"]
     assert result["text"].count("Native header") == 1 and "How many" in result["text"]
@@ -348,7 +360,7 @@ def test_mixed_page_retains_native_lines_and_weak_question_boundaries(monkeypatc
     assert doc.scans == [{"page": 1, "engine": "vision", "lines": 6, "minConfidence": .3}]
     assert doc.text == result["text"]
     monkeypatch.setattr(ocr_engine, "recognize_scan", lambda *_: ([], "manual"))
-    fallback = json.loads(docs._scan_pages(json.loads(rendered)))
+    fallback = asyncio.run(docs._scan_pages(json.loads(rendered), lambda *_: None))
     assert fallback["text"] == "Native header is reliable."
     assert fallback["ocr"]["pages"][0]["pageReviewState"] == "needs_review"
 
@@ -393,20 +405,23 @@ def test_desktop_progress_only_returns_requested_figures(tmp_path):
 
 
 def test_scan_worker_timeout_preserves_reviewable_page(monkeypatch):
-    import asyncio
-    from fastapi import UploadFile, HTTPException
+    from fastapi import HTTPException
 
-    async def worker(data, kind):
-        if kind == "scan":
-            assert b"%PDF" not in data
+    @asynccontextmanager
+    async def scanner():
+        async def timeout(**request):
+            assert set(request) == {"layout", "asset", "number", "image"}
+            assert request["asset"]["dataUrl"].startswith("data:image/webp;base64,")
             raise HTTPException(413, "timeout")
-        return json.loads(docs._render(data, kind, queue_scans=True))
 
-    monkeypatch.setattr(docs, "_run_worker", worker)
+        yield timeout
+
+    monkeypatch.setattr(docs, "_scanner", scanner)
     with fitz.open() as book:
         book.new_page()
         pdf = book.tobytes()
-    result = asyncio.run(docs._convert(UploadFile(io.BytesIO(pdf), filename="blank.pdf"), ".pdf", None))
+    result = asyncio.run(docs._convert(pdf, ".pdf", lambda *_: None))
+    assert "第 1 页" in result["importWarnings"][0]
     page, = result["ocr"]["pages"]
     assert "_scan" not in page and page["pageReviewState"] == "needs_review"
     assert page["candidates"][0]["engine"] == "manual"

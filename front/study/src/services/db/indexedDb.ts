@@ -1,6 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
 import { followUp, type ReviewEvent } from '../learning/followUp'
+import { assetSize, packAssets, unpackAsset, type StoredAsset } from './storedAsset'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, LearningEvent, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
@@ -481,7 +482,7 @@ type ReviewDb = DBSchema & {
   }
   assets: {
     key: string
-    value: StudyAsset
+    value: StoredAsset
     indexes: {
       studySetId: string
     }
@@ -652,6 +653,7 @@ export async function updateSourceBank(
   source: StudyAsset,
   signal: AbortSignal,
   update: (set: StudySet) => StudyAsset[] | undefined,
+  candidates: readonly StudyAsset[] = [],
 ) {
   const staged: StudyAsset[] = []
   return updateStudySetWithAssets(source.studySetId, set => {
@@ -661,7 +663,7 @@ export async function updateSourceBank(
     staged.push(...assets)
     set.updatedAt = Date.now()
     return true
-  }, staged, false, { source, signal })
+  }, staged, false, { source, signal }, candidates)
 }
 
 /** Compare the exact question and its immutable source before writing a single local repair. */
@@ -693,8 +695,10 @@ async function updateStudySetWithAssets(
   assets: StudyAsset[],
   returnExisting = false,
   guard?: { source: StudyAsset; signal: AbortSignal },
+  candidates: readonly StudyAsset[] = assets,
 ): Promise<StudySet | undefined> {
   const db = await getDb()
+  const ready = new Map((await packAssets(candidates)).map(asset => [asset.id, asset]))
   const tx = db.transaction(['studySets', 'assets'], 'readwrite')
   const sets = tx.objectStore('studySets')
   const abort = () => { try { tx.abort() } catch { /* Commit already completed. */ } }
@@ -704,7 +708,7 @@ async function updateStudySetWithAssets(
     if (guard) {
       const file = await tx.objectStore('assets').get(guard.source.id)
       if (!file || file.studySetId !== id || file.createdAt !== guard.source.createdAt ||
-        file.blob.size !== guard.source.blob.size || guard.signal.aborted) {
+        assetSize(file) !== guard.source.blob.size || guard.signal.aborted) {
         await tx.done
         return
       }
@@ -717,7 +721,8 @@ async function updateStudySetWithAssets(
     await Promise.all([
       tx.done,
       sets.put(cloneForDb(set)),
-      ...assets.map((asset) => guard ? tx.objectStore('assets').add(asset) : tx.objectStore('assets').put(asset)),
+      ...assets.map((asset) => ready.get(asset.id) ?? asset)
+        .map((asset) => guard ? tx.objectStore('assets').add(asset) : tx.objectStore('assets').put(asset)),
     ])
     return set
   } catch (error) {
@@ -756,12 +761,13 @@ export async function saveImportedStudySet(studySet: StudySet, assets: readonly 
   if (assets.some((asset) => asset.studySetId !== studySet.id)) throw new Error('导入图片所属的题库不一致')
   const imported = cloneForDb(studySet)
   const db = await getDb()
+  const files = await packAssets(assets)
   const tx = db.transaction(['studySets', 'assets'], 'readwrite')
   try {
     await Promise.all([
       tx.done,
       tx.objectStore('studySets').add(imported),
-      ...assets.map((asset) => tx.objectStore('assets').add(asset)),
+      ...files.map((asset) => tx.objectStore('assets').add(asset)),
     ])
   } catch (error) {
     // A synchronous structured clone error also needs to abandon any queued writes.
@@ -863,19 +869,20 @@ export async function listReviewStats(studySetId: string): Promise<QuestionRevie
 export async function saveStudyAssets(assets: StudyAsset[]): Promise<void> {
   if (!assets.length) return
   const db = await getDb()
+  const files = await packAssets(assets)
   const tx = db.transaction('assets', 'readwrite')
-  await Promise.all(assets.map((asset) => tx.objectStore('assets').put(asset)))
+  await Promise.all(files.map((asset) => tx.objectStore('assets').put(asset)))
   await tx.done
 }
 
 export async function getStudyImage(studySetId: string, id: string): Promise<Blob | undefined> {
   const asset = await (await getDb()).get('assets', id)
-  if (asset?.studySetId === studySetId && asset.mimeType.startsWith('image/')) return asset.blob
+  if (asset?.studySetId === studySetId && asset.mimeType.startsWith('image/')) return unpackAsset(asset).blob
 }
 
 export async function listStudyAssets(studySetId: string): Promise<StudyAsset[]> {
   const db = await getDb()
-  return db.getAllFromIndex('assets', 'studySetId', studySetId)
+  return (await db.getAllFromIndex('assets', 'studySetId', studySetId)).map(unpackAsset)
 }
 
 export async function deleteStudyAssets(studySetId: string): Promise<void> {

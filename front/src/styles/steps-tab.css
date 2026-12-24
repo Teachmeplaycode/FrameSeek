@@ -1,6 +1,7 @@
 /* Per-step image + text cards (components/bench/StepsTab.jsx): every step keeps its own frame thumbnail,
    control highlight box, full explanation, timestamp chip, and viewer tips in the raster editorial style. */
 .steps-tab { display: flex; flex-direction: column; padding-bottom: var(--sp-24); }
+.steps-tab__top { display: contents; }
 
 .steps-tab__head { display: flex; align-items: center; gap: var(--sp-10); min-height: 44px; padding: var(--sp-10) var(--bench-pad) var(--sp-4); }
 .steps-tab__head .eyebrow { color: var(--text-primary); font-size: 15px; font-weight: 600; }
@@ -142,6 +143,93 @@
 .steps-tab__general .step-voices { margin-top: var(--sp-8); }
 .steps-tab__redo { align-self: flex-start; margin: var(--sp-14) var(--bench-pad) 0; }
 
-@media (max-width: 420px) {
-  .step-card { grid-template-columns: minmax(0, 1fr); }
+@media (max-width: 760px) {
+  /* Merge header and review status into one compact row on phones. */
+  .steps-tab__top {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0 8px;
+    padding: 4px 16px;
+    min-height: 44px;
+  }
+  .steps-tab__head {
+    display: contents;
+  }
+  .steps-tab__head .eyebrow { display: none; }
+  .steps-tab__count {
+    order: 1;
+    flex: none;
+    color: var(--text-primary);
+    font-family: var(--font-sans);
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .steps-tab__hint { display: none; }
+  .steps-tab__more { order: 3; margin-left: 0; }
+  .steps-tab__more .btn--more { width: 44px; height: 44px; margin-right: -10px; }
+  .steps-review {
+    display: contents;
+  }
+  .steps-review__bar {
+    order: 2;
+    flex: 1 1 0;
+    min-width: 0;
+    align-items: center;
+    gap: 8px;
+  }
+  .steps-review__bar .caption {
+    min-width: 0;
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+    font-size: 12px;
+  }
+  .steps-review__bar .btn {
+    min-height: 44px;
+    padding: 0 4px;
+    font-size: 12px;
+  }
+  .steps-review__list {
+    order: 4;
+    flex: 1 0 100%;
+    margin-top: 2px;
+    padding-bottom: 8px;
+  }
+  .steps-review > .bench__error { order: 5; flex: 1 0 100%; }
+
+  /* Borderless step items: full-bleed to the 16px gutter, current step marked only with left gradient bar. */
+  .steps-tab__list { gap: 0; padding: 0; }
+  .step-card {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 10px;
+    padding: 14px 16px 16px;
+    border: 0;
+    border-top: var(--border-hairline);
+    border-radius: 0;
+    background: none;
+  }
+  .step-card[data-current] {
+    border-color: var(--border-default);
+    background: none;
+  }
+  .step-card[data-current]::before {
+    top: 14px;
+    bottom: 16px;
+    left: 0;
+    width: 3px;
+    border-radius: 0 2px 2px 0;
+  }
+  .step-card__shot { border: 0; border-radius: var(--radius-sm); }
+  .step-card__body { gap: 6px; }
+  .step-card__body strong { font-size: 15px; line-height: 1.45; }
+  .step-card__detail { font-size: 13px; line-height: 1.55; }
+  .step-card__actions { gap: 6px 14px; }
+  .step-card__actions :is(.step-card__time, .link-btn, .step-card__voices) {
+    display: inline-flex;
+    align-items: center;
+    min-height: 36px;
+    font-size: 12px;
+  }
+  .steps-tab__redo { min-height: 44px; }
 }

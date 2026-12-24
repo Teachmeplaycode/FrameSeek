@@ -5,7 +5,8 @@ import type { StudySet } from '../types'
 import type { BankEntry } from '../services/db/accountBanks'
 import { useAccountBanks } from '../stores/accountBanks'
 
-const props = defineProps<{ id: string; set?: StudySet; entry?: BankEntry; disabled: boolean }>()
+/** brief: one word in the line of a phone's row. 「管理同步」 is in the row's menu there. */
+const props = defineProps<{ id: string; set?: StudySet; entry?: BankEntry; disabled: boolean; brief?: boolean }>()
 defineEmits<{ 'open-local': [] }>()
 const account = useAccountBanks()
 const dialog = ref<HTMLDialogElement>()
@@ -26,6 +27,7 @@ function manage() {
   selected.value = props.entry
   dialog.value?.showModal()
 }
+defineExpose({ manage })
 
 function remove() {
   dialog.value?.close()
@@ -43,7 +45,7 @@ function resolve(useLocal: boolean) {
 </script>
 
 <template>
-  <div class="bank-sync">
+  <div class="bank-sync" :class="{ 'bank-sync--brief': brief }">
     <div class="bank-sync__row">
       <span v-if="busy" role="status"><RefreshCw :size="15" class="spin" />{{ busy }}…</span>
       <span v-else-if="blocked && link?.pending"><Cloud :size="16" />整理后同步</span>
@@ -66,8 +68,8 @@ function resolve(useLocal: boolean) {
         <button type="button" :disabled="disabled || blocked" @click="account.upload(id, '')">重新同步</button>
       </template>
       <template v-else-if="!set">
-        <span><Cloud :size="16" />账号题库 · {{ size }}</span>
-        <button type="button" class="manage" :disabled="disabled" @click="manage">管理同步</button>
+        <span><Cloud :size="16" />账号题库<template v-if="!brief"> · {{ size }}</template></span>
+        <button v-if="!brief" type="button" class="manage" :disabled="disabled" @click="manage">管理同步</button>
       </template>
       <template v-else-if="!link || link.pending">
         <span><CloudOff :size="16" />{{ error || !link ? '仅本机' : '等待同步' }}</span>
@@ -77,7 +79,7 @@ function resolve(useLocal: boolean) {
       </template>
       <template v-else>
         <span class="bank-sync__ok"><CloudCheck :size="16" />{{ entry ? '已同步' : '已存本机' }}</span>
-        <button v-if="entry" class="manage" type="button" :disabled="disabled || blocked" @click="manage">管理同步</button>
+        <button v-if="entry && !brief" class="manage" type="button" :disabled="disabled || blocked" @click="manage">管理同步</button>
       </template>
     </div>
     <p v-if="different && entry && !busy">
@@ -113,5 +115,12 @@ dialog h3 { font-size: 21px; overflow-wrap: anywhere; }
 dialog p { margin-top: 10px; color: var(--muted); font-size: 14px; overflow-wrap: anywhere; }
 dialog footer { display: flex; justify-content: flex-end; gap: 24px; margin-top: 22px; }
 dialog .danger { color: var(--alert); }
-@media (max-width: 720px) { .bank-sync__row button { min-height: 40px; } }
+@media (max-width: 760px) { .bank-sync__row button { min-height: 40px; } }
+/* Its lines join the line of the row; a word to press keeps a finger's height without making the line taller. */
+.bank-sync--brief, .bank-sync--brief .bank-sync__row { display: contents; }
+.bank-sync--brief .bank-sync__row > span > svg:not(.spin) { display: none; }
+.bank-sync--brief .bank-sync__ok { color: inherit; }
+.bank-sync--brief .bank-sync__row button { position: relative; min-height: 0; }
+.bank-sync--brief .bank-sync__row button::after { content: ''; position: absolute; inset: -12px -6px; }
+.bank-sync--brief > p { flex-basis: 100%; }
 </style>

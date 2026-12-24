@@ -1,10 +1,13 @@
 /// <reference types="vitest" />
+import { renderBuiltUrl } from '../scripts/asset-urls.ts'
+import { steady } from '../scripts/steady.ts'
 import { defineConfig } from 'vitest/config'
 import vue from '@vitejs/plugin-vue'
 
 // https://vite.dev/config/
 export default defineConfig({
-  plugins: [vue()],
+  experimental: { renderBuiltUrl },
+  plugins: [steady(), vue()],
   base: './',
   worker: { format: 'es' },
   build: { outDir: '../public/study', emptyOutDir: true, manifest: true },

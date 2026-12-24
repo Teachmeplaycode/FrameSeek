@@ -180,10 +180,10 @@ h2 { flex: 1 1 10em; font-size: 22px; line-height: 1.5; }
 @media (max-width: 640px) {
   .practice-board, .prompt-col, .answer-col { gap: 12px; }
   .answer-blocks { row-gap: 18px; }
-  h2 { flex-basis: 9em; font-size: 16px; line-height: 1.45; }
-  .kicker, .done { font-size: 12.5px; }
+  h2 { flex-basis: 9em; font-size: 17.5px; }
+  .kicker, .done { font-size: 13px; }
   .question-heading { gap: 2px 10px; }
   .practice-board:has(.answer-tabs) .kicker { display: none; }
-  .question-body { font-size: 14px; line-height: 1.65; }
+  .question-body { font-size: 15.5px; line-height: 1.75; }
 }
 </style>
