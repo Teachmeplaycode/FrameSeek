@@ -21,10 +21,13 @@ function studyView<T extends Component>(loader: AsyncComponentLoader<T>) {
 }
 
 const preview = () => import('./slides/PreviewSlide.vue')
-const LibraryStation = studyView(() => import('./stations/LibraryStation.vue'))
+const library = () => import('./stations/LibraryStation.vue')
+const setup = () => import('./slides/SetupSlide.vue')
+const quiz = () => import('./slides/QuizSlide.vue')
+const LibraryStation = studyView(library)
 const PreviewSlide = studyView(preview)
-const SetupSlide = studyView(() => import('./slides/SetupSlide.vue'))
-const QuizSlide = studyView(() => import('./slides/QuizSlide.vue'))
+const SetupSlide = studyView(setup)
+const QuizSlide = studyView(quiz)
 const ResultSlide = studyView(() => import('./slides/ResultSlide.vue'))
 const KnowledgeStation = studyView(() => import('./stations/KnowledgeStation.vue'))
 const ReciteStation = studyView(() => import('./stations/ReciteStation.vue'))
@@ -46,11 +49,21 @@ if (publicStudyMode()) {
   watch(() => store.aiImportEnabled, value => writeLocal('study.aiImportEnabled', String(value)))
   usePublicRepair(store)
 } else useBankOrganization(store)
-// The page with the questions follows an import. It comes while the file is still on its way.
-watch(() => store.importing, (importing) => { if (importing) preview().catch(() => {}) })
 const embedded = window.parent !== window
 const view = computed(() => store.station ?? ([embedded ? 'library' : 'home', 'bank', 'setup', 'quiz', 'result'][store.slideIndex] ?? 'home'))
 const viewIndex = computed(() => ['home', 'bank', 'setup', 'quiz', 'result', 'graph', 'recite', 'mistakes', 'library', 'memory', 'tutorial'].indexOf(view.value === 'import' ? 'home' : view.value))
+
+// The pages most visits go to next are fetched once this one has settled, so that a tap finds them here.
+let ahead = 0
+function fetchSoon(...pages: (() => Promise<unknown>)[]) {
+  clearTimeout(ahead)
+  ahead = window.setTimeout(() => { for (const load of pages) load().catch(() => {}) }, 1200)
+}
+fetchSoon(setup, library)
+watch(view, (now) => { if (now === 'setup' && store.currentSet) fetchSoon(quiz) })
+onUnmounted(() => clearTimeout(ahead))
+// After an import comes the page with the questions: at once, while the file is still on its way.
+watch(() => store.importing, (importing) => { if (importing) preview().catch(() => {}) })
 
 // A phone has room for one bar on top. On the shelf it is the host's; one step further in (a file on its
 // way, a bank, its results) it is this app's own, with the way back at its start.
