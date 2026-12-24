@@ -88,7 +88,7 @@ async def find(job: FrameJob, fresh: bool = False) -> Playable | None:
         if hit and not fresh and time.time() - hit.found < PLAY_TTL and not (hit.stream and hit.stream.expired()):
             return hit
         stream = None
-        if job.video.platform == "bilibili":
+        if job.video.platform == "bilibili" and getattr(resolver, "platform", "") == "bilibili":
             # The DASH tracks it reads frames from are picture-only; its html5 player's MP4 has sound.
             try:
                 pick = getattr(resolver, "play_streams", None) or resolver.fallback_streams

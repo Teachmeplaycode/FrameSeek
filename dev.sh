@@ -57,7 +57,7 @@ check_tools() {
   [ -z "$alcedo" ] && alcedo="$(ls "$(dirname "$ROOT")"/tools/alcedo-*/alcedo-cli-*/bin/alcedo 2>/dev/null | tail -1)"
   if [ -n "$(setting ALCEDO_URL)" ]; then ok "alcedo 服务 $(setting ALCEDO_URL)"
   elif [ -n "$alcedo" ] && [ -x "$alcedo" ]; then ok "$("$alcedo" --version 2>/dev/null)（抖音、YouTube 等链接）"
-  else warn "没有 alcedo：只能解析 B 站和视频号链接（./scripts/install-alcedo.sh 可装上抖音、YouTube 等 35 个平台）"; fi
+  else warn "没有 alcedo：只能解析 B 站和视频号链接（./scripts/install-alcedo.sh 可装上抖音、YouTube 等 59 个平台）"; fi
 }
 
 check_env() {

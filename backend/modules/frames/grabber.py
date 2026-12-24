@@ -9,6 +9,7 @@ import uuid
 from dataclasses import dataclass
 from pathlib import Path
 
+from modules.media import hdr
 from modules.runtime.concurrency import ffmpeg_threads
 from ..video_source import Stream
 
@@ -47,14 +48,33 @@ def classify(stderr: str) -> str:
     return "error"
 
 
-async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float = 40, width: int = FRAME_WIDTH) -> GrabResult:
+async def _tone_map(stream: Stream, hdr_transfer: str | None) -> str:
+    """Filters that bring an HDR picture to SDR, "" for the rest. Unless the caller says what the video
+    is, a local file is probed (once, remembered) and an address only looked up: frames never cost a
+    remote stream an extra request."""
+    if hdr_transfer is None:
+        hdr_transfer = hdr.known(stream.url) if "://" in stream.url else await hdr.detect(stream.url)
+    return await hdr.tone_map(hdr_transfer)
+
+
+async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float = 40, width: int = FRAME_WIDTH,
+                     hdr_transfer: str | None = None) -> GrabResult:
+    """hdr_transfer: the video's HDR transfer (modules/media/hdr.py), "" for SDR, None when not known."""
+    tone_map = await _tone_map(stream, hdr_transfer)
+    result = await _grab(stream, time_sec, out, timeout, width, tone_map)
+    if tone_map and result.kind == "error":  # a picture the filters refuse is still worth having as it is
+        result = await _grab(stream, time_sec, out, timeout, width, "")
+    return result
+
+
+async def _grab(stream: Stream, time_sec: float, out: Path, timeout: float, width: int, tone_map: str) -> GrabResult:
     tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.part.jpg")
     *before, i, url = input_args(stream)
     threads = str(ffmpeg_threads())
     args = [
         "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before,
         "-ss", f"{max(0.0, time_sec):.3f}", "-threads", threads, i, url,
-        "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2",
+        "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2{tone_map}",
         "-threads", threads, "-q:v", "2" if width > PAUSE_WIDTH else "4", str(tmp),
     ]
     from modules.runtime.subproc import no_window_kwargs
@@ -88,10 +108,11 @@ async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float 
 
 
 async def grab_batch(stream: Stream, items: list[tuple[float, Path]], *,
-                     width: int = FRAME_WIDTH, timeout: float = 40) -> dict[Path, bool]:
+                     width: int = FRAME_WIDTH, timeout: float = 40, hdr_transfer: str | None = None) -> dict[Path, bool]:
     """Read multiple timestamps from a local file in a single ffmpeg process (fast keyframe seek per output)."""
     if not items or "://" in stream.url:
         return {}
+    tone_map = await _tone_map(stream, hdr_transfer)
     # Stage each process separately. An incomplete or canceled batch must not publish any of its files.
     with tempfile.TemporaryDirectory(prefix=".frame-batch-", dir=items[0][1].parent) as staging:
         tmps = [Path(staging) / f"{i}.jpg" for i in range(len(items))]
@@ -99,7 +120,7 @@ async def grab_batch(stream: Stream, items: list[tuple[float, Path]], *,
         # Every mapped seek has a decoder and an encoder. Bound their threads independently.
         for timestamp, _ in items:
             args += ["-ss", f"{max(0.0, timestamp):.3f}", "-threads:v", "1", "-i", stream.url]
-        vf = f"scale='min({width},iw)':-2"
+        vf = f"scale='min({width},iw)':-2{tone_map}"
         qv = "2" if width > FRAME_WIDTH else "4"
         for idx, tmp in enumerate(tmps):
             args += ["-map", f"{idx}:v:0", "-frames:v", "1", "-an", "-vf", vf,

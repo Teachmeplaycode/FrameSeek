@@ -4,7 +4,8 @@ upload, or the platform's MP4 relayed with its headers.
 
 The stretch is first cut as an MP4 (one quick seek into the original; kept), and a GIF is made from
 that local file — reading the remote original straight into the palette filters is many times
-slower. A crop (a rectangle of the picture, in fractions of it) applies to either. A GIF's look is
+slower. HDR video is brought to SDR in that first cut (hdr.py), so neither comes out grey. A crop (a
+rectangle of the picture, in fractions of it) applies to either. A GIF's look is
 the caller's: frame rate, width, speed, dithering, and an optional size cap
 (WeChat won't autoplay a GIF over 1 MB): over the cap, frame rate and width come down step by step.
 Every finished file is kept under its settings, so asking again is instant: in the COS bucket when
@@ -14,6 +15,7 @@ job folder — at most KEEP_FILES / KEEP_BYTES per video, the least recently mad
 from __future__ import annotations
 
 import asyncio
+import logging
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -21,8 +23,9 @@ from pathlib import Path
 from modules.frames import FrameJob
 from modules.frames.grabber import input_args
 from modules.store import archive
-from modules.media import playback
+from modules.media import hdr, playback
 
+log = logging.getLogger(__name__)
 MAX = {"gif": 30.0, "mp4": 60.0}  # seconds a cut may be
 MP4_WIDTH = 1280
 DITHERS = {"bayer": "dither=bayer:bayer_scale=4", "sierra": "dither=sierra2_4a", "none": "dither=none"}
@@ -118,14 +121,14 @@ def span(start: float, end: float, duration: float, fmt: str) -> tuple[float, fl
     return round(start, 2), round(min(end, start + MAX[fmt]), 2)
 
 
-def _cut_args(source: list[str], start: float, end: float, speed: float, out: Path) -> list[str]:
-    """The stretch as an MP4 (sound kept; sped up or slowed down when asked)."""
+def _cut_args(source: list[str], start: float, end: float, speed: float, out: Path, tone_map: str = "") -> list[str]:
+    """The stretch as an MP4 (sound kept; sped up or slowed down when asked; HDR to SDR with `tone_map`)."""
     *before, i, url = source
-    video = f"scale='min({MP4_WIDTH},iw)':-2" + (f",setpts=PTS/{speed}" if speed != 1 else "")
+    video = f"scale='min({MP4_WIDTH},iw)':-2{tone_map}" + (f",setpts=PTS/{speed}" if speed != 1 else "")
     audio = ["-af", f"atempo={speed}"] if speed != 1 else []
     return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", i, url, "-t", f"{end - start:.3f}",
             "-vf", video, *audio, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
-            "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
+            *(hdr.COLOR_TAGS if tone_map else []), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
 
 
 def _gif_args(src: Path, fps: int, width: int, dither: str, out: Path, crop=None) -> list[str]:
@@ -153,19 +156,33 @@ async def _run(args: list[str], timeout: float) -> tuple[int, str]:
     return proc.returncode, err.decode(errors="replace")
 
 
+async def _cut_from(playable: playback.Playable, start: float, end: float, speed: float, out: Path, timeout: float) -> int:
+    """One try at the stretch; ffmpeg's exit code."""
+    if playable.kind == "file":
+        source, tone_map = ["-i", str(playable.path)], await hdr.tone_map(await hdr.detect(str(playable.path)))
+    else:
+        source = input_args(playable.stream)
+        tone_map = await hdr.tone_map(await hdr.detect(playable.stream.url, playable.stream.headers))
+    code, _ = await _run(_cut_args(source, start, end, speed, out, tone_map), timeout)
+    if tone_map and code > 0:  # a picture the filters refuse: greyer, but a clip
+        code, _ = await _run(_cut_args(source, start, end, speed, out), timeout)
+        if code == 0:
+            log.warning("HDR 换算失败，按原样截取，颜色会偏灰")
+    return code
+
+
 async def _cut(job: FrameJob, start: float, end: float, speed: float, out: Path) -> None:
     """Cut the stretch from the original into `out` (MP4)."""
     playable = await playback.find(job)
     if playable is None:
         raise ClipError(404, "原视频不可用（链接已失效或上传的文件已删除），截不了片段")
-    source = ["-i", str(playable.path)] if playable.kind == "file" else input_args(playable.stream)
     tmp = out.with_suffix(".part.mp4")
     async with _slots:
-        code, _ = await _run(_cut_args(source, start, end, speed, tmp), timeout=40 if playable.kind == "stream" else 150)
+        code = await _cut_from(playable, start, end, speed, tmp, timeout=40 if playable.kind == "stream" else 150)
         if code != 0 and playable.kind == "stream":  # the platform address may have expired: once more, fresh
             playable = await playback.find(job, fresh=True)
             if playable is not None and playable.stream is not None:
-                code, _ = await _run(_cut_args(input_args(playable.stream), start, end, speed, tmp), timeout=150)
+                code = await _cut_from(playable, start, end, speed, tmp, timeout=150)
     if code != 0 or not tmp.is_file() or tmp.stat().st_size == 0:
         tmp.unlink(missing_ok=True)
         raise ClipError(504 if code == -2 else 502, "截取超时，请截短一点再试" if code == -2 else "截取失败，原视频暂时读不到，请稍后再试")

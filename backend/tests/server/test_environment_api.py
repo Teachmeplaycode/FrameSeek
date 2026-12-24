@@ -1,14 +1,18 @@
 from __future__ import annotations
 
+import subprocess
 import threading
 import time
 from pathlib import Path
 
+import pytest
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
 from modules.config import local_config
+from modules.runtime import environment
 from modules.runtime.environment import EnvironmentInstaller, create_router
+from modules.video_source import alcedo
 
 
 def test_environment_status_returns_items_and_no_store(monkeypatch):
@@ -83,3 +87,63 @@ def test_environment_install_runs_allowlisted_target_and_guards_concurrency(monk
     assert status["job"]["exitCode"] == 0
     assert "downloading package..." in status["job"]["log"]
     assert calls and "--extra" in calls[0][0] and "study" in calls[0][0]
+
+
+def test_alcedo_old_install_advertises_upgrade_and_accepts_reinstall(monkeypatch, tmp_path):
+    monkeypatch.delenv("PUBLIC_DEMO", raising=False)
+    monkeypatch.setattr(environment, "settings", lambda: {})
+    monkeypatch.setattr(alcedo, "find_binary", lambda: str(tmp_path / "alcedo-0.2.0/alcedo-cli-linux-x64/bin/alcedo"))
+    calls = []
+    started = threading.Event()
+
+    def runner(cmd, cwd, on_line):
+        calls.append(cmd)
+        started.set()
+        return 0
+
+    app = FastAPI()
+    app.include_router(create_router(EnvironmentInstaller(runner=runner)), dependencies=[Depends(local_config.local_only)])
+    client = TestClient(app, base_url="http://localhost", client=("127.0.0.1", 3000))
+    items = client.get("/api/environment/status").json()["items"]
+    item = next(item for item in items if item["id"] == "alcedo")
+    assert item["installed"] is True and item["installable"] is True
+    assert item["version"] == "0.2.0" and item["latestVersion"] == "0.5.0"
+    assert item["updateAvailable"] is True
+    assert "0.2.0" in item["purpose"] and "0.5.0" in item["purpose"]
+    assert client.post("/api/environment/install", json={"target": "alcedo"}).status_code == 202
+    assert started.wait(timeout=2)
+    assert calls[0][1:] == ["-m", "modules.runtime.alcedo_installer"]
+
+
+@pytest.mark.parametrize(("output", "version", "update"), [
+    ("alcedo 0.2.0\n", "0.2.0", True),
+    ("alcedo 0.5.0", "0.5.0", False),
+    ("v0.10.0", "0.10.0", False),
+    ("unexpected", None, False),
+    (None, None, False),
+])
+def test_alcedo_external_binary_version_probe(monkeypatch, tmp_path, output, version, update):
+    binary = str(tmp_path / "alcedo")
+    monkeypatch.setattr(environment, "settings", lambda: {})
+    monkeypatch.setattr(alcedo, "find_binary", lambda: binary)
+
+    def probe(cmd, **kwargs):
+        assert cmd == [binary, "--version"]
+        assert 0 < kwargs["timeout"] <= 2
+        if output is None:
+            raise subprocess.TimeoutExpired(cmd, kwargs["timeout"])
+        return subprocess.CompletedProcess(cmd, 0, stdout=output)
+
+    monkeypatch.setattr(environment.subprocess, "run", probe)
+    item = environment._alcedo_item()
+    assert item["version"] == version and item["updateAvailable"] is update
+    assert item["installed"] is True and item["installable"] is True
+
+
+@pytest.mark.parametrize("remote", [True, False])
+def test_alcedo_remote_or_missing_does_not_probe_version(monkeypatch, remote):
+    monkeypatch.setattr(environment, "settings", lambda: {"ALCEDO_URL": "https://example.org" if remote else ""})
+    monkeypatch.setattr(alcedo, "find_binary", lambda: pytest.fail("unexpected lookup") if remote else None)
+    item = environment._alcedo_item()
+    assert item["installed"] is remote and item["installable"] is True
+    assert item["version"] is None and item["updateAvailable"] is False

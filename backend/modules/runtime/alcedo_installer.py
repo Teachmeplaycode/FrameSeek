@@ -6,6 +6,8 @@ or ``../tools/`` next to the repository root.
 """
 from __future__ import annotations
 
+import base64
+import hashlib
 import os
 import platform
 import stat
@@ -16,7 +18,7 @@ from pathlib import Path
 
 import httpx
 
-PINNED_VERSION = "0.2.0"
+PINNED_VERSION = "0.5.0"
 REGISTRY_BASE = "https://registry.npmjs.org"
 
 
@@ -51,6 +53,20 @@ def tools_dir() -> Path:
     return Path(__file__).resolve().parents[4] / "tools"
 
 
+def _archive_checksum(dist: dict) -> tuple[str, str]:
+    """Prefer npm's strongest supported SRI digest, falling back to legacy shasum."""
+    integrity = dist.get("integrity")
+    if isinstance(integrity, str):
+        for algorithm in ("sha512", "sha384", "sha256"):
+            for entry in integrity.split():
+                if entry.startswith(f"{algorithm}-"):
+                    return algorithm, entry.split("-", 1)[1]
+    shasum = dist.get("shasum")
+    if isinstance(shasum, str) and shasum:
+        return "sha1", shasum.lower()
+    raise RuntimeError("npm 未提供可用的 Alcedo 压缩包校验信息")
+
+
 def install_alcedo(version: str = PINNED_VERSION) -> Path:
     tag = platform_tag()
     exe_name = binary_name()
@@ -66,11 +82,20 @@ def install_alcedo(version: str = PINNED_VERSION) -> Path:
     with tempfile.TemporaryDirectory(prefix="frameseek-alcedo-") as tmp:
         archive_path = Path(tmp) / f"{pkg}-{version}.tgz"
         with httpx.Client(follow_redirects=True, timeout=60.0) as client:
+            metadata = client.get(f"{REGISTRY_BASE}/{pkg}/{version}")
+            metadata.raise_for_status()
+            algorithm, expected = _archive_checksum(metadata.json().get("dist") or {})
+            digest = hashlib.new(algorithm)
             with client.stream("GET", url) as resp:
                 resp.raise_for_status()
                 with archive_path.open("wb") as out:
                     for chunk in resp.iter_bytes():
+                        digest.update(chunk)
                         out.write(chunk)
+
+        actual = digest.hexdigest() if algorithm == "sha1" else base64.b64encode(digest.digest()).decode("ascii")
+        if actual != expected:
+            raise RuntimeError(f"{pkg}@{version} 压缩包校验失败（{algorithm}）")
 
         print("正在解压 alcedo 二进制...", flush=True)
         dest_dir.mkdir(parents=True, exist_ok=True)
