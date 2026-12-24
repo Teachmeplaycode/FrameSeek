@@ -135,12 +135,17 @@ test('filtered mistake backup crops the shared page, excludes student data and r
     ctx.fillStyle = 'red'
     ctx.fillRect(0, 40, 120, 40)
     const blob = await new Promise(resolve => canvas.toBlob(resolve))
+    const bytes = await blob.arrayBuffer()
     const db = await read(indexedDB.open('review-slide-tool'))
     const tx = db.transaction(['studySets', 'assets', 'mistakes'], 'readwrite')
     const sets = tx.objectStore('studySets')
     const bank = await read(sets.get(studySetId))
+    // Match the original file: temporary WebKit databases cannot store a Blob directly.
+    const assets = tx.objectStore('assets')
+    const source = await read(assets.get(bank.sourceAssetId))
+    const file = 'bytes' in source ? { bytes, bytesType: blob.type } : { blob }
     const now = Date.now()
-    tx.objectStore('assets').put({ id: 'private-page', studySetId, mimeType: 'image/png', width: 120, height: 80, blob, createdAt: now })
+    assets.put({ id: 'private-page', studySetId, mimeType: 'image/png', width: 120, height: 80, ...file, createdAt: now })
     bank.questions = ['概念题', '未选中的题目'].map((stem, i) => {
       const id = 'private-question-' + i
       tx.objectStore('mistakes').put({ id: studySetId + '::' + id, studySetId, questionId: id, wrongCount: 3,

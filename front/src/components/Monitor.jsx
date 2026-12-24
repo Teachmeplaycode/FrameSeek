@@ -13,17 +13,17 @@ const FLIP = 180 // ms a frame the agent fetched stays before the next one
 const NOTHING = []
 
 // What was said, read once per video while the monitor stands beside it.
-function useSegments(jobId, status) {
+function useSegments(jobId, status, hasPartial) {
   const [segments, setSegments] = useState(NOTHING)
   useEffect(() => {
     setSegments(NOTHING)
-    if (!jobId || status !== 'done') return undefined
+    if (!jobId || (status !== 'done' && !hasPartial)) return undefined
     const controller = new AbortController()
     getLinkTranscript(jobId, { signal: controller.signal })
       .then((loaded) => { if (!controller.signal.aborted) setSegments(loaded.segments || NOTHING) })
       .catch(() => {}) // the 转写 tab says so; here the line stays away
     return () => controller.abort()
-  }, [jobId, status])
+  }, [jobId, status, hasPartial])
   return segments
 }
 
@@ -56,7 +56,7 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const [zoom, setZoom] = useState(null)
   const [ratio, setRatio] = useState(16 / 9)
   const listRef = useRef(null)
-  const segments = useSegments(jobId, transcript?.status)
+  const segments = useSegments(jobId, transcript?.status, transcript?.status === 'failed' && transcript.count > 0 && !transcript.diagnostics?.retained)
   const eye = useAgentEye(message)
   useEffect(() => {
     const onPeek = (event) => setPointed(event.detail)

@@ -8,6 +8,7 @@ from pathlib import Path
 import httpx
 
 from modules.accounts import spend
+from . import recovery
 from .cloud import Chunk, CloudASRError, recognize_wav
 
 BASE_URL = "https://api.groq.com"
@@ -38,7 +39,7 @@ def _segments(data: object, chunk: Chunk) -> list[dict]:
             continue
         if not (type(start) in (int, float) and type(end) in (int, float)
                 and 0 <= start < end <= chunk.duration + 1 and start < chunk.duration):
-            raise CloudASRError("Groq 语音转写返回了无效的时间戳，请重试")
+            raise recovery.ProviderError("Groq 语音转写返回了无效的时间戳，请重试", category="invalid_timestamp")
         row = {"start": chunk.offset + start, "end": chunk.offset + min(end, chunk.duration), "text": text}
         for name in ("no_speech_prob", "avg_logprob", "compression_ratio"):
             value = segment.get(name)
@@ -66,15 +67,21 @@ async def _recognize(
     try:
         async with asyncio.timeout(180):
             response = await client.post(ENDPOINT, data=data, files={"file": ("audio.wav", chunk.wav, "audio/wav")})
-        if response.status_code in (401, 403):
-            raise CloudASRError("Groq 语音转写鉴权失败，请检查 API Key 或模型权限")
-        if response.status_code == 429:
-            raise CloudASRError("Groq 语音转写请求受限，请稍后重试")
         if not response.is_success:
-            raise CloudASRError(f"Groq 语音转写请求失败（HTTP {response.status_code}）")
+            status = response.status_code
+            message = f"Groq 语音转写请求失败（HTTP {status}）"
+            if status in (401, 403):
+                message = "Groq 语音转写鉴权失败，请检查 API Key 或模型权限"
+            elif status == 429:
+                message = "Groq 语音转写请求受限，请稍后重试"
+            raise recovery.ProviderError(message, http_status=status, retry_after=recovery.retry_delay(response))
         return _segments(response.json(), chunk)
     except (TimeoutError, httpx.TimeoutException):
-        raise CloudASRError("Groq 语音转写超时，请重试") from None
+        raise recovery.ProviderError("Groq 语音转写超时，请重试", category="timeout",
+                                     retry_after=recovery.RETRY_DELAY) from None
+    except (httpx.NetworkError, httpx.RemoteProtocolError):
+        raise recovery.ProviderError("Groq 语音转写连接失败，请重试", category="network",
+                                     retry_after=recovery.RETRY_DELAY) from None
     except (httpx.HTTPError, ValueError):
         raise CloudASRError("Groq 语音转写连接中断或返回无效结果，请重试") from None
 
@@ -97,7 +104,9 @@ async def transcribe(
     async with httpx.AsyncClient(base_url=BASE_URL, timeout=120, transport=transport,
                                  headers={"Authorization": f"Bearer {api_key}"}) as client:
         async def recognize(chunk: Chunk) -> list[dict]:
-            result = await _recognize(client, model, language, chunk, context_terms=context_terms)
+            result = await recovery.request(chunk, lambda: _recognize(
+                client, model, language, chunk, context_terms=context_terms,
+            ))
             # Groq bills at least 10 seconds per request, in USD. Only use a deliberately
             # configured CNY rate in FrameSeek's public ledger.
             if config.get("ASR_PRICE_PER_HOUR", "").strip():

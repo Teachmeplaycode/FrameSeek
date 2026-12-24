@@ -119,6 +119,7 @@ function resolvePaths({
     dataDir,
     configDir,
     managedVenvDir,
+    optionalRuntimeDir: pathMod.join(userDataDir || fallbackHome, 'optional-python'),
     bundledPython: isPackaged && isWindows(platform)
       ? pathMod.join(resourcesPath, 'python', 'python.exe')
       : null,
@@ -159,6 +160,7 @@ function resolvePythonCandidate({
 function buildBackendEnv({
   paths,
   port,
+  python,
   baseEnv = process.env,
   platform = process.platform,
   homeDir = os.homedir(),
@@ -180,6 +182,14 @@ function buildBackendEnv({
     FRAMESEEK_FRONT_DIST: paths.frontDistDir,
     FRAMESEEK_DESKTOP: '1',
     FRAMESEEK_PORT: String(port),
+  }
+  if (python && paths.optionalRuntimeDir) {
+    const matches = (candidate) => candidate && pathMod.relative(candidate, python) === ''
+    env.FRAMESEEK_PYTHON_SOURCE = matches(paths.bundledPython) ? 'bundled'
+      : matches(venvPythonPath(paths.managedVenvDir, platform)) ? 'managed'
+      : matches(venvPythonPath(pathMod.join(paths.backendDir, '.venv'), platform)) ? 'project'
+      : 'custom'
+    env.FRAMESEEK_OPTIONAL_RUNTIME = paths.optionalRuntimeDir
   }
   if (isWindows(platform) && !env.UV_LINK_MODE) {
     env.UV_LINK_MODE = 'copy'

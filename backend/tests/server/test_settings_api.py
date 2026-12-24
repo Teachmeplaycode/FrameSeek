@@ -18,7 +18,7 @@ def files(tmp_path, monkeypatch):
     monkeypatch.setattr(accounts, "ENV_FILE", env)
     monkeypatch.setattr(accounts, "ACCOUNTS_FILE", accounts_file)
     for key in ("LLM_API_KEY", "DEEPSEEK_API_KEY", "TAVILY_API_KEY", "LLM_PROVIDER", "LLM_MODEL",
-                "OLLAMA_NUM_CTX", "KEEP_UPLOADS", "PUBLIC_DEMO", "ASR_BACKEND", "QWEN_ASR_MODEL",
+                "OLLAMA_NUM_CTX", "KEEP_UPLOADS", "PUBLIC_DEMO", "ASR_BACKEND", "ASR_LOCAL_FALLBACK", "QWEN_ASR_MODEL",
                 "QWEN_ASR_API_KEY", "GROQ_ASR_MODEL", "GROQ_ASR_API_KEY", "AGENT_MODE"):
         monkeypatch.delenv(key, raising=False)
     return env, accounts_file, local
@@ -187,7 +187,8 @@ def test_asr_provider_and_secret_are_independent_of_chat(files, monkeypatch, pro
     monkeypatch.setattr(app, "llm", sentinel)
     client = _client()
     headers = {"Origin": "http://localhost:5173"}
-    config = {"ASR_BACKEND": provider, model_field: model, key_field: "fixture-asr-only"}
+    config = {"ASR_BACKEND": provider, "ASR_LOCAL_FALLBACK": "off",
+              model_field: model, key_field: "fixture-asr-only"}
     response = client.put("/api/settings", headers=headers, json={"values": config})
     assert response.status_code == 200
     assert settings_module.read_local() == config
@@ -198,6 +199,7 @@ def test_asr_provider_and_secret_are_independent_of_chat(files, monkeypatch, pro
     body = response.json()
     values = body["values"]
     assert values["ASR_BACKEND"]["value"] == provider
+    assert values["ASR_LOCAL_FALLBACK"]["value"] == "off"
     assert values[model_field]["value"] == model
     assert values[key_field]["configured"]
     assert "value" not in values[key_field]

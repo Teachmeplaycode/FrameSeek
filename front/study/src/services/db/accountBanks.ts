@@ -2,8 +2,7 @@ import { QUESTION_TYPES, type QuestionType, type StudySet } from '../../types'
 import { frameSeekBase } from '../recallApi'
 import { accountBanksEnabled, getStudyScope, studyRequestHeaders } from '../studyIdentity'
 import { MAX_BANK_ARCHIVE_BYTES, blobToDataUrl, parseStudyBankArchive, serializeStudyBankArchive } from './bankArchive'
-import { getDb, listStudyAssets } from './indexedDb'
-import { packAssets } from './storedAsset'
+import { getDb, listStudyAssets, saveImportedStudySet } from './indexedDb'
 
 export type BankEntry = {
   id: string
@@ -150,20 +149,9 @@ export async function downloadBank(item: BankEntry, local: StudySet | undefined,
       if (local[key] !== undefined) Object.assign(studySet, { [key]: local[key] })
     }
   }
-  const db = await getDb()
-  const files = await packAssets(assets)
-  checkAccount(scope)
-  signal.throwIfAborted()
-  const tx = db.transaction(['studySets', 'assets'], 'readwrite')
-  try {
-    const sets = tx.objectStore('studySets')
-    const actual = await sets.get(item.id)
+  await saveImportedStudySet(studySet, assets, signal, actual => {
+    checkAccount(scope)
     if (JSON.stringify(actual) !== JSON.stringify(local)) throw new Error(changed)
-    await Promise.all([tx.done, sets.put(studySet), ...files.map(a => tx.objectStore('assets').add(a))])
-    return studySet
-  } catch (cause) {
-    try { tx.abort() } catch { /* already finished */ }
-    await tx.done.catch(() => {})
-    throw cause
-  }
+  })
+  return studySet
 }

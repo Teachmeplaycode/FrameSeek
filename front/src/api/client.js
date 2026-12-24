@@ -334,8 +334,8 @@ export const findObject = (jobId, query, scope, signal) => linkRequest(`/api/lin
 export const getLinkTranscript = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/transcript`, { signal })
 
 /** Ask the backend to sample the missing frames again. Returns { retrying, since }. */
-export function retryLinkJob(jobId, { signal } = {}) {
-  return linkRequest(`/api/link-jobs/${jobId}/retry`, { method: 'POST', signal })
+export function retryLinkJob(jobId, { signal, transcriptOnly = false } = {}) {
+  return linkRequest(`/api/link-jobs/${jobId}/retry${transcriptOnly ? '?transcript_only=true' : ''}`, { method: 'POST', signal })
 }
 
 /** The video's shot changes for the timeline: { status: running | done | failed | unavailable, cuts: [seconds] }. */

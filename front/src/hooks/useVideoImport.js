@@ -263,7 +263,7 @@ export default function useVideoImport({
     } else if (ev.type === 'status') {
       setAnalysis((a) => ({ ...a, status: ev.message }))
     } else if (ev.type === 'transcript') {
-      setAnalysis((a) => ({ ...a, transcript: { status: ev.status, message: ev.message, count: ev.count } }))
+      setAnalysis((a) => ({ ...a, transcript: { ...ev } }))
     } else if (ev.type === 'screentext') {
       setAnalysis((a) => ({ ...a, screentext: { ...ev } }))
     } else if (ev.type === 'done') {
@@ -705,7 +705,7 @@ export default function useVideoImport({
     })
   }
 
-  const retrySource = async (source) => {
+  const retrySource = async (source, { transcriptOnly = false } = {}) => {
     let key = conversationId || viewKey
     const kept = !source?.id && files.current.get(source?.key)
     if (!key || (!source?.id && !source?.url && !kept)) return
@@ -728,7 +728,7 @@ export default function useVideoImport({
     }
 
     updateActivity(key, (activity) => activity && { ...activity, showActivity: true })
-    patch({ retrying: true, retryError: '' })
+    patch({ retrying: true, retryError: '', retryTranscriptOnly: transcriptOnly })
     try {
       if (!source.id) {
         const viewSignal = abortRef.current?.signal
@@ -782,7 +782,7 @@ export default function useVideoImport({
         if (!hasSourceIssue(next)) return
       }
 
-      const { retrying: count, transcript, screentext, since } = await retryLinkJob(source.id, { signal })
+      const { retrying: count, transcript, screentext, since } = await retryLinkJob(source.id, { signal, transcriptOnly })
       signal.throwIfAborted()
       if (!count && !transcript && !screentext) {
         const { job, next } = await refreshSource()
@@ -790,7 +790,7 @@ export default function useVideoImport({
         else if (hasSourceIssue(next)) patch({ retryError: '暂时没有可重新执行的解析项' })
         return
       }
-      const speech = transcript ? { status: 'running', message: '正在重新转写语音', count: 0 } : null
+      const speech = transcript ? { status: 'running', message: '正在重新转写语音', count: source.transcript?.count || 0 } : null
       const screen = screentext ? { status: 'running', message: '正在重新识别画面文字', count: 0 } : null
       const detail = [count ? `正在补抓 ${count} 帧` : '', speech?.message, screen?.message].filter(Boolean).join('，')
       patch((item) => ({

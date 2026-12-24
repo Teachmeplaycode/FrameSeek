@@ -1,7 +1,7 @@
 import { openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import { studyStorageKey } from '../studyIdentity'
 import { followUp, type ReviewEvent } from '../learning/followUp'
-import { assetSize, packAssets, unpackAsset, type StoredAsset } from './storedAsset'
+import { assetSize, packAssets, unpackAsset, writeAssetBatch, type StoredAsset } from './storedAsset'
 import type { Attempt, GradedQuestion, GradeStatus, ParsedQuestion, KnowledgeStat, LearningEvent, MasterySnapshot, MistakeEntry, QuestionReviewStat, StudyAsset, StudySet } from '../../types'
 import { isManualAssessment, isUnansweredResult, summarizeScore } from '../grading/grader'
 import { isAnswerUnverified } from '../questions/verificationState'
@@ -718,12 +718,13 @@ async function updateStudySetWithAssets(
       return returnExisting ? set : undefined
     }
     if (set.bankSync) set.bankSync.pending = true
-    await Promise.all([
-      tx.done,
-      sets.put(cloneForDb(set)),
-      ...assets.map((asset) => ready.get(asset.id) ?? asset)
-        .map((asset) => guard ? tx.objectStore('assets').add(asset) : tx.objectStore('assets').put(asset)),
-    ])
+    await sets.put(cloneForDb(set))
+    const store = tx.objectStore('assets')
+    for (const asset of assets) {
+      const file = ready.get(asset.id) ?? asset
+      await (guard ? store.add(file) : store.put(file))
+    }
+    await tx.done
     return set
   } catch (error) {
     try { tx.abort() } catch { /* Already aborted or closed. */ }
@@ -757,24 +758,44 @@ export async function retryOrganizingStudySet(
   return set
 }
 
-export async function saveImportedStudySet(studySet: StudySet, assets: readonly StudyAsset[]): Promise<void> {
+type CheckReplacement = (current: StudySet | undefined) => void
+
+export async function saveImportedStudySet(
+  studySet: StudySet, assets: readonly StudyAsset[], signal?: AbortSignal, checkReplacement?: CheckReplacement,
+): Promise<void> {
   if (assets.some((asset) => asset.studySetId !== studySet.id)) throw new Error('导入图片所属的题库不一致')
-  const imported = cloneForDb(studySet)
+  await commitAssets(assets, { set: cloneForDb(studySet), signal, checkReplacement })
+}
+
+async function commitAssets(
+  assets: readonly StudyAsset[], bank?: { set: StudySet; signal?: AbortSignal; checkReplacement?: CheckReplacement },
+) {
   const db = await getDb()
-  const files = await packAssets(assets)
-  const tx = db.transaction(['studySets', 'assets'], 'readwrite')
-  try {
-    await Promise.all([
-      tx.done,
-      tx.objectStore('studySets').add(imported),
-      ...files.map((asset) => tx.objectStore('assets').add(asset)),
-    ])
-  } catch (error) {
-    // A synchronous structured clone error also needs to abandon any queued writes.
-    try { tx.abort() } catch { /* Already aborted or closed. */ }
-    await tx.done.catch(() => {})
-    throw error
-  }
+  const signal = bank?.signal
+  await writeAssetBatch(assets, async files => {
+    const tx = db.transaction(bank ? ['studySets', 'assets'] : ['assets'], 'readwrite')
+    const abort = () => { try { tx.abort() } catch { /* Already committed or aborted. */ } }
+    signal?.addEventListener('abort', abort, { once: true })
+    try {
+      if (bank) {
+        const sets = tx.objectStore('studySets')
+        // A failed File write may have been followed by a concurrent edit before the bytes were ready.
+        if (bank.checkReplacement) bank.checkReplacement(await sets.get(bank.set.id))
+        await (bank.checkReplacement ? sets.put(bank.set) : sets.add(bank.set))
+      }
+      // WebKit may never finish aborting a rejected Blob while an earlier request is pending.
+      // Issue writes in order so the rollback cannot block the replacement transaction.
+      const store = tx.objectStore('assets')
+      for (const file of files) await (bank ? store.add(file) : store.put(file))
+      await tx.done
+    } catch (error) {
+      abort()
+      await tx.done.catch(() => {})
+      throw error
+    } finally {
+      signal?.removeEventListener('abort', abort)
+    }
+  }, signal)
 }
 
 export async function listStudySets(): Promise<StudySet[]> {
@@ -867,12 +888,7 @@ export async function listReviewStats(studySetId: string): Promise<QuestionRevie
 }
 
 export async function saveStudyAssets(assets: StudyAsset[]): Promise<void> {
-  if (!assets.length) return
-  const db = await getDb()
-  const files = await packAssets(assets)
-  const tx = db.transaction('assets', 'readwrite')
-  await Promise.all(files.map((asset) => tx.objectStore('assets').put(asset)))
-  await tx.done
+  if (assets.length) await commitAssets(assets)
 }
 
 export async function getStudyImage(studySetId: string, id: string): Promise<Blob | undefined> {
