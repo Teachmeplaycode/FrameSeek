@@ -71,18 +71,69 @@ export function hasAnnotatedSections(text: string): boolean {
 
 export type FenceCheck = (line: string) => boolean
 
-export function parseWithFences(input: string, parse: (text: string, isFence: FenceCheck) => ParsedQuestion[]): ParsedQuestion[] {
+// A table can contain option labels, question numbers and even answer markers.
+// Keep it opaque through splitting, type inference and rich-text normalization.
+function protectTables(text: string) {
+  const tables = new Map<string, string>()
+  const lines = text.split('\n')
+  const output: string[] = []
+  const separator = /^(?=.*\|)\s*\|?\s*:?-+:?\s*(?:\|\s*:?-+:?\s*)*\|?\s*$/
+  const tokens = /\uE002\d+\uE003/g
+  const reserved = new Set(text.match(tokens))
+  let id = 0
+  for (let i = 0; i < lines.length; i++) {
+    if (!lines[i].includes('|') || !separator.test(lines[i + 1] ?? '')) {
+      output.push(lines[i])
+      continue
+    }
+    const header = lines[i].match(annotatedAnswerMarker)?.[1] ?? lines[i].match(specializedAnalysisMarker)?.[1] ?? lines[i]
+    const prefix = lines[i].slice(0, lines[i].length - header.length)
+    const outerPipe = header.trimStart().startsWith('|')
+    let end = i + 2
+    while (end < lines.length && lines[end].includes('|')) {
+      const label = annotatedAnswerMarker.test(lines[end]) || specializedAnalysisMarker.test(lines[end])
+      if (label && (outerPipe || separator.test(lines[end + 1] ?? ''))) break
+      end++
+    }
+    let token: string
+    do {
+      token = '\uE002' + id++ + '\uE003'
+    } while (reserved.has(token))
+    tables.set(token, [header, ...lines.slice(i + 1, end)].join('\n'))
+    output.push(prefix + token)
+    i = end - 1
+  }
+  return {
+    text: output.join('\n'),
+    isTable: (line: string) => tables.has(line),
+    restore: (value: string) => value.replace(tokens, token => tables.get(token) ?? token),
+  }
+}
+
+export function isMissingPrompt(stem: string): boolean {
+  const text = stem.normalize('NFKC').replace(/[\s()【】\[\]*。.,、/:]/g, '')
+  return /^(?:原题|题干|题目)?(?:(?:缺失(?:乱码)?|缺漏|乱码|无法识别)(?:省?略)?|省?略|\uFFFD+)$/.test(text)
+}
+
+export function parseWithFences(input: string, parse: (text: string, isLiteral: FenceCheck) => ParsedQuestion[]): ParsedQuestion[] {
   const source = protectFences(input.replace(/^\uFEFF/, '').replace(/\r\n?/g, '\n'))
-  const questions = parse(source.text, source.isFence)
-  if (!source.hasFences) return questions
-  const { restore } = source
-  return questions.map(question => ({
-    ...question, stem: restore(question.stem), answer: restore(question.answer), raw: restore(question.raw),
-    ...(question.explanation && { explanation: restore(question.explanation) }),
-    ...(question.passage && { passage: restore(question.passage) }),
-    ...(question.blankAnswers && { blankAnswers: question.blankAnswers.map(group => group.map(restore)) }),
-    options: question.options.map(option => ({ ...option, text: restore(option.text) })),
-  }))
+  const tables = source.text.includes('|') ? protectTables(source.text) : undefined
+  const questions = parse(tables?.text ?? source.text, line => source.isFence(line) || Boolean(tables?.isTable(line)))
+  const restore = (value: string) => source.restore(tables?.restore(value) ?? value)
+  return questions.map(question => {
+    if (isMissingPrompt(question.stem)) {
+      question.answerNeedsReview = true
+      question.warnings.unshift('题干缺失、乱码或仅有占位符，请核对原题。')
+    }
+    if (!source.hasFences && !tables) return question
+    return {
+      ...question, stem: restore(question.stem), answer: restore(question.answer), raw: restore(question.raw),
+      ...(question.explanation && { explanation: restore(question.explanation) }),
+      ...(question.passage && { passage: restore(question.passage) }),
+      ...(question.blankAnswers && { blankAnswers: question.blankAnswers.map(group => group.map(restore)) }),
+      options: question.options.map(option => ({ ...option, text: restore(option.text) })),
+    }
+  })
 }
 
 export function parseAnnotatedQuestions(text: string): ParsedQuestion[] {
@@ -107,7 +158,7 @@ function continuesBlankKey(block: Block, lines: string[], at: number) {
     key.split(/[①-⑳]/).slice(1).every(part => part.trim())
 }
 
-export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQuestion[] {
+export function parseAnnotatedLines(text: string, isLiteral: FenceCheck): ParsedQuestion[] {
   const blocks: Block[] = []
   let current: Block | undefined
   let hint: QuestionType | undefined
@@ -137,7 +188,7 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
       answerState = 'none'
       continue
     }
-    if (!line.trim() || isFence(line)) {
+    if (!line.trim() || isLiteral(line)) {
       if (current) current.lines.push(line)
       else if (passage.length) passage.push(line)
       continue
@@ -172,11 +223,15 @@ export function parseAnnotatedLines(text: string, isFence: FenceCheck): ParsedQu
     else if (detachedChoiceKey) answerState = 'present'
   }
   if (current) blocks.push(current)
+  const hasUnsectionedKey = blocks.some(block => !block.hint && block.lines.some(line => annotatedAnswerMarker.test(line)))
   return blocks.filter((block) => isReadingWritingQuestionType(block.hint) || isSpecializedType(block.hint)
     || (!block.hint && specializedPromptType(block.lines[0] ?? ''))
     || block.lines.some((line) => annotatedAnswerMarker.test(line))
-    || (block.sourceSection && numberedMarker.test(block.lines[0] ?? ''))
-    || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isFence))
+    || ((block.sourceSection || hasUnsectionedKey) && numberedMarker.test(block.lines[0] ?? ''))
+    || isMissingPrompt(block.lines[0].match(numberedMarker)?.[2] ?? block.lines[0])
+    || ((!block.hint || block.hint === 'short') && (block.lines.some(isLiteral)
+      || MULTI_PART_PROMPT.test(block.lines.slice(1).join('\n'))))
+    || hasNumberedChoiceOptions(block)).map((block, index) => parseBlock(block, index, isLiteral))
 }
 
 export function letteredOptions(lines: string[], allowLowercase = false) {
@@ -238,28 +293,39 @@ function implicitNumericAnswerIndex(block: Block): number {
     ? answers[0].index : -1
 }
 
-function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQuestion {
+/** A bare answer label starts an empty key, never an implicit answer from the prompt. */
+export function readMarkedParts(lines: string[], markerIndex: number, specialized: boolean) {
+  const analysisIndex = lines.findIndex((line, i) =>
+    (specialized || (markerIndex >= 0 && i > markerIndex)) && specializedAnalysisMarker.test(line))
+  function read(start: number, end: number, label: RegExp) {
+    if (start < 0) return ''
+    return [lines[start].replace(label, '$1'), ...lines.slice(start + 1, end > start ? end : undefined)].join('\n').trim()
+  }
+  return {
+    prompt: lines.slice(0, Math.min(markerIndex < 0 ? lines.length : markerIndex, analysisIndex < 0 ? lines.length : analysisIndex)),
+    answer: read(markerIndex, analysisIndex, annotatedAnswerMarker),
+    explanation: read(analysisIndex, markerIndex, specializedAnalysisMarker),
+  }
+}
+
+function parseBlock(block: Block, index: number, isLiteral: FenceCheck): ParsedQuestion {
   const markerIndex = block.lines.findIndex((line) => annotatedAnswerMarker.test(line))
   const implicitAnswerIndex = markerIndex < 0 ? implicitNumericAnswerIndex(block) : -1
   const inferredType = implicitAnswerIndex >= 0 ? 'calculation' : specializedPromptType(block.lines[0] ?? '')
   const typeHint = block.sourceSection && CUSTOM_OPEN_SECTIONS.has(block.sourceSection) ? inferredType ?? 'short' : block.hint
   const specialized = isSpecializedType(typeHint ?? inferredType)
-  const analysisIndex = block.lines.findIndex((line, i) =>
-    (specialized || (markerIndex >= 0 && i > markerIndex)) && specializedAnalysisMarker.test(line))
-  const answerIndex = markerIndex >= 0 ? markerIndex : implicitAnswerIndex
-  const stemEnd = Math.min(answerIndex < 0 ? block.lines.length : answerIndex, analysisIndex < 0 ? block.lines.length : analysisIndex)
-  const before = block.lines.slice(0, stemEnd).filter((line) => line.trim())
+  const parts = readMarkedParts(block.lines, markerIndex, specialized)
+  const before = implicitAnswerIndex >= 0 ? parts.prompt.slice(0, implicitAnswerIndex) : parts.prompt
   const firstLine = before.shift() ?? ''
   const firstRaw = firstLine.match(numberedMarker)?.[2] ?? firstLine
   const first = firstRaw.replace(/^\s+/, '').replace(/(?<=\S)[ \t]$/, '')
-  const optionLines = before.filter(line => !isFence(line))
+  const optionLines = before.filter(line => line.trim() && !isLiteral(line))
   const letteredOptions = parseOptions(optionLines)
   const numericOptions = typeHint === 'choice' && !letteredOptions.length ? parseNumericOptions(optionLines) : []
   const detectedOptions = numericOptions.length ? numericOptions : letteredOptions
-  const answerTail = block.lines.slice(markerIndex + 1, analysisIndex > markerIndex ? analysisIndex : undefined)
   const rawAnswer = implicitAnswerIndex >= 0
     ? block.lines.slice(implicitAnswerIndex).filter((line) => line.trim()).map((line) => line.trim()).join('\n')
-    : markerIndex < 0 ? '' : [block.lines[markerIndex].match(annotatedAnswerMarker)?.[1] ?? '', ...answerTail].join('\n').trim()
+    : parts.answer
   let type: QuestionType = typeHint ?? (detectedOptions.length >= 2 ? 'choice' : /^[√×]/.test(rawAnswer) ? 'true_false' : /_{2,}/.test(first) ? 'blank' : inferredType ?? 'short')
   let suggestedType: QuestionType | undefined
   const adjudicationWarnings: string[] = []
@@ -301,13 +367,11 @@ function parseBlock(block: Block, index: number, isFence: FenceCheck): ParsedQue
       explanation = rawAnswer.slice(split).trim().replace(/^[（(]([\s\S]*)[）)]$/, '$1')
     }
   }
-  if (analysisIndex >= 0) {
-    const tail = block.lines.slice(analysisIndex + 1, markerIndex > analysisIndex ? markerIndex : undefined)
-    const analysis = [block.lines[analysisIndex].match(specializedAnalysisMarker)?.[1] ?? '', ...tail].join('\n').trim()
-    explanation = [explanation, analysis].filter(Boolean).join('\n')
-  }
+  if (parts.explanation) explanation = [explanation, parts.explanation].filter(Boolean).join('\n')
   const optionPrefix = numericOptions.length ? numericOptionPrefix : /^\s*[A-HＡ-Ｈ]\s*[.．、]/
-  const questionText = [first, ...(options.length ? before.filter((line) => !optionPrefix.test(line)) : before)].join('\n').replace(/^\s+/, '')
+  const body = options.length ? before.filter(line => line.trim() && !optionPrefix.test(line))
+    : type === 'blank' ? before.filter(line => line.trim()) : before
+  const questionText = [first, ...body].join('\n').replace(/^\s+/, '')
   const rawStem = [block.passage, questionText].filter(Boolean).join('\n\n')
   const stem = type === 'blank' ? normalizeBlankStem(rawStem, answer) : rawStem.trim()
   const blankSlotCount = type === 'blank' ? countBlankSlots(stem) : 0
