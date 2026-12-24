@@ -33,12 +33,74 @@ test('playback: a cited time plays the original from just before that moment', a
   await expect(player).toBeHidden()
 })
 
+test('playback: a buffered seek can finish without another canplay or playing event', async ({ page }) => {
+  await chat(page, mock => { mock.source = { state: 'original', label: '本地原文件' } })
+  await chip(page).click()
+  const video = page.locator('.source-player video')
+  await expect.poll(() => video.evaluate(v => !v.seeking && v.readyState >= 2 && v.currentTime > 28)).toBe(true)
+  const loading = page.locator('.source-player__loading')
+  await video.evaluate(v => {
+    v.pause()
+    // Replay WebKit's event sequence for a seek inside a buffered range (#354).
+    v.dispatchEvent(new Event('seeking'))
+  })
+  await expect(loading).toBeVisible()
+  // An earlier seek's events must not unlock capture during another seek.
+  await video.evaluate(v => {
+    Object.defineProperty(v, 'seeking', { configurable: true, value: true })
+    v.dispatchEvent(new Event('seeked'))
+    v.dispatchEvent(new Event('canplay'))
+    delete v.seeking
+  })
+  await expect(loading).toBeVisible()
+  await video.evaluate(v => {
+    Object.defineProperty(v, 'readyState', { configurable: true, value: 1 })
+    v.dispatchEvent(new Event('seeked'))
+    delete v.readyState
+  })
+  await expect(loading).toBeVisible()
+  await video.evaluate(v => v.dispatchEvent(new Event('seeked')))
+  await expect(loading).toBeHidden({ timeout: 2000 })
+})
+
+test('playback: playing and paused seeks to buffered frames release the loading overlay', async ({ page }) => {
+  await chat(page, mock => { mock.source = { state: 'original', label: '本地原文件' } })
+  await chip(page).click()
+  const video = page.locator('.source-player video')
+  const loading = page.locator('.source-player__loading')
+  await expect.poll(() => video.evaluate(v => !v.seeking && v.readyState >= 2 && v.currentTime > 28)).toBe(true)
+  await expect(loading).toBeHidden()
+  await video.evaluate(async v => {
+    v.muted = true
+    await v.play()
+    v.currentTime = 6.7
+  })
+  await expect.poll(() => video.evaluate(v => !v.seeking && !v.paused && v.currentTime >= 6.6 && v.currentTime < 20)).toBe(true)
+  await expect(loading).toBeHidden()
+  // Let the player advance past the seek landing and observe pause before the next gesture.
+  await expect.poll(() => video.evaluate(v => v.currentTime)).toBeGreaterThan(7)
+  await video.evaluate(v => new Promise(resolve => {
+    v.addEventListener('pause', () => resolve(), { once: true })
+    v.pause()
+  }))
+  await video.evaluate(v => { v.currentTime = 8.8 })
+  await expect.poll(() => video.evaluate(v => !v.seeking && v.paused && v.readyState >= 2 && Math.abs(v.currentTime - 8.8) < 0.1)).toBe(true)
+  await expect(loading).toBeHidden()
+})
+
 test('playback: an original that fails to play offers the cached frames instead', async ({ page }) => {
   await chat(page, (m) => { m.source = { state: 'original', label: '视频号 原视频' }; m.mediaBroken = true })
   await chip(page).click()
   await page.getByRole('button', { name: '改看 00:30 的缓存画面' }).click()
-  await expect(page.locator('.timeline')).toHaveAttribute('data-open')
-  await expect(page.locator('.tl-sheet.is-seeking')).toHaveCount(1)
+  if (page.viewportSize().width < 768) {
+    const pictures = page.getByRole('tabpanel', { name: '画面' })
+    await expect(pictures.getByRole('button', { name: /F002 00:22/ })).toBeVisible()
+    await expect(pictures.getByRole('button', { name: /F003 00:37/ })).toBeVisible()
+  } else {
+    await expect(page.locator('.timeline')).toHaveAttribute('data-open')
+    await expect(page.locator('.tl-sheet.is-seeking')).toHaveCount(1)
+  }
+  await expect(page.locator('.source-player')).toHaveCount(0)
 })
 
 test('playback: cached evidence is labelled as such; with nothing to show, times are not links', async ({ page }) => {
