@@ -1,3 +1,4 @@
+import { htmlTableRows, isWordLayout } from './docxText'
 import { quarantine } from './sourceIntegrity'
 import { maskPromptReferences } from '../parser/quotedLiterals'
 import type { ImportedOcrAsset, ParsedQuestion } from '../../types'
@@ -6,18 +7,48 @@ import { annotatedChapterHeading, annotatedQuestionSection } from '../parser/ann
 const IMAGE_TYPES = new Set(['image/png', 'image/jpeg', 'image/gif', 'image/webp', 'image/bmp'])
 const FIGURE_SOURCE = 'data:,'
 const MAX_FIGURE_BASE64_LENGTH = Math.ceil(25 * 1024 * 1024 / 3) * 4
-const BLOCK_SELECTOR = 'p,li,td,th,caption,pre,h1,h2,h3,h4,h5,h6'
+const BLOCK_SELECTOR = 'p,div,section,article,blockquote,li,td,th,caption,pre,h1,h2,h3,h4,h5,h6'
 const ANSWER_HEADING = /^(?:第?[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:(?:参考|标准)?答案(?:与解析|及解析|解析|部分|汇总|表)?|解析|参考解析|答案及评分标准|answers?|answer key)(?:\s*[（(][^）)]*[）)])?\s*[:：]?$/i
 const QUESTION_HEADING = /^(?:[一二三四五六七八九十\d]+[.．、)）]\s*)?(?:试题|题目(?:部分)?|(?:单项|多项)?选择题|填空题|判断题|简答题|计算题|作图题|证明题|编程题)(?:[（(][^）)]*[）)])?\s*[:：]?$/
 const ANSWER_START = /(^|[\s。；;])(?:参考答案|正确答案|标准答案|答案|参考解析|解题思路|解析|解答|回答|答|解|(?:reference\s+)?answer|explanation|solution)\s*[:：;；，]/i
 export const isSolutionHeading = (text: string) => ANSWER_HEADING.test(text.trim().replace(/^#{1,6}\s+/, '').replace(/^【(.+)】$/, '$1'))
 const NUMBERED_QUESTION = /^\s*(?:#{1,6}\s*)?(?:(?:第\s*\d+\s*题)[.．、:：]?|\d+\s*(?:[.．:：](?!\d)|[、)）]))\s*/
-const NUMBER_ONLY = /^(?:第\s*)?(\d{1,3})(?:\s*题|[.．、)])?$/
+const NUMBER_ONLY = /^(?:第\s*)?(\d{1,4})(?:\s*题)?\s*[.、):]?$/
 
 type FigureBlock = {
   text: string
   figures: { id: string; offset: number }[]
   missing: number[]
+  dataCell: boolean
+  cell?: Element | null
+}
+
+// Mammoth never calls convertImage for an OLE object without a preview.
+// Preserve its location in the image pass only, without opening the payload.
+async function markMissingObjects(arrayBuffer: ArrayBuffer) {
+  const { default: JSZip } = await import('jszip')
+  const zip = await JSZip.loadAsync(arrayBuffer)
+  const path = 'word/document.xml'
+  const xml = await zip.file(path)?.async('string')
+  if (!xml?.includes('object')) return { arrayBuffer }
+  const word = 'http://schemas.openxmlformats.org/wordprocessingml/2006/main'
+  const doc = new DOMParser().parseFromString(xml, 'application/xml')
+  const rel = 'http://schemas.openxmlformats.org/officeDocument/2006/relationships'
+  const objects = Array.from(doc.getElementsByTagNameNS(word, 'object')).filter(object => {
+    const vml = object.getElementsByTagNameNS('urn:schemas-microsoft-com:vml', 'imagedata')
+    const bitmap = object.getElementsByTagNameNS('http://schemas.openxmlformats.org/drawingml/2006/main', 'blip')
+    return !Array.from(vml).some(node => node.getAttributeNS(rel, 'id')) &&
+      !Array.from(bitmap).some(node => node.getAttributeNS(rel, 'embed'))
+  })
+  if (!objects.length) return { arrayBuffer }
+  const marker = 'missing_' + crypto.randomUUID()
+  for (const object of objects) {
+    const text = doc.createElementNS(word, 'w:t')
+    text.textContent = marker
+    object.replaceWith(text)
+  }
+  zip.file(path, new XMLSerializer().serializeToString(doc))
+  return { arrayBuffer: await zip.generateAsync({ type: 'arraybuffer' }), marker }
 }
 
 export async function extractDocxFigures(arrayBuffer: ArrayBuffer, signal?: AbortSignal) {
@@ -51,13 +82,16 @@ export async function extractDocxFigures(arrayBuffer: ArrayBuffer, signal?: Abor
       return { src: FIGURE_SOURCE }
     }
   })
-  const rendered = await mammoth.convertToHtml({ arrayBuffer }, {
+  const input = await markMissingObjects(arrayBuffer)
+  signal?.throwIfAborted()
+  const rendered = await mammoth.convertToHtml({ arrayBuffer: input.arrayBuffer }, {
     convertImage,
     includeEmbeddedStyleMap: false,
     externalFileAccess: false,
   })
   signal?.throwIfAborted()
-  return { html: rendered.value, figureAssets, unreadable }
+  const parts = input.marker ? rendered.value.split(input.marker) : [rendered.value]
+  return { html: parts.join('<img src="data:,">'), figureAssets, unreadable: unreadable + parts.length - 1 }
 }
 
 function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): FigureBlock[] {
@@ -66,6 +100,7 @@ function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): Fig
   if (typeof html === 'string') template.innerHTML = html
   const tree = document.createTreeWalker(typeof html === 'string' ? template.content : html, NodeFilter.SHOW_ELEMENT | NodeFilter.SHOW_TEXT)
   const blocks: FigureBlock[] = []
+  const dataTables = new Map<HTMLTableElement, boolean>()
   let owner: Element | null | undefined
   let active: FigureBlock | undefined
   for (let node = tree.nextNode(); node; node = tree.nextNode()) {
@@ -77,7 +112,10 @@ function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): Fig
     if (node.nodeType !== Node.TEXT_NODE && element?.tagName !== 'IMG') continue
     const block = (element ?? node.parentElement)?.closest(BLOCK_SELECTOR) ?? null
     if (!active || owner !== block) {
-      active = { text: '', figures: [], missing: [] }
+      const cell = block?.closest('td,th')
+      const table = cell?.closest('table')
+      if (table && !dataTables.has(table)) dataTables.set(table, !isWordLayout(htmlTableRows(table)))
+      active = { text: '', figures: [], missing: [], cell, dataCell: Boolean(table && dataTables.get(table)) }
       blocks.push(active)
       owner = block
     }
@@ -90,15 +128,35 @@ function readBlocks(html: string | DocumentFragment, assetIds: Set<string>): Fig
       active.text += node.textContent ?? ''
     }
   }
-  return blocks
+  return blocks.filter(block => block.text.trim() || block.figures.length || block.missing.length)
+}
+
+function firstCell(text: string) {
+  return text.trim().split('\n')[0].replace(/^\|\s*([^|]*)\|.*$/, '$1').trim().normalize('NFKC')
 }
 
 function sourceKey(text: string) {
-  return text.normalize('NFKC').replace(/^\s*#{1,6}\s*/, '').replace(/_{2,}/g, '').replace(/[|\-]+/g, '').replace(/\s+/g, '')
+  return text.normalize('NFKC').replace(/^\s*#{1,6}\s*/, '').replace(/_{2,}/g, '')
+    .replace(/〔原件附图〕/g, '').replace(/\s+/g, '')
 }
 
 function anchorKey(text: string) {
+  // Normalize presentation differences, preserving signs and the order of operands.
   return sourceKey(text.normalize('NFKC').replace(NUMBERED_QUESTION, '').replace(/^\s*\(\d+\)\s*/, ''))
+    .replace(/\\[()[\]]|\$|[{}^]|[，,。！？?!:：;；、]|[.]+$/g, '')
+}
+
+// Some Word exports drop a whole equation in the HTML representation.
+// Permit this fallback only for a numbered, unique and substantive prose match.
+function proseKey(text: string) {
+  const stripped = text.replace(/\\\(.+?\\\)|\\\[.+?\\\]|\$[^$]+\$/g, '')
+  if (stripped === text) return ''
+  const prose = anchorKey(stripped)
+  return (prose.match(/\p{L}/gu)?.length ?? 0) >= 4 ? prose : ''
+}
+
+function promptNumber(text: string) {
+  return text.match(NUMBERED_QUESTION)?.[0].match(/\d+/)?.[0]
 }
 
 function claimAnchor(index: Map<string, number | null>, key: string, position: number) {
@@ -107,10 +165,10 @@ function claimAnchor(index: Map<string, number | null>, key: string, position: n
   index.set(key, previous === undefined || previous === position ? position : null)
 }
 
-function imageOnlyQuestion(number: string, figures: string[], sourceSection?: string): ParsedQuestion {
+function imageOnlyQuestion(number: string, id: string, sourceSection?: string): ParsedQuestion {
   const issue = '仅题号和图，缺少题干或标答。请对照原件补充，未推测答案。'
   return {
-    id: `q_${figures[0]}`,
+    id,
     type: 'short',
     stem: `第 ${number} 题（题目见原图）`,
     options: [],
@@ -127,14 +185,39 @@ function imageOnlyQuestion(number: string, figures: string[], sourceSection?: st
 }
 
 export function bindDocxFigures(html: string | DocumentFragment, figureAssets: ImportedOcrAsset[], questions: ParsedQuestion[]) {
+  const exactAnchors = new Map<string, number | null>()
   const numberedAnchors = new Map<string, number | null>()
   const textAnchors = new Map<string, number | null>()
+  const proseAnchors = new Map<string, number | null>()
+  const numbers = questions.map(question => promptNumber(firstCell(question.raw)))
   questions.forEach((question, position) => {
-    const first = question.raw.split('\n')[0]
-    claimAnchor(numberedAnchors, sourceKey(first), position)
-    claimAnchor(textAnchors, anchorKey(first), position)
-    claimAnchor(textAnchors, anchorKey(question.stem), position)
+    const first = firstCell(question.raw)
+    claimAnchor(exactAnchors, sourceKey(first), position)
+    for (const candidate of [first, firstCell(question.stem), question.stem]) {
+      const key = anchorKey(candidate)
+      if (key && numbers[position]) claimAnchor(numberedAnchors, numbers[position] + ':' + key, position)
+      claimAnchor(textAnchors, key, position)
+      const prose = numbers[position] && proseKey(candidate)
+      if (prose) claimAnchor(proseAnchors, numbers[position] + ':' + prose, position)
+    }
   })
+
+  function findAnchor(prompt: string) {
+    const first = firstCell(prompt)
+    const exact = exactAnchors.get(sourceKey(first))
+    if (exact !== undefined) return exact
+    const number = promptNumber(first)
+    const key = anchorKey(first)
+    if (number) {
+      const numbered = numberedAnchors.get(number + ':' + key)
+      if (numbered !== undefined) return numbered
+      const prose = proseAnchors.get(number + ':' + key)
+      if (prose !== undefined) return prose
+    }
+    const match = textAnchors.get(key)
+    if (typeof match === 'number' && number && numbers[match] && numbers[match] !== number) return
+    return match
+  }
 
   const remaining = new Set(figureAssets.map(({ id }) => id))
   const byQuestion = new Map<string, { question: string[]; explanation: string[] }>()
@@ -144,13 +227,15 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
   const imageOnlyByPosition = new Map<number, ParsedQuestion[]>()
   let current: ParsedQuestion | undefined
   let lastPosition = -1
-  let questionSection = false
   let sourceSection: string | undefined
   let inSolution = false
   let answerSection = false
+  const replacements = new Map<number, ParsedQuestion>()
   const blocks = readBlocks(html, remaining)
   for (const [blockIndex, block] of blocks.entries()) {
-    const text = block.text.trim()
+    // A data value (e.g. "59." or "答案") is not a new question or section.
+    const content = block.dataCell ? '' : block.text
+    const text = content.trim()
     if (current && /^(?:【解析】|解析)\s*[:：]?$/.test(text)) {
       // An explanation beneath an individual question ends at the next
       // question anchor. An independent answer appendix has no such owner.
@@ -164,7 +249,6 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
     const section = annotatedQuestionSection(text)
     if (section || QUESTION_HEADING.test(text)) {
       answerSection = false
-      questionSection = true
       sourceSection = section?.label
       inSolution = false
       current = undefined
@@ -172,7 +256,6 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
     }
     if (annotatedChapterHeading.test(text)) {
       answerSection = false
-      questionSection = false
       sourceSection = undefined
       inSolution = false
       current = undefined
@@ -183,26 +266,35 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
       continue
     }
 
-    const answerStart = maskPromptReferences(block.text).match(ANSWER_START)
+    const answerStart = maskPromptReferences(content).match(ANSWER_START)
     const answerAt = answerStart?.index === undefined ? -1 : answerStart.index + answerStart[1].length
-    const prompt = (answerAt < 0 ? block.text : block.text.slice(0, answerAt)).trim()
-    const exact = numberedAnchors.get(sourceKey(prompt))
-    const position = exact ?? textAnchors.get(anchorKey(prompt))
-    if (typeof position === 'number' && position > lastPosition) {
+    const prompt = (answerAt < 0 ? content : content.slice(0, answerAt)).trim().normalize('NFKC')
+    const number = prompt.match(NUMBER_ONLY)?.[1]
+    const next = blocks[blockIndex + 1]
+    const sameBlock = block.figures.some(f => answerAt < 0 || f.offset <= answerAt) ||
+      block.missing.some(offset => answerAt < 0 || offset <= answerAt)
+    const imagePrompt = sameBlock ? block : answerAt < 0 && next && !next.text.trim() ? next : undefined
+    // The number and stem can occupy separate cells of the same layout row.
+    const combined = number && !imagePrompt && next && block.cell && !next.dataCell && !NUMBERED_QUESTION.test(next.text)
+      ? findAnchor(prompt + ' ' + next.text) : undefined
+    const position = combined ?? findAnchor(prompt)
+    const onlyImage = number && imagePrompt && !inSolution
+    if (onlyImage && position === undefined) {
+      const id = imagePrompt.figures[0]?.id ?? crypto.randomUUID()
+      current = imageOnlyQuestion(number, 'q_' + id, sourceSection)
+      const at = lastPosition + 1
+      imageOnlyByPosition.set(at, [...(imageOnlyByPosition.get(at) ?? []), current])
+    } else if (typeof position === 'number' && position > lastPosition && !(number && inSolution && imagePrompt)) {
       current = questions[position]
       lastPosition = position
       inSolution = false
-    } else if (prompt) {
-      const number = prompt.normalize('NFKC').match(NUMBER_ONLY)?.[1]
-      const next = blocks[blockIndex + 1]
-      const imagePrompt = block.figures.length ? block : next && !next.text.trim() ? next : undefined
-      if (questionSection && !inSolution && number && imagePrompt?.figures.length) {
-        current = imageOnlyQuestion(number, imagePrompt.figures.map(({ id }) => id), sourceSection)
-        const at = lastPosition + 1
-        imageOnlyByPosition.set(at, [...(imageOnlyByPosition.get(at) ?? []), current])
-      } else if (NUMBERED_QUESTION.test(prompt.normalize('NFKC'))) {
-        current = undefined
+      // The generic parser can interpret "59." as a question whose stem is ".".
+      if (onlyImage && NUMBER_ONLY.test(current.raw.trim().normalize('NFKC'))) {
+        current = imageOnlyQuestion(number, current.id, sourceSection)
+        replacements.set(position, current)
       }
+    } else if (NUMBERED_QUESTION.test(prompt) || onlyImage) {
+      current = undefined
     }
     for (const { id, offset } of block.figures) {
       if (inSolution || (answerAt >= 0 && offset > answerAt)) solutions.add(id)
@@ -216,8 +308,12 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
         attached[target].push(figure.id)
         // Mammoth omits images from the plain text. Only fill options whose own
         // label directly precedes this image, never infer a mapping by total count.
+        const previous = blocks[blockIndex - 1]
+        const adjacent = block.cell && previous?.cell && (previous.cell === block.cell || previous.cell.nextElementSibling === block.cell)
         const prefix = block.text.slice(0, figure.offset).normalize('NFKC')
-        const label = target === 'question' && prefix.match(/(?:^|\s)([A-H])[.、]\s*$/i)?.[1].toUpperCase()
+        const optionText = !prefix.trim() && adjacent && !previous.figures.length && !previous.missing.length
+          ? previous.text.normalize('NFKC') : prefix
+        const label = target === 'question' && !block.dataCell && optionText.match(/(?:^|\s)([A-H])[.、]\s*$/i)?.[1].toUpperCase()
         if (label) {
           const labels = optionImages.get(current.id) ?? new Map<string, number[]>()
           labels.set(label, [...(labels.get(label) ?? []), attached.question.length])
@@ -247,7 +343,7 @@ export function bindDocxFigures(html: string | DocumentFragment, figureAssets: I
   }
   return {
     questions: [
-      ...questions.flatMap((question, at) => [...(imageOnlyByPosition.get(at) ?? []), question]),
+      ...questions.flatMap((question, at) => [...(imageOnlyByPosition.get(at) ?? []), replacements.get(at) ?? question]),
       ...(imageOnlyByPosition.get(questions.length) ?? []),
     ].map(attach),
     unassignedFigureAssetIds: [...remaining],
