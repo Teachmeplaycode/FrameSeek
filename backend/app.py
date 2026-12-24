@@ -100,12 +100,62 @@ jobs: dict[str, FrameJob] = {}  # active jobs; saved sessions are restored on de
 media_retrying: set[str] = set()  # claims held while a retry may be refreshing addresses
 uploads = Uploads(lambda: DATA_ROOT / "uploads", MAX_UPLOAD)  # large files on their way in, part by part
 tasks: set[asyncio.Task] = set()
+_import_workers: set[asyncio.Task] = set()
+BACKGROUND_STOP_SECONDS = 5  # Leave time for the remaining services within the process shutdown window.
 llm: ChatClient | OllamaClient | None = None
 llm_clients: dict[str, object] = {}
 decider: Decider | None = None
 # Clients replaced by a settings change. We do not close the one in use: a stream still holding it
 # finishes its answer; the new request gets a fresh client. These are closed on shutdown.
 _stale_llm: list = []
+
+
+def _track_import_worker() -> None:
+    """A local upload's gather() can return while another producer is still saving to SQLite."""
+    task = asyncio.current_task()
+    if task is not None and task not in tasks and task not in _import_workers:
+        _import_workers.add(task)
+        task.add_done_callback(_import_workers.discard)
+
+
+async def _cancel_background_tasks() -> set[asyncio.Task]:
+    """Let cancelled imports persist their last results while their dependencies are still open."""
+    loop, current = asyncio.get_running_loop(), asyncio.current_task()
+    workers = set()
+    # Cancel parents first so gather() can propagate cancellation to its own children.
+    for task in (*tasks, *_import_workers):
+        if task.done():
+            tasks.discard(task)  # may belong to a previous lifespan's already closed event loop
+            _import_workers.discard(task)
+        elif task is not current and task.get_loop() is loop:
+            workers.add(task)
+            if not task.cancelling():
+                task.cancel()
+    if workers:
+        # wait() won't cancel a native inference worker a second time during its cleanup.
+        _, pending = await asyncio.wait(workers, timeout=BACKGROUND_STOP_SECONDS)
+        if pending:
+            log.event("shutdown.pending", count=len(pending))
+    return workers
+
+
+def _close_store_after_cleanup(db: SessionStore, workers: set[asyncio.Task]) -> None:
+    """A slow finalizer still needs SQLite, even if it outlives the bounded shutdown wait."""
+    def finished(task):
+        tasks.discard(task)
+        workers.discard(task)
+        if not task.cancelled() and (error := task.exception()) is not None:
+            log.event("error", where="shutdown", type=type(error).__name__)
+        if not workers:
+            db.close()
+
+    if not workers:
+        db.close()
+    for task in tuple(workers):
+        if task.done():
+            finished(task)
+        else:
+            task.add_done_callback(finished)
 
 
 @asynccontextmanager
@@ -117,8 +167,7 @@ async def lifespan(_: FastAPI):
     yield
     await public_study.shutdown()
     await agent_runs.shutdown()
-    for task in tasks:
-        task.cancel()
+    workers = await _cancel_background_tasks()
     await registry.aclose()
     if llm is not None:
         await llm.aclose()
@@ -136,7 +185,7 @@ async def lifespan(_: FastAPI):
         await decider.aclose()
     await accounts.shutdown()
     await browser.shutdown()
-    store.close()
+    _close_store_after_cleanup(store, workers)
 
 
 app = FastAPI(title="GongJ!ng? backend", lifespan=lifespan)
@@ -239,6 +288,7 @@ def spawn(coro) -> None:
 
 async def sample(job: FrameJob, indexes: list[int] | None = None) -> None:
     """Run sampling and save the frame states to the session, also when cut off."""
+    _track_import_worker()
     timer = log.Timer()
     try:
         async with concurrency.account_import_slot(getattr(job, "import_owner", ""), job):
@@ -293,6 +343,7 @@ def learn_steps(job: FrameJob, record: dict) -> None:
 
 
 async def transcribe(job: FrameJob) -> None:
+    _track_import_worker()
     timer = log.Timer()
     try:
         async with concurrency.account_import_slot(getattr(job, "import_owner", ""), job):
@@ -348,6 +399,7 @@ async def ocr_recognition_slot(job: FrameJob):
 
 
 async def read_screen(job: FrameJob) -> None:
+    _track_import_worker()
     timer = log.Timer()
     try:
         mode = sampling.saved(job.video).get("ocr_mode", "server")

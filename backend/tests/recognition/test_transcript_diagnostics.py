@@ -188,6 +188,116 @@ def test_cancellation_flushes_completed_sentences_before_restarting(tmp_path, mo
     assert counts["success"] == counts["pending"] == 2
 
 
+@pytest.mark.parametrize("nested", [False, True], ids=["link", "upload"])
+def test_lifespan_waits_for_cancelled_transcript_to_checkpoint_before_closing(isolated_app, monkeypatch, nested):
+    from modules.transcript import cloud
+    from tests.recognition.test_chunk_recovery import read_track, reply, setup_cloud
+
+    app = isolated_app
+    monkeypatch.delenv("ARCHIVE_DIR", raising=False)
+    job = make_job(app.DATA_DIR, "shutdown")
+    app.store.create(job, "fixture")
+    started = asyncio.Event()
+
+    async def provider(n):
+        if n == 2:
+            started.set()
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                # Let a sibling finish before the delayed transcription cleanup.
+                await asyncio.sleep(0.02)
+                raise
+        return reply(n)
+
+    setup_cloud(monkeypatch, provider)
+    monkeypatch.setattr(cloud, "CONCURRENT_CHUNKS", 1)
+    monkeypatch.setattr(app, "run_transcript", lambda job, **kwargs: run_transcript(job, read=read_track, **kwargs))
+
+    async def shutdown():
+        worker = None
+
+        async def process():
+            # Uploads group sampling and speech under one spawned parent.
+            nonlocal worker
+            worker = asyncio.create_task(app.transcribe(job))
+            await asyncio.gather(asyncio.sleep(100), worker)
+
+        async with app.lifespan(app.app):
+            if nested:
+                app.spawn(process())
+            else:
+                app.spawn(app.transcribe(job))
+                worker = next(iter(app.tasks))
+            await asyncio.wait_for(started.wait(), timeout=4)
+        with pytest.raises(asyncio.CancelledError):
+            await worker
+        assert not app.tasks
+
+    asyncio.run(shutdown())
+    reopened = SessionStore(app.DB_PATH)
+    try:
+        saved = reopened.restore(job.id, None, job.root).transcript
+    finally:
+        reopened.close()
+    assert saved.status == "failed" and [s.text for s in saved.segments] == ["云端1"]
+    report = saved.as_dict()["diagnostics"]
+    assert report["counts"]["pending"] == 3
+    assert report["chunks"][1]["error"] == "interrupted"
+
+
+def test_shutdown_handles_previous_loops_and_slow_finalizers_without_masking_errors(isolated_app, monkeypatch):
+    app = isolated_app
+    monkeypatch.delenv("ARCHIVE_DIR", raising=False)
+    monkeypatch.setattr(app, "BACKGROUND_STOP_SECONDS", 0.01)
+    events = []
+    monkeypatch.setattr(log, "event", lambda kind, **fields: events.append((kind, fields)))
+
+    async def previous():
+        task = asyncio.create_task(asyncio.sleep(0))
+        await task
+        return task
+
+    app.tasks.add(asyncio.run(previous()))
+
+    async def exercise():
+        entered, release = asyncio.Event(), asyncio.Event()
+        closed = asyncio.Event()
+        close = app.store.close
+
+        def close_store():
+            close()
+            closed.set()
+
+        monkeypatch.setattr(app.store, "close", close_store)
+
+        async def slow():
+            try:
+                entered.set()
+                await asyncio.Future()
+            finally:
+                # A native operation can finish later. Its cleanup still owns the database.
+                await release.wait()
+                app.store.ids()
+                raise RuntimeError("private worker details")
+
+        async with asyncio.timeout(3):
+            async with app.lifespan(app.app):
+                worker = asyncio.create_task(slow())
+                app.tasks.add(worker)
+                await entered.wait()
+            assert not closed.is_set() and not worker.done()
+            release.set()
+            with pytest.raises(RuntimeError, match="private worker details"):
+                await worker
+            await closed.wait()
+        assert not app.tasks
+
+    asyncio.run(exercise())
+    assert "private worker details" not in json.dumps(events)
+    assert any(fields.get("type") == "RuntimeError" for _, fields in events)
+
+
 def test_concurrent_http_failures_do_not_cross_jobs_or_leak_responses(tmp_path, monkeypatch):
     from modules.transcript import cloud, diagnostics as d
     from tests.recognition.test_chunk_recovery import read_track, reply, setup_cloud
