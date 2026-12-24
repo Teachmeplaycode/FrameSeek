@@ -1,4 +1,4 @@
-import { onUnmounted, watch, ref } from 'vue'
+import { onScopeDispose, watch, ref } from 'vue'
 import type { AiImportJob, ImportedText, ParsedQuestion, QuestionOption, StudySet, StudySetAiOrganization } from '../../types'
 import type { useReviewStore } from '../../stores/review'
 import { getStoredStudySet, listStudyAssets, updateOrganizingStudySet, updateCompletedOrganization, updateBankSupplement } from '../db/indexedDb'
@@ -451,5 +451,5 @@ export function useBankOrganization(store: ReviewStore) {
     void run()
   })
   watch(() => [store.importing, store.recentSets, store.loadedStudySetId], () => void run(), { flush: 'post', immediate: true })
-  onUnmounted(() => abort.abort())
+  onScopeDispose(() => abort.abort())
 }
