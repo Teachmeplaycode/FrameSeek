@@ -5,6 +5,7 @@ import {
   ArrowRight,
   ArrowUp,
   AudioLines,
+  Bookmark,
   BookOpen,
   Check,
   ChevronDown,
@@ -27,8 +28,10 @@ import {
   Globe,
   GraduationCap,
   History,
+  House,
   Image,
   KeyRound,
+  Library,
   Link2,
   ListChecks,
   Lock,
@@ -36,9 +39,11 @@ import {
   MessageSquare,
   Microscope,
   Network,
+  NotebookPen,
   PanelLeft,
   PanelRight,
   Pencil,
+  Play,
   Plus,
   QrCode,
   Rewind,
@@ -49,6 +54,7 @@ import {
   Settings,
   ShieldAlert,
   ShieldCheck,
+  SlidersHorizontal,
   Smartphone,
   Sparkles,
   Square,
@@ -64,18 +70,19 @@ import {
   X,
 } from 'lucide-react'
 
-const wrap = (LucideComponent, defaultStroke = 1.6) => ({ size = 16, strokeWidth = defaultStroke, ...rest }) => (
-  <LucideComponent size={size} strokeWidth={strokeWidth} aria-hidden="true" {...rest} />
+// One icon family for the whole app: Lucide with a line of about 1.5 px at any size.
+const lineWidth = (size) => (size <= 14 ? 1.35 : 1.5)
+const wrap = (LucideComponent) => ({ size = 16, strokeWidth, ...rest }) => (
+  <LucideComponent size={size} strokeWidth={strokeWidth ?? lineWidth(Number(size) || 16)} absoluteStrokeWidth aria-hidden="true" {...rest} />
 )
 
 export const IconCheck = wrap(Check)
 export const IconChevron = wrap(ChevronRight)
 export const IconChevronDown = wrap(ChevronDown)
 export const IconMore = wrap(Ellipsis)
-export const IconPanel = ({ side = 'left', size = 16, strokeWidth = 1.6, ...rest }) => {
-  const Component = side === 'left' ? PanelLeft : PanelRight
-  return <Component size={size} strokeWidth={strokeWidth} aria-hidden="true" {...rest} />
-}
+const PanelLeftIcon = wrap(PanelLeft)
+const PanelRightIcon = wrap(PanelRight)
+export const IconPanel = ({ side = 'left', ...rest }) => (side === 'left' ? <PanelLeftIcon {...rest} /> : <PanelRightIcon {...rest} />)
 export const IconUpload = wrap(Upload)
 export const IconDownload = wrap(Download)
 export const IconArrowRight = wrap(ArrowRight)
@@ -93,6 +100,7 @@ export const IconLink = wrap(Link2)
 export const IconHistory = wrap(History)
 export const IconCopy = wrap(Copy)
 export const IconPlus = wrap(Plus)
+export const IconPlay = wrap(Play)
 export const IconGlobe = wrap(Globe)
 export const IconBook = wrap(BookOpen)
 export const IconArrowDown = wrap(ArrowDown)
@@ -108,6 +116,7 @@ export const IconChat = wrap(MessageSquare)
 export const IconCompass = wrap(Compass)
 export const IconClock = wrap(Clock)
 export const IconSettings = wrap(Settings)
+export const IconSliders = wrap(SlidersHorizontal)
 export const IconFolder = wrap(Folder)
 export const IconFolderPlus = wrap(FolderPlus)
 export const IconEdit = wrap(Pencil)
@@ -132,6 +141,33 @@ export const IconGraduationCap = wrap(GraduationCap)
 export const IconScanEye = wrap(ScanEye)
 export const IconRewind = wrap(Rewind)
 export const IconClapperboard = wrap(Clapperboard)
+export const IconHome = wrap(House)
+export const IconNotebook = wrap(NotebookPen)
+export const IconLibrary = wrap(Library)
+export const IconBookmark = wrap(Bookmark)
+
+// Icons picked by name in plain-data modules (lib/workspaceNav.js, lib/steps.js).
+const BY_NAME = {
+  home: IconHome,
+  chat: IconChat,
+  notebook: IconNotebook,
+  teach: IconGraduationCap,
+  edit: IconEdit,
+  library: IconLibrary,
+  bookmark: IconBookmark,
+  list: IconListChecks,
+  image: IconImage,
+  sparkle: IconSparkle,
+  'list-box': IconClipboardList,
+  'search-check': IconSearchCheck,
+  'shield-alert': IconShieldAlert,
+  branch: IconWorkflow,
+  'view-frame': IconScanEye,
+}
+export function Icon({ name, ...rest }) {
+  const Component = BY_NAME[name] || IconSparkle
+  return <Component {...rest} />
+}
 
 const COMMAND_ICONS = {
   'file-text': IconFileText,

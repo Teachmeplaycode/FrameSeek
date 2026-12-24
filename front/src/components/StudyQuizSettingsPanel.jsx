@@ -43,6 +43,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
   const [model, setModel] = useState(initial.model)
   const [sourceMode, setSourceMode] = useState(initial.sourceMode)
   const [allowVariants, setAllowVariants] = useState(Boolean(initial.allowVariants))
+  const [dynamicUi, setDynamicUi] = useState(Boolean(initial.dynamicUi))
   const [count, setCount] = useState(initial.count)
   const [models, setModels] = useState([])
   const [recallSaved, setRecallSaved] = useState(null)
@@ -108,7 +109,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
       if (!Number.isInteger(parsed) || parsed < MIN_QUIZ_COUNT || parsed > MAX_QUIZ_COUNT) {
         throw new Error(`默认题目数量请填写 ${MIN_QUIZ_COUNT} 到 ${MAX_QUIZ_COUNT} 之间的整数。`)
       }
-      saveStudyPrefs({ types, model, count: String(parsed), sourceMode, allowVariants })
+      saveStudyPrefs({ types, model, count: String(parsed), sourceMode, allowVariants, dynamicUi })
 
       const recallDirty = Boolean(
         !publicDemo
@@ -127,7 +128,7 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
         await refreshModels()
       }
     },
-  }), [allowVariants, count, model, publicDemo, recallDraft, recallSaved, refreshModels, sourceMode, types])
+  }), [allowVariants, count, dynamicUi, model, publicDemo, recallDraft, recallSaved, refreshModels, sourceMode, types])
 
   return (
     <div className="study-settings">
@@ -255,6 +256,24 @@ const StudyQuizSettingsPanel = forwardRef(function StudyQuizSettingsPanel({ publ
                     <span>允许基于权威母题生成变式题（替换数值或设问角度并自动校验）</span>
                   </label>
                 ) : null}
+              </div>
+            </li>
+
+            <li className="settings-field settings-field--compact">
+              <div className="settings-field__head">
+                <span className="settings-field__label">动态生成式界面</span>
+              </div>
+              <div className="settings-field__value">
+                <label className="study-pref-check" htmlFor="study-pref-dynamic-ui">
+                  <input
+                    id="study-pref-dynamic-ui"
+                    type="checkbox"
+                    disabled={disabled}
+                    checked={dynamicUi}
+                    onChange={(e) => setDynamicUi(e.target.checked)}
+                  />
+                  <span>根据资料所属领域自动生成节点连线、快捷键、参数、曲线、配对、时间轴等交互题型</span>
+                </label>
               </div>
             </li>
 

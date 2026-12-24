@@ -191,14 +191,29 @@ def _raster_separator(image, rotation, left, right, prompt_bottom, key):
     return None
 
 
-def _asset(image, box):
+def webp_bytes(image, limit=300 << 10):
+    """Lossless keeps print and thin lines sharp, and is small for them. A photograph is neither."""
+    for options in ({"lossless": True}, {"quality": 84}):
+        output = io.BytesIO()
+        image.save(output, "WEBP", method=3, **options)
+        if output.tell() <= limit:
+            break
+    return output.getvalue()
+
+
+def _asset(image, box, webp=False):
     crop = _crop(image, box)
     if min(crop.size) < 2:
         return None
-    output = io.BytesIO()
-    crop.save(output, "PNG")
-    return {"id": "pdf_" + uuid.uuid4().hex, "mimeType": "image/png",
-            "dataUrl": "data:image/png;base64," + base64.b64encode(output.getvalue()).decode("ascii"),
+    if webp:
+        data = webp_bytes(crop, 200 << 10)
+    else:
+        output = io.BytesIO()
+        crop.save(output, "PNG")
+        data = output.getvalue()
+    mime = "image/webp" if webp else "image/png"
+    return {"id": "pdf_" + uuid.uuid4().hex, "mimeType": mime,
+            "dataUrl": f"data:{mime};base64," + base64.b64encode(data).decode("ascii"),
             "width": crop.width, "height": crop.height}
 
 
@@ -271,7 +286,7 @@ def _leading_diagram(layout, anchor, anchors, left, right, stem):
     return leading, _diagram_labels(leading, prefix, left, right, 0., anchor.y)
 
 
-def _regions(page, layout, png, export_prompts):
+def _regions(page, layout, png, export_prompts, webp):
     from PIL import Image
 
     lookup = {line.id: line for line in layout.lines}
@@ -359,7 +374,7 @@ def _regions(page, layout, png, export_prompts):
                 image = Image.open(io.BytesIO(png))
             # Combine the strokes of a vector chart; never include the key line between roles.
             region = union_boxes(boxes, padding=0)
-            if asset := _asset(image, rotate(region, layout.rotation)):
+            if asset := _asset(image, rotate(region, layout.rotation), webp):
                 assets.append(asset)
                 candidate[field_name] = [asset["id"]]
     if unresolved or len(used) < len(layout.graphics):
@@ -371,9 +386,9 @@ def _regions(page, layout, png, export_prompts):
     return assets
 
 
-def visual_page(rendered, asset_id, layout, png, *, export_prompts=False, image_file=False):
+def visual_page(rendered, asset_id, layout, png, *, export_prompts=False, image_file=False, webp=False):
     page = page_payload(rendered, asset_id, layout.lines, engine=layout.engine)
-    figures = _regions(page, layout, png, export_prompts)
+    figures = _regions(page, layout, png, export_prompts, webp)
     for item in layout.warnings:
         if item["kind"] not in {"missing_text", "partial_scan", "missing_figure"}:
             for candidate in page["candidates"]:

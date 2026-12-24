@@ -2,6 +2,9 @@
 export { convertDocxMath } from './docxMath'
 export { applyDocumentTextEdits } from './documentTextEdits'
 
+/** The Word reader is the largest part of an import: fetched ahead, while a file is being chosen. */
+export const warmDocx = () => import('mammoth')
+
 type MammothNode = {
   type?: string
   value?: string

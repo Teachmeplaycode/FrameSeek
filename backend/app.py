@@ -60,6 +60,7 @@ from modules.llm import ChatClient, LLMError, OllamaClient, Usage, exact
 from modules.store import SessionStore
 from modules.config.settings import overlay as settings_overlay, vault as settings_vault, settings as all_settings, SETTINGS_GROUPS, video_agent_mode, write_local
 from modules.media import cv_compat as cv_io
+from modules.media.uploads import Uploads
 from modules.config import local_config
 from modules.config.local_config import SettingsUpdate
 from modules.llm.vision import VisionRouter, answer_client
@@ -70,6 +71,7 @@ from modules.screentext.hybrid import ClientOCRService
 from modules.factcheck.api import create_router as create_factcheck_router
 from modules.routes.account_routes import CookieBody, create_router as create_account_router
 from modules.routes.import_routes import ATTACH_ID, ATTACH_MAX, LinkRequest, create_router as create_import_router
+from modules.routes.upload_routes import create_router as create_upload_router
 from modules.routes.settings_routes import create_router as create_settings_router
 from modules.routes.session_routes import create_router as create_session_router
 from modules.transcript import Transcript, run_transcript
@@ -96,6 +98,7 @@ registry = default_registry()
 store = SessionStore(DB_PATH)
 jobs: dict[str, FrameJob] = {}  # active jobs; saved sessions are restored on demand
 media_retrying: set[str] = set()  # claims held while a retry may be refreshing addresses
+uploads = Uploads(lambda: DATA_ROOT / "uploads", MAX_UPLOAD)  # large files on their way in, part by part
 tasks: set[asyncio.Task] = set()
 llm: ChatClient | OllamaClient | None = None
 llm_clients: dict[str, object] = {}
@@ -172,7 +175,8 @@ async def visitor(request: Request, call_next):
     if request.url.path.endswith("/api/health") or "/api/study/recall/" in request.url.path:
         response.headers["Cache-Control"] = "private, no-store"
     signed_in = any(c.startswith(f"{visitors.COOKIE}=") for c in response.headers.getlist("set-cookie"))
-    if fresh and not signed_in:  # signing in or out sets the id itself
+    # Never attach a visitor id to a static response shared by browsers or a CDN.
+    if fresh and not signed_in and not getattr(request.state, "public_asset", False):
         response.set_cookie(visitors.COOKIE, visitors.sign(who, key), max_age=visitors.MAX_AGE, path=visitors.cookie_path(),
                             httponly=True, samesite="lax", secure=request.url.scheme == "https")
     return response
@@ -213,6 +217,7 @@ def prune(force: bool = False) -> None:
     active_bg = steps_building | reviewing | stuck_building | set(getattr(chapter_service, "running", ())) | set(answering_sessions.values())
     for job_id in [j for j, job in jobs.items() if now - job.created > JOB_TTL and j not in media_retrying and j not in active_bg and not busy(job)]:
         jobs.pop(job_id)
+    uploads.prune()
     if force and DATA_DIR.exists():
         saved = store.ids()
         for path in DATA_DIR.iterdir():
@@ -573,6 +578,7 @@ async def health(request: Request, deep: int = 0):
         env = all_settings()
         payload["routing"] = routing_summary(env)
         payload["agent_mode"] = video_agent_mode(env)
+        payload["local_library_enabled"] = True
     return payload
 
 
@@ -1623,6 +1629,7 @@ _import_router = create_import_router(
     get_data_dir=lambda: DATA_DIR,
     get_member_service=lambda: member_service,
     get_visitors=lambda: visitors,
+    get_uploads=lambda: uploads,
     get_frame_job_cls=lambda: FrameJob,
     get_resolve_file=lambda: resolve_file,
     get_start_sampling=lambda: start_sampling,
@@ -1651,6 +1658,8 @@ upload_video = _import_router.upload_video
 process_images = _import_router.process_images
 _retry_media = _import_router._retry_media
 app.include_router(_import_router)
+app.include_router(create_upload_router(get_uploads=lambda: uploads, get_member_service=lambda: member_service,
+                                        get_visitors=lambda: visitors, local_platform=LOCAL))
 
 _settings_router = create_settings_router(
     get_all_settings=lambda: all_settings(),

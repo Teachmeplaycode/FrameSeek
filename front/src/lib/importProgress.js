@@ -16,11 +16,20 @@ export function videoImportOverview(sources = [], switches = {}) {
   }
 }
 
+/** What is said about a file on its way: 「92.0 / 205.3 MB · 约剩 3 分钟」. */
+export function uploadDetail({ size, upload = 0, left, waiting }) {
+  if (!size) return ''
+  const mb = (bytes) => (bytes / (1 << 20)).toFixed(1)
+  const time = waiting || left == null || upload >= 1 ? '' : left < 60 ? '不到 1 分钟' : `约剩 ${Math.round(left / 60)} 分钟`
+  return [`${mb(size * upload)} / ${mb(size)} MB`, time].filter(Boolean).join(' · ')
+}
+
 export const hasSourceIssue = (source) => Boolean(source.error || source.retryError || source.missing
   || speechRetryable(source.transcript) || source.screentext?.status === 'failed')
 
 export function retryLabel(source) {
   if (source.status === 'failed') {
+    if (source.resend) return source.resend === 'go-on' ? '继续上传' : '重新上传'
     if (source.id) return '恢复解析'
     if (source.url && source.retryable !== false) return '重试链接'
     return ''

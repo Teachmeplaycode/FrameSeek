@@ -1,12 +1,15 @@
+import './services/oldBrowsers'
 import { createPinia } from 'pinia'
 import { createApp } from 'vue'
-import './style.css'
-import './programming.css'
-import './ui.css'
-import './frameSeek.css'
+import '../../src/styles/fonts-pixel.css'
+import './styles/base.css'
+import './styles/pages.css'
+import './styles/quiz.css'
+import './styles/settings.css'
 import App from './App.vue'
 import { startStudySession } from './services/studyIdentity'
 
+(window as { frameSeekStart?: () => void }).frameSeekStart?.() // scripts/steady/boot.js
 document.documentElement.toggleAttribute('data-frameseek-embedded', window.parent !== window)
 const root = document.querySelector<HTMLElement>('#app')!
 const notice = document.createElement('main')

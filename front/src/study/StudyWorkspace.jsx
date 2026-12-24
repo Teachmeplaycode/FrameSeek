@@ -1,9 +1,10 @@
 import React, { useCallback, useEffect, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { apiUrl, createLinkJob, getLinkJob, getLinkTranscript, streamLinkJob, uploadVideo } from '../api/client'
-import { IconArrowLeft, IconBook, IconChevron, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSend, IconSettings, IconStop, IconUpload } from '../components/Icons'
+import { IconArrowLeft, IconBook, IconClose, IconGlobe, IconHistory, IconLink, IconPlus, IconSettings, IconSparkle, IconStop, IconUpload } from '../components/Icons'
+import PromptReel from '../components/PromptReel'
+import StartTiles from '../components/StartTiles'
 import StudyConversationTurn from './StudyConversationTurn'
 import StudySourcesDialog from './StudySourcesDialog'
-import Glyph from '../components/Glyph'
 import { STUDY_LABELS as LABELS } from '../lib/workspaceNav'
 import { samplingSpec } from '../components/SamplingOptions'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
@@ -16,6 +17,9 @@ import { requestsDocumentQuiz, isStudyQuizRequest, isVideoFile, transcriptPrevie
 import { bindVideoSources, localMoment, variantMaterial, videoCitation } from './reviewVideo'
 import ReviewVideoDialog from './ReviewVideoDialog'
 import StudyModeSwitch from './StudyModeSwitch'
+import { TYPE_NAMES } from './questionTypes'
+import useMobileViewport from '../lib/useMobileViewport'
+import '../styles/terminal.css'
 import './study-workspace.css'
 
 const CHANNEL = 'frameseek-study'
@@ -26,6 +30,26 @@ const DEFAULT_STUDY_MODEL = 'frameseek'
 const MAX_FILE = 25 * 1024 * 1024
 const DOCUMENTS = '.txt,.md,.markdown,.pdf,.doc,.docx,.jpg,.jpeg,.png,.webp,.bmp,.tif,.tiff'
 const FILES = `video/*,.mp4,.mov,.webm,.mkv,.m4v,${DOCUMENTS},.pptx`
+// Read on the server, so only for somebody who is signed in.
+const NEEDS_ACCOUNT = /\.(pdf|png|jpe?g|webp|gif|bmp|tiff?)$/i
+const QUESTION_KINDS = ['选择', '判断', '填空', '编程', '实操']
+const DYNAMIC_KINDS = ['节点', '快捷键', '参数', '曲线', '配对', '时间轴', '终端']
+// Typed into the empty terminal one after the other (components/PromptReel.jsx).
+const PROMPTS = [
+  { tag: '出题', text: '5 道 Blender 几何节点选择题' },
+  { tag: '实操', text: '连线、调参数，动手做一遍' },
+  { tag: '编程', text: '3 道 Python 题，带样例能运行' },
+  { tag: '讲义', text: '按这份 PDF 的重点出一套题' },
+]
+const PUBLIC_PROMPTS = [{ text: '告诉我想练什么，或上传题库' }, ...PROMPTS]
+const LOCAL_PROMPTS = [{ text: '粘贴视频链接，或告诉我想练什么' }, ...PROMPTS]
+const DRAWINGS = {
+  sheet: ['┌───────┐     {A} ━━━━━ ', '│ ━━━━━ │     {B} ━━━   ', '│ ━━━   │ ──▶ {C} ━━━━━━', '│ ━━━━━ │     {D} ━━━━  ', '└───────┘             '],
+  talk: ['{>} ━━━━━━━━━            ', '   ━━━━━━━━━━━━━ {[?]}   ', '{>} ━━━━━━               ', '   ━━━━━━━━━━ {[?]}      ', '   ━━━━━━━━━━━━━━━ {[?]} '],
+  cards: ['     ┌──────────────┐ ', '   ┌─┴────────────┐ │ ', ' ┌─┴────────────┐ │ │ ', ' │      {██}      │ ├─┘ ', ' └──────────────┴─┘   '],
+  workbench: ['┌────┐     ┌────┐ ', '│ ━━ {o}├─▶─┤{o} ━━ │ ', '└────┘     └────┘ ', '', '[Ctrl+B]  ━{███}━ '],
+  round: ['{██ ██ ██ ██ ██ ██ ██ ██}', '', '{██ ██ ██} ░░ ░░ ░░ ░░ ░░', '', '░░ ░░ ░░ ░░ ░░ ░░ ░░ ░░'],
+}
 const EMPTY_CONTEXT = { sources: [], material: null, topic: '', bankId: null, history: [] }
 
 function sourceLabel(source) {
@@ -83,22 +107,33 @@ export default function StudyWorkspace(props) {
   if (healthStatus !== 'ready' || (publicDemo && !studyScope)) {
     if (!LABELS[view]) return null
     return (
-      <section className="study-workspace__offline" aria-label={LABELS[view]}>
-        <h1>{LABELS[view]}</h1>
-        {healthStatus === 'loading' ? <p role="status">正在确认学习空间…</p> : (
-          <>
-            <p role="alert">暂时无法确认学习空间。请刷新页面后重试。</p>
-            <button type="button" className="btn btn--ghost" onClick={() => window.location.reload()}>重新加载</button>
-          </>
-        )}
+      <section className="study-workspace" aria-label={LABELS[view]}>
+        <header className="study-chat__header"><h1 className="study-workspace__name">{LABELS[view]}</h1>{props.tools}</header>
+        <div className="study-workspace__offline term ink">
+          <div className="term__head"><span className="term__name">practice</span><span>{healthStatus === 'loading' ? '连接' : '中断'}</span></div>
+          {healthStatus === 'loading' ? (
+            <>
+              <p className="term__note" role="status">正在确认学习空间…</p>
+              <div className="term__bar" aria-hidden="true"><span /></div>
+            </>
+          ) : (
+            <>
+              <p className="term__note term__note--problem" role="alert">暂时无法确认学习空间。请刷新页面后重试。</p>
+              <footer className="term__foot">
+                <button type="button" className="term__run" onClick={() => window.location.reload()}><span>重新加载</span><span aria-hidden="true">↵</span></button>
+              </footer>
+            </>
+          )}
+        </div>
       </section>
     )
   }
   return <StudyFrame {...props} />
 }
 
-function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady }) {
+function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, sourceId, theme, publicDemo, studyScope, signedIn, onSignIn, resume = null, onResumed, onOpenPractice, onNavigateStudy, onOpenNote, onValidateNote, onBackupBank, onOpenSettings, settingsVersion = 0, onStartVideo, quizOpenerRef, onQuizOpenerReady, tools = null }) {
   const active = Boolean(LABELS[view])
+  const mobile = useMobileViewport()
   const [mounted, setMounted] = useState(active)
   const [ready, setReady] = useState(false)
   const [frameKey, setFrameKey] = useState(0)
@@ -114,6 +149,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [modelSource, setModelSource] = useState(() => loadStudyPrefs().model)
   const [sourceMode, setSourceMode] = useState(() => loadStudyPrefs().sourceMode)
   const [allowVariants, setAllowVariants] = useState(() => Boolean(loadStudyPrefs().allowVariants))
+  const [dynamicUi, setDynamicUi] = useState(() => Boolean(loadStudyPrefs().dynamicUi))
   const [sourcesDialogOpen, setSourcesDialogOpen] = useState(false)
   const [models, setModels] = useState([])
   const [modelRefresh, setModelRefresh] = useState(0)
@@ -128,21 +164,26 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const [review, setReview] = useState(null)
   const [quizExpanded, setQuizExpanded] = useState(false)
   const [quizCompact, setQuizCompact] = useState(false)
+  const [quizRunning, setQuizRunning] = useState(false)
   const [practiceFrameOpen, setPracticeFrameOpen] = useState(false)
   const [unsaved, setUnsaved] = useState(null)
   const [backgroundReady, setBackgroundReady] = useState(null)
+  const [sendWhenReady, setSendWhenReady] = useState(false)
+  const [dropping, setDropping] = useState(false)
   const [pendingPracticeRequest, setPendingPracticeRequest] = useState(null)
   const frameHost = useRef(null)
   const submitLatest = useRef(null)
+  const addLatest = useRef(null)
   const iframe = useRef(null)
   const upload = useRef(null)
   const uploadMode = useRef(null)
   const noteAttachment = useRef(null)
   const input = useRef(null)
+  const offered = useRef('') // the request typed into the empty line just now
   const latest = useRef(null)
   const request = useRef(null)
   const quizOpening = useRef(null)
-  const frameStartup = useRef(null)
+  const frameWaiters = useRef(new Set())
   const pending = useRef(new Map())
   const jobs = useRef(new Map())
   const end = useRef(null)
@@ -151,11 +192,20 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const settingsOpen = view === 'practice' && Boolean(settings)
   const showFrame = view === 'knowledge' || view === 'mistakes' || (view === 'practice' && practiceFrameOpen) || settingsOpen
   const frameVisible = active && showFrame && !settingsOpen
-  latest.current = { onOpenPractice, onNavigateStudy, onOpenNote, onBackupBank, onOpenSettings, onSignIn, active, frameVisible, draft, file, sourceIds, unsaved }
+  // What has been written or chosen and not sent stays through a sign-in, whichever button asked for it.
+  const signIn = (control, next = null) => onSignIn?.(control, next || (file || draft.trim() ? { file, draft, mode: webImportMode } : null))
+  latest.current = { onOpenPractice, onNavigateStudy, onOpenNote, onBackupBank, onOpenSettings, signIn, active, frameVisible, draft, file, sourceIds, unsaved }
   useEffect(() => {
     if (!frameVisible) setReview(null)
   }, [frameVisible])
   const focusOpen = quizExpanded && showFrame && !settingsOpen
+  // On a phone a round has the screen to itself; its own ☰ brings the navigation back.
+  const roundOpen = quizRunning && active && view === 'practice' && practiceFrameOpen
+  useEffect(() => {
+    const root = document.documentElement
+    root.toggleAttribute('data-round-open', roundOpen)
+    return () => root.removeAttribute('data-round-open')
+  }, [roundOpen])
   const videos = useMemo(() => {
     const recent = sessions.filter((item) => item.kind !== 'images')
     return conversationId && sourceId && !sessions.some((item) => item.id === conversationId)
@@ -172,7 +222,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   ], [videos, bankTitle])
   const openSettings = () => {
     setSettingsReady(false)
-    setSettings({ preferences: { sources: sourceIds, types: questionTypes, model: modelSource, count, sourceMode }, sourceOptions, models })
+    setSettings({ preferences: { sources: sourceIds, types: questionTypes, model: modelSource, count, sourceMode, dynamicUi }, sourceOptions, models })
   }
   const countNumber = Number(count)
   const validCount = publicDemo || (Number.isInteger(countNumber) && countNumber >= 1 && countNumber <= 30)
@@ -190,6 +240,20 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const canSubmit = hasInput && !unsaved && ((!publicDemo && watchVideo) || (ready && validCount))
   const searchByTopic = !context.sources.length && !context.material && !file && !selectedVideos.length && !wantsBank
     && Boolean(draft.trim()) && !links.length
+
+  // The study app's own page can get lost on a poor line too. Browsers put an error page in its place; WebKit says nothing.
+  const frameTries = useRef(0)
+  const askFrameAgain = useCallback((frame) => {
+    if (!frame || frame !== iframe.current || frame.contentDocument?.getElementById('app') || frameTries.current > 2) return
+    frameTries.current += 1
+    setFrameKey((key) => key + 1)
+  }, [])
+  useEffect(() => {
+    if (ready) frameTries.current = 0
+    if (ready || !mounted) return undefined
+    const timer = setTimeout(() => askFrameAgain(iframe.current), 4000 * (frameTries.current + 1))
+    return () => clearTimeout(timer)
+  }, [mounted, ready, frameKey, askFrameAgain])
 
   const post = useCallback((message) => {
     iframe.current?.contentWindow?.postMessage({
@@ -210,12 +274,35 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         else resolve(result)
       }
       const cancel = () => complete(signal.reason)
-      const timer = setTimeout(() => complete(new Error('学习工作台响应超时，请重试。')), timeout)
+      let timer
+      // From the last sign of life on: a scan of many pages over a slow line takes minutes.
+      complete.alive = () => {
+        clearTimeout(timer)
+        timer = setTimeout(() => complete(new Error('学习工作台响应超时，请重试。')), timeout)
+      }
+      complete.alive()
       signal.addEventListener('abort', cancel, { once: true })
       pending.current.set(requestId, complete)
       post({ type, requestId, ...data })
     })
   }, [post])
+
+  // The study app may still be on its way: what was asked for waits for it instead of being refused.
+  const frameReady = useCallback((signal) => new Promise((resolve, reject) => {
+    if (ready) return resolve()
+    setMounted(true)
+    const done = (error) => {
+      clearTimeout(timer)
+      frameWaiters.current.delete(done)
+      signal.removeEventListener('abort', cancel)
+      if (error) reject(error)
+      else resolve()
+    }
+    const cancel = () => done(signal.reason)
+    const timer = setTimeout(() => done(new Error('学习工作台还没有加载好，请检查网络后重试。')), 60_000)
+    signal.addEventListener('abort', cancel, { once: true })
+    frameWaiters.current.add(done)
+  }), [ready])
 
   useEffect(() => {
     onQuizOpenerReady?.()
@@ -230,22 +317,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     const { signal } = controller
     quizOpening.current = controller
     try {
-      if (!ready) {
-        setMounted(true)
-        await new Promise((resolve, reject) => {
-          const finish = (error) => {
-            clearTimeout(timer)
-            signal.removeEventListener('abort', cancel)
-            frameStartup.current = null
-            if (error) reject(error)
-            else resolve()
-          }
-          const cancel = () => finish(signal.reason)
-          const timer = setTimeout(() => finish(new Error('学习工作台打开超时，请重试。')), 20_000)
-          signal.addEventListener('abort', cancel, { once: true })
-          frameStartup.current = () => finish()
-        })
-      }
+      await frameReady(signal)
       const local = await callFrame('open-set', { setId: `set_video_${persistId}`, allowMissing: true }, signal)
       if (local.missing) {
         const response = await fetch(apiUrl(url), { signal })
@@ -262,7 +334,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     } finally {
       quizOpening.current = null
     }
-  }, [ready, publicDemo, callFrame])
+  }, [frameReady, publicDemo, callFrame])
 
   useEffect(() => () => quizOpening.current?.abort(), [view, conversationId, sourceId])
 
@@ -312,7 +384,11 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           // A native modal frame would make the main site's login form inert.
           post({ type: 'exit-quiz-focus' })
           setQuizExpanded(false)
-          latest.current.onSignIn?.()
+          const files = Array.isArray(message.files) ? message.files.filter((item) => item instanceof File) : null
+          latest.current.signIn(null, files && {
+            files, mode: message.mode === 'material' ? 'material' : 'questions', banks: message.banks === true,
+            name: files.length > 1 ? `${files[0].name} 等 ${files.length} 个文件` : files[0]?.name,
+          })
         }
         if (message.type === 'ready' || message.type === 'ai-import-changed') {
           setWebImportAi(signedIn && message.aiImportEnabled === true)
@@ -343,15 +419,27 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         }
         // The scoped web importer returns only a receipt. Keep raw materials,
         // model configuration and desktop agent commands inside their boundary.
-        if (!['ready', 'quiz-focus', 'quiz-navigation', 'section-changed', 'public-import-result', 'open-result'].includes(message.type)) return
+        if (!['ready', 'quiz-focus', 'quiz-navigation', 'section-changed', 'public-import-progress', 'public-import-result', 'open-result'].includes(message.type)) return
+      }
+      if (message.type === 'public-import-progress') {
+        const waiting = pending.current.get(message.requestId)
+        if (waiting && typeof message.text === 'string') {
+          waiting.alive()
+          setProgress(message.text.slice(0, 40))
+        }
+        return
       }
       if (message.type === 'quiz-focus') setQuizExpanded(message.expanded === true)
-      if (message.type === 'quiz-navigation') setQuizCompact(message.compact === true)
+      if (message.type === 'quiz-navigation') {
+        setQuizCompact(message.compact === true)
+        setQuizRunning(message.quiz === true)
+      }
       if (message.type === 'ready') {
         setQuizCompact(false)
+        setQuizRunning(false)
         setQuizExpanded(false)
         setReady(true)
-        frameStartup.current?.()
+        for (const done of [...frameWaiters.current]) done()
       }
       if (message.type === 'quiz-settings-opened') setSettingsReady(true)
       if (message.type === 'quiz-model-settings-saved') setModelRefresh((value) => value + 1)
@@ -363,11 +451,13 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
           setModelSource(preferences.model)
           setCount(preferences.count)
           if (preferences.sourceMode) setSourceMode(preferences.sourceMode)
+          if (typeof preferences.dynamicUi === 'boolean') setDynamicUi(preferences.dynamicUi)
           saveStudyPrefs({
             types: preferences.types,
             model: preferences.model,
             count: preferences.count,
             ...(preferences.sourceMode ? { sourceMode: preferences.sourceMode } : {}),
+            ...(typeof preferences.dynamicUi === 'boolean' ? { dynamicUi: preferences.dynamicUi } : {}),
           })
         }
         setSettings(null)
@@ -488,6 +578,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       setCount(prefs.count)
       setSourceMode(prefs.sourceMode)
       setAllowVariants(Boolean(prefs.allowVariants))
+      setDynamicUi(Boolean(prefs.dynamicUi))
     })
     const unsubModels = subscribeStudyModelsUpdated(() => setModelRefresh((value) => value + 1))
     return () => {
@@ -673,6 +764,43 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     input.current?.focus({ preventScroll: true })
   }
 
+  // Several at once are several banks: the import page takes them one after the other.
+  const addFiles = (incoming, mode = null) => {
+    const files = Array.from(incoming || [])
+    if (files.length > 1 && !busy && !files.some(isVideoFile)) {
+      return openPracticeView('open-import', { files, mode: mode || 'questions' }, '正在打开导入')
+    }
+    addFile(files[0], mode)
+  }
+  addLatest.current = addFiles
+
+  // A file may be let go anywhere on this page, not only on the terminal.
+  const writing = active && view === 'practice' && !practiceFrameOpen && !settingsOpen
+  useEffect(() => {
+    if (!writing) return undefined
+    const over = (event) => {
+      if (!event.dataTransfer?.types.includes('Files')) return
+      event.preventDefault()
+      setDropping(true)
+    }
+    const leave = (event) => { if (!event.relatedTarget) setDropping(false) }
+    const drop = (event) => {
+      setDropping(false)
+      if (!event.dataTransfer?.files.length) return
+      event.preventDefault()
+      addLatest.current(event.dataTransfer.files)
+    }
+    window.addEventListener('dragover', over)
+    window.addEventListener('dragleave', leave)
+    window.addEventListener('drop', drop)
+    return () => {
+      setDropping(false)
+      window.removeEventListener('dragover', over)
+      window.removeEventListener('dragleave', leave)
+      window.removeEventListener('drop', drop)
+    }
+  }, [writing])
+
   const pickFile = (mode = null) => {
     uploadMode.current = mode
     upload.current?.click()
@@ -732,6 +860,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       id: saved.setId,
       title: quiz.title,
       count: quiz.questions.length,
+      outline: quiz.questions.slice(0, 6).map(({ type, stem }) => ({ type, stem })),
       picturedCount: saved.picturedCount,
       bankVersion: saved.bankVersion ?? (revision.previousSetId ? 2 : 1),
       ...(saved.variantQuestionId ? { variantQuestionId: saved.variantQuestionId } : {}),
@@ -782,8 +911,9 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       setError('请在「对话」中解析视频链接，或在这里直接上传文档。')
       return
     }
-    if (generate && !signedIn) {
-      onSignIn(input.current)
+    if (!signedIn && (generate || NEEDS_ACCOUNT.test(file?.name))) {
+      // Kept until they are in, then sent by itself (`resume`).
+      signIn(input.current, { file, draft: message, mode: webImportMode, send: true, name: file?.name || message.slice(0, 24) })
       return
     }
     if (hostedNote && (!studyScope || hostedNote.studyScope !== studyScope || !onOpenNote)) {
@@ -950,6 +1080,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         ...(useWeb ? { topic: next.topic, web: true } : {}),
         instruction: instruction.slice(0, 3000),
         verify: true,
+        ...(dynamicUi ? { dynamic_ui: true } : {}),
         ...(sourceMode !== 'material_only' ? { source_mode: sourceMode } : {}),
         ...(sourceMode === 'prefer_authoritative' && allowVariants ? { allow_variants: true } : {}),
         ...(previousBank ? { previous_bank: previousBank, history: inherited.history } : {}),
@@ -982,6 +1113,27 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   }
   submitLatest.current = submit
 
+  // Signing in has put this account's study space in place of the visitor's. What they had chosen and
+  // asked for comes along (App.jsx keeps it) and goes on by itself.
+  useEffect(() => {
+    if (!resume || !signedIn || !studyScope) return
+    onResumed()
+    if (resume.files) {
+      openPracticeView('open-import', { files: resume.files, mode: resume.mode }, resume.files.length ? '正在继续导入' : '正在打开导入')
+      return
+    }
+    setFile(resume.file || null)
+    setDraft(resume.draft || '')
+    setWebImportMode(resume.mode || null)
+    setSendWhenReady(Boolean(resume.send))
+  }, [resume, signedIn, studyScope])
+
+  useEffect(() => {
+    if (!sendWhenReady || !canSubmit || busy) return
+    setSendWhenReady(false)
+    submitLatest.current?.({ preventDefault() {}, nativeEvent: {} })
+  }, [sendWhenReady, canSubmit, busy])
+
   useEffect(() => {
     if (!pendingPracticeRequest) return
     if (draft.trim() !== pendingPracticeRequest.instruction) return
@@ -998,9 +1150,15 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   const openPracticeView = (type, data, status) => {
     void execute(async (signal) => {
       setProgress(status)
+      if (!ready) {
+        // Something happens at once: the frame says itself that it is still loading.
+        suppressNextNavigateRef.current = 'practice'
+        setPracticeFrameOpen(true)
+        await frameReady(signal)
+      }
       const reply = await callFrame(type, data, signal)
       if (reply?.cancelled) return
-      suppressNextNavigateRef.current = 'practice'
+      if (ready) suppressNextNavigateRef.current = 'practice'
       setPracticeFrameOpen(true)
       if (view !== 'practice') onNavigateStudy?.('practice')
     })
@@ -1013,22 +1171,18 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
   )
   const openImport = () => openPracticeView('open-import', {}, '正在打开导入')
   const openLibrary = () => openPracticeView('open-library', {}, '正在打开题库')
+  const openComposer = () => openPracticeView('open-composer', {}, '正在打开动态出题')
   const prefsSummary = useMemo(() => {
-    const typeNames = {
-      single_choice: '单选', multiple_choice: '多选', choice: '选择', true_false: '判断', blank: '填空',
-      short: '简答', code: '编程', calculation: '计算', proof: '证明', drawing: '作图',
-      reading: '阅读', passage_cloze: '完形', vocabulary: '词汇', translation: '翻译', writing: '写作',
-    }
     const typesLabel = questionTypes.length
       ? (questionTypes.length <= 2
-        ? questionTypes.map((t) => typeNames[t] || t).join('·')
-        : `${typeNames[questionTypes[0]] || questionTypes[0]}等${questionTypes.length}类`)
+        ? questionTypes.map((t) => TYPE_NAMES[t] || t).join('·')
+        : `${TYPE_NAMES[questionTypes[0]] || questionTypes[0]}等${questionTypes.length}类`)
       : '不限题型'
     const sourceTag = sourceMode === 'prefer_authoritative'
       ? (allowVariants ? '真题变式' : '权威题源')
       : ''
-    return [typesLabel, `${count} 题`, sourceTag].filter(Boolean).join(' · ')
-  }, [questionTypes, count, sourceMode, allowVariants])
+    return [typesLabel, `${count} 题`, dynamicUi ? '动态界面' : '', sourceTag].filter(Boolean).join(' · ')
+  }, [questionTypes, count, dynamicUi, sourceMode, allowVariants])
   const backToPractice = () => {
     setPracticeFrameOpen(false)
     requestAnimationFrame(() => input.current?.focus({ preventScroll: true }))
@@ -1074,6 +1228,22 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
     onNavigateStudy?.(target)
   }, [view, ready, post, onNavigateStudy])
 
+  // Where a file goes, right under the title: the first thing people look for on this page.
+  const guides = publicDemo ? [
+    { name: '导入现成题库', icon: IconUpload, disabled: busy, onClick: openImport },
+    // A visitor chooses the file first and is asked to sign in when it is sent.
+    { name: '根据资料出题', icon: IconBook, disabled: busy, onClick: () => file ? setWebImportMode('material') : pickFile('material') },
+  ] : [
+    { name: '导入资料出题', icon: IconUpload, disabled: busy, onClick: openImport },
+    { name: '从历史对话出题', icon: IconHistory, 'aria-haspopup': 'dialog', onClick: openSettings },
+    { name: '权威题源池 / Anki', icon: IconBook, 'aria-haspopup': 'dialog', onClick: () => setSourcesDialogOpen(true) },
+  ]
+  // Other ways to begin, shown under the terminal while nothing has been asked yet.
+  const starts = [
+    { name: '动态交互出题', description: '节点、参数、曲线与配对', drawing: DRAWINGS.workbench, disabled: busy, onClick: openComposer },
+    { name: '接着做题', description: '打开题库，继续上一轮', drawing: DRAWINGS.round, disabled: busy, onClick: () => handleModeSwitch('quiz') },
+  ]
+
   if (!active && !mounted) return null
   const notice = publicDemo && ready ? (
     <div className="study-workspace__notice">
@@ -1087,7 +1257,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
       ) : <span>题库和练习记录仅保存在此浏览器。{!signedIn && '登录后可使用 AI。'}</span>}
       {!signedIn ? (
         <button type="button" className="btn btn--ghost" aria-haspopup="dialog"
-          onClick={(event) => onSignIn(event.currentTarget)}>登录</button>
+          onClick={(event) => signIn(event.currentTarget)}>登录</button>
       ) : null}
     </div>
   ) : null
@@ -1141,12 +1311,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               </div>
             ) : null}
             {showFrame && syncNewBanks === null && notice}
+            {showFrame && !settingsOpen && !focusOpen ? tools : null}
           </div>
           {(!ready || (settingsOpen && !settingsReady)) && showFrame ? (
             <div className="study-workspace__loading" role="status">
               {frameTimedOut ? (
                 <>
-                  <span>学习工作台加载超时，请重试。</span>
+                  <span className="study-workspace__spinner" aria-hidden="true" />
+                  <span>网络较慢，学习工作台还在加载。</span>
                   <button
                     type="button"
                     className="btn btn--ghost study-workspace__retry"
@@ -1167,7 +1339,8 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               )}
             </div>
           ) : null}
-          <iframe key={frameKey} ref={iframe} title="学习工作台" src={STUDY_FRAME} data-opening={settingsOpen && !settingsReady || undefined} />
+          <iframe key={frameKey} ref={iframe} title="学习工作台" src={STUDY_FRAME} onLoad={({ currentTarget }) => setTimeout(() => askFrameAgain(currentTarget), 700)}
+            data-opening={settingsOpen && !settingsReady || undefined} />
         </dialog>
       ) : null}
       {frameVisible && review && <ReviewVideoDialog key={review.nonce} moment={review.moment}
@@ -1180,7 +1353,7 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
         <div className="study-chat" data-empty={!turns.length || undefined}>
           <header className="study-chat__header">
             <div className="study-chat__heading">
-              <h1><Glyph name="burst" /> {LABELS.practice}</h1>
+              <h1>{LABELS.practice}</h1>
               <StudyModeSwitch active={modeSwitchActive} onChange={handleModeSwitch} />
             </div>
             <div className="study-chat__actions">
@@ -1192,13 +1365,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               {turns.length && !publicDemo ? (
                 <button type="button" className="btn btn--ghost study-chat__secondary-action" disabled={!ready || busy} onClick={openImport}><IconUpload size={14} /> 导入资料出题</button>
               ) : null}
-              <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>
+              {mobile && !turns.length ? null : <button type="button" className="btn btn--ghost study-chat__new-chat" aria-label="新对话" title="新对话" disabled={busy} onClick={newChat}><IconPlus size={15} /><span>新对话</span></button>}
+              {tools}
             </div>
           </header>
           {!showFrame && notice}
           {publicDemo && frameTimedOut ? (
-            <div className="study-chat__error" role="alert">
-              学习工作台加载超时。
+            <div className="study-chat__error" role="status">
+              网络较慢，题库还在加载。
               <button type="button" className="btn btn--ghost" onClick={() => { setFrameTimedOut(false); setFrameKey(k => k + 1) }}>重新加载</button>
             </div>
           ) : null}
@@ -1208,41 +1382,15 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             <div className="study-chat__messages">
               {!turns.length ? (
                 <div className="study-chat__empty">
-                  <Glyph name="burst" />
                   <h2>今天练什么？</h2>
-                  {publicDemo ? (
-                    <>
-                      <p>上传 DOC 或 DOCX 保留原题。{signedIn ? 'AI 可补充答案建议和解析，也可按主题或讲义出题。' : '登录后可用 AI 补充答案建议和解析，或按主题出题。'}</p>
-                      <div className="study-chat__guides">
-                        <button type="button" className="study-chat__guide" disabled={!ready || busy} onClick={openImport}>
-                          <IconUpload size={15} /> 导入现成题库 <IconChevron size={13} />
-                        </button>
-                        <button type="button" className="study-chat__guide" disabled={!ready || busy}
-                          onClick={(event) => {
-                            if (!signedIn) return onSignIn(event.currentTarget)
-                            if (file) setWebImportMode('material')
-                            else pickFile('material')
-                          }}>
-                          <IconBook size={15} /> 根据资料出题 <IconChevron size={13} />
-                        </button>
-                      </div>
-                    </>
-                  ) : (
-                    <>
-                      <p>粘贴视频链接即可开始解析。想练一练，可以加上“出几道题”，也可以上传讲义或题库。</p>
-                      <div className="study-chat__guides">
-                        <button type="button" className="study-chat__guide" disabled={!ready || busy} onClick={openImport}>
-                          <IconUpload size={15} /> 导入资料出题 <IconChevron size={13} />
-                        </button>
-                        <button type="button" className="study-chat__guide" aria-haspopup="dialog" onClick={openSettings}>
-                          <IconHistory size={15} /> 从历史对话出题 <IconChevron size={13} />
-                        </button>
-                        <button type="button" className="study-chat__guide" aria-haspopup="dialog" onClick={() => setSourcesDialogOpen(true)}>
-                          <IconBook size={15} /> 权威题源池 / Anki <IconChevron size={13} />
-                        </button>
-                      </div>
-                    </>
-                  )}
+                  {mobile ? null : <p>{!publicDemo ? '粘贴视频链接即可开始解析。想练一练，可以加上“出几道题”，也可以上传讲义或题库。'
+                    : signedIn ? '上传 Word、PDF 或照片，原题原样保留。AI 可以补答案和解析，也可以按主题或讲义出题。'
+                      : '上传 Word 或文本，原题原样保留。登录后可以传 PDF 和照片，用 AI 补答案，或按主题出题。'}</p>}
+                  <div className="study-chat__guides">
+                    {(mobile ? guides.slice(0, 2) : guides).map(({ name, icon: Icon, ...button }) => (
+                      <button key={name} type="button" className="study-chat__guide" {...button}><Icon size={17} />{name}</button>
+                    ))}
+                  </div>
                 </div>
               ) : null}
               {turns.map((turn, index) => (
@@ -1255,9 +1403,14 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
               <div ref={end} />
             </div>
           </div>
-          <form className="study-chat__composer" onSubmit={(event) => { followEnd.current = true; submit(event) }}
-            onDragOver={(event) => event.preventDefault()}
-            onDrop={(event) => { event.preventDefault(); addFile(event.dataTransfer.files[0]) }}>
+          <form className="study-chat__composer term ink" data-dropping={dropping || undefined} onSubmit={(event) => { followEnd.current = true; submit(event) }}>
+            {!turns.length ? (
+              <div className="term__head" aria-hidden="true">
+                <span className="term__name">{dynamicUi ? 'practice · dynamic' : 'practice'}</span>
+                <span className="term__tags">{(dynamicUi ? DYNAMIC_KINDS : QUESTION_KINDS).map((kind) => <span key={kind} data-on={dynamicUi || undefined}>{kind}</span>)}</span>
+              </div>
+            ) : null}
+            {dropping ? <p className="study-chat__drop" role="status"><IconUpload size={18} />松开鼠标，添加文件</p> : null}
             <input ref={upload} type="file" accept={publicDemo ? DOCUMENTS : FILES} hidden
               onChange={(event) => { addFile(event.target.files?.[0], uploadMode.current); event.target.value = '' }} />
             {file && !busy ? (
@@ -1271,18 +1424,44 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
             {!busy && (selectedTitle || (!file && contextTitle)) ? (
               <div className="study-chat__context"><IconLink size={15} /><span title={selectedTitle || contextTitle}>{selectedTitle || contextTitle}</span></div>
             ) : null}
-            <textarea ref={input} value={busy ? '' : draft} aria-label="练习要求" rows={1}
+            <div className="term__line">
+            <span className="term__mark" aria-hidden="true">&gt;</span>
+            {!turns.length && !busy && !draft && !file && !context.bankId ? <PromptReel lines={publicDemo ? PUBLIC_PROMPTS : LOCAL_PROMPTS} field={input} offered={offered} /> : null}
+            <textarea ref={input} className="term__input" value={busy ? '' : draft} aria-label="练习要求" rows={1}
               placeholder={busy ? '' : publicDemo ? (file && !generate ? '直接发送整理原题，或输入出题要求…' : '告诉我想练什么，或上传题库…')
                 : context.bankId ? '想怎么调整这组题？' : '粘贴视频链接，或告诉我想练什么…'}
               maxLength={publicDemo ? 500 : undefined}
               disabled={busy} onChange={(event) => setDraft(event.target.value)}
               onKeyDown={(event) => {
+                if (event.key === 'ArrowRight' && !draft && offered.current) { // as a shell completes what it suggests
+                  event.preventDefault()
+                  setDraft(offered.current)
+                  return
+                }
                 if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
                   event.preventDefault()
                   event.currentTarget.form?.requestSubmit()
                 }
               }} />
-            <div className="study-chat__tools">
+            </div>
+            {publicDemo && !busy && (file || generate) ? (
+              <small className="study-chat__privacy term__help" aria-live="polite">
+                {syncNewBanks !== null && !hostedNote ? (
+                  <label className="study-chat__sync"><input type="checkbox" checked={syncNewBanks} disabled={!ready}
+                    onChange={event => {
+                      setSyncNewBanks(event.target.checked)
+                      post({ type: 'set-bank-sync', enabled: event.target.checked })
+                    }} />同步新题库到账号，手机可直接练习</label>
+                ) : null}
+                {hostedNote && syncNewBanks !== null ? '从笔记生成的题库仅存本机，可在「我的题库」单独同步。' : ''}
+                {generate ? (signedIn ? (mobile ? '资料里的文字和图会发送给站点 AI。' : '将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
+                  : webImportAi ? (mobile ? '题目的文字和题图会发送给站点 AI。' : '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。')
+                    : 'Word 和文本在浏览器内解析。'}
+                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? signedIn ? '' : ' PDF 和图片登录后可上传。' : ''}
+              </small>
+            ) : null}
+            {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
+            <div className="study-chat__tools term__foot">
               <button type="button" className="study-chat__tool" aria-label="上传资料" title="上传资料" disabled={busy} onClick={() => pickFile()}>
                 <IconPlus size={17} /><span>上传资料</span>
               </button>
@@ -1302,45 +1481,45 @@ function StudyFrame({ view, studyTarget = null, sessions = [], conversationId, s
                           setWebImportAi(event.target.checked)
                           post({ type: 'set-ai-import', enabled: event.target.checked })
                         }} />
-                      AI 自动修复
+                      {mobile ? 'AI 修复' : 'AI 自动修复'}
                     </label>
                   ) : null}
                 </>
               ) : (
                 <>
                   <button type="button" className="study-chat__tool" aria-label="出题设置" title={`出题设置（${prefsSummary}）`} aria-haspopup="dialog" disabled={busy} onClick={openSettings}>
-                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{prefsSummary}</span>
+                    <IconSettings size={16} /><span>出题设置</span><span className="study-chat__setting-count" aria-hidden="true">{mobile ? `${count} 题` : prefsSummary}</span>
                   </button>
-                  <button type="button" className="study-chat__tool" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
-                    onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} />联网</button>
+                  <button
+                    type="button"
+                    className="study-chat__tool"
+                    aria-label="动态界面"
+                    aria-pressed={dynamicUi}
+                    title="动态生成式界面：根据不同领域资料自动匹配节点连线、快捷键、参数、曲线、配对、时间轴、终端等交互题型"
+                    disabled={busy}
+                    onClick={() => {
+                      const next = !dynamicUi
+                      setDynamicUi(next)
+                      saveStudyPrefs({ dynamicUi: next })
+                    }}
+                  >
+                    <IconSparkle size={15} /><span>动态界面</span>
+                  </button>
+                  <button type="button" className="study-chat__tool" aria-label="联网" aria-pressed={web || searchByTopic} title="仅用输入的主题联网检索"
+                    onClick={() => setWeb((value) => !value)} disabled={busy || searchByTopic}><IconGlobe size={15} /><span>联网</span></button>
                 </>
               )}
               {busy ? (
-                <button type="button" className="btn btn--dark study-chat__send" aria-label="停止" title="停止"
-                  onClick={(event) => { event.preventDefault(); request.current?.abort() }}><IconStop size={19} /></button>
+                <button type="button" className="study-chat__send term__run" aria-label="停止" title="停止"
+                  onClick={(event) => { event.preventDefault(); request.current?.abort() }}><span>停止</span><IconStop size={14} /></button>
               ) : (
-                <button type="submit" className="btn btn--dark study-chat__send" aria-label="发送" title={!publicDemo && watchVideo ? '开始解析视频' : '发送'} disabled={!canSubmit}>
-                  <IconSend size={19} />
+                <button type="submit" className="study-chat__send term__run" aria-label="发送" title={!publicDemo && watchVideo ? '开始解析视频' : '发送'} disabled={!canSubmit}>
+                  <span>发送</span><span aria-hidden="true">↵</span>
                 </button>
               )}
             </div>
-            {publicDemo && !busy && (file || generate) ? (
-              <small className="study-chat__privacy" aria-live="polite">
-                {syncNewBanks !== null && !hostedNote ? (
-                  <label className="study-chat__sync"><input type="checkbox" checked={syncNewBanks} disabled={!ready}
-                    onChange={event => {
-                      setSyncNewBanks(event.target.checked)
-                      post({ type: 'set-bank-sync', enabled: event.target.checked })
-                    }} />同步新题库到账号，手机可直接练习</label>
-                ) : null}
-                {hostedNote && syncNewBanks !== null ? '从笔记生成的题库仅存本机，可在「我的题库」单独同步。' : ''}
-                {generate ? (signedIn ? ('将资料文字、图表、PDF 原页和要求发送给站点 AI，每次最多 16000 字、8 张图或原页。' + (webImportAi && !hostedNote ? '缺少的解析会按题补写。' : '')) : '请登录后使用 AI 出题。')
-                  : webImportAi ? '将待补题目的文字发送给站点 AI，含图题会单独发送题图。未识别到题目时会发送提取的文字。'
-                    : 'Word 和文本在浏览器内解析。'}
-                {/\.(pdf|png|jpe?g|webp|bmp|tiff?)$/i.test(file?.name) ? ' PDF 和图片需登录并上传解析（8 MB 以内，最多 20 页）。' : ''}
-              </small>
-            ) : null}
           </form>
+          {!turns.length ? <StartTiles title="也可以这样开始" items={starts} /> : null}
         </div>
       ) : null}
       {!publicDemo ? (

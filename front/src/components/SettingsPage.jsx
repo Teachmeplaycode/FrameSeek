@@ -1,4 +1,5 @@
-import React, { Suspense, lazy, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import React, { Suspense, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { lazyPart } from './lazyPart'
 import { captureWindowOrigin, useWindowMotion } from '../lib/window-motion'
 import { THEME_LABEL } from '../lib/theme'
 import { apiUrl, getSettings, probeModel, saveSettings } from '../api/client'
@@ -6,7 +7,6 @@ import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSetting
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
 import { setComposerSwitch } from './Composer'
-import SettingsAsciiBackground from './SettingsAsciiBackground'
 import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
@@ -16,8 +16,8 @@ import {
   IconKey, IconListChecks, IconRefresh, IconTerminal, IconTheme, IconUser,
 } from './Icons'
 
-const StudyQuizSettingsPanel = lazy(() => import('./StudyQuizSettingsPanel'))
-const EnvironmentModelsPanel = lazy(() => import('./EnvironmentModelsPanel'))
+const StudyQuizSettingsPanel = lazyPart(() => import('./StudyQuizSettingsPanel'))
+const EnvironmentModelsPanel = lazyPart(() => import('./EnvironmentModelsPanel'))
 
 const SOURCE_LABEL = { local: '设置面板', environment: '环境变量', env: 'backend/.env', accounts: '扫码登录', overlay: '本次请求' }
 const CHECK_LABELS = { connection: '连接', stream: '流式回复', usage: '用量', vision: '看图', tools: '工具调用', reasoning: '推理字段' }
@@ -61,6 +61,7 @@ const TABS = [
   {
     id: 'env',
     label: '本地 Ollama 与环境',
+    shortLabel: '本地环境',
     icon: IconCpu,
     note: '一键安装 Ollama 与推荐本地模型，检测并修复本机运行环境。',
   },
@@ -79,6 +80,7 @@ const TABS = [
   {
     id: 'storage',
     label: '备份与迁移',
+    shortLabel: '备份迁移',
     icon: IconCloud,
     note: '按需备份笔记和题库，可选华为云 OBS。仅在确认时上传所选文件。',
   },
@@ -566,7 +568,7 @@ export default function SettingsPage({
     }
     return (
       <section id="settings-role-text" className="settings-stack" aria-label="文本模型" tabIndex={-1}>
-        <SettingsProvider service={service} title="文本模型" disabled={disabled} layout="chips"
+        <SettingsProvider service={service} title="文本模型" disabled={disabled}
           onChoose={(id) => chooseProvider('LLM', service, id)} />
         {isQwen ? (
           <div className="qwen-suite-card" role="region" aria-label="千问一站式组合">
@@ -715,7 +717,7 @@ export default function SettingsPage({
             {drawStackedField(visionModeField, { formValue: visionMode, label: '画面理解方式', hintOverride: visionMode === 'off' ? '问答只使用语音转写和画面文字。' : '' })}
             {hasConnection ? (
               <>
-                <SettingsProvider service={service} title="视觉模型" disabled={disabled} layout="chips"
+                <SettingsProvider service={service} title="视觉模型" disabled={disabled}
                   onChoose={(id) => chooseProvider('VISION', service, id)} />
                 {drawStackedField(field('BASE_URL'), { label: 'API 地址', placeholder: service.profile?.url || 'https://…/v1', hintOverride: '' })}
                 {drawStackedField(field('API_KEY'), {
@@ -782,9 +784,8 @@ export default function SettingsPage({
         if (event.target === event.currentTarget && startedOnBackdrop.current) close()
         startedOnBackdrop.current = false
       }}>
-      <SettingsAsciiBackground />
       <div ref={frame} className="settings-frame">
-        <aside className="settings-rail">
+        <aside className="settings-rail ink">
           <h1 id="settings-title">设置</h1>
           <nav ref={tabsRef} className="settings-tabs" role="tablist" aria-label="设置分类" onKeyDown={(e) => {
             const delta = { ArrowRight: 1, ArrowDown: 1, ArrowLeft: -1, ArrowUp: -1 }[e.key]
@@ -798,8 +799,6 @@ export default function SettingsPage({
               containerRef={tabsRef}
               activeKey={effectiveTab}
               axis="auto"
-              blur={5}
-              radius="12px"
               className="settings-tabs__liquid"
             />
             {TABS.map((t) => {
@@ -816,7 +815,14 @@ export default function SettingsPage({
                   className={`settings-tab${isActive ? ' is-active' : ''}`}
                   onClick={() => onTabChange(t.id)}>
                   <t.icon size={16} />
-                  <span className="settings-tab__label">{t.label}</span>
+                  <span className="settings-tab__label">
+                    {t.shortLabel ? (
+                      <>
+                        <span className="settings-tab__full">{t.label}</span>
+                        <span className="settings-tab__short" aria-hidden="true">{t.shortLabel}</span>
+                      </>
+                    ) : t.label}
+                  </span>
                   {dotClass !== null ? <i className={`settings-tab__dot${dotClass ? ` is-${dotClass}` : ''}`} aria-hidden="true" /> : null}
                 </button>
               )
@@ -832,7 +838,10 @@ export default function SettingsPage({
                 title="控制导航栏是否显示「学习」（整合练习、知识库、错题本）；隐藏后仍可通过快捷搜索打开"
               >
                 <IconListChecks size={14} />
-                <span>学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+                <span>
+                  <span className="settings-tool__full">学习入口：{studyNavEnabled ? '已显示' : '已隐藏'}</span>
+                  <span className="settings-tool__short" aria-hidden="true">学习：{studyNavEnabled ? '开' : '关'}</span>
+                </span>
               </button>
             ) : null}
             {onCycleTheme ? (
@@ -861,7 +870,7 @@ export default function SettingsPage({
           <header className="settings-page__head">
             <div className="settings-page__heading">
               <h2 id="settings-section-title">{activeTab?.label}</h2>
-              {activeTab?.note ? <p>{activeTab.note}</p> : null}
+              {activeTab?.note && !(publicDemo && readonly && effectiveTab === 'model') ? <p>{activeTab.note}</p> : null}
             </div>
             <button ref={closeButtonRef} type="button" className="btn btn--ghost settings-close"
               aria-label="关闭设置" title="关闭设置" onClick={close}>

@@ -3,18 +3,21 @@ import { useEscape } from '../lib/useEscape'
 import { useWindowMotion } from '../lib/window-motion'
 import { createPortal } from 'react-dom'
 import { oauthUrl, signIn, signUp, startGuest } from '../api/client'
-import { IconClose } from './Icons'
+import { IconCheck, IconClose } from './Icons'
 import LiquidIndicator from './LiquidIndicator'
 import '../styles/members.css'
 
 // The web demo's sign-in: a name and password, or GitHub / Google when the server has them set up
 // (`oauth`). `mode` is 'login' | 'register'; `reason` says why it opened (e.g. importing needs an account).
+// `importing` names what someone was about to import (or, with other words around it, to send): it is kept
+// and starts once they are in, so the quickest way in, the guest account, comes first.
 
 const TITLE = { login: '登录', register: '注册账号' }
 const PROVIDER = { github: 'GitHub', google: 'Google' }
 
-export default function MemberDialog({ mode: initial = 'login', reason = '', entranceOrigin, oauth = [], onDone, onClose }) {
+export default function MemberDialog({ mode: initial = 'login', reason = '', importing = '', entranceOrigin, oauth = [], onLeave, onDone, onClose }) {
   useEscape(onClose)
+  const kept = importing && { lead: '已选好', then: '登录后自动开始解析', ...(typeof importing === 'string' ? { name: importing } : importing) }
   const panel = useWindowMotion(entranceOrigin)
   const tabsRef = useRef(null)
   const [mode, setMode] = useState(initial)
@@ -47,7 +50,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
     try {
       if (mode === 'login') await signIn(trimmed, password)
       else await signUp(trimmed, password)
-      onDone(mode)
+      await onDone(mode)
     } catch (err) {
       setError(err.message)
     } finally {
@@ -61,7 +64,7 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
     setError('')
     try {
       await startGuest()
-      onDone('guest')
+      await onDone('guest')
     } catch (err) {
       setError(err.message)
       setBusy(false)
@@ -70,19 +73,24 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
 
   return createPortal(
     <div className="overlay member-overlay" onClick={(e) => e.target === e.currentTarget && onClose?.()}>
-      <form ref={panel} className="member-dialog" role="dialog" aria-modal="true" aria-label={TITLE[mode]} onSubmit={submit}>
-        <header className="member-dialog__head">
-          <strong>{TITLE[mode]}</strong>
-          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={14} /></button>
+      <form ref={panel} className="sheet member-dialog" role="dialog" aria-modal="true" aria-label={TITLE[mode]} onSubmit={submit}>
+        <header className="sheet__head">
+          <h2 className="sheet__name">{TITLE[mode]}</h2>
+          <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose /></button>
         </header>
+        <div className="sheet__body">
+        {importing ? (
+          <section className="member-dialog__first" aria-label="马上开始">
+            <p className="member-dialog__kept"><IconCheck size={16} /><span>{kept.lead} <strong>{kept.name}</strong>，{kept.then}</span></p>
+            <button type="button" className="btn btn--dark member-dialog__go" onClick={guest} disabled={busy}>{busy ? '请稍候…' : '游客体验，马上开始'}</button>
+            <p className="member-dialog__small">免注册，内容只保存在当前浏览器。想在其他设备上接着用，请登录账号：</p>
+          </section>
+        ) : null}
         <div ref={tabsRef} className="member-dialog__tabs" role="tablist" aria-label="账号操作">
           <LiquidIndicator
             containerRef={tabsRef}
             activeKey={mode}
             axis="horizontal"
-            blur={4}
-            radius="calc(var(--radius-md) - 2px)"
-            className="member-dialog__liquid"
           />
           <button type="button" role="tab" aria-selected={mode === 'login'}
             className={`member-dialog__tab${mode === 'login' ? ' member-dialog__tab--active' : ''}`}
@@ -95,14 +103,15 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
             注册新账号
           </button>
         </div>
-        <p className="member-dialog__hint">
+        <p className="sheet__note">
           {reason || (mode === 'register'
-            ? '注册正式账号后，会话历史、学习题库与云端备份按账号严格隔离，换电脑或手机登录均可访问。'
-            : '使用用户名和密码登录，仅展示当前账号的视频会话、学习记录与云端备份。')}
+            ? '注册账号后，视频会话、题库和备份可在多设备间同步。'
+            : '登录账号，同步你的视频会话、题库与备份。')}
         </p>
         {oauth.length ? (
           <div className="member-dialog__oauth">
-            {oauth.map((p) => <a key={p} className="btn btn--ghost member-dialog__provider" href={oauthUrl(p)}>用 {PROVIDER[p] || p} 登录</a>)}
+            {oauth.map((p) => <a key={p} className="btn btn--ghost member-dialog__provider" href={oauthUrl(p)} onClick={onLeave}>用 {PROVIDER[p] || p} 登录</a>)}
+            {importing ? <span className="member-dialog__small">会离开本页，回来后文件要重新选择</span> : null}
             <span className="member-dialog__or">或用用户名{mode === 'register' ? '注册' : '登录'}</span>
           </div>
         ) : null}
@@ -138,11 +147,13 @@ export default function MemberDialog({ mode: initial = 'login', reason = '', ent
             {busy ? '请稍候…' : mode === 'login' ? '立即登录' : '完成注册'}
           </button>
         </div>
-        <div className="member-dialog__divider"><span>或</span></div>
-        <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
-          <strong>游客体验（免注册）</strong>
-          <span>仅保存在当前浏览器中，不支持云端 RDS/OBS 跨设备同步。</span>
-        </button>
+        {importing ? null : (
+          <button type="button" className="member-dialog__guest" onClick={guest} disabled={busy}>
+            <strong>游客体验（免注册）</strong>
+            <span>只保存在这台设备上，换设备或清缓存会丢失。</span>
+          </button>
+        )}
+        </div>
       </form>
     </div>,
     document.body,

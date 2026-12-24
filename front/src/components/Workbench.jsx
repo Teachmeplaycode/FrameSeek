@@ -12,12 +12,12 @@ import '../styles/workbench-drawer.css'
 export const BENCH_TABS = [
   { key: 'pictures', label: '图文' },
   { key: 'frames', label: '画面' }, // phones only: the frame grid instead of the timeline
+  { key: 'monitor', label: '监看' },
   { key: 'steps', label: '步骤' },
-  { key: 'compare', label: '对照' },
   { key: 'chapters', label: '章节' },
   { key: 'transcript', label: '转写' },
   { key: 'notes', label: '笔记' },
-  // 反诈 and 科普 are no longer tabs: they are skills the agent runs in an answer (modules/agent/skills.py).
+  // 反诈 and 科普 are skills the agent runs in an answer (modules/agent/skills.py); 对照 retired in favor of 监看.
 ]
 
 export const workbenchOverlayQuery = (desktopLayout) => desktopLayout ? '(max-width: 1179px)' : '(max-width: 900px)'
@@ -25,7 +25,7 @@ export const workbenchOverlayQuery = (desktopLayout) => desktopLayout ? '(max-wi
 // hide: tab keys that don't apply (a picture set has no chapters).
 export default function Workbench({
   open, onOpenChange, tab, onTab, panels, badges = {}, hide = [],
-  desktopLayout = false, evidence = null,
+  desktopLayout = false, hideClosedHandle = false, evidence = null,
 }) {
   const tabsRef = useRef(null)
   const closeRef = useRef(null)
@@ -59,6 +59,10 @@ export default function Workbench({
   }, [open, desktopOverlay])
   const tabs = BENCH_TABS.filter((t) => !hide.includes(t.key))
   const shown = tabs.some((t) => t.key === tab) ? tab : tabs[0].key
+  useEffect(() => {
+    if (!open) return
+    tabsRef.current?.querySelector(`[data-tab="${shown}"]`)?.scrollIntoView({ behavior: 'auto', block: 'nearest', inline: 'center' })
+  }, [open, shown])
   // Arrow keys move between tabs (WAI-ARIA tabs pattern); the focused tab is the shown one.
   const onKeyDown = (e) => {
     const i = tabs.findIndex((t) => t.key === shown)
@@ -106,9 +110,9 @@ export default function Workbench({
       <aside className="bench" data-open={open || undefined} aria-label="工作台" aria-hidden={desktopLayout && !open || undefined}
         role={open && desktopOverlay ? 'dialog' : undefined} aria-modal={open && desktopOverlay || undefined}
         onKeyDown={keepFocusInOverlay}>
-        {!desktopLayout ? <button type="button" className="bench__handle" onClick={() => onOpenChange(!open)}
-          aria-expanded={open} aria-controls="bench-body" title={open ? '收起工作台' : '展开工作台'}>
-          <IconChevron size={12} />
+        {!desktopLayout && (!hideClosedHandle || open) ? <button type="button" className="bench__handle" onClick={() => onOpenChange(!open)}
+          aria-expanded={open} aria-controls="bench-body" aria-label={open ? '收起工作台' : '展开工作台'} title={open ? '收起工作台' : '展开工作台'}>
+          <IconChevron size={14} />
           <span className="bench__handle-label">工作台</span>
           {Object.values(badges).includes('busy') ? <span className="bench__busy" aria-label="工作台里有任务正在处理" /> : null}
         </button> : null}

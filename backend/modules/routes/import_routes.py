@@ -18,6 +18,7 @@ from pydantic import BaseModel, Field
 from modules.store import archive
 from modules.runtime import concurrency, log
 from modules.media import cv_compat as cv_io
+from modules.media.uploads import Uploads
 from modules.tutorials.context_terms import imported_payload
 from modules.frames import images, sampling
 from modules.screentext import ScreenText
@@ -51,6 +52,7 @@ def create_router(
     get_data_dir: Callable[[], Path],
     get_member_service: Callable[[], Any],
     get_visitors: Callable[[], Any],
+    get_uploads: Callable[[], Uploads],
     get_frame_job_cls: Callable[[], Any],
     get_resolve_file: Callable[[], Callable[..., Awaitable[ResolvedVideo]]],
     get_start_sampling: Callable[[], Callable[..., Awaitable[None]]],
@@ -250,13 +252,56 @@ def create_router(
 
     @router.post("/api/videos")
     async def upload_video(
-        file: UploadFile = File(...),
+        file: UploadFile | None = File(None),
         task: str = Form(""),
         sampling_spec: str = Form("", alias="sampling"),
         session_id: Annotated[str | None, Form()] = None,
         source_order: Annotated[int, Form(ge=0, le=1_000_000)] = 0,
+        upload_id: Annotated[str, Form()] = "",
     ):
-        """Upload a local video: it then runs exactly like a link job (frames + transcript, then deleted)."""
+        """Upload a local video: it then runs exactly like a link job (frames + transcript, then deleted).
+        A large one has been sent in parts already (upload_routes.py) and comes as `upload_id`."""
+        options = {"task": task, "sampling_spec": sampling_spec, "session_id": session_id, "source_order": source_order}
+        if not upload_id:
+            if file is None:
+                raise HTTPException(422, "没有收到视频文件")
+
+            async def save(path: Path) -> int:
+                size = 0
+                with path.open("wb") as out:
+                    while chunk := await file.read(1 << 20):
+                        size += len(chunk)
+                        if size > max_upload:
+                            raise HTTPException(413, f"文件超过 {max_upload >> 30} GB 上限")
+                        out.write(chunk)
+                return size
+
+            return await import_video(Path(file.filename or "").name or "上传的视频", save, **options)
+
+        uploads = get_uploads()
+        async with uploads.lock(upload_id):
+            upload = uploads.get(get_visitors().owner(), upload_id)
+            if upload.job_id:  # the first answer got lost on the way: the same video again, not a second one
+                job = get_own_job()(upload.job_id)
+                return {**get_snapshot()(job), "session_id": get_store().conversation_id(job.id) or job.id}
+            uploads.check(upload)  # before it counts against today's allowance
+
+            async def take(path: Path) -> int:
+                return uploads.take(upload, path)
+
+            try:
+                result = await import_video(upload.name, take, **options)
+            except BaseException:
+                if not uploads.data(upload).exists():  # it was read and is no video: nothing left to go on with
+                    uploads.drop(upload, failed_import=True)
+                raise
+            uploads.finish(upload, result["job_id"])
+            return result
+
+    async def import_video(
+        name: str, save: Callable[[Path], Awaitable[int]], *, task: str, sampling_spec: str, session_id: str | None, source_order: int,
+    ) -> dict[str, Any]:
+        """Start the import of an uploaded video, which `save` puts at the path it is given."""
         visitors = get_visitors()
         visitors.check_platform(local_platform)
         get_prune()()
@@ -272,19 +317,12 @@ def create_router(
             if parent_id != clean_session_id:
                 own_job(parent_id)
         get_member_service().charge("uploads")
-        name = Path(file.filename or "").name or "上传的视频"
         job_id = uuid.uuid4().hex[:12]
         root = get_data_dir() / job_id
         root.mkdir(parents=True, exist_ok=True)
         path = root / f"{source_prefix}{Path(name).suffix.lower()[:8] or '.mp4'}"
         try:
-            size = 0
-            with path.open("wb") as out:
-                while chunk := await file.read(1 << 20):
-                    size += len(chunk)
-                    if size > max_upload:
-                        raise HTTPException(413, f"文件超过 {max_upload >> 30} GB 上限")
-                    out.write(chunk)
+            size = await save(path)
             video = await get_resolve_file()(path, name)
             if parent_id:
                 own_job(parent_id)

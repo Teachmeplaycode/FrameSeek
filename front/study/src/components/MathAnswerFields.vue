@@ -153,42 +153,8 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.math-answer-fields {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.math-answer-fields .field {
-  min-width: 0;
-}
-
-.math-photo {
-  display: grid;
-  place-items: center;
-  max-width: 100%;
-  margin: 0;
-  padding: 8px;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-}
-
-.math-photo img {
-  display: block;
-  max-width: 100%;
-  max-height: 500px;
-  object-fit: contain;
-}
-
-.math-media-toolbar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 4px;
-}
-
-.math-answer-fields > p {
-  margin: 0;
-}
+.math-answer-fields { display: grid; gap: 16px; min-width: 0; }
+.math-photo { max-width: 100%; margin: 0; border-radius: var(--radius-xs); overflow: hidden; background: #fff; box-shadow: 0 0 0 1px var(--line); }
+.math-photo img { display: block; max-width: 100%; max-height: 500px; margin: auto; object-fit: contain; }
+.math-media-toolbar { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: -8px; }
 </style>

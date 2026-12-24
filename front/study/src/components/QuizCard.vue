@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref, shallowRef, watch } from 'vue'
-import { AlertTriangle, Check, Circle, Columns2, Pin, PinOff, Rows2, ShieldCheck } from 'lucide-vue-next'
-import type { QuizQuestion } from '../types'
+import { AlertTriangle, Check, Columns2, Pin, PinOff, Rows2, ShieldCheck, X } from 'lucide-vue-next'
+import type { GradedQuestion, QuizQuestion } from '../types'
+import { exactKey } from '../services/grading/grader'
 import { languageAnswerGroups } from '../services/grading/language'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
 import { trustBadgeMeta } from '../services/questions/verificationState'
@@ -22,6 +23,7 @@ import AnswerTabs from './AnswerTabs.vue'
 import AnswerGrid from './AnswerGrid.vue'
 import { answerPlan, editorValue, hasShortDrawing, withTable } from '../services/quiz/answerLayout'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
+import { useNarrow } from '../services/narrow'
 import { useReviewStore } from '../stores/review'
 
 const props = defineProps<{
@@ -34,6 +36,8 @@ const props = defineProps<{
   locked?: boolean
   shortcutHint?: string
   revealKnowledge?: boolean
+  /** How this question was marked, once it has been. */
+  check?: GradedQuestion
 }>()
 
 const emit = defineEmits<{
@@ -45,6 +49,7 @@ const emit = defineEmits<{
 const scratchOpen = defineModel<boolean>('scratchOpen', { default: false })
 const ratio = defineModel<number>('ratio', { default: 44 })
 const store = useReviewStore()
+const narrow = useNarrow()
 const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
 // A new hint arriving during input must never replace a live editor.
 const plan = shallowRef(answerPlan(props.question, props.figureUrls))
@@ -151,6 +156,19 @@ function isSelected(value: string, index: number) {
   return multiple.value && Array.isArray(props.value) ? props.value.includes(value) : selectedText.value === value
 }
 
+/** Once the question is marked, the right option is lit and a chosen one that is not turns red. */
+const key = computed(() => props.check && props.check.status !== 'review' ? exactKey(props.question) : undefined)
+function verdict(value: string, index = 0) {
+  if (!key.value) return
+  if (ordered.value ? key.value[index] === value : key.value.includes(value)) return 'right'
+  return isSelected(value, index) ? 'wrong' : undefined
+}
+const VERDICT = { right: '正确答案', wrong: '选错了' } as const
+function optionState(value: string, index = 0) {
+  const state = verdict(value, index)
+  return { class: [{ selected: isSelected(value, index) }, state && `is-${state}`], 'aria-pressed': isSelected(value, index), 'aria-description': state && VERDICT[state] }
+}
+
 const usesUnifiedTextEditor = computed(() => !choice.value && !inlinePassage.value
   && !['true_false', 'cloze', 'blank', 'vocabulary', 'passage_cloze'].includes(props.question.type))
 const canTransferScratch = computed(() => usesUnifiedTextEditor.value || Boolean(mathType.value || visualOnly.value || drawAnswer.value))
@@ -251,7 +269,7 @@ function blankIndex(part: string): number {
       </div>
       <WorkspaceDivider v-if="plan.conditions && conditions === 'side'" v-model="ratio" />
       <AnswerTabs v-model="scratchOpen" class="answer-layout__response" :question-id="question.id"
-        :default-tool="plan.scratch" :disabled="Boolean(locked || store.submitting)"
+        :default-tool="plan.scratch" :tucked="narrow" :disabled="Boolean(locked || store.submitting)"
         :can-transfer-scratch="canTransferScratch" :can-transfer-image="canTransferImage"
         @busy="emit('busy', $event)" @transfer-scratch="transferFromScratch">
         <template v-if="inlinePassage" #context>
@@ -296,23 +314,23 @@ function blankIndex(part: string): number {
                   v-for="option in question.options"
                   :key="option.label"
                   type="button"
-                  :class="{ selected: isSelected(option.label, position) }"
-                  :aria-pressed="isSelected(option.label, position)"
+                  v-bind="optionState(option.label, position)"
                   @click="select(option.label, position)"
                 >
                   <span>{{ option.label }}</span>
                   <MathText :text="option.text" :infer="false" />
+                  <component :is="verdict(option.label, position) === 'right' ? Check : X" v-if="verdict(option.label, position)" class="choice-grid__verdict" :size="18" aria-hidden="true" />
                 </button>
               </div>
             </template>
           </template>
 
           <div v-else-if="question.type === 'true_false'" class="choice-grid compact">
-            <button type="button" :class="{ selected: selectedText === '√' }" :aria-pressed="selectedText === '√'" @click="select('√')">
+            <button type="button" v-bind="optionState('√')" @click="select('√')">
               <Check :size="18" /> 正确
             </button>
-            <button type="button" :class="{ selected: selectedText === '×' }" :aria-pressed="selectedText === '×'" @click="select('×')">
-              <Circle :size="18" /> 错误
+            <button type="button" v-bind="optionState('×')" @click="select('×')">
+              <X :size="18" /> 错误
             </button>
           </div>
 
@@ -391,87 +409,31 @@ function blankIndex(part: string): number {
 </template>
 
 <style scoped>
-.quiz-card--next, .quiz-card--prev {
-  animation: question-in 220ms var(--study-ease);
-}
-.quiz-card--prev { --question-offset: -14px; }
-/* The expanded phone layout leaves only 8px of space beside the card. */
-@media (max-width: 768px), (pointer: coarse) {
-  .quiz-card--next { --question-offset: 8px; }
-  .quiz-card--prev { --question-offset: -8px; }
-}
-@keyframes question-in {
-  from { opacity: 0; transform: translateX(var(--question-offset, 14px)); }
-}
-
-.answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: .9rem; }
+.answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 22px; }
 .answer-layout__response, .answer-layout__prompt { min-width: 0; }
-.answer-layout__prompt :deep(.question-stem-block) { margin-bottom: 0; }
 .cloze-context { white-space: pre-wrap; overflow-wrap: anywhere; }
-.slot-label { margin: .9rem 0 .4rem; font-weight: 600; }
-.condition-controls {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 4px;
-  margin-inline-start: auto;
-}
+.slot-label { margin: 18px 0 4px; font-weight: 600; }
+.condition-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }
 .condition-controls .condition-switch { display: none; }
+.cloze-passage p, .reading-stem { overflow-wrap: anywhere; white-space: pre-wrap; }
 
-/* Keep the prompt and the tabs visible while each panel scrolls independently.
-   With a very short stage (e.g. the keyboard open) use one continuous column. */
+/* Pinned: the question stays in view above the answer, or beside it when there is room. */
 @container quiz-stage (height >= 340px) {
   .quiz-card--pinned { height: 100%; }
-  .quiz-card--pinned .answer-layout {
-    height: 100%;
-    grid-template-rows: auto minmax(0, 1fr);
-    align-items: stretch;
-    gap: .35rem;
-  }
-  .quiz-card--pinned .answer-layout__prompt {
-    max-height: min(40cqh, 25rem);
-    overflow: auto;
-    border-bottom: 1px solid var(--line);
-    padding-bottom: .55rem;
-  }
+  .quiz-card--pinned .answer-layout { grid-template-rows: auto minmax(0, 1fr); align-items: stretch; gap: 6px; height: 100%; }
+  .quiz-card--pinned .answer-layout__prompt { max-height: min(40cqh, 25rem); padding-bottom: 12px; overflow: auto; border-bottom: 1px solid var(--line); }
   .quiz-card--pinned .answer-layout__response { display: grid; }
 }
-
 @container quiz-stage (width > 48rem) {
-  .quiz-card--pinned .answer-layout--side {
-    grid-template-columns: var(--prompt-width) 16px minmax(0, 1fr);
-    grid-template-rows: minmax(0, 1fr);
-    gap: 0;
-    align-items: stretch;
-    height: 100%;
-    min-height: 0;
-  }
-  .quiz-card--pinned .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) {
-    padding: clamp(16px, 1.8vw, 28px);
-    min-height: 0;
-    position: static;
-    max-height: none;
-    border: none;
-    overflow: auto;
-    overscroll-behavior: contain;
-    overflow-wrap: anywhere;
-    background: var(--panel-solid);
-  }
+  .quiz-card--pinned .answer-layout--side { grid-template: minmax(0, 1fr) / var(--prompt-width) 16px minmax(0, 1fr); align-items: stretch; gap: 0; height: 100%; min-height: 0; }
+  .quiz-card--pinned .answer-layout--side :is(.answer-layout__prompt, .answer-layout__response) { position: static; min-height: 0; max-height: none; padding: 22px var(--gutter); overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; border: 0; }
+  .quiz-card--pinned .answer-layout--side .answer-layout__prompt { padding-right: 20px; }
+  .quiz-card--pinned .answer-layout--side .answer-layout__response { padding-top: 8px; padding-left: 20px; }
   .answer-layout--side .question-stem-block:has(.question-figure:only-child) { display: block; }
-  .answer-layout--side h2 { font-size: 1.06rem; font-weight: 500; line-height: 1.9; text-wrap: wrap; }
+  .answer-layout--side h2 { font-size: 18px; font-weight: 500; line-height: 1.85; text-wrap: wrap; }
   .answer-layout--side .answer-layout__response { display: grid; }
   .answer-layout--side :deep(.math-entry__surface .ProseMirror) { min-height: clamp(150px, 34dvh, 560px); }
   .answer-layout--side :deep(.answer-editor__input) { min-height: clamp(200px, 44dvh, 580px); }
-  .answer-layout--side .choice-grid { grid-template-columns: minmax(0, 1fr); }
-  .condition-controls .condition-switch { display: inline-flex; }
-}
-
-.cloze-passage p {
-  white-space: pre-wrap;
-}
-
-.reading-stem {
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
+  .condition-controls .condition-switch { display: inline-grid; }
 }
 </style>

@@ -4,20 +4,31 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>帧寻 FrameSeek</title>
+    <meta name="theme-color" content="#0A0D0B" />
     <link rel="icon" href="/brand/snake-mark.svg" type="image/svg+xml" />
     <script>
-      // Theme before first paint (see src/lib/theme.js).
+      // Theme before first paint (see src/lib/theme.js): dark unless another choice was made here.
+      document.documentElement.dataset.theme = 'dark'
       try {
         var c = localStorage.getItem('gongjing.theme')
-        var dark = c === 'dark' || (c !== 'light' && window.matchMedia('(prefers-color-scheme: dark)').matches)
-        document.documentElement.dataset.theme = dark ? 'dark' : 'light'
-      } catch (e) {
-        document.documentElement.dataset.theme = 'light'
-      }
+        if (c === 'light' || (c === 'system' && !window.matchMedia('(prefers-color-scheme: dark)').matches)) {
+          document.documentElement.dataset.theme = 'light'
+          document.querySelector('meta[name="theme-color"]').content = '#F5F3EF'
+        }
+      } catch (e) {}
     </script>
+    <style>
+      /* What is seen until the styles and the script are here. */
+      html { background: #0A0D0B; color: #EDF1EA; }
+      html[data-theme='light'] { background: #F5F3EF; color: #0F1311; }
+      .boot { position: fixed; inset: 0; display: grid; place-content: center; justify-items: center; gap: 16px; margin: 0; font: 14px/1.6 system-ui, sans-serif; animation: boot 0.3s 1.2s both; }
+      .boot button { min-height: 44px; padding: 0 20px; border: 1px solid currentColor; border-radius: 8px; background: none; color: inherit; font: inherit; cursor: pointer; }
+      .boot--lost { animation: none; }
+      @keyframes boot { from { opacity: 0; } }
+    </style>
   </head>
   <body>
-    <div id="root"></div>
+    <div id="root"><p class="boot" role="status">正在加载帧寻…</p></div>
     <script type="module" src="/src/main.jsx"></script>
   </body>
 </html>

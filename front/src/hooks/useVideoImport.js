@@ -18,7 +18,9 @@ import { loadSampling } from '../stages/ImportPanel'
 import { clipIntent } from '../lib/clipIntent'
 import { startClientOcr } from '../lib/clientOcr'
 import { videoLinkKey } from '../lib/links'
-import { fmtTime } from '../lib/format'
+import { holdPage } from '../lib/holdPage'
+import { timeLeft } from '../api/uploadParts'
+import { fmtBytes, fmtTime } from '../lib/format'
 import { hasSourceIssue, importProgressPatch, videoImportOverview } from '../lib/importProgress'
 import { DUR, EASE, prefersReducedMotion } from '../lib/motion'
 import { token } from '../lib/tokens'
@@ -45,6 +47,13 @@ export function coverageNotice(coverage) {
   const ranges = coverage.missing_ranges.slice(0, 3).map(([a, b]) => `${fmtTime(a)}–${fmtTime(b)}`).join('、')
   const more = coverage.missing_ranges.length > 3 ? ' 等' : ''
   return `已获取 ${coverage.ok}/${coverage.total} 帧，${ranges}${more} 未取得画面；可以直接对话，也可以补抓`
+}
+
+/** What an import is about, in a few words: 「demo.mp4 · 905 KB」. */
+export function importSummary({ file, links, images }) {
+  if (file) return `${file.name} · ${fmtBytes(file.size)}`
+  if (images?.length) return `${images.length} 张图片`
+  return links?.length > 1 ? `${links.length} 个链接` : links?.length ? '1 个链接' : ''
 }
 
 export const byTime = (list) => [...list].sort((a, b) => a.time - b.time)
@@ -74,7 +83,6 @@ export default function useVideoImport({
   setChapterRevision,
   onResetExtras,
   wipeThrough,
-  sculptureLayerRef,
   uiLayerRef,
   slideRef,
   maskRef,
@@ -107,6 +115,9 @@ export default function useVideoImport({
   const [importError, setImportError] = useState('')
   const [coverage, setCoverage] = useState(null)
   const [initialMessages, setInitialMessages] = useState([])
+  // An import asked for while signed out: kept as it was asked, the chosen file and all, and started
+  // below as soon as someone is signed in. Closing the sign-in dialog lets it go.
+  const [waitingImport, setWaitingImport] = useState(null)
 
   const maskEnterRef = useRef(null)
   const importControllerRef = useRef(null)
@@ -114,6 +125,9 @@ export default function useVideoImport({
   const sourceRetries = useRef(new Set())
   const importSequence = useRef(0)
   const sourceOcrStops = useRef(new Map())
+  // The files behind the rows still on their way, by the row's key: kept until they have arrived, so that
+  // 「继续上传」 needs no second choosing. `ticket` remembers the parts the server has (api/client.js).
+  const files = useRef(new Map())
 
   const sourceJob = video?.jobId
   const visibleJob = useRef(null)
@@ -173,7 +187,7 @@ export default function useVideoImport({
     const tl = gsap.timeline()
     maskEnterRef.current = tl
     if (prefersReducedMotion()) {
-      tl.set(mask, { opacity: 1, clipPath: 'none' }).set(contourRef.current, { opacity: 1 }).set(sculptureLayerRef.current, { opacity: 0 })
+      tl.set(mask, { opacity: 1, clipPath: 'none' }).set(contourRef.current, { opacity: 1 })
       return () => tl.kill()
     }
     apply()
@@ -181,7 +195,6 @@ export default function useVideoImport({
       .set(frame, { opacity: 1 })
       .to(slideBody, { opacity: 0, duration: DUR.micro, ease: EASE.exit }, 0)
       .to(heroParts, { opacity: 0, y: -12, duration: DUR.short, ease: EASE.exit, stagger: 0.04 }, 0)
-      .to(sculptureLayerRef.current, { opacity: 0, scale: 0.96, duration: DUR.medium, ease: EASE.move }, 0)
       .to(slideRef.current, { opacity: 0, duration: DUR.short, ease: EASE.move }, 0.1)
       .to(box, { t: 0, r: 0, b: 0, l: 0, rad: 0, duration: DUR.long, ease: EASE.expand, onUpdate: apply }, 0.12)
       .fromTo(contourRef.current, { opacity: 0 }, { opacity: 1, duration: DUR.medium, ease: EASE.enter }, 0.12)
@@ -223,7 +236,7 @@ export default function useVideoImport({
       })
       signal.addEventListener('abort', onAbort, { once: true })
       if (prefersReducedMotion()) {
-        tl.set(maskRef.current, { opacity: 0 }).set(sculptureLayerRef.current, { opacity: 1, scale: 1 })
+        tl.set(maskRef.current, { opacity: 0 })
         return
       }
       const mask = maskRef.current
@@ -235,7 +248,6 @@ export default function useVideoImport({
           ease: EASE.expand,
           onUpdate: () => { mask.style.clipPath = `inset(0 0 ${box.b}% 0)` },
         }, 0.2)
-        .fromTo(sculptureLayerRef.current, { opacity: 0, scale: 1.04 }, { opacity: 1, scale: 1, duration: DUR.scene, ease: EASE.move }, 0.4)
     })
   }
 
@@ -308,6 +320,35 @@ export default function useVideoImport({
     const first = rows.findIndex((source) => source.id === patch.id)
     return { ...activity, sources: rows.filter((source, i) => source.id !== patch.id || i === first) }
   }), [updateActivity])
+
+  const sending = publicDemo && Object.values(importActivities)
+    .some((activity) => activity?.sources.some((source) => source.status === 'uploading'))
+  useEffect(() => (sending ? holdPage() : undefined), [sending])
+
+  const sendFile = async (rowKey, patch, options) => {
+    const { file, images, ticket } = files.current.get(rowKey)
+    const left = timeLeft()
+    let shown = 0
+    const progress = {
+      onProgress: (upload) => {
+        const seconds = left(upload)
+        if (upload < 1 && Date.now() - shown < 250) return
+        shown = Date.now()
+        patch({ upload, left: seconds, waiting: false })
+      },
+      onWait: () => patch({ waiting: true }),
+    }
+    try {
+      const job = images
+        ? await uploadImages(images, { ...options, ...progress })
+        : await uploadVideo(file, { ...options, ...progress, ticket })
+      files.current.delete(rowKey)
+      return job
+    } catch (err) {
+      if (!err.final || err.code === 'upload_gone') err.resend = ticket?.id ? 'go-on' : 'again'
+      throw err
+    }
+  }
 
   const importSignal = () => {
     if (!importControllerRef.current || importControllerRef.current.signal.aborted) {
@@ -441,7 +482,8 @@ export default function useVideoImport({
     const localName = file?.name || `${images?.length || 0} 张图片`
     const sources = links?.length
       ? links.map((url, order) => ({ key: `${draftKey}:${order}`, url, title: url, order, sampling, status: 'resolving' }))
-      : [{ title: localName, status: 'uploading', upload: 0 }]
+      : [{ key: `${draftKey}:file`, title: localName, size: file?.size, order: 0, sampling, status: 'uploading', upload: 0 }]
+    if (!links?.length) files.current.set(sources[0].key, { file, images: images?.length ? images : null, ticket: publicDemo ? {} : null })
     let key = draftKey
     let rootId = null
     let rootItem = null
@@ -469,12 +511,9 @@ export default function useVideoImport({
     })
     const importOne = async (source, index) => {
       try {
-        const onProgress = (upload) => update(index, { upload })
         const job = source.url
           ? await createLinkJob(source.url, { task: rootId ? '' : effectiveTask, sampling, sessionId: rootId, sourceOrder: index, signal })
-          : images?.length
-            ? await uploadImages(images, { task: effectiveTask, signal, onProgress })
-            : await uploadVideo(file, { task: effectiveTask, sampling, signal, onProgress })
+          : await sendFile(source.key, (patch) => update(index, patch), { task: effectiveTask, sampling, signal })
         signal.throwIfAborted()
         const primary = !rootId
         const includeScreentext = job.video.kind === 'images' || sampling?.ocr_fps !== 0
@@ -508,7 +547,7 @@ export default function useVideoImport({
         }
         return item
       } catch (err) {
-        if (!signal.aborted) update(index, { status: 'failed', error: err.message, retryable: err.retryable })
+        if (!signal.aborted) update(index, { status: 'failed', error: err.message, retryable: err.retryable, resend: err.resend })
         return null
       }
     }
@@ -523,7 +562,7 @@ export default function useVideoImport({
     if (!rootId || signal.aborted) {
       if (!signal.aborted) updateActivity(key, (activity) => activity && {
         ...activity, attachmentsPending: false,
-        retryFiles: links?.length && questionAttachments.length ? { files: questionAttachments, task } : null,
+        retryFiles: questionAttachments.length ? { files: questionAttachments, task } : null,
       })
       return
     }
@@ -626,8 +665,8 @@ export default function useVideoImport({
     const order = importActivity?.sources.length || 1
     const items = list.map((file, index) => ({
       appended: true, key: `${batchId}:video:${index}`,
-      file,
       title: file.name || '上传的视频',
+      size: file.size,
       kind: 'video',
       order: order + index,
       sampling,
@@ -636,18 +675,15 @@ export default function useVideoImport({
     }))
     updateActivity(key, (activity) => ({
       ...activity,
-      sources: [...(activity?.sources || []), ...items.map(({ file: _file, ...rest }) => rest)],
+      sources: [...(activity?.sources || []), ...items],
       showActivity: true,
     }))
+    items.forEach((item, index) => files.current.set(item.key, { file: list[index], ticket: publicDemo ? {} : null }))
     return Promise.all(items.map(async (source) => {
       const match = (item) => item.key === source.key
       try {
-        const job = await uploadVideo(source.file, {
-          sessionId: key,
-          sourceOrder: source.order,
-          sampling,
-          signal,
-          onProgress: (upload) => updateSourceRow(key, match, { upload }),
+        const job = await sendFile(source.key, (patch) => updateSourceRow(key, match, patch), {
+          sessionId: key, sourceOrder: source.order, sampling, signal,
         })
         if (signal.aborted) return null
         const includeScreentext = sampling.ocr_fps !== 0
@@ -656,7 +692,7 @@ export default function useVideoImport({
         if (item.status === 'reading') watchSource(key, job, { includeScreentext })
         return item
       } catch (err) {
-        if (!signal.aborted) updateSourceRow(key, match, { status: 'failed', error: err.message })
+        if (!signal.aborted) updateSourceRow(key, match, { status: 'failed', error: err.message, resend: err.resend, followUp })
         return null
       }
     })).then((results) => {
@@ -671,7 +707,8 @@ export default function useVideoImport({
 
   const retrySource = async (source) => {
     let key = conversationId || viewKey
-    if (!key || (!source?.id && !source?.url)) return
+    const kept = !source?.id && files.current.get(source?.key)
+    if (!key || (!source?.id && !source?.url && !kept)) return
     const lock = source.id || (conversationId ? source.key || source.url : key)
     if (sourceRetries.current.has(lock)) return
     sourceRetries.current.add(lock)
@@ -696,14 +733,15 @@ export default function useVideoImport({
       if (!source.id) {
         const viewSignal = abortRef.current?.signal
         const session = source.followUp && agentSessions.open(key, initialMessages)
-        patch({ status: 'resolving', error: '' })
-        const job = await createLinkJob(source.url, {
+        patch({ status: kept ? 'uploading' : 'resolving', error: '', resend: undefined })
+        const options = {
           task: conversationId ? '' : importActivity?.task,
           sampling: source.sampling,
           sessionId: conversationId,
           sourceOrder: source.order,
           signal,
-        })
+        }
+        const job = kept ? await sendFile(source.key, patch, options) : await createLinkJob(source.url, options)
         signal.throwIfAborted()
         const includeScreentext = job.video.kind === 'images' || source.sampling?.ocr_fps !== 0
         if (!conversationId) {
@@ -715,7 +753,7 @@ export default function useVideoImport({
           signal.throwIfAborted()
           if (!viewSignal?.aborted) {
             setConversationId(root)
-            displayJob(job, { isImport: true, includeScreentext })
+            displayJob(job, { isImport: true, file: kept?.file, includeScreentext })
             setStage(job.video.kind === 'images' ? 'pictures' : 'chat')
           }
         }
@@ -780,7 +818,7 @@ export default function useVideoImport({
       }
       await watch({ job_id: source.id, seq: since, running: Boolean(count) }, { waitForSpeech: transcript, waitForText: screentext })
     } catch (err) {
-      patch(source.id ? { retryError: err.message } : { status: 'failed', error: err.message, retryable: err.retryable })
+      patch(source.id ? { retryError: err.message } : { status: 'failed', error: err.message, retryable: err.retryable, resend: err.resend })
     } finally {
       sourceRetries.current.delete(lock)
       patch({ retrying: false })
@@ -789,12 +827,15 @@ export default function useVideoImport({
 
   const retryMissing = () => retrySource(importActivity?.sources.find((item) => item.id === sourceJob) || { id: sourceJob })
 
-  const start = useCallback(async ({ file, task, links = null, images = null, attachments = null, sampling = null, trigger = document.activeElement, onAccepted }) => {
+  const start = useCallback(async (request) => {
+    const { file, task, links = null, images = null, attachments = null, sampling = null, trigger = document.activeElement, onAccepted } = request
     if (navigationRef.current) return
     if (publicDemo && member && !member.user) {
+      setWaitingImport(request)
       setMemberDialog({
         mode: 'register',
-        reason: '登录后才能导入视频和提问。可以直接点「游客体验」试用，或注册一个账号。',
+        importing: importSummary(request),
+        reason: '登录后才能导入视频和提问。',
         entranceOrigin: captureWindowOrigin(trigger),
       })
       return
@@ -879,6 +920,12 @@ export default function useVideoImport({
     }
   }, [publicDemo, member, mobile, setWorkbenchOpen]) // eslint-disable-line react-hooks/exhaustive-deps
 
+  useEffect(() => {
+    if (!waitingImport || !member?.user) return
+    setWaitingImport(null)
+    void start(waitingImport)
+  }, [waitingImport, member, start])
+
   const resetImportMedia = useCallback(() => {
     setMaskMounted(false)
     setFrames([])
@@ -923,6 +970,8 @@ export default function useVideoImport({
     retrySource,
     retryMissing,
     start,
+    waitingImport,
+    setWaitingImport,
     resetImportMedia,
   }
 }

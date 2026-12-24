@@ -144,7 +144,7 @@ test('dark theme has visible segments and a cancelled drag never commits an answ
   const frame = await embedded(page)
   await expect(frame.locator('html')).toHaveAttribute('data-frameseek-theme', 'dark')
   const track = frame.getByRole('slider', { name: 'P2 开始图示' })
-  await expect(track.locator('.bar')).toHaveCSS('background-color', 'rgb(86, 198, 184)')
+  await expect(track.locator('.bar')).toHaveCSS('background-color', 'rgb(237, 241, 234)')
   await track.evaluate(el => {
     el.addEventListener('pointerdown', e => el.dataset.activePointer = String(e.pointerId), { once: true })
   })

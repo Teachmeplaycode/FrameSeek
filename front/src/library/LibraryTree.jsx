@@ -1,7 +1,7 @@
 import NoteBrowser from './NoteBrowser'
 import { encodeFile, exportFile } from './hosted'
 import React, { useEffect, useRef, useState } from 'react'
-import { ChevronDown, ChevronRight, Ellipsis, File, FileText, Folder, FolderOpen, FolderPlus, Plus, RefreshCw } from 'lucide-react'
+import { Ellipsis, FolderPlus, RefreshCw, X } from 'lucide-react'
 
 const parent = path => path.split('/').slice(0, -1).join('/')
 const join = (a, b) => a ? a + '/' + b : b
@@ -19,14 +19,18 @@ function NameDialog({ action, onClose, onSubmit }) {
     input.setSelectionRange(name, value.lastIndexOf('.') > name ? value.lastIndexOf('.') : value.length)
     return () => modal.close()
   }, [])
-  return <dialog className="lib-dialog" aria-label={prompts[action.type]} ref={ref} onCancel={onClose}>
+  const label = action.type === 'root' ? '目录名称' : '相对于「' + action.entry.root.name + '」的路径'
+  return <dialog className="lib-dialog term ink" aria-label={prompts[action.type]} ref={ref} onCancel={onClose}>
     <form onSubmit={e => { e.preventDefault(); onSubmit(value.trim()) }}>
-      <strong>{prompts[action.type]}</strong>
-      <label>{action.type === 'root' ? '目录名称' : '相对于「' + action.entry.root.name + '」的路径'}
-        <input value={value} required onChange={e => setValue(e.target.value)} autoComplete="off" spellCheck={false} />
+      <div className="term__head"><strong className="term__name">{prompts[action.type]}</strong>
+        <button type="button" className="icon-btn" aria-label="关闭" onClick={onClose}><X size={16}/></button></div>
+      <label>
+        <span className="lib-dialog__label">{label}</span>
+        <span className="term__line"><span className="term__mark" aria-hidden="true">&gt;</span>
+          <input className="term__input" value={value} required onChange={e => setValue(e.target.value)} autoComplete="off" spellCheck={false} /></span>
       </label>
-      <div><button type="button" onClick={onClose}>取消</button>
-        <button className="lib-primary" disabled={!value.trim()}>确定</button></div>
+      <div className="term__foot"><button type="button" className="term__word" onClick={onClose}>取消</button>
+        <button className="term__run" disabled={!value.trim()}><span>确定</span><span aria-hidden="true">↵</span></button></div>
     </form>
   </dialog>
 }
@@ -147,13 +151,13 @@ export default function LibraryTree({ onFolderPractice, api, current, onOpen, on
     const expanded = open.has(key)
     const rows = entries[key]
     const selected = current?.rootId === root.id && current?.path === path
-    const Icon = dir ? (expanded ? FolderOpen : Folder) : editable ? FileText : File
+    const ext = dir ? '' : name.match(/\.[^.]+$/)?.[0] || ''
     const actions = [...(dir ? ['file','directory','practice'] : []), ...(path ? ['move'] : []),
       ...(!dir ? ['copy'] : []), api.hosted ? (dir ? 'import' : 'export') : 'reveal', path ? 'trash' : 'forget']
     const labels = { ...prompts, practice: '从文件夹出题', reveal: '在系统中显示', import: '导入文件', export: '下载文件',
       trash: api.hosted ? '永久删除' : '移到回收站', forget: api.hosted ? '删除整个目录' : '移除入口，保留原文件' }
     return <li key={key}>
-      <div className="lib-row" data-selected={selected || undefined} style={{ paddingLeft: 6 + 14 * depth }}
+      <div className="lib-row" data-selected={selected || undefined} data-kind={dir ? 'directory' : editable ? 'note' : 'file'} style={{ '--depth': depth }}
         draggable={Boolean(path) && !busy}
         onDragStart={e => { drag.current = entry; e.dataTransfer.effectAllowed = 'move'; e.dataTransfer.setData('text/plain', name) }}
         onDragEnd={() => { drag.current = null }}
@@ -167,27 +171,27 @@ export default function LibraryTree({ onFolderPractice, api, current, onOpen, on
         }}>
         <button className="lib-target" title={path || name} disabled={busy} aria-expanded={dir ? expanded : undefined}
           onClick={() => { setMenu(null); if (dir) expand(key); else if (editable) onOpen(root.id, path); else if (api.hosted) setMenu(menuKey); else choose('reveal', entry) }}>
-          {dir ? (expanded ? <ChevronDown size={13}/> : <ChevronRight size={13}/>) : <i/>}
-          <Icon size={16}/><span>{name}</span>
+          {dir && <i aria-hidden="true">{expanded ? '-' : '+'}</i>}
+          <span>{ext ? name.slice(0, -ext.length) : name}{ext && <em>{ext}</em>}</span>
         </button>
-        <button className="lib-icon" aria-label={name + ' 的操作'} aria-expanded={menu === menuKey}
+        <button type="button" className="icon-btn" aria-label={name + ' 的操作'} aria-expanded={menu === menuKey}
           onClick={() => setMenu(menu === menuKey ? null : menuKey)} disabled={busy}><Ellipsis size={16}/></button>
       </div>
-      {menu === menuKey && <div className="lib-actions" onKeyDown={e => { if (e.key === 'Escape') setMenu(null) }}>
-        {actions.map(type => <button key={type} onClick={() => choose(type, entry)}>{labels[type]}</button>)}
+      {menu === menuKey && <div className="lib-actions" style={{ '--depth': depth }} onKeyDown={e => { if (e.key === 'Escape') setMenu(null) }}>
+        {actions.map(type => <button type="button" className="term__word" key={type} onClick={() => choose(type, entry)}>{labels[type]}</button>)}
       </div>}
-      {dir && expanded && <ul>
+      {dir && expanded && <ul style={{ '--depth': depth }}>
         {!rows || rows.error || !rows.length ? <li className="lib-muted">{!rows ? '读取中…' : rows.error || '空文件夹'}</li>
           : rows.map(child => renderEntry({ ...child, root }, depth + 1))}
       </ul>}
     </li>
   }
 
-  return <aside className="lib-tree" aria-label={api.hosted ? '托管文件夹' : '本地文件夹'}>
+  return <aside className="lib-tree ink" aria-label={api.hosted ? '托管文件夹' : '本地文件夹'}>
     <div className="lib-bar"><strong>笔记</strong>
-      {current && <button className="lib-hide" onClick={onHide}>返回笔记</button>}
-      <button className="lib-icon" title="刷新目录" aria-label="刷新目录" onClick={reload}><RefreshCw size={15}/></button>
-      <button className="lib-icon" title={api.hosted ? '新建目录' : '打开文件夹'} aria-label={api.hosted ? '新建目录' : '打开文件夹'} disabled={busy} onClick={() => pick()}><FolderPlus size={17}/></button>
+      {current && <button type="button" className="lib-hide term__word" onClick={onHide}>返回笔记</button>}
+      <button type="button" className="icon-btn" title="刷新目录" aria-label="刷新目录" onClick={reload}><RefreshCw size={16}/></button>
+      <button type="button" className="icon-btn" title={api.hosted ? '新建目录' : '打开文件夹'} aria-label={api.hosted ? '新建目录' : '打开文件夹'} disabled={busy} onClick={() => pick()}><FolderPlus size={17}/></button>
     </div>
     {api.hosted && <input ref={upload} hidden type="file" multiple onChange={importFiles} aria-label="导入笔记和附件" />}
     <NoteBrowser api={api} roots={roots} current={current} onOpen={onOpen} favorites={favorites} busy={busy} refresh={version + refresh}>
@@ -195,7 +199,7 @@ export default function LibraryTree({ onFolderPractice, api, current, onOpen, on
       const duplicate = roots.filter(r => r.name === root.name).length > 1
       return renderEntry({ root, path: '', kind: 'directory', name: root.name + (duplicate ? ' · ' + (index + 1) : '') }, 0)
     })}</ul>
-    <button className="lib-add" onClick={() => pick()} disabled={busy}><Plus size={16}/>{api.hosted ? '新建笔记目录' : '添加文件夹'}</button>
+    <div className="lib-add"><button type="button" className="term__word" onClick={() => pick()} disabled={busy}>{api.hosted ? '新建笔记目录' : '添加文件夹'}</button></div>
     </NoteBrowser>
     {action && <NameDialog action={action} onClose={() => setAction(null)}
       onSubmit={value => { setAction(null); if (action.type === 'root') pick(value); else change(action.type, action.entry, value) }} />}

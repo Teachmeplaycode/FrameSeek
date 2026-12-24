@@ -2,12 +2,16 @@ import { useCallback, useEffect, useState } from 'react'
 import { flushSync } from 'react-dom'
 import { prefersReducedMotion } from './motion'
 
-// Light / dark theme. The choice ('system' | 'light' | 'dark') is a per-browser convenience in
+// Light / dark theme. The choice ('dark' | 'light' | 'system') is a per-browser convenience in
 // localStorage; index.html applies it before first paint so the page never flashes the wrong theme.
+// Without a choice the site is dark.
 // Switching by hand reveals the new theme through a circle that grows from the button (View
-// Transitions: the old page is a snapshot, so the mask uncovers the real new page, sculpture included).
+// Transitions: the old page is a snapshot, so the mask uncovers the real new page, the film included).
 const KEY = 'gongjing.theme'
-const CHOICES = ['system', 'light', 'dark']
+const CHOICES = ['dark', 'light', 'system']
+const DEFAULT = 'dark'
+// What a phone paints its own bars with.
+const GROUND = { dark: '#0A0D0B', light: '#F5F3EF' }
 export const THEME_LABEL = { system: '跟随系统', light: '浅色', dark: '深色' }
 const REVEAL_MS = 800 // §12 medium
 const REVEAL_EASE = 'cubic-bezier(0.45, 0, 0.55, 1)' // power2.inOut
@@ -17,9 +21,9 @@ const media = () => window.matchMedia?.('(prefers-color-scheme: dark)')
 function stored() {
   try {
     const v = localStorage.getItem(KEY)
-    return CHOICES.includes(v) ? v : 'system'
+    return CHOICES.includes(v) ? v : DEFAULT
   } catch {
-    return 'system'
+    return DEFAULT
   }
 }
 
@@ -34,6 +38,7 @@ export function useTheme() {
     const apply = () => {
       const next = resolve(choice)
       document.documentElement.dataset.theme = next
+      document.querySelector('meta[name="theme-color"]')?.setAttribute('content', GROUND[next])
       setTheme(next)
       window.frameSeekDesktop?.setTheme?.(choice)
     }

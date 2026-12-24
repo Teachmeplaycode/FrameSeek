@@ -13,6 +13,8 @@ const props = defineProps<{
   disabled: boolean
   canTransferScratch?: boolean
   canTransferImage?: boolean
+  /** No room for two tabs above every answer: the pad is a button below it until there is something on it. */
+  tucked?: boolean
 }>()
 const emit = defineEmits<{
   busy: [value: boolean]
@@ -23,6 +25,7 @@ const id = useId()
 const store = useReviewStore()
 const filled = computed(() => hasScratchContent(store.answerWorkspaces[props.questionId]))
 const visited = ref(scratch.value)
+const away = computed(() => Boolean(props.tucked && !scratch.value && !filled.value))
 const answerTab = ref<HTMLButtonElement>()
 const scratchTab = ref<HTMLButtonElement>()
 const bar = ref<HTMLElement>()
@@ -53,9 +56,9 @@ function navigate(event: KeyboardEvent) {
 
 <template>
   <div class="answer-tabs" :class="{ 'answer-tabs--visited': visited }">
-    <div ref="bar" class="answer-tabs__bar">
+    <div v-if="!away" ref="bar" class="answer-tabs__bar">
       <div class="answer-tabs__list" role="tablist" aria-label="作答区" @keydown="navigate">
-        <LiquidPill :watch="scratch" radius="999px" :blur="4" />
+        <LiquidPill :watch="scratch" />
         <button :id="id + '-answer'" ref="answerTab" type="button" role="tab"
           :aria-controls="id + '-paper'" :aria-selected="!scratch" :tabindex="scratch ? -1 : 0"
           :disabled="disabled" @click="select(false)">
@@ -72,8 +75,9 @@ function navigate(event: KeyboardEvent) {
       <span v-if="scratch" class="answer-tabs__notice">不交卷、不评分</span>
       <slot v-else name="status" />
     </div>
-    <div v-show="!scratch" :id="id + '-paper'" role="tabpanel" :aria-labelledby="id + '-answer'">
+    <div v-show="!scratch" :id="id + '-paper'" class="answer-tabs__paper" :role="away ? undefined : 'tabpanel'" :aria-labelledby="away ? undefined : id + '-answer'">
       <slot />
+      <button v-if="away" type="button" class="answer-tabs__pad" :disabled="disabled" @click="select(true)"><NotebookPen :size="15" aria-hidden="true" />打草稿</button>
     </div>
     <div v-show="scratch" :id="id + '-pad'" role="tabpanel" :aria-labelledby="id + '-scratch'">
       <slot name="context" />
@@ -87,55 +91,16 @@ function navigate(event: KeyboardEvent) {
 <style scoped>
 .answer-tabs { min-width: 0; min-height: 0; grid-template-rows: auto minmax(0, 1fr); }
 .answer-tabs__bar, [role=tablist], [role=tab] { display: flex; align-items: center; }
-.answer-tabs__bar {
-  position: sticky;
-  top: 0;
-  z-index: 3;
-  justify-content: space-between;
-  gap: .5rem;
-  flex-wrap: wrap;
-  padding-block: 6px;
-  border-bottom: 1px solid var(--line);
-  background: var(--panel-solid);
-}
-.answer-tabs__list {
-  position: relative;
-  gap: 2px;
-  padding: 3px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--ink) 6%, transparent);
-}
-.answer-tabs__list > :deep(.study-liquid) {
-  --study-liquid-bg: var(--ink);
-  --study-liquid-radius: 999px;
-}
-[role=tab] {
-  position: relative;
-  z-index: 1;
-  padding: 0 .8rem;
-  min-height: 34px;
-  gap: .4rem;
-  border-radius: 999px;
-  background: transparent;
-  color: var(--muted);
-  border: none;
-  font-size: .875rem;
-  font-weight: 600;
-  white-space: nowrap;
-  transition: color 160ms var(--study-ease), transform 150ms cubic-bezier(0.22, 1.2, 0.36, 1);
-}
-[role=tab]:not(:disabled):active { transform: scale(0.96); }
-[role=tab]:hover:not([aria-selected=true]) { color: var(--ink); }
-[role=tab][aria-selected=true] {
-  background: var(--ink);
-  color: var(--paper);
-}
-.answer-tabs__list:has(> .study-liquid) [role=tab][aria-selected=true] {
-  background: transparent;
-}
-.answer-tabs--visited > [role=tabpanel] { animation: fade 160ms var(--study-ease); }
-[role=tab]:focus-visible { outline-offset: -2px; }
-.answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; opacity: .85; }
-.answer-tabs__notice { color: var(--muted); padding-block: .3rem; font-size: .78rem; }
-[role=tabpanel] { min-width: 0; padding: .9rem 3px 3px; margin-inline: -3px; overflow: auto; }
+.answer-tabs__bar { position: sticky; z-index: 3; top: 0; flex-wrap: wrap; justify-content: space-between; gap: 0 20px; border-bottom: 1px solid var(--line); background: var(--paper); }
+.answer-tabs__list { position: relative; gap: 24px; margin-bottom: -1px; }
+[role=tab] { position: relative; gap: 8px; min-height: 42px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; white-space: nowrap; }
+[role=tab] > svg { display: none; }
+[role=tab]:not(:disabled):hover { color: var(--ink); }
+[role=tab][aria-selected=true] { color: var(--ink); font-weight: 600; }
+[role=tab]:focus-visible { outline-offset: -3px; }
+.answer-tabs__dot { width: 6px; height: 6px; border-radius: 50%; background: currentColor; }
+.answer-tabs__notice { color: var(--faint); font-size: 13px; }
+.answer-tabs__pad { display: inline-flex; align-items: center; gap: 8px; min-height: 44px; margin-top: 8px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+/* The panel scrolls, so the focus ring needs three pixels of its own. */
+[role=tabpanel] { min-width: 0; margin-left: -3px; padding: 14px 3px 3px; overflow: auto; }
 </style>

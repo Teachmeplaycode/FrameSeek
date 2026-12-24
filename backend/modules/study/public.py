@@ -8,11 +8,15 @@ from fastapi import HTTPException, Request
 from fastapi.responses import JSONResponse
 
 from modules.accounts import visitors
+from .recall.import_queue import concurrency
 from ..llm import LLMError, Usage, exact
 from ..llm.vision import VisionRouter
 
 
-HEAVY_STUDY_SUFFIXES = ("/ocr/import", "/ai/organize", "/ai/organize-notes", "/ai/organize-document", "/ai/knowledge")
+UPLOAD_IDLE_SECONDS = 30
+UPLOAD_SECONDS = 600
+MAX_UPLOAD_BODY = 21 << 20  # 20 MiB file plus multipart headers
+HEAVY_STUDY_SUFFIXES = ("/ai/organize", "/ai/organize-notes", "/ai/organize-document", "/ai/knowledge")
 
 
 class PublicStudy:
@@ -22,6 +26,9 @@ class PublicStudy:
         self.client = client
         self.vision = vision
         self.requests = Counter()
+        self.receiving = Counter()
+        self.max_active = concurrency("STUDY_MAX_ACTIVE", 48)
+        self.max_receiving = concurrency("STUDY_UPLOAD_CONCURRENCY", 24)
         self.heavy_requests = Counter()
         self.app = self.documents = None
 
@@ -57,35 +64,43 @@ class PublicStudy:
         is_heavy = request.url.path.endswith(HEAVY_STUDY_SUFFIXES)
         if is_heavy and self.heavy_requests[owner] >= 1:
             raise HTTPException(429, "已有出题或导入任务正在处理，请稍候；当前仍可继续作答和判题")
-        if self.active >= 8 or self.requests[owner] >= 2:
+        slots = self.receiving if upload else self.requests
+        maximum = self.max_receiving if upload else self.max_active
+        if slots.total() >= maximum or slots[owner] >= 2:
             raise HTTPException(429, "处理中的学习请求较多，请稍后重试")
-        self.requests[owner] += 1
+        slots[owner] += 1
         if is_heavy:
             self.heavy_requests[owner] += 1
         try:
-            limit = (9 if upload else 15) << 20
+            limit = MAX_UPLOAD_BODY if upload else 15 << 20
             if not upload and not request.url.path.endswith((
                 "/ask", "/explain-figure", "/language/review", "/organize-notes", "/organize-document", "/workbench",
             )):
                 limit = 256 << 10
             body = bytearray()
-            async with asyncio.timeout(40):
-                async for chunk in request.stream():
-                    if len(body) + len(chunk) > limit:
-                        raise HTTPException(413, "学习请求过大，请拆分材料或压缩图片")
-                    # Preserve a bounded body for the framework's normal validation.
-                    body.extend(chunk)
+            try:
+                async with asyncio.timeout(UPLOAD_SECONDS), asyncio.timeout(UPLOAD_IDLE_SECONDS) as idle:
+                    async for chunk in request.stream():
+                        if len(body) + len(chunk) > limit:
+                            raise HTTPException(413, "学习请求过大，请拆分材料或压缩图片")
+                        if chunk:
+                            body.extend(chunk)
+                            idle.reschedule(asyncio.get_running_loop().time() + UPLOAD_IDLE_SECONDS)
+            except TimeoutError:
+                raise HTTPException(408, "上传超时，请重试") from None
 
             async def replay():
-                return {"type": "http.request", "body": bytes(body), "more_body": False}
+                nonlocal body
+                if body is None:
+                    return await request.receive()
+                data, body = bytes(body), None
+                return {"type": "http.request", "body": data, "more_body": False}
 
             return await handle(Request(request.scope, replay))
-        except TimeoutError:
-            raise HTTPException(408, "上传超时，请重试") from None
         finally:
-            self.requests[owner] -= 1
-            if not self.requests[owner]:
-                del self.requests[owner]
+            slots[owner] -= 1
+            if not slots[owner]:
+                del slots[owner]
             if is_heavy:
                 self.heavy_requests[owner] -= 1
                 if not self.heavy_requests[owner]:

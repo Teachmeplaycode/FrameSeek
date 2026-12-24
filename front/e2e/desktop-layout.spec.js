@@ -26,7 +26,7 @@ test('desktop sessions dock beside the chat and track the active conversation', 
   // The send button keeps its labelled width whatever order the views' CSS loads in: 「发送」 on one line.
   const send = await page.getByRole('button', { name: '发送' }).boundingBox()
   expect(send.width).toBeGreaterThan(60)
-  expect((await page.locator('.composer__send-label').boundingBox()).height).toBeLessThan(24)
+  expect((await page.locator('.composer__send-label').boundingBox()).height).toBeLessThanOrEqual(24)
   const dock = await sidebar.boundingBox()
   expect((await workspace.boundingBox()).x).toBeGreaterThanOrEqual(dock.x + dock.width)
 

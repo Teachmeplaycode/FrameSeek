@@ -282,7 +282,7 @@ async function openRecall(page) {
       { id: 'b', title: '页面置换', summary: '替换一个内存页', keyPoints: ['先进先出'], importance: 1 },
     ],
   } }
-  await page.locator('.library-page input[type=file]').setInputFiles({
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '练习.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(page.locator('.app-tabs'), '背诵').click()
@@ -484,6 +484,20 @@ test('mobile exercises have no page overflow, and resetting restores the templat
   await expect(page.getByRole('log')).toHaveText('')
 })
 
+test('the end of a long exercise can be scrolled to in browsers before Chromium 129', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  await button(page, 'Linux 日志').click()
+  const end = button(page, '重置本题')
+  await expect(end).toBeVisible()
+  // There a container for size queries contains its layout too: what grows out of it cannot be scrolled to.
+  await page.evaluate(() => {
+    for (const box of document.querySelectorAll('*')) if (getComputedStyle(box).containerType !== 'normal') box.style.contain = 'layout style'
+  })
+  await end.scrollIntoViewIfNeeded()
+  await expect(end).toBeInViewport({ ratio: 1 })
+})
+
 test('legacy practice drafts can be resumed without losing a saved answer or opening a separate station', async ({ page }) => {
   const previous = {
     id: 'ai_old', prompt: '调度', keepTask: false, sheet, work: [[], ['1', '0'], ['1'], ['先选短任务']],
@@ -526,7 +540,7 @@ test('adding a question from a regular round retains the answer and version, and
   const archive = { format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [], studySet: {
     title: '操作系统', questions: [{ id: 'q1', type: 'short', options: [], stem, answer: '容易实现，但短作业可能久等。' }],
   } }
-  await page.locator('.library-page input[type=file]').setInputFiles({
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
     name: '操作系统.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
   })
   await button(page, '保存并练习').click()
@@ -567,4 +581,148 @@ test('adding a question from a regular round retains the answer and version, and
   })
   expect(saved).toEqual({ version: 2, before: 1, after: 2, leaked: false })
   expect(api).toHaveLength(1)
+})
+
+test('streamed generation builds a software exercise and hands over to the practice board', async ({ page }) => {
+  const streamed = {
+    title: '压暗高光曲线',
+    task: '将曲线的高光部分向下压暗，暗部不变。',
+    layout: 'top',
+    blocks: [{ kind: 'curve', label: '亮度曲线', x: '输入', y: '输出', points: [[0, 0], [1, 1]] }],
+  }
+  await page.route('**/api/study/workbench', route => route.fulfill({
+    status: 200,
+    headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+    body: [
+      `event: piece\ndata: ${JSON.stringify({ title: streamed.title })}\n\n`,
+      `event: piece\ndata: ${JSON.stringify({ task: streamed.task })}\n\n`,
+      `event: piece\ndata: ${JSON.stringify({ block: streamed.blocks[0] })}\n\n`,
+      `event: result\ndata: ${JSON.stringify(streamed)}\n\n`,
+    ].join(''),
+  }))
+  await page.goto(url)
+  await page.getByLabel('想练什么？').fill('达芬奇压暗高光曲线')
+  await button(page, '生成并作答').click()
+  await expect(page.locator('.practice-board h2')).toHaveText('压暗高光曲线')
+  await expect(page.locator('.curve .plot')).toBeVisible()
+})
+
+test('all five professional software tools record interactive answers', async ({ page }) => {
+  await page.goto(url)
+  // 1. Node graph wiring
+  await button(page, 'Blender 撒点').click()
+  await expect(page.locator('.practice-board')).toBeVisible()
+  await page.getByRole('button', { name: '组输入 的输出 几何数据' }).click()
+  await page.getByRole('button', { name: '在面上分布点 的输入 网格' }).click()
+  await expect(page.locator('.tool footer [role=status]')).toContainText('已连 1 条')
+  await button(page, '交卷预览').click()
+  await expect(page.locator('.practice-submission')).toContainText('组输入 · 几何数据 → 在面上分布点 · 网格')
+  await button(page, '关闭交卷预览').click()
+
+  // 2. Keyboard shortcut recording
+  await addQuestion(page, 'Blender 快捷键')
+  const firstAction = page.locator('.keys .action').first()
+  await firstAction.click()
+  await firstAction.press('Tab')
+  await expect(firstAction).toContainText('Tab')
+  await button(page, '交卷预览').click()
+  await expect(page.locator('.practice-submission').last()).toContainText('Tab')
+  await button(page, '关闭交卷预览').click()
+
+  // 3. Parameter panel
+  await addQuestion(page, '置换参数')
+  const strength = page.getByLabel('强度 数值')
+  await strength.fill('2')
+  await strength.press('Enter')
+  await button(page, '交卷预览').click()
+  await expect(page.locator('.practice-submission').last()).toContainText('强度 = 2.0')
+  await button(page, '关闭交卷预览').click()
+
+  // 4. Curve editor
+  await addQuestion(page, 'PS 曲线')
+  const dot = page.locator('.curve .dot').first()
+  await dot.focus()
+  await dot.press('Shift+ArrowUp')
+  await button(page, '交卷预览').click()
+  await expect(page.locator('.practice-submission').last()).toContainText('(0, 0.1)')
+  await button(page, '关闭交卷预览').click()
+
+  // 5. Pair matching
+  await addQuestion(page, 'Pr 剪辑工具')
+  await page.locator('.match .item[data-side=left]', { hasText: '波纹编辑工具' }).click()
+  await page.locator('.match .item[data-side=right]', { hasText: '改变一段的长度，后面的片段自动跟上' }).click()
+  await button(page, '交卷预览').click()
+  await expect(page.locator('.practice-submission').last()).toContainText('波纹编辑工具 → 改变一段的长度，后面的片段自动跟上')
+  await button(page, '关闭交卷预览').click()
+})
+
+test('AI dynamic exam mode adapts bank questions into interactive UI and allows switching back or retrying another form', async ({ page }) => {
+  const requests = []
+  const matchSheet = {
+    title: '进程状态转换配对',
+    task: '保持原题考点：将进程状态转换与对应的触发原因配成对。',
+    layout: 'top',
+    blocks: [{
+      kind: 'match', label: '状态与触发事件',
+      left: ['运行 → 阻塞', '运行 → 就绪'],
+      right: ['时间片用完', '等待 I/O 完成', '进程创建完成'],
+    }],
+  }
+  const orderSheet = {
+    title: '进程状态流转排序',
+    task: '保持原题考点：按进程正常执行并等待 I/O 的先后顺序排列步骤。',
+    layout: 'top',
+    blocks: [{ kind: 'order', label: '状态流转顺序', items: ['等待 I/O 进入阻塞态', '获得 CPU 进入运行态', 'I/O 完成后回到就绪态'] }],
+  }
+  await page.route('**/api/study/workbench', route => {
+    const body = route.request().postDataJSON()
+    requests.push(body)
+    const out = body.avoidKinds?.includes('match') ? orderSheet : matchSheet
+    return route.fulfill({
+      status: 200,
+      headers: { 'Content-Type': 'text/event-stream; charset=utf-8' },
+      body: [
+        `event: piece\ndata: ${JSON.stringify({ title: out.title })}\n\n`,
+        `event: piece\ndata: ${JSON.stringify({ block: out.blocks[0] })}\n\n`,
+        `event: result\ndata: ${JSON.stringify(out)}\n\n`,
+      ].join(''),
+    })
+  })
+  await page.goto(url)
+  await button(page, '题库').click()
+  const archive = {
+    format: 'frameseek-study-bank', version: 1, exportedAt: 1, assets: [],
+    studySet: {
+      title: '操作系统测试题库',
+      questions: [{
+        id: 'os_q1', type: 'choice',
+        stem: '下列哪项会导致进程从运行态转为阻塞态？',
+        options: [{ label: 'A', text: '时间片用完' }, { label: 'B', text: '等待 I/O 完成' }],
+        answer: 'B', explanation: '等待 I/O 会导致阻塞。',
+      }],
+    },
+  }
+  await page.locator('.library-page .page-head input[type=file]').setInputFiles({
+    name: '操作系统测试题库.frameseek.json', mimeType: 'application/json', buffer: Buffer.from(JSON.stringify(archive)),
+  })
+  await button(page, '保存并练习').click()
+  await page.getByLabel('AI 动态考法').check()
+  await expect(page.locator('.setup-plate')).toContainText('AI 动态界面')
+  await button(page, '开始作答').click()
+
+  await expect(page.locator('.practice-board h2')).toHaveText('进程状态转换配对')
+  await expect(page.locator('.match .item[data-side=left]')).toHaveCount(2)
+  expect(requests[0]).toMatchObject({ adapt: true, stem: '下列哪项会导致进程从运行态转为阻塞态？', answer: 'B' })
+
+  // Switch to another interactive representation
+  await button(page, '换种考法').click()
+  await expect(page.locator('.practice-board h2')).toHaveText('进程状态流转排序')
+  expect(requests[1].avoidKinds).toContain('match')
+
+  // Switch back to original bank choice question, then back to cached dynamic UI without extra API call
+  await button(page, '切回原题').click()
+  await expect(page.locator('.quiz-card')).toContainText('下列哪项会导致进程从运行态转为阻塞态？')
+  await button(page, '动态考法').click()
+  await expect(page.locator('.practice-board h2')).toHaveText('进程状态流转排序')
+  expect(requests).toHaveLength(2)
 })

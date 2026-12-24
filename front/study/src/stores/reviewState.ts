@@ -41,6 +41,8 @@ export type FileBatchSettings = {
   useAi: boolean
   textOcr: boolean
   material: MaterialOptions
+  /** Sent from the chat, which says itself what became of the file. */
+  fromChat?: boolean
 }
 
 export type ReviewState = {
@@ -73,6 +75,8 @@ export type ReviewState = {
   browserOcrMessage: string
   browserOcrDraft: OcrPage | null
   importing: boolean
+  /** The bank of a round that was not handed in when another bank was opened: the draft still holds it. */
+  keptRound: string
   hostNavigating: boolean
   importBatch: ImportBatchItem[]
   importBatchFiles: Record<string, File>
@@ -94,6 +98,7 @@ export type ReviewState = {
   publicRepairNotes: Record<string, string>
   answerBackfillBankId: string
   station: Station | null
+  composerRequested: boolean
   importMode: ImportMode
   materialOptions: MaterialOptions
   knowledgeStats: KnowledgeStat[]
@@ -132,6 +137,7 @@ export function createReviewState(): ReviewState {
       types: [...PRACTICE_QUESTION_TYPES],
       enableCloze: false,
       clozeRatio: 0.3,
+      enableDynamicUi: false,
       reviewMode: 'random',
     },
     quizQuestions: [],
@@ -156,6 +162,7 @@ export function createReviewState(): ReviewState {
     browserOcrMessage: '',
     browserOcrDraft: null,
     importing: false,
+    keptRound: '',
     hostNavigating: false,
     importBatch: [],
     importBatchFiles: {},
@@ -174,6 +181,7 @@ export function createReviewState(): ReviewState {
     publicRepairNotes: {},
     answerBackfillBankId: '',
     station: null,
+    composerRequested: false,
     importMode: publicStudyMode() ? 'questions' : 'material',
     materialOptions: { perPoint: 2, types: ['choice', 'true_false', 'blank', 'short'], search: false },
     knowledgeStats: [],

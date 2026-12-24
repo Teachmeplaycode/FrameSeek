@@ -3,8 +3,8 @@ import BrowserViewport from './BrowserViewport'
 import StreamingText from './StreamingText'
 import StepGroup, { SkillBlock } from './StepGroup'
 import { Replay, ViewFrames } from './StepDetail'
-import Glyph from './Glyph'
 import MathText from './MathText'
+import SnakeMark from './SnakeMark'
 import { CommandIcon, IconArrowRight, IconBook, IconCheck, IconCopy, IconRefresh } from './Icons'
 import { fmtElapsed, fmtTime, frameNo } from '../lib/format'
 import { host, isVisibleStep, stepKind } from '../lib/steps'
@@ -135,11 +135,14 @@ function Footer({ message, onRegenerate }) {
     }
   }
   const fallback = done?.fallback?.to ? done.fallback : null
+  const summaryTail = done?.summary ? done.summary.split(' · ').slice(-2).join(' · ') : ''
+  const isTokenSummary = /token|输入|输出/i.test(summaryTail)
   return (
     <div className="msg-footer">
       {done ? (
         <span className="msg-footer__meta mono-sm">
-          {steps ? `${steps} 步 · ` : ''}{fmtElapsed(done.elapsedMs)}{done.summary ? ` · ${done.summary.split(' · ').slice(-2).join(' · ')}` : ''}
+          {steps ? `${steps} 步 · ` : ''}{fmtElapsed(done.elapsedMs)}
+          {summaryTail ? <span className={isTokenSummary ? 'msg-footer__tokens' : undefined}>{` · ${summaryTail}`}</span> : null}
         </span>
       ) : null}
       {fallback ? (
@@ -203,6 +206,9 @@ function ManualReplay({ message, onTime, onStop }) {
 
 // onTime(seconds): a time in the answer was clicked; duration bounds which times count.
 // onRegenerate: reconnect an interrupted answer or ask again.
+// A question is set as a heading; one longer than this reads better as text.
+const LONG_QUESTION = 80
+
 export default function MessageBubble({ message, onStop, onTime = null, duration = null, onRegenerate = null, onOpenStudyQuiz = null, pictures = false, renderStudio = null, compactSources = false }) {
   if (message.role === 'user') {
     const command = commandFor(message.command || message.options?.command)
@@ -226,7 +232,7 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
           ) : null}
           {message.text ? <div className={command ? 'message-command__input' : undefined}>
             {command ? <span className="message-command__input-label">补充问题</span> : null}
-            <div className="bubble__text"><MathText text={message.text} /></div>
+            <div className="bubble__text" data-long={message.text.length > LONG_QUESTION || undefined}><MathText text={message.text} /></div>
           </div> : null}
           {message.options && (message.options.web === false || message.options.papers === false) ? (
             <div className="bubble__options mono-sm">
@@ -250,12 +256,13 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
   const latest = parts.at(-1)
   const showPending = !latest || (latest.kind === 'observation' && latest.status !== 'running') ||
     (latest.kind === 'steps' && latest.calls.length > 0 && latest.calls.every((call) => !isVisibleStep(call)))
+  const callsBefore = (index) => parts.slice(0, index).flatMap((part) => part.calls || [])
+  const length = pictures ? null : duration // of the video the steps look at
   const lastText = parts.map((p) => p.kind).lastIndexOf('text')
   const settled = message.status !== 'running'
   const [cites, setCites] = useCiteChips()
   return (
     <div className="msg msg--assistant" data-streaming={streaming || undefined}>
-      <div className="msg__by" aria-hidden="true"><Glyph name="spark" /><span>帧寻</span></div>
       <div className={`bubble bubble--assistant${cites ? '' : ' bubble--cites-off'}`}>
         {parts.map((part, i) => (part.kind === 'observation' ? (
           <section key={part.id} className="answer-observation" aria-label={part.title}>
@@ -270,7 +277,8 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
         ) : part.kind === 'steps' ? (
           <React.Fragment key={part.id}>
             {part.calls.some((c) => isVisibleStep(c) && stepKind(c) !== 'skill') || !part.calls.length ? (
-              <StepGroup part={part} working={streaming && i === parts.length - 1} progress={message.progress?.step} onSeek={onTime} />
+              <StepGroup part={part} working={streaming && i === parts.length - 1} progress={message.progress?.step} onSeek={onTime}
+                duration={length} before={callsBefore(i)} />
             ) : null}
             {part.calls.filter((c) => stepKind(c) === 'skill').map((c) => <SkillBlock key={c.id} call={c} progress={message.progress?.step} />)}
           </React.Fragment>
@@ -279,7 +287,8 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
             onTime={onTime} duration={duration} pictures={pictures} evidence={message.evidence} />
         )))}
         {streaming && showPending ? (
-          <StepGroup part={{ id: 'pending', calls: [], from: null, to: null }} working progress={message.progress?.step} />
+          <StepGroup part={{ id: 'pending', calls: [], from: null, to: null }} working progress={message.progress?.step}
+            duration={length} before={callsBefore(parts.length)} />
         ) : null}
         {message.browser ? <BrowserViewport session={message.browser} onStop={onStop} /> : null}
         {message.stopError ? <div className="bubble__error" role="alert">{message.stopError}</div> : null}

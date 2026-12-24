@@ -7,6 +7,8 @@ import { localStudy } from '../services/learning/recommendations'
 import { hasShortDrawing } from '../services/quiz/answerLayout'
 import { computed, nextTick, ref, watch } from 'vue'
 import { Check, ChevronDown, MessageCircleQuestion, RotateCcw, Swords, Trash2, Undo2 } from 'lucide-vue-next'
+import { useNarrow } from '../services/narrow'
+import { useOneOpen } from '../services/oneOpen'
 import { useReviewStore } from '../stores/review'
 import QuestionReferenceLink from '../components/QuestionReferenceLink.vue'
 import QuestionVisualImage from '../components/QuestionVisualImage.vue'
@@ -16,7 +18,9 @@ import MathAnswerView from '../components/MathAnswerView.vue'
 import AnswerTextEditor from '../components/AnswerTextEditor.vue'
 import QuestionTutor from '../components/QuestionTutor.vue'
 import QuestionActionMenu from '../components/QuestionActionMenu.vue'
+import QuestionLine from '../components/QuestionLine.vue'
 import LiquidPill from '../components/LiquidPill.vue'
+import QuestionPixels from '../components/QuestionPixels.vue'
 import type { TutorMessage } from '../services/assist/questionTutor'
 import { MISTAKE_REASONS, RESOLVE_STREAK } from '../services/mistakes/mistakeBook'
 import { isChoiceQuestion, isVisualOnlyQuestion, visualQuestionTypeLabel } from '../services/questions/visualQuestion'
@@ -27,6 +31,8 @@ import type { MathQuestionType, MistakeEntry, MistakeReason, ParsedQuestion, Que
 type StatusFilter = 'open' | 'resolved' | 'all'
 
 const store = useReviewStore()
+const narrow = useNarrow()
+const filtering = ref(false)
 const status = ref<StatusFilter>('open')
 const reason = ref<MistakeReason | 'none' | ''>('')
 const type = ref<QuestionType | ''>('')
@@ -58,6 +64,7 @@ const visible = computed(() => byStatus.value.filter((entry) => {
   if (knowledge.value && !question.knowledgeIds?.includes(knowledge.value)) return false
   return true
 }))
+const { open, seen, show, toggle } = useOneOpen((id) => 'mistake-' + id, () => visible.value.map((entry) => entry.questionId))
 const enabledIds = computed(() => new Set(store.enabledQuestions.map((question) => question.id)))
 const backupError = ref('')
 const backupIds = computed(() => visible.value.map(entry => entry.questionId).filter(id => enabledIds.value.has(id)))
@@ -80,7 +87,8 @@ watch(
       status.value = 'open'
     }
     store.focusMistakeQuestionId = null
-    void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
+    if (narrow.value) void show(targetId)
+    else void nextTick(() => document.getElementById('mistake-' + targetId)?.scrollIntoView?.({ block: 'center' }))
   },
   { immediate: true },
 )
@@ -130,6 +138,7 @@ const variantsByParent = computed(() => {
   return map
 })
 
+const canVary = (entry: MistakeEntry) => Boolean(variantsByParent.value.get(entry.questionId)?.length || (localStudy() && !question(entry).archived))
 function practiceVariant(entry: MistakeEntry) {
   const attached = variantsByParent.value.get(entry.questionId)
   if (attached?.length) {
@@ -256,15 +265,33 @@ function resetFilters() {
     <header class="page-head">
       <div>
         <h1>错题本</h1>
-        <p class="muted">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握 · 连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
+        <p class="muted">{{ store.currentSet?.title }}</p>
       </div>
-      <div class="page-head__actions">
+      <div v-if="!narrow" class="page-head__actions">
         <BackupBank v-if="store.currentSet" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
-        <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
-          <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
-        </button>
       </div>
     </header>
+    <section v-if="narrow && practiceIds.length" class="mistakes-plate ink" aria-label="巩固错题">
+      <h2 class="pixel">{{ openCount }} 道待巩固</h2>
+      <button type="button" class="btn-dark" @click="store.practiceMistakes(practiceIds)">重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道</button>
+    </section>
+    <section v-else-if="!narrow" class="plate plate--wide ink" aria-label="巩固错题">
+      <div class="plate__main">
+        <p class="plate__label pixel">巩固错题</p>
+        <h2 class="plate__title pixel">{{ openCount }} 道待巩固 · {{ resolvedCount }} 道已掌握</h2>
+        <p class="muted small">连续答对 {{ RESOLVE_STREAK }} 次会自动移到「已掌握」</p>
+        <div class="plate__actions">
+          <button type="button" class="btn-dark" :disabled="!practiceIds.length" @click="store.practiceMistakes(practiceIds)">
+            <Swords :size="16" /> 重练{{ reason || type || knowledge ? '筛选出的' : '' }} {{ practiceIds.length }} 道
+          </button>
+        </div>
+      </div>
+      <div class="plate__sum pixel">
+        <p class="plate__figure"><strong>{{ openCount + resolvedCount }}</strong><span>道错题</span></p>
+        <QuestionPixels :cells="[{ tone: 'lit', count: resolvedCount }, { tone: 'wrong', count: openCount }]" :width="360" :height="86" :largest="36"
+          :label="`${openCount + resolvedCount} 道错题，${resolvedCount} 道已掌握`" />
+      </div>
+    </section>
     <p v-if="backupError" class="banner banner--error" role="alert">{{ backupError }}</p>
     <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
 
@@ -275,7 +302,9 @@ function resetFilters() {
           <button type="button" role="radio" :aria-checked="status === 'open'" :class="{ active: status === 'open' }" @click="status = 'open'">待巩固 {{ openCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'resolved'" :class="{ active: status === 'resolved' }" @click="status = 'resolved'">已掌握 {{ resolvedCount }}</button>
           <button type="button" role="radio" :aria-checked="status === 'all'" :class="{ active: status === 'all' }" @click="status = 'all'">全部</button>
+          <button v-if="narrow && entries.length > 1" type="button" class="mistakes-filters__more" :aria-expanded="filtering" @click="filtering = !filtering">{{ reason || type || knowledge ? '已筛选' : '筛选' }}<ChevronDown :size="15" aria-hidden="true" /></button>
         </div>
+        <template v-if="!narrow || filtering">
 
         <div class="filter-block">
           <p class="section-label">错因分布</p>
@@ -317,10 +346,14 @@ function resetFilters() {
         </div>
 
         <button v-if="reason || type || knowledge" type="button" class="btn-ghost" @click="resetFilters"><RotateCcw :size="14" /> 清除筛选</button>
+        </template>
       </aside>
 
       <div class="mistakes-list">
-        <article v-for="entry in visible" :key="entry.id" :id="'mistake-' + entry.questionId" class="mistake-card card" :class="{ resolved: entry.resolved }">
+        <article v-for="(entry, index) in visible" :key="entry.id" :id="'mistake-' + entry.questionId" class="mistake-card card" :class="{ resolved: entry.resolved }">
+          <QuestionLine v-if="narrow" :number="index + 1" :text="question(entry).stem || visualQuestionTypeLabel(question(entry))" :note="`错 ${entry.wrongCount} 次`"
+            :open="open === entry.questionId" @toggle="toggle(entry.questionId)" />
+          <div v-if="!narrow || seen.has(entry.questionId)" v-show="!narrow || open === entry.questionId">
           <header class="mistake-card__meta">
             <span class="type-pill">{{ visualQuestionTypeLabel(question(entry)) }}</span>
             <span v-for="id in question(entry).knowledgeIds ?? []" :key="id" class="chip chip--static">{{ titleOf(id) }}</span>
@@ -349,6 +382,7 @@ function resetFilters() {
             <li v-for="option in question(entry).options" :key="option.label" :class="{ correct: optionState(entry, option.label).correct, picked: optionState(entry, option.label).picked && !optionState(entry, option.label).correct }">
               <span class="mistake-options__label">{{ option.label }}</span><MathText :text="option.text" :infer="false" />
               <span v-if="optionState(entry, option.label).picked" class="mistake-options__tag">你的选择</span>
+              <span v-if="optionState(entry, option.label).correct" class="mistake-options__tag">正确答案</span>
             </li>
           </ul>
           <div v-if="isVisualOnlyQuestion(question(entry)) || !isChoiceQuestion(question(entry)) || !question(entry).options.length || orderedChoice(question(entry))" class="mistake-compare">
@@ -356,12 +390,12 @@ function resetFilters() {
               <p class="section-label">你上次的答案</p>
               <MathAnswerView v-if="isMathQuestionType(question(entry).type)" :type="question(entry).type as MathQuestionType" :value="entry.lastAnswer" />
               <MathAnswerView v-else-if="isVisualOnlyQuestion(question(entry)) || hasShortDrawing(question(entry), entry.lastAnswer)" :value="entry.lastAnswer" />
-              <pre v-else-if="question(entry).type === 'code'">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
+              <pre v-else-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ answerText(entry.lastAnswer, question(entry)) }}</pre>
               <p v-else><MathText :text="answerText(entry.lastAnswer, question(entry))" :infer="false" /></p>
             </div>
             <div class="mistake-compare__right">
               <p class="section-label">参考答案</p>
-              <pre v-if="question(entry).type === 'code'">{{ correctText(question(entry)) || '（暂无）' }}</pre>
+              <pre v-if="question(entry).type === 'code'" class="code-answer ink pixel">{{ correctText(question(entry)) || '（暂无）' }}</pre>
               <p v-else><MathText :text="correctText(question(entry)) || '（暂无）'" :infer="isMathQuestionType(question(entry).type)" :math-only="question(entry).type === 'calculation'" /></p>
             </div>
           </div>
@@ -375,6 +409,8 @@ function resetFilters() {
           <ReviewLearning v-if="learning.get(entry.questionId)" :key="entry.id + entry.lastWrongAt"
             :question="question(entry)" :attempt="learning.get(entry.questionId)!" />
 
+          <component :is="narrow ? 'details' : 'div'">
+          <summary v-if="narrow" class="mistake-card__own">错因与笔记<ChevronDown :size="14" aria-hidden="true" /></summary>
           <div class="mistake-card__reason">
             <span class="section-label">错因</span>
             <div class="chips">
@@ -395,12 +431,13 @@ function resetFilters() {
             @update:model-value="onNote(entry, $event)"
             @submit="flushNote(entry)"
           />
+          </component>
 
           <footer class="mistake-card__actions">
             <NoteSourceLink :source="question(entry).noteSource" :question-id="entry.questionId" />
             <button type="button" class="btn-outline btn-sm" :disabled="!enabledIds.has(entry.questionId)" @click="store.practiceMistakes([entry.questionId])"><Swords :size="14" /> 单独重练</button>
             <button
-              v-if="variantsByParent.get(entry.questionId)?.length || (localStudy() && !question(entry).archived)"
+              v-if="!narrow && canVary(entry)"
               type="button"
               class="btn-outline btn-sm"
               @click="practiceVariant(entry)"
@@ -410,9 +447,15 @@ function resetFilters() {
             </button>
             <button v-if="!entry.resolved" type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: true })"><Check :size="14" /> 标记已掌握</button>
             <button v-else type="button" class="btn-ghost" @click="store.updateMistake(entry.questionId, { resolved: false })"><Undo2 :size="14" /> 放回待巩固</button>
-            <button type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
-            <QuestionActionMenu :question="question(entry)" allow-rewrite compact />
+            <button v-if="!narrow" type="button" class="btn-ghost danger" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" /> 移出错题本</button>
+            <QuestionActionMenu :question="question(entry)" allow-rewrite compact>
+              <template v-if="narrow" #default>
+                <button v-if="canVary(entry)" type="button" @click="practiceVariant(entry)"><RotateCcw :size="14" aria-hidden="true" />{{ variantsByParent.get(entry.questionId)?.length ? '重练变式' : '练变式题' }}</button>
+                <button type="button" class="text-alert" @click="store.removeMistake(entry.questionId)"><Trash2 :size="14" aria-hidden="true" />移出错题本</button>
+              </template>
+            </QuestionActionMenu>
           </footer>
+          </div>
         </article>
 
         <div v-if="!visible.length" class="empty-panel card">
@@ -421,10 +464,11 @@ function resetFilters() {
             <p class="muted">做错或只对一部分的题会自动收进来，记录你的答案和错的次数。</p>
             <button type="button" class="btn-dark" @click="store.openPractice()"><Swords :size="16" /> 去练习</button>
           </template>
-          <p v-else class="muted">这个筛选下没有错题。</p>
+          <p v-else class="muted">{{ narrow && status === 'resolved' && !resolvedCount ? `连续答对 ${RESOLVE_STREAK} 次的题会移到这里。` : '这个筛选下没有错题。' }}</p>
         </div>
       </div>
     </div>
+    <BackupBank v-if="narrow && store.currentSet" class="mistakes-backup" :set="store.currentSet" :mistake-ids="backupIds" @error="backupError = $event" />
 
     <QuestionTutor
       v-if="activeTutorEntry"
@@ -446,13 +490,29 @@ function resetFilters() {
 </template>
 
 <style scoped>
-.mistakes-filters {
-  animation: study-reveal 220ms var(--study-ease);
-  transform-origin: top;
-}
-
-.filter-extra,
-.mistake-card__explain[open] > :not(summary) {
-  animation: fade 160ms var(--study-ease);
+@media (max-width: 760px) {
+  .mistakes-page { padding-block: 14px 32px; }
+  .mistakes-page > .page-head { margin-bottom: 12px; }
+  .mistakes-page > .page-head h1 { font-size: 22px; }
+  .mistakes-page > .page-head p { margin-top: 2px; font-size: 13px; }
+  .mistakes-plate { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin-bottom: 8px; padding: 10px 10px 10px 16px; }
+  .mistakes-plate h2 { overflow: hidden; font: 400 16.5px/27px var(--pixel); text-overflow: ellipsis; white-space: nowrap; }
+  .mistakes-plate .btn-dark { flex: none; height: 44px; }
+  .mistakes-layout, .mistakes-filters { gap: 0; }
+  .mistakes-filters .filter-block { padding-top: 14px; }
+  .mistakes-filters > .btn-ghost { height: 44px; }
+  .mistakes-filters__more { display: inline-flex; align-items: center; gap: 4px; margin-left: auto; }
+  .mistakes-filters__more[aria-expanded='true'] svg { rotate: 180deg; }
+  .mistakes-list { border-top: 0; }
+  .mistake-card { padding: 0; border-bottom: 0; scroll-margin-top: 0; }
+  .mistake-card > div { padding: 4px 0 16px; border-bottom: 1px solid var(--line); }
+  .mistake-card__own { display: inline-flex; align-items: center; gap: 5px; min-height: 44px; color: var(--muted); font-size: 14px; list-style: none; }
+  .mistake-card__own::-webkit-details-marker { display: none; }
+  details[open] > .mistake-card__own svg { rotate: 180deg; }
+  .mistake-card__reason { margin-top: 0; }
+  .mistake-card__actions { gap: 0 16px; }
+  .mistake-card__actions > button { height: 44px; }
+  .mistake-card__actions > .question-action-menu { margin-left: auto; }
+  .mistakes-backup { height: 44px; margin-top: 16px; color: var(--muted); font-size: 14px; font-weight: 400; text-decoration: none; }
 }
 </style>

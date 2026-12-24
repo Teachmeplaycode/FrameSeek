@@ -773,3 +773,160 @@ def test_public_study_reserves_second_slot_for_grading_during_generation(api, mo
     finally:
         public_study.requests.pop(owner, None)
         public_study.heavy_requests.pop(owner, None)
+
+
+def test_public_workbench_accepts_adapt_request(api):
+    client, model = api
+    _register(client)
+    model.reply = {
+        "title": "假脱机技术配对",
+        "task": "将 SPOOLing 组成部分与作用一一配对。",
+        "layout": "side",
+        "blocks": [{
+            "kind": "match",
+            "label": "部件与作用",
+            "left": ["输入井", "输出井"],
+            "right": ["模拟脱机输入磁带", "模拟脱机输出磁带"],
+        }],
+    }
+    response = client.post(BASE + "/workbench", json={
+        "adapt": True,
+        "stem": "采用假脱机技术，将磁盘的一部分作为公共缓冲区以代替打印机，用以代替打印机的部分是____。",
+        "type": "blank",
+        "answer": "输出井",
+    })
+    assert response.status_code == 200, response.text
+    sheet = response.json()
+    assert sheet["blocks"][0]["kind"] == "match"
+    assert len(sheet["blocks"][0]["left"]) == len(sheet["blocks"][0]["right"]) == 2
+
+
+def _events(response):
+    assert response.status_code == 200 and response.headers["content-type"].startswith("text/event-stream")
+    return [(name[7:], json.loads(data[6:])) for name, data in
+            (part.split("\n") for part in response.text.strip().split("\n\n") if not part.startswith(":"))]
+
+
+def test_sse_import_real_progress_legacy_json_and_early_errors(api, monkeypatch):
+    from starlette.formparsers import SpooledTemporaryFile
+
+    client, _ = api
+    path = BASE + "/ocr/import"
+    headers = {"Accept": "text/event-stream"}
+    assert client.post(path, headers=headers).status_code == 401
+    old = _scope(client)
+    _register(client)
+    assert client.post(path, headers={**headers, **old}).status_code == 409
+    assert client.post(path, headers=headers).status_code == 422
+    rejected = client.post(path, headers=headers, files={"file": ("photo.heic", b"heic")})
+    assert rejected.status_code == 415 and "HEIC" in rejected.json()["detail"]
+    rejected = client.post(path, headers=headers, files={"file": ("huge.png", b"x" * ((20 << 20) + 1))})
+    assert rejected.status_code == 413 and "20 MiB" in rejected.json()["detail"]
+
+    def no_disk(*args):
+        pytest.fail("upload spooled to disk")
+
+    monkeypatch.setattr(SpooledTemporaryFile, "rollover", no_disk)
+    monkeypatch.setenv("REVIEW_OCR_ENGINE", "manual")
+    files = {"file": ("large.png", _png() + bytes(9 << 20))}
+    response = client.post(path, files=files, headers=headers)
+    render, scan, result = _events(response)
+    assert render == ("progress", {"stage": "render", "done": 1, "total": 1})
+    assert scan == ("progress", {"stage": "scan", "done": 1, "total": 1})
+    assert result[0] == "result" and result[1]["sourceFile"] == "large.png"
+    legacy = client.post(path, files={"file": ("large.png", _png())})
+    assert legacy.headers["content-type"].startswith("application/json")
+    assert legacy.json().keys() == result[1].keys()
+    assert legacy.json()["ocr"]["pages"][0]["engine"] == "manual"
+
+
+def test_sse_keepalive_and_late_error_vs_json_status(api, monkeypatch):
+    from fastapi import HTTPException
+    from modules.study.recall import import_queue, public_documents
+
+    async def fail(*args):
+        await asyncio.sleep(.03)
+        raise HTTPException(413, "请拆分文件")
+
+    monkeypatch.setattr(import_queue, "KEEP_ALIVE_SECONDS", .005)
+    monkeypatch.setattr(public_documents, "_convert", fail)
+    client, _ = api
+    _register(client)
+    path = BASE + "/ocr/import"
+    files = {"file": ("file.png", _png())}
+    response = client.post(path, files=files, headers={"Accept": "text/event-stream"})
+    assert ": keep-alive\n\n" in response.text
+    assert _events(response) == [("error", {"status": 413, "detail": "请拆分文件"})]
+    legacy = client.post(path, files=files)
+    assert legacy.status_code == 413 and legacy.json() == {"detail": "请拆分文件"}
+
+
+@pytest.mark.parametrize("suffix", ["/ocr/import", "/ask", "/language/review", "/workbench"])
+def test_slow_active_uploads_have_independent_idle_and_total_timeouts(suffix, monkeypatch):
+    from fastapi import HTTPException, Request
+    from modules.study import public
+
+    monkeypatch.setenv("STUDY_MAX_ACTIVE", "11")
+    monkeypatch.setenv("STUDY_UPLOAD_CONCURRENCY", "3")
+    service = public.PublicStudy(SimpleNamespace(require=lambda kind: None), lambda: b"key", None, None)
+    assert service.max_active == 11 and service.max_receiving == 3
+    assert public.UPLOAD_SECONDS == 600 and public.UPLOAD_IDLE_SECONDS == 30
+    monkeypatch.setattr(public, "UPLOAD_IDLE_SECONDS", .08)
+    scope = {"type": "http", "path": suffix, "headers": [(b"x-study-scope", service.scope().encode())]}
+
+    async def incoming(delay):
+        parts = iter([True, True, True, False])
+
+        async def receive():
+            await asyncio.sleep(delay)
+            return {"type": "http.request", "body": b"a", "more_body": next(parts)}
+
+        async def handle(request):
+            assert service.active == (0 if suffix == "/ocr/import" else 1)
+            assert not service.heavy_requests
+            return await request.body()
+
+        return await service.admit(Request(scope, receive), handle)
+
+    assert asyncio.run(incoming(.03)) == b"aaaa"
+    with pytest.raises(HTTPException) as idle:
+        asyncio.run(incoming(.2))
+    assert idle.value.status_code == 408
+    monkeypatch.setattr(public, "UPLOAD_SECONDS", .05)
+    with pytest.raises(HTTPException) as total:
+        asyncio.run(incoming(.03))
+    assert total.value.status_code == 408
+    assert not service.active and not service.receiving
+
+
+def test_upload_does_not_compete_with_ai_and_receiving_is_bounded(api, monkeypatch):
+    import app
+    from modules.study.recall import public_documents
+
+    client, _ = api
+    _register(client)
+    service = app.public_study
+    monkeypatch.setattr(visitors, "owner", lambda: "member")
+    client.headers.update(_scope(client))
+    monkeypatch.setattr(service, "max_active", 1)
+    monkeypatch.setattr(service, "max_receiving", 1)
+    service.requests["member"] = service.heavy_requests["member"] = 1
+
+    async def convert(*args):
+        assert not service.receiving
+        return {"ocr": {"pages": []}}
+
+    monkeypatch.setattr(public_documents, "_convert", convert)
+    try:
+        files = {"file": ("quiz.png", _png())}
+        path = BASE + "/ocr/import"
+        response = client.post(path, files=files, headers={"Accept": "text/event-stream"})
+        assert _events(response)[0][0] == "result"
+        assert service.active == 1 and service.heavy_requests["member"] == 1
+        service.receiving["other"] = 1
+        busy = client.post(path, files=files, headers={"Accept": "text/event-stream"})
+        assert busy.status_code == 429 and busy.json()["detail"]
+    finally:
+        service.receiving.clear()
+        service.requests.clear()
+        service.heavy_requests.clear()

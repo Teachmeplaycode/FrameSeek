@@ -1,12 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { FileSearch, FolderTree, Link2, Search, Star, X } from 'lucide-react'
+import { X } from 'lucide-react'
+import LiquidIndicator from '../components/LiquidIndicator'
 import { noteLinks } from './editor/markdown.mjs'
 import { noteTarget, tagsIn } from './paths.mjs'
 
-const views = [
-  ['files', '文件夹', FolderTree], ['search', '全文搜索', FileSearch],
-  ['favorites', '我的收藏', Star], ['links', '反向链接', Link2],
-]
+const views = [['files', '文件夹', '文件'], ['search', '全文搜索', '搜索'], ['favorites', '我的收藏', '收藏'], ['links', '反向链接', '引用']]
 
 const same = (a, b) => a?.rootId === b?.rootId && a?.documentId === b?.documentId
 const rootLabel = (roots, id) => {
@@ -97,28 +95,28 @@ export default function NoteBrowser({ api, roots, current, onOpen, favorites, bu
   }, [api, term, view, stars, current, refresh, roots])
 
   return <>
-    <div className="lib-views">{views.map(([name, title, Icon]) =>
-      <button type="button" key={name} title={title} aria-label={title} aria-pressed={view === name}
-        onClick={() => setView(name)}><Icon size={16}/></button>)}</div>
+    <div className="lib-views">
+      <LiquidIndicator activeKey={view} selector='[aria-pressed="true"]' axis="horizontal"/>
+      {views.map(([name, title, label]) => <button type="button" key={name} title={title} aria-label={title} aria-pressed={view === name} onClick={() => setView(name)}>{label}</button>)}
+    </div>
     {view === 'files' ? children : <>
-      {view === 'search' && <label className="lib-query"><Search size={15}/>
-        <input ref={input} type="search" value={query} onChange={e => setQuery(e.target.value)}
-          maxLength={180} aria-label="搜索笔记正文和文件名" placeholder="搜索全部目录或 #标签" /></label>}
-      {tags.length > 0 && view === 'search' && <div className="lib-tags">{tags.map(tag =>
-        <button key={tag} onClick={() => setQuery('#' + tag)}>#{tag}</button>)}</div>}
+      {view === 'search' && <label className="term__line"><span className="term__mark" aria-hidden="true">&gt;</span>
+        <input ref={input} className="term__input" type="search" value={query} onChange={e => setQuery(e.target.value)}
+          maxLength={180} aria-label="搜索笔记正文和文件名" placeholder="搜正文、文件名或 #标签" /></label>}
+      {tags.length > 0 && view === 'search' && <div className="term__out term__offer">{tags.map(tag =>
+        <button type="button" className="term__word" key={tag} onClick={() => setQuery('#' + tag)}>#{tag}</button>)}</div>}
       <div className="lib-results">
-        <strong>{view === 'links' ? '反向链接' : view === 'favorites' ? '我的收藏' : '搜索结果'}</strong>
-        <p role="status">{status || (view === 'search' && !term ? '输入正文、文件名或标签。' : '')}</p>
+        <p role="status">{status || (view === 'search' && !term ? '输入正文、文件名或标签。' : results.length ? results.length + ' 篇' : '')}</p>
         {results.map(item => <div className="lib-result" key={JSON.stringify([item.rootId, item.path, item.documentId])}>
-          <button disabled={item.missing || busy}
+          <button type="button" disabled={item.missing || busy}
             onClick={() => onOpen(item.rootId, item.path, false, view === 'favorites' ? item.documentId : null)}>
             <span>{item.path || '笔记不可用'}</span>
             <small>{rootLabel(roots, item.rootId)}</small>
             {item.excerpt && <small>{item.excerpt}</small>}
           </button>
-          {view === 'favorites' && <button className="lib-icon" title="移除收藏" aria-label="移除收藏" onClick={() => toggle(item)}><X size={14}/></button>}
+          {view === 'favorites' && <button type="button" className="icon-btn" title="移除收藏" aria-label="移除收藏" onClick={() => toggle(item)}><X size={14}/></button>}
         </div>)}
-        {view !== 'favorites' && <small>按需检索，最多显示 100 项。{!api.hosted && '大型目录或离线文件可能未覆盖。'}</small>}
+        {view !== 'favorites' && <p className="term__help">按需检索，最多显示 100 项。{!api.hosted && '大型目录或离线文件可能未覆盖。'}</p>}
       </div>
     </>}
   </>

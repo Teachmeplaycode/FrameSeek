@@ -3,6 +3,7 @@ import { frameSeekBase } from '../recallApi'
 import { accountBanksEnabled, getStudyScope, studyRequestHeaders } from '../studyIdentity'
 import { MAX_BANK_ARCHIVE_BYTES, blobToDataUrl, parseStudyBankArchive, serializeStudyBankArchive } from './bankArchive'
 import { getDb, listStudyAssets } from './indexedDb'
+import { packAssets } from './storedAsset'
 
 export type BankEntry = {
   id: string
@@ -150,6 +151,7 @@ export async function downloadBank(item: BankEntry, local: StudySet | undefined,
     }
   }
   const db = await getDb()
+  const files = await packAssets(assets)
   checkAccount(scope)
   signal.throwIfAborted()
   const tx = db.transaction(['studySets', 'assets'], 'readwrite')
@@ -157,7 +159,7 @@ export async function downloadBank(item: BankEntry, local: StudySet | undefined,
     const sets = tx.objectStore('studySets')
     const actual = await sets.get(item.id)
     if (JSON.stringify(actual) !== JSON.stringify(local)) throw new Error(changed)
-    await Promise.all([tx.done, sets.put(studySet), ...assets.map(a => tx.objectStore('assets').add(a))])
+    await Promise.all([tx.done, sets.put(studySet), ...files.map(a => tx.objectStore('assets').add(a))])
     return studySet
   } catch (cause) {
     try { tx.abort() } catch { /* already finished */ }

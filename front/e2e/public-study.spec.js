@@ -330,7 +330,11 @@ test('an exported DOC retains its source answers and only asks for unfilled fiel
   await record(page, 'member-doc-retried')
 })
 
-test('web choice explanations survive reloading and stay hidden until submission', async ({ page }) => {
+// iPhones before iOS 17.4, HarmonyOS 5 and the windows of many Android apps lack these.
+const from2023 = () => { delete AbortSignal.any; delete AbortSignal.timeout; delete Response.json }
+
+for (const age of ['current', '2023']) test(`web choice explanations survive reloading and stay hidden until submission (${age} browser)`, async ({ page }) => {
+  if (age === '2023') await page.addInitScript(from2023)
   const { practice, embed } = await publicSite(page, { signedIn: true })
   let calls = 0
   const reasons = [

@@ -1,11 +1,15 @@
 <script setup lang="ts">
 import {
   CheckCircle2, ChevronDown, ChevronLeft, ChevronRight, FileSearch, LayoutGrid,
-  Maximize2, Menu, MessageCircleQuestion, Minimize2, Sparkles, XCircle,
+  Maximize2, Menu, MessageCircleQuestion, Minimize2, RefreshCw, Sparkles, XCircle,
 } from 'lucide-vue-next'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
-import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work } from '../services/workbench/spec'
+import { requestStudyLogin } from '../frameSeekBridge'
+import { adaptQuestionWorkbench, type Draft } from '../services/workbench/api'
+import { canAdaptQuestion } from '../services/workbench/dynamicMode'
+import { practiceAnswer, validWork, validWorkbench, type PracticeView, type Work, type Workbench } from '../services/workbench/spec'
 import QuestionNavigator from '../components/QuestionNavigator.vue'
+import RoundPanel from '../components/RoundPanel.vue'
 import CodeStatementRepair from '../components/CodeStatementRepair.vue'
 import { isCodeReferenceOnly } from '../services/questions/codeStatement'
 import { hasLongStatement } from '../services/quiz/answerLayout'
@@ -33,21 +37,148 @@ import { canRequestLanguageReview, needsLanguageReview } from '../services/judge
 import { canGenerateQuestionExplanation, explanationVersion } from '../services/importers/questionExplanation'
 import { hasQuestionAnswer } from '../stores/reviewHelpers'
 import { resolveQuizNav, type QuizGradingMode } from '../services/db/uiPrefs'
+import { isDynamicModuleLoadError, STUDY_RELOAD_MESSAGE } from '../services/moduleLoadError'
 import { modKeyLabel } from '../services/platform'
 
 const modKey = modKeyLabel()
+const reloadStudyPage = () => window.location.reload()
 const QuestionComposer = defineAsyncComponent(() => import('../components/QuestionComposer.vue'))
 const adding = ref(false)
 const resetting = ref(false)
 const resetCount = ref(0)
 const PracticeBoard = defineAsyncComponent(() => import('../components/workbench/PracticeBoard.vue'))
+const SheetPreview = defineAsyncComponent(() => import('../components/workbench/SheetPreview.vue'))
 
 const store = useReviewStore()
 const currentQuestion = computed(() => store.quizQuestions[store.activeQuestionIndex])
 const practice = computed(() => {
   const q = currentQuestion.value
-  return q?.type === 'short' && validWorkbench(q.workbench) ? { ...q.workbench, task: q.stem } : undefined
+  if (!q || !validWorkbench(q.workbench)) return undefined
+  if (q.dynamicAdapted) return q.workbench
+  return q.type === 'short' ? { ...q.workbench, task: q.stem } : undefined
 })
+const canDynamicCurrent = computed(() => Boolean(currentQuestion.value && canAdaptQuestion(currentQuestion.value)))
+const isDynamicActive = computed(() => Boolean(currentQuestion.value?.dynamicAdapted && validWorkbench(currentQuestion.value.workbench)))
+const dynamicDraft = ref<Draft>()
+const dynamicAdaptingId = ref('')
+const dynamicError = ref('')
+const dynamicSkipped = ref<Record<string, boolean>>({})
+const prefetchedSheets = new Map<string, Workbench>()
+let dynamicController: AbortController | undefined
+let prefetchController: AbortController | undefined
+
+function cancelDynamic() {
+  dynamicController?.abort()
+  dynamicController = undefined
+  dynamicDraft.value = undefined
+  dynamicAdaptingId.value = ''
+}
+function cancelPrefetch() {
+  prefetchController?.abort()
+  prefetchController = undefined
+}
+function prefetchNextDynamic() {
+  if (!store.quizConfig.enableDynamicUi || store.submitting || store.results.length) return
+  if (publicStudyMode() && !publicStudySignedIn()) return
+  const next = store.quizQuestions[store.activeQuestionIndex + 1]
+  if (!next || !canAdaptQuestion(next) || next.dynamicAdapted || dynamicSkipped.value[next.id]) return
+  if (prefetchedSheets.has(next.id) || store.answerWorkspaces[next.id]?.dynamicSheet) return
+  cancelPrefetch()
+  const round = store.quizQuestions
+  const controller = new AbortController()
+  prefetchController = controller
+  void adaptQuestionWorkbench(next, [], controller.signal).then((sheet) => {
+    if (controller.signal.aborted || round !== store.quizQuestions) return
+    prefetchedSheets.set(next.id, sheet)
+  }).catch(() => {}).finally(() => {
+    if (prefetchController === controller) prefetchController = undefined
+  })
+}
+
+async function adaptQuestion(question: typeof currentQuestion.value, { regenerate = false } = {}) {
+  if (!question || !canAdaptQuestion(question) || store.submitting) return
+  if (publicStudyMode() && !publicStudySignedIn()) {
+    requestStudyLogin()
+    return
+  }
+  const nextSkipped = { ...dynamicSkipped.value }
+  delete nextSkipped[question.id]
+  dynamicSkipped.value = nextSkipped
+  dynamicError.value = ''
+  const workspace = store.answerWorkspaces[question.id]
+  const cached = !regenerate ? (workspace?.dynamicSheet ?? prefetchedSheets.get(question.id)) : undefined
+  if (cached && validWorkbench(cached)) {
+    prefetchedSheets.delete(question.id)
+    const kinds = [...new Set([...(workspace?.dynamicTriedKinds ?? []), ...cached.blocks.map(b => b.kind)])]
+    await store.applyDynamicWorkbench(question.id, cached, kinds)
+    prefetchNextDynamic()
+    return
+  }
+  cancelDynamic()
+  const round = store.quizQuestions
+  const controller = new AbortController()
+  dynamicController = controller
+  dynamicAdaptingId.value = question.id
+  dynamicDraft.value = { blocks: [] }
+  const currentKinds = question.workbench?.blocks.map(b => b.kind) ?? []
+  const avoidKinds = regenerate ? [...new Set([...(workspace?.dynamicTriedKinds ?? []), ...currentKinds])] : []
+  try {
+    const sheet = await adaptQuestionWorkbench(question, avoidKinds, controller.signal, (next) => {
+      if (dynamicController === controller) dynamicDraft.value = next
+    })
+    if (controller.signal.aborted || round !== store.quizQuestions) return
+    const triedKinds = [...new Set([...avoidKinds, ...sheet.blocks.map(b => b.kind)])]
+    await store.applyDynamicWorkbench(question.id, sheet, triedKinds)
+    prefetchNextDynamic()
+  } catch (cause) {
+    if (!controller.signal.aborted) {
+      dynamicError.value = isDynamicModuleLoadError(cause)
+        ? STUDY_RELOAD_MESSAGE
+        : cause instanceof Error && !(cause instanceof TypeError)
+          ? cause.message : '暂时无法生成动态界面，已保留原题形式。'
+    }
+  } finally {
+    if (dynamicController === controller) cancelDynamic()
+  }
+}
+
+function exitDynamicCurrent() {
+  const q = currentQuestion.value
+  if (!q) return
+  cancelDynamic()
+  dynamicError.value = ''
+  dynamicSkipped.value = { ...dynamicSkipped.value, [q.id]: true }
+  if (q.dynamicAdapted) void store.restoreOriginalQuestion(q.id)
+}
+
+function toggleDynamicCurrent() {
+  const q = currentQuestion.value
+  if (!q || locked.value) return
+  if (dynamicAdaptingId.value === q.id || isDynamicActive.value) exitDynamicCurrent()
+  else void adaptQuestion(q)
+}
+
+watch(() => store.quizQuestions, () => {
+  cancelDynamic()
+  cancelPrefetch()
+  prefetchedSheets.clear()
+  dynamicSkipped.value = {}
+  dynamicError.value = ''
+})
+
+watch([() => currentQuestion.value?.id, () => store.quizConfig.enableDynamicUi], () => {
+  const q = currentQuestion.value
+  if (dynamicAdaptingId.value && dynamicAdaptingId.value !== q?.id) cancelDynamic()
+  dynamicError.value = ''
+  if (!q || !store.quizConfig.enableDynamicUi || store.results.length) return
+  if (q.dynamicAdapted) {
+    prefetchNextDynamic()
+    return
+  }
+  if (canAdaptQuestion(q) && !dynamicSkipped.value[q.id]) {
+    void adaptQuestion(q)
+  }
+}, { immediate: true })
 const practiceWork = computed(() => {
   const work = currentQuestion.value && store.answerWorkspaces[currentQuestion.value.id]?.practice
   return practice.value && validWork(work, practice.value) ? work : []
@@ -104,13 +235,13 @@ const mobileQuiz = () => window.matchMedia?.('(max-width: 768px), (pointer: coar
 const autoExpand = computed(() => Boolean(currentQuestion.value && (showWorkbench.value || hasLongStatement(currentQuestion.value))))
 let manualFocus = false
 function setFocus(value: boolean) {
-  if (mobileQuiz()) manualFocus = true
+  manualFocus = true
   expanded.value = value
   if (!value) compact.value = false
 }
 // The host can also dismiss the focus dialog, e.g. with the system back button.
 watch(expanded, active => {
-  if (!active && autoExpand.value && mobileQuiz()) manualFocus = true
+  if (!active && autoExpand.value) manualFocus = true
 })
 watch([() => store.quizQuestions, () => currentQuestion.value?.id], ([questions], [previous]) => {
   if (questions !== previous) manualFocus = false
@@ -340,8 +471,16 @@ function onKey(event: KeyboardEvent) {
     event.preventDefault()
     setFocus(false)
   }
-  if (event.key === 'ArrowRight') store.nextQuestion()
-  if (event.key === 'ArrowLeft') store.previousQuestion()
+  if (event.key === 'ArrowRight' || event.key === 'ArrowDown') {
+    event.preventDefault()
+    goNext()
+    return
+  }
+  if (event.key === 'ArrowLeft' || event.key === 'ArrowUp') {
+    event.preventDefault()
+    goPrevious()
+    return
+  }
   if (event.key === 'Enter' && instantMode.value && currentInstantResult.value) {
     if (event.composedPath().some((target) => target instanceof Element && target.matches(
       'button, a, [role="button"], [role="link"], [role="tab"], [role="radio"], [role="checkbox"], summary',
@@ -352,7 +491,7 @@ function onKey(event: KeyboardEvent) {
     return
   }
   const q = currentQuestion.value
-  if (!q || scratchOpen.value || isVisualOnlyQuestion(q) || orderedChoice(q)) return
+  if (!q || practice.value || dynamicAdaptingId.value === q.id || scratchOpen.value || isVisualOnlyQuestion(q) || orderedChoice(q)) return
   const key = event.key.toLowerCase()
   if (q.type === 'true_false') {
     if (key === '1' || key === 't' || key === 'y') {
@@ -389,6 +528,8 @@ onBeforeUnmount(() => {
   window.removeEventListener('keydown', onKey)
   clearTimeout(advanceTimer)
   clearTimeout(prefetchTimer)
+  cancelDynamic()
+  cancelPrefetch()
 })
 </script>
 
@@ -402,7 +543,7 @@ onBeforeUnmount(() => {
           <Menu :size="17" aria-hidden="true" /><span>{{ compact ? '学习导航' : '收起导航' }}</span>
         </button>
         <nav aria-label="题目导航">
-          <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（←）" aria-keyshortcuts="ArrowLeft"
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="上一题" title="上一题（← / ↑）" aria-keyshortcuts="ArrowLeft ArrowUp"
             :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
             <ChevronLeft aria-hidden="true" />
           </button>
@@ -415,7 +556,7 @@ onBeforeUnmount(() => {
             <span class="total">/ {{ total }}</span>
             <ChevronDown :size="14" aria-hidden="true" />
           </button>
-          <button type="button" class="quiz-tool quiz-bar__step" aria-label="下一题" title="下一题（→）" aria-keyshortcuts="ArrowRight"
+          <button type="button" class="quiz-tool quiz-bar__step" aria-label="下一题" title="下一题（→ / ↓）" aria-keyshortcuts="ArrowRight ArrowDown"
             :disabled="locked || isLastQuestion" @click="goNext">
             <ChevronRight aria-hidden="true" />
           </button>
@@ -429,6 +570,14 @@ onBeforeUnmount(() => {
         <div class="quiz-bar__actions">
           <button type="button" class="btn-ghost quiz-bar__answer" aria-haspopup="dialog"
             :disabled="locked || !currentQuestion" @click="answerOpen = true">查看答案</button>
+          <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn quiz-bar__dynamic"
+            :aria-pressed="isDynamicActive || dynamicAdaptingId === currentQuestion?.id"
+            :title="isDynamicActive ? '当前为 AI 动态交互界面，点击切回题库原题形式' : '由 AI 将本题动态转换为最合适的交互界面'"
+            :disabled="locked || currentChecking"
+            @click="toggleDynamicCurrent">
+            <Sparkles :size="15" aria-hidden="true" />
+            <span>{{ dynamicAdaptingId === currentQuestion?.id ? '适配中…' : isDynamicActive ? '动态界面' : '动态考法' }}</span>
+          </button>
           <QuizGradingSwitch :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
           <button v-if="currentQuestion && !needsStatement" type="button" class="quiz-tool tutor-toggle-btn"
             :aria-pressed="tutorOpen" :aria-label="tutorLabel" :title="tutorLabel" @mousedown.prevent @click="tutorOpen = !tutorOpen">
@@ -463,21 +612,50 @@ onBeforeUnmount(() => {
         <button type="button" class="btn-dark btn-sm" @click="submit()">{{ pendingAi ? '交卷并用 AI 判题' : '仍然交卷' }}</button>
       </div>
       <p v-if="store.error" class="banner banner--error" role="alert">{{ store.error }}</p>
+      <div v-if="dynamicError" class="banner banner--error" role="alert">
+        <span>{{ dynamicError }}</span>
+        <button type="button" class="btn-ghost btn-sm" @click="adaptQuestion(currentQuestion)">重试动态界面</button>
+        <button type="button" class="btn-ghost btn-sm" @click="exitDynamicCurrent">使用原题作答</button>
+      </div>
       <p v-if="store.draftSaveError" class="banner banner--error">{{ store.draftSaveError }}</p>
     </div>
 
     <div ref="stage" class="quiz-stage" :class="{ 'quiz-stage--tutor-open': Boolean(currentQuestion && tutorOpen) }">
       <div class="quiz-stage__main">
         <CodeStatementRepair v-if="currentQuestion && needsStatement" :key="currentQuestion.id" :question="currentQuestion" />
+        <section v-else-if="currentQuestion && dynamicAdaptingId === currentQuestion.id && dynamicDraft" class="dynamic-adapting" aria-label="正在生成动态考法">
+          <div class="dynamic-adapting__bar">
+            <span class="muted small">原题：{{ currentQuestion.stem }}</span>
+            <button type="button" class="btn-ghost btn-sm" @click="exitDynamicCurrent">改用原题作答</button>
+          </div>
+          <SheetPreview :draft="dynamicDraft" />
+        </section>
         <PracticeBoard v-else-if="currentQuestion && practice" :key="currentQuestion.id + ':' + resetCount"
           v-model:scratch-open="scratchOpen" :question-id="currentQuestion.id"
-          :origin="`第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
+          :origin="currentQuestion.dynamicAdapted ? `第 ${currentNumber} 题 · AI 动态考法` : `第 ${currentNumber} 题`" :sheet="practice" :work="practiceWork" :locked="store.submitting || currentChecking"
           :view="store.answerWorkspaces[currentQuestion.id]?.practiceView"
           @view="setPractice"
           @busy="editingAnswerImage = $event" @change="setPractice">
           <template #status>
             <span v-if="savedQuestion === currentQuestion.id && !store.draftSaveError" class="muted small" role="status">已在本机保存</span>
           </template>
+          <div v-if="currentQuestion.dynamicAdapted" class="dynamic-bar">
+            <details class="dynamic-origin">
+              <summary>查看题库原题</summary>
+              <p>{{ currentQuestion.stem }}</p>
+              <ul v-if="currentQuestion.options.length" class="dynamic-origin__options">
+                <li v-for="opt in currentQuestion.options" :key="opt.label">{{ opt.label }}. {{ opt.text }}</li>
+              </ul>
+            </details>
+            <div class="dynamic-bar__actions">
+              <button type="button" class="btn-ghost btn-sm" :disabled="locked || currentChecking" @click="adaptQuestion(currentQuestion, { regenerate: true })">
+                <RefreshCw :size="14" aria-hidden="true" /> 换种考法
+              </button>
+              <button type="button" class="btn-ghost btn-sm" :disabled="locked || currentChecking" @click="exitDynamicCurrent">
+                切回原题
+              </button>
+            </div>
+          </div>
           <div class="practice-grading">
             <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
             <template v-if="resetting">
@@ -497,11 +675,44 @@ onBeforeUnmount(() => {
             </template>
           </div>
           <section v-if="instantMode && currentInstantResult && !currentChecking" ref="feedbackHead"
-            class="instant-feedback card" aria-live="polite">
-            <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
-            <p :role="currentInstantResult.languageReview ? 'status' : 'alert'">{{ currentInstantResult.languageReview?.summary || currentInstantResult.detail }}<template v-if="!currentInstantResult.languageReview"> 已保留原题和作答。</template></p>
-            <p v-for="(issue, i) in currentInstantResult.languageReview?.issues" :key="i">{{ issue.reason }} {{ issue.suggestion }}</p>
-            <details v-if="currentExpectedAnswer"><summary>查看参考作法</summary><pre>{{ currentExpectedAnswer }}</pre></details>
+            class="instant-feedback instant-feedback--practice card"
+            :class="`instant-feedback--${currentInstantResult.status}`"
+            aria-live="polite">
+            <header class="instant-feedback__head">
+              <span class="instant-feedback__badge">
+                <CheckCircle2 v-if="currentInstantResult.status === 'correct'" :size="16" />
+                <XCircle v-else-if="currentInstantResult.status === 'wrong'" :size="16" />
+                <Sparkles v-else :size="16" />
+                <strong v-if="currentInstantResult.languageReview">{{ currentInstantResult.languageReview.model }} · {{ Math.round(currentInstantResult.score * 100) }} 分</strong>
+                <span v-else class="practice-review__status">{{ instantStatusText() }}</span>
+              </span>
+              <span v-if="currentInstantResult.languageReview" class="practice-review__tag" :data-status="currentInstantResult.status">
+                {{ currentInstantResult.status === 'correct' ? '已掌握' : currentInstantResult.status === 'partial' ? '部分正确' : '需订正' }}
+              </span>
+            </header>
+            <div class="practice-review__summary" :role="currentInstantResult.languageReview ? 'status' : 'alert'">
+              <MathText v-if="currentInstantResult.languageReview?.summary" :text="currentInstantResult.languageReview.summary" :infer="false" />
+              <template v-else>{{ currentInstantResult.detail }} 已保留原题和作答。</template>
+            </div>
+            <div v-if="currentInstantResult.languageReview?.issues?.length" class="practice-review__section">
+              <strong class="practice-review__label">逐项反馈与订正建议</strong>
+              <ol class="practice-review__issues">
+                <li v-for="(issue, i) in currentInstantResult.languageReview.issues" :key="i" class="practice-review__issue">
+                  <span class="practice-review__idx">{{ String(i + 1).padStart(2, '0') }}</span>
+                  <div class="practice-review__issue-body">
+                    <p v-if="issue.original?.trim()" class="practice-review__quote">「{{ issue.original.trim() }}」</p>
+                    <p v-if="issue.reason?.trim()" class="practice-review__reason"><MathText :text="issue.reason.trim()" :infer="false" /></p>
+                    <p v-if="issue.suggestion?.trim()" class="practice-review__fix"><span>建议</span><MathText :text="issue.suggestion.trim()" :infer="false" /></p>
+                  </div>
+                </li>
+              </ol>
+            </div>
+            <details v-if="currentExpectedAnswer" class="practice-review__ref">
+              <summary>查看参考作法</summary>
+              <div class="practice-review__ref-body">
+                <MathText :text="currentExpectedAnswer" :infer="false" />
+              </div>
+            </details>
           </section>
         </PracticeBoard>
         <ProgrammingWorkbench
@@ -535,13 +746,22 @@ onBeforeUnmount(() => {
             :figure-urls="store.assetUrls"
             :shortcut-hint="editorShortcutHint"
             :reveal-knowledge="Boolean(currentInstantResult || answerOpen)"
+            :check="instantMode ? currentInstantResult : undefined"
             @answer="onAnswer"
             @busy="editingAnswerImage = $event"
             @submit="onEditorSubmit"
           >
             <template #grading>
+              <div class="quiz-card__controls">
+              <button v-if="canDynamicCurrent" type="button" class="quiz-dynamic-btn mobile-dynamic" :aria-label="isDynamicActive ? '动态界面' : '动态考法'"
+                :aria-pressed="isDynamicActive || dynamicAdaptingId === currentQuestion?.id"
+                :disabled="locked || currentChecking" @click="toggleDynamicCurrent">
+                <Sparkles :size="14" aria-hidden="true" />
+                <span>{{ dynamicAdaptingId === currentQuestion?.id ? '适配中…' : isDynamicActive ? '动态界面' : '动态考法' }}</span>
+              </button>
               <QuizGradingSwitch class="mobile-grading" :mode="gradingMode" :disabled="locked" @change="setGradingMode" />
               <QuestionActionMenu :question="currentQuestion" allow-rewrite compact />
+              </div>
             </template>
             <div v-if="instantMode && !currentInstantResult && currentAnswered" class="instant-check-bar">
               <button
@@ -619,6 +839,7 @@ onBeforeUnmount(() => {
 
               <p v-else-if="currentInstantResult.detail && (currentInstantResult.detail.startsWith('AI 判题未完成') || currentInstantResult.detail.startsWith('解析生成未完成'))" class="muted small">
                 {{ currentInstantResult.detail }}
+                <button v-if="currentInstantResult.detail.includes('请刷新页面')" type="button" class="btn-outline btn-sm" style="margin-left: 8px;" @click="reloadStudyPage">刷新工作台</button>
               </p>
 
               <div class="instant-feedback__footer">
@@ -638,6 +859,12 @@ onBeforeUnmount(() => {
         </div>
       </div>
     </div>
+
+    <!-- Beside a question that leaves room for it; the task boards, code and two-column questions fill the page. -->
+    <RoundPanel v-if="currentQuestion && !practice && dynamicAdaptingId !== currentQuestion.id && !showWorkbench && !needsStatement && !tutorOpen"
+      :title="store.currentSet?.title ?? ''" :questions="store.quizQuestions" :active="store.activeQuestionIndex"
+      :answers="store.answers" :checks="instantMode ? store.instantChecks : {}" :done="isDone"
+      :locked="locked" :submitting="store.submitting" @jump="jump" @submit="submit()" />
 
     <footer v-if="total > 0" class="quiz-mobile-nav" aria-label="移动端题目导航">
       <button type="button" class="btn-ghost quiz-mobile-nav__btn" :disabled="locked || store.activeQuestionIndex <= 0" @click="goPrevious">
@@ -693,353 +920,191 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.quiz-page {
-  position: relative;
-  height: calc(100dvh - var(--header-height));
-  min-height: 0;
-  display: grid;
-  grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto;
+.quiz-page { position: relative; display: grid; grid-template: auto minmax(0, 1fr) / minmax(0, 1fr) auto; height: calc(100dvh - var(--header-height)); min-height: 0; }
+.quiz-page--compact, .quiz-page--expanded { height: 100dvh; }
+
+/* The top line. */
+.quiz-controls { grid-column: 1 / -1; min-width: 0; max-height: 40dvh; overflow: auto; }
+.quiz-bar, .quiz-bar nav, .quiz-bar__actions, .quiz-bar__status, .browse-btn { display: flex; align-items: center; gap: 4px; white-space: nowrap; }
+.quiz-bar { padding: 8px var(--gutter); background: var(--paper); }
+.quiz-nav-toggle { display: inline-flex; flex: none; align-items: center; gap: 8px; min-width: var(--quiz-tool-size); height: var(--quiz-tool-size); margin-right: 18px; padding: 0; border: 0; background: none; color: var(--muted); font-size: 14px; }
+.quiz-nav-toggle:hover { color: var(--ink); }
+.browse-btn { gap: 5px; height: var(--quiz-tool-size); padding: 0 4px; border: 0; background: none; color: var(--ink); font-size: 14px; font-variant-numeric: tabular-nums; }
+.browse-btn > svg:first-child { display: none; }
+.browse-btn :is(strong, .total) { font: 400 16.5px/1 var(--pixel-text); }
+.browse-btn .total { margin-left: 2px; word-spacing: -5px; }
+.browse-label { margin-right: 4px; }
+.browse-btn .total, .browse-btn svg:last-child { color: var(--faint); }
+.browse-btn:enabled:hover .total, .browse-btn:enabled:hover svg:last-child { color: var(--ink); }
+.quiz-bar__status { gap: 18px; margin-left: 18px; font-variant-numeric: tabular-nums; }
+.quiz-bar__actions { margin-left: auto; }
+.quiz-bar__actions .quiz-mode-switch { margin-right: 14px; }
+.quiz-dynamic-btn { display: inline-flex; align-items: center; gap: 6px; height: var(--quiz-tool-size); margin-right: 10px; padding: 0 10px; border: 0; border-radius: var(--radius); background: none; color: var(--muted); font-size: 13px; cursor: pointer; }
+.quiz-dynamic-btn:not(:disabled):hover { color: var(--ink); }
+.quiz-dynamic-btn[aria-pressed='true'] { color: var(--signal-text); font-weight: 600; box-shadow: inset 0 -2px 0 var(--signal-mark); border-radius: 0; }
+:global(:root[data-frameseek-theme='dark'] .quiz-dynamic-btn[aria-pressed='true']) { color: var(--signal-lit); }
+.dynamic-adapting { display: grid; gap: 18px; max-width: 960px; }
+.dynamic-adapting__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 8px 18px; padding-bottom: 10px; border-bottom: 1px solid var(--line); }
+.dynamic-adapting__bar > span { flex: 1 1 240px; overflow: hidden; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.dynamic-bar { display: flex; flex-wrap: wrap; align-items: flex-start; justify-content: space-between; gap: 8px 18px; padding: 8px 0 4px; border-top: 1px solid var(--line); font-size: 13px; }
+.dynamic-bar__actions { display: inline-flex; align-items: center; gap: 12px; margin-left: auto; }
+.dynamic-origin { flex: 1 1 220px; color: var(--muted); }
+.dynamic-origin summary { cursor: pointer; text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; }
+.dynamic-origin p { margin: 8px 0 0; color: var(--ink); font-size: 14px; line-height: 1.7; white-space: pre-wrap; }
+.dynamic-origin__options { margin: 6px 0 0; padding-left: 1.2em; color: var(--muted); font-size: 13px; line-height: 1.65; }
+.tutor-dot { position: absolute; top: 5px; right: 5px; width: 5px; height: 5px; border-radius: 50%; background: currentColor; }
+/* Handing in is always there but is not the next step: a ring, not a solid shape. */
+.submit-btn { height: var(--quiz-tool-size); margin-left: 12px; padding: 0 16px; background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
+.submit-btn:not(:disabled):hover { background: none; box-shadow: inset 0 0 0 1px var(--ink); }
+.quiz-progress { position: relative; height: 1px; background: var(--line); }
+.quiz-progress__fill { position: absolute; bottom: 0; left: 0; height: var(--stroke); background: var(--signal-ink); transition: width 0.24s var(--ease); }
+.quiz-controls .banner { padding: 8px var(--gutter); border-bottom: 1px solid var(--line); }
+.quiz-card__controls { display: contents; }
+.drawer-mode, .quiz-page .mobile-grading, .quiz-page .mobile-dynamic, .quiz-bar .quiz-bar__answer { display: none; }
+
+/* The sheet below it. What scrolls is the container itself: until Chromium 129 what grew out of a container inside it could not be scrolled to. */
+.quiz-stage { container: quiz-stage / inline-size; grid-area: 2 / 1; min-width: 0; min-height: 0; margin-bottom: env(safe-area-inset-bottom); padding: clamp(20px, 4vh, 44px) var(--gutter); overflow: auto; overscroll-behavior: contain; }
+.quiz-page:has(> .question-tutor--sidebar) .quiz-stage { padding-right: 24px; }
+@media (min-width: 1080px) {
+  .quiz-page:has(.answer-layout--side) > .round-panel { display: none; }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-stage { padding-right: 24px; }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .quiz-bar__status > :first-child { display: none; }
+  /* The solid way on is at the foot of the answer sheet; the one under the marking is only its outline. */
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .instant-feedback__next { background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); }
+  .quiz-page:has(> .round-panel):not(:has(.answer-layout--side)) .instant-feedback__next:not(:disabled):hover { box-shadow: inset 0 0 0 1px var(--ink); }
 }
-.quiz-controls {
-  grid-column: 1 / -1;
-  min-width: 0;
-  max-height: 40dvh;
-  overflow: auto;
+.quiz-page .quiz-stage:has(.answer-layout--side), .quiz-page--code .quiz-stage.quiz-stage { padding: 0; }
+.quiz-stage__main { min-width: 0; height: 100%; }
+.quiz-stage:has(.quiz-card--pinned) { container-type: size; }
+/* Two thirds of the page, not of what a side panel leaves: opening the panel moves no text. */
+.quiz-stage__main > .quiz-card { width: min(100%, max((100vw - 2 * var(--gutter)) * 0.66667, 660px)); max-width: 1080px; }
+.quiz-stage__main > .quiz-card:has(.answer-layout--side) { width: 100%; max-width: none; padding: 20px var(--gutter); }
+.quiz-stage__main > .practice-board { max-width: 1600px; }
+.quiz-stage__main > .code-repair { width: min(48rem, 100%); }
+@container (width > 48rem) {
+  .quiz-stage__main > .quiz-card:has(.answer-layout--side) { height: 100%; padding: 0; overflow: hidden; }
 }
-.quiz-bar, .quiz-bar nav, .quiz-bar__actions, .quiz-bar__status, .browse-btn {
-  display: flex;
-  align-items: center;
-  gap: 4px;
-  white-space: nowrap;
+.practice-grading { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 20px; color: var(--muted); font-size: 14px; }
+.practice-grading > span { margin-right: auto; }
+
+/* What the answer was worth, right after it. */
+.instant-check-bar { display: flex; justify-content: flex-start; margin-top: 24px; }
+.instant-feedback { display: grid; gap: 18px; margin-top: 32px; padding-top: 16px; border-top: 1px solid var(--ink); overflow-wrap: anywhere; }
+.instant-feedback pre { overflow: auto; font-size: 13px; line-height: 1.7; white-space: pre-wrap; }
+.instant-feedback__head { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-height: 34px; }
+.instant-feedback__badge { display: inline-flex; align-items: center; gap: 8px; font-size: 19px; font-weight: 600; }
+.instant-feedback--wrong .instant-feedback__badge { color: var(--alert); }
+.instant-feedback--partial .instant-feedback__badge { color: var(--amber); }
+.instant-feedback__score { color: var(--muted); font-size: 15px; font-variant-numeric: tabular-nums; }
+.instant-feedback__actions { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 0 18px; margin-left: auto; }
+.instant-feedback__block { display: grid; gap: 4px; }
+.instant-feedback__block > strong { color: var(--faint); font-size: 13px; font-weight: 400; }
+.instant-feedback__block > p { font-size: 16px; line-height: 1.8; }
+.instant-feedback__issues { display: grid; gap: 6px; margin: 4px 0 0; padding-left: 1.3em; line-height: 1.7; }
+.instant-feedback__footer { display: flex; }
+.instant-feedback__next { touch-action: manipulation; }
+
+/* Structured dynamic-practice grading feedback: clean cards, clear separation of reason vs fix. */
+.instant-feedback--practice { gap: 14px; margin-top: 20px; padding-top: 16px; }
+.instant-feedback--practice .instant-feedback__badge { font-size: 16px; }
+.instant-feedback--practice .instant-feedback__badge strong { font-weight: 600; }
+.practice-review__tag { padding: 2px 8px; border-radius: 999px; background: var(--wash); color: var(--muted); font-size: 12px; font-weight: 500; }
+.practice-review__tag[data-status='correct'] { color: var(--signal-text); }
+.practice-review__tag[data-status='partial'] { color: var(--amber); }
+.practice-review__tag[data-status='wrong'] { color: var(--alert); }
+.practice-review__summary { padding: 12px 14px; border-left: 2px solid var(--line-strong); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--wash); font-size: 14.5px; line-height: 1.75; white-space: pre-wrap; }
+.instant-feedback--correct .practice-review__summary { border-left-color: var(--signal-mark); }
+.instant-feedback--partial .practice-review__summary { border-left-color: var(--amber); }
+.instant-feedback--wrong .practice-review__summary { border-left-color: var(--alert); }
+.practice-review__section { display: grid; gap: 8px; }
+.practice-review__label { color: var(--faint); font-size: 12.5px; font-weight: 500; letter-spacing: 0.02em; }
+.practice-review__issues { display: grid; gap: 10px; margin: 0; padding: 0; list-style: none; }
+.practice-review__issue { display: grid; grid-template-columns: 24px minmax(0, 1fr); gap: 10px; padding: 10px 12px; border: 1px solid var(--line); border-radius: var(--radius); background: var(--paper); }
+.practice-review__idx { color: var(--faint); font: 400 12px/22px var(--pixel-text); }
+.practice-review__issue-body { display: grid; gap: 6px; min-width: 0; }
+.practice-review__quote { color: var(--muted); font-size: 13px; line-height: 1.55; }
+.practice-review__reason { color: var(--ink); font-size: 14px; line-height: 1.7; }
+.practice-review__fix { display: flex; align-items: baseline; gap: 8px; padding: 6px 10px; border-left: 2px solid var(--signal-mark); border-radius: 0 var(--radius-xs) var(--radius-xs) 0; background: var(--wash); color: var(--ink); font-size: 13.5px; line-height: 1.65; }
+.practice-review__fix > span { flex: none; color: var(--signal-text); font-size: 12px; font-weight: 600; }
+:global(:root[data-frameseek-theme='dark'] .practice-review__fix > span) { color: var(--signal-lit); }
+.practice-review__ref { border-top: 1px solid var(--line); padding-top: 10px; }
+.practice-review__ref > summary { color: var(--ink); font-size: 14px; font-weight: 500; cursor: pointer; }
+.practice-review__ref-body { margin-top: 10px; padding: 12px 14px; border-radius: var(--radius); background: var(--wash); font-size: 14px; line-height: 1.75; white-space: pre-wrap; overflow-wrap: anywhere; }
+
+@media (max-width: 1100px) {
+  .quiz-page--compact, .quiz-page--expanded { --gutter: clamp(12px, 1.8vw, 24px); }
 }
-.quiz-bar {
-  padding: 7px clamp(10px, 1.35vw, 24px);
-  background: var(--paper);
-  border-bottom: 1px solid var(--line);
-}
-.quiz-nav-toggle {
-  flex: none;
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  height: var(--quiz-tool-size);
-  min-width: var(--quiz-tool-size);
-  padding: 0 9px;
-  margin-right: 6px;
-  font-size: 13px;
-  font-weight: 500;
-  color: var(--muted);
-  background: transparent;
-  border: 0;
-  border-radius: 8px;
-}
-.quiz-nav-toggle:focus-visible { outline-offset: -2px; }
-.quiz-nav-toggle:is(:hover, [aria-expanded=true]) { color: var(--ink); background: var(--blue-wash); }
 @media (max-width: 960px) {
-  .quiz-nav-toggle { padding: 0; margin: 0; }
+  .quiz-nav-toggle { margin-right: 6px; }
   .quiz-nav-toggle span { display: none; }
 }
-.quiz-progress {
-  display: block;
-  margin: 0;
-  height: 2px;
-  width: 100%;
-  background: color-mix(in srgb, var(--line) 70%, transparent);
-  overflow: hidden;
-}
-.quiz-progress__fill {
-  height: 100%;
-  background: var(--study-accent, var(--blue));
-  transition: width 240ms var(--study-ease);
-}
-.quiz-bar__actions { margin-left: auto; }
-.quiz-bar__actions .quiz-mode-switch { margin-right: 8px; }
-.browse-btn, .submit-btn, .instant-check-bar button, .instant-feedback__actions button, .quiz-controls .banner button {
-  height: var(--quiz-tool-size);
-  font-size: 13px;
-  border-radius: 8px;
-}
-.browse-btn {
-  padding: 0 9px;
-  border: 1px solid var(--line);
-  background: var(--panel-solid);
-  color: var(--ink);
-  font-variant-numeric: tabular-nums;
-}
-.browse-btn:enabled:hover { border-color: var(--line-strong); background: var(--soft); }
-.browse-label { font-weight: 600; margin: 0 7px 0 2px; }
-.browse-btn .total, .browse-btn svg:last-child { color: var(--muted); }
-.browse-btn svg:last-child { margin-left: 3px; }
-.quiz-bar__status {
-  gap: 14px;
-  margin-left: 6px;
-  padding-left: 14px;
-  border-left: 1px solid var(--line-strong);
-  font-variant-numeric: tabular-nums;
-}
-.tutor-dot {
-  position: absolute;
-  top: 5px;
-  right: 5px;
-  width: 5px;
-  height: 5px;
-  background: currentColor;
-  border-radius: 50%;
-}
-.submit-btn { margin-left: 6px; padding-inline: 16px; }
-.drawer-mode, .quiz-page .mobile-grading, .quiz-bar .quiz-bar__answer { display: none; }
-/* On a wide touch screen the toolbar has room and the bottom bar is hidden. */
 @media (width > 768px) and (pointer: coarse) {
-  .quiz-bar .quiz-bar__answer { display: inline-flex; height: var(--quiz-tool-size); font-size: 13px; padding-inline: 10px; }
+  .quiz-bar .quiz-bar__answer { display: inline-flex; height: var(--quiz-tool-size); min-height: 0; margin-right: 14px; font-size: 14px; }
   .quiz-bar__status [role=status] { display: none; }
 }
 @media (max-width: 840px) {
   .quiz-bar__status [role=status] { display: none; }
 }
 @media (max-width: 700px) {
-  .quiz-bar__status, .browse-label { display: none; }
-  .quiz-bar { padding: 6px 8px; }
+  .quiz-bar__status, .browse-label, .quiz-bar__dynamic { display: none; }
+  .quiz-page .mobile-dynamic { display: inline-flex; margin-right: 0; }
+  /* One line at any text size: when the words find no room beside their sign they fall below the edge. */
+  .quiz-card__controls { display: flex; flex: 1 1 0; align-items: center; min-width: 200px; }
+  .quiz-card__controls .mobile-dynamic { flex: 0 1 auto; flex-wrap: wrap; align-content: flex-start; min-width: 18px; padding: 0; overflow: hidden; }
+  .quiz-card__controls .mobile-dynamic > * { display: inline-flex; align-items: center; height: var(--quiz-tool-size); white-space: nowrap; }
+  .quiz-bar { padding-block: 6px; }
   .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 2px; }
-  .submit-btn { margin-left: 2px; padding-inline: 10px; }
+  .submit-btn { margin-left: 4px; padding-inline: 14px; }
 }
 @media (max-width: 540px) {
   .quiz-bar__actions .quiz-mode-switch { display: none; }
-  .quiz-page .mobile-grading { display: inline-flex; flex: none; margin-inline-start: auto; height: 40px; }
-  .mobile-grading :deep(button) { font-size: 13px; touch-action: manipulation; }
-  .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: .85rem; }
+  .quiz-page .mobile-grading { display: inline-flex; flex: none; margin-inline-start: auto; }
+  .mobile-grading :deep(button) { font-size: 14px; touch-action: manipulation; }
+  .drawer-mode { display: flex; align-items: center; justify-content: space-between; font-size: 14px; }
 }
 @media (max-width: 420px) {
-  .quiz-bar { padding-inline: 4px; }
+  .quiz-page { --gutter: 12px; }
   .quiz-bar, .quiz-bar nav, .quiz-bar__actions { gap: 0; }
-  .browse-btn { padding-inline: 5px; gap: 3px; }
-  .browse-btn svg:first-child { display: none; }
-  .submit-btn { padding-inline: 7px; }
-  .browse-btn svg:last-child { margin-left: 0; }
+  .quiz-nav-toggle { margin-right: 0; }
+  .browse-btn { gap: 3px; padding-inline: 2px; }
+  .submit-btn { padding-inline: 12px; }
 }
-@media (max-width: 380px) and (pointer: coarse) {
-  /* The thumb controls below the question still offer both steps. */
+/* The bar at the foot turns the page there. */
+@media (max-width: 540px) and (pointer: coarse) {
   .quiz-bar button.quiz-bar__step { display: none; }
 }
 @media (max-width: 340px) {
-  .browse-btn { padding-inline: 4px; gap: 2px; }
+  .quiz-page { --gutter: 8px; }
+  .browse-btn { gap: 2px; }
+  .browse-btn :is(strong, .total) { font-size: 13.75px; }
   .browse-btn svg:last-child { display: none; }
-  .submit-btn { margin-left: 0; padding-inline: 5px; }
+  .submit-btn { margin-left: 0; padding-inline: 9px; }
 }
-.quiz-stage {
-  grid-area: 2 / 1;
-  min-width: 0;
-  margin-bottom: env(safe-area-inset-bottom);
-  min-height: 0;
-  overflow: auto;
-  overscroll-behavior: contain;
-}
-.quiz-page--compact, .quiz-page--expanded {
-  height: 100dvh;
-  --gutter: clamp(12px, 1.4vw, 24px);
-}
-.quiz-page .quiz-stage { padding: clamp(10px, 1.5vw, 20px); }
-.quiz-page--expanded .quiz-stage, .quiz-page--code .quiz-stage, .quiz-stage:has(.answer-layout--side) {
-  padding: clamp(8px, 1vw, 16px);
-}
-.quiz-stage__main { min-width: 0; height: 100%; container: quiz-stage / inline-size; }
-.quiz-stage__main > .practice-board { width: min(1320px, 100%); margin-inline: auto; }
-@media (max-width: 560px) {
-  .quiz-page .quiz-stage:has(.practice-board) { padding: 0; background: var(--panel-solid); }
-  .quiz-stage__main > .practice-board { border: 0; border-radius: 0; }
-}
-.practice-grading { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; color: var(--muted); font-size: 13px; }
-.practice-grading > span { margin-right: auto; }
-.practice-board .instant-feedback { overflow-wrap: anywhere; }
-.practice-board .instant-feedback pre { white-space: pre-wrap; }
-.quiz-stage__main:has(.quiz-card--pinned) { container-type: size; }
-.quiz-stage__main > .code-repair {
-  width: min(48rem, 100%);
-  margin: auto;
-  background: var(--panel-solid);
-  border: 1px solid var(--line);
-  border-radius: var(--radius);
-}
-.quiz-stage__main > .quiz-card {
-  width: min(880px, 100%);
-  margin-inline: auto;
-  padding: clamp(14px, 1.6vw, 22px);
-  border-radius: 14px;
-  box-shadow: none;
-}
-@container (width > 48rem) {
-  .quiz-stage__main > .quiz-card:has(.answer-layout--side) {
-    width: 100%;
-    height: 100%;
-    padding: 0;
-    overflow: hidden;
-    border-radius: var(--radius);
-    box-shadow: var(--shadow);
-  }
-}
-
 @media (max-height: 520px) {
-  .quiz-controls .quiz-bar, .quiz-page .quiz-stage { padding-block: 6px; }
+  .quiz-controls .quiz-bar, .quiz-page .quiz-stage:not(:has(.answer-layout--side)) { padding-block: 6px; }
 }
 
-.instant-check-bar,
-.instant-feedback {
-  animation: study-reveal 240ms var(--study-ease);
-  transform-origin: top;
-}
-
-.instant-check-bar {
-  display: flex;
-  justify-content: flex-end;
-  align-items: center;
-  gap: 0.5rem;
-  max-width: 820px;
-  width: 100%;
-  margin: 0.75rem auto 0;
-}
-
-.instant-feedback {
-  max-width: 820px;
-  width: 100%;
-  margin: 0.85rem auto 0;
-  padding: 1rem 1.25rem;
-  border: 1px solid var(--line);
-  border-left: 4px solid var(--line-strong);
-  background: var(--panel);
-  color: var(--ink);
-  display: flex;
-  flex-direction: column;
-  gap: 0.7rem;
-}
-
-.instant-feedback--correct {
-  border-left-color: var(--mint, #2f855a);
-}
-
-.instant-feedback--partial {
-  border-left-color: var(--amber, #b7791f);
-}
-
-.instant-feedback--wrong {
-  border-left-color: var(--alert, #c53030);
-}
-
-.instant-feedback__head {
-  display: flex;
-  align-items: center;
-  gap: 0.65rem;
-  flex-wrap: wrap;
-}
-
-.instant-feedback__badge {
-  animation: study-pop 220ms var(--study-ease);
-  display: inline-flex;
-  align-items: center;
-  gap: 0.35rem;
-  font-weight: 600;
-}
-
-.instant-feedback__score {
-  font-size: 0.9rem;
-  color: var(--muted);
-}
-
-.instant-feedback__actions {
-  margin-left: auto;
-  flex-wrap: wrap;
-  display: inline-flex;
-  align-items: center;
-  gap: 0.45rem;
-}
-
-.instant-feedback__block {
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.instant-feedback__block p {
-  margin: 0;
-}
-
-.instant-feedback__issues {
-  margin: 0.25rem 0 0;
-  padding-left: 1.2rem;
-  display: flex;
-  flex-direction: column;
-  gap: 0.25rem;
-}
-
-.instant-feedback__footer {
-  display: flex;
-  justify-content: flex-end;
-  padding-top: 0.35rem;
-  border-top: 1px solid var(--line);
-}
-
-.instant-feedback__next {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 4px;
-  min-height: 38px;
-  padding: 0 14px;
-  touch-action: manipulation;
-}
-
-.quiz-mobile-nav {
-  display: none;
-}
-
+/* On a phone the way on is at the bottom. */
+.quiz-mobile-nav { display: none; }
 @media (max-width: 768px) {
-  .quiz-page {
-    grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto;
-  }
-  .quiz-page .quiz-stage {
-    margin-bottom: 0;
-    padding-bottom: 12px;
-  }
-  .quiz-mobile-nav {
-    grid-column: 1 / -1;
-    display: grid;
-    grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr);
-    align-items: center;
-    gap: 10px;
-    padding: 8px 12px calc(10px + env(safe-area-inset-bottom));
-    background: var(--paper);
-    border-top: 1px solid var(--line);
-    box-shadow: 0 -4px 16px rgba(0, 0, 0, 0.05);
-    z-index: 5;
-  }
-  .quiz-mobile-nav__btn {
-    min-height: 44px;
-    padding: 0 8px;
-    white-space: nowrap;
-    border-radius: 10px;
-    display: inline-flex;
-    align-items: center;
-    justify-content: center;
-    gap: 4px;
-    font-size: 15px;
-    font-weight: 600;
-    touch-action: manipulation;
-  }
-  .quiz-mobile-nav__answer {
-    padding-inline: clamp(10px, 4vw, 22px);
-    border: 1px solid var(--line);
-    background: var(--panel-solid);
-    color: var(--ink);
-  }
-  .instant-feedback { padding: .85rem; overflow-wrap: anywhere; }
+  .quiz-page { grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr) auto; }
+  .quiz-bar { padding: 2px var(--gutter); }
+  .quiz-page .quiz-stage { margin-bottom: 0; padding: 4px var(--gutter) 16px; }
+  .quiz-mobile-nav { z-index: 5; display: grid; grid-column: 1 / -1; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; padding: 6px var(--gutter) calc(6px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); background: var(--paper); }
+  .quiz-mobile-nav__btn { min-height: 44px; font-size: 14px; white-space: nowrap; touch-action: manipulation; }
+  .quiz-mobile-nav__btn:first-child { justify-self: start; }
+  .quiz-mobile-nav__answer { padding: 0 8px; border: 0; background: none; color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-decoration-thickness: 1px; text-underline-offset: 5px; }
+  .quiz-mobile-nav__next { justify-self: end; padding: 0 16px; }
+  .quiz-page:has(.instant-check-bar) .quiz-mobile-nav__next { background: none; box-shadow: inset 0 0 0 1px var(--ink); color: var(--ink); }
+  .instant-check-bar .btn-dark, .instant-feedback__next { width: 100%; }
+  .instant-feedback { gap: 12px; margin-top: 18px; padding-top: 12px; }
+  .instant-feedback__badge { font-size: 16.5px; }
+  .instant-feedback__block > p { font-size: 15.5px; line-height: 1.7; }
   .instant-feedback__head { scroll-margin-block: 58px min(7rem, 16dvh); }
-  .instant-feedback__next {
-    width: 100%;
-    min-height: 42px;
-  }
 }
 @media (max-width: 360px) {
-  .quiz-mobile-nav { gap: 6px; padding-inline: 8px; }
+  .quiz-mobile-nav { gap: 6px; }
   .quiz-mobile-nav__btn { font-size: 14px; }
-  .mobile-grading :deep(button) { padding-inline: 7px; }
+  .quiz-mobile-nav__next { padding: 0 16px; }
 }
 </style>

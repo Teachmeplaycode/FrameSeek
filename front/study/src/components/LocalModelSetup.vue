@@ -213,63 +213,16 @@ onBeforeUnmount(() => {
 </template>
 
 <style scoped>
-.local-head,
-.local-model-item,
-.job-progress__bar {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 6px 12px;
-  min-width: 0;
-}
-
-.local-head h4,
-.local-head p,
-.local-model-item p {
-  margin: 0;
-}
-
-.local-catalog,
-.job-progress,
-.local-model-list {
-  display: grid;
-  gap: 8px;
-  min-width: 0;
-}
-
-.local-model-list {
-  list-style: none;
-  margin: 0;
-  padding: 0;
-}
-
-.local-model-item,
-.job-progress {
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: 10px 12px;
-}
-
-.local-model-item > div {
-  flex: 1 1 200px;
-  overflow-wrap: anywhere;
-}
-
-.job-progress__bar progress {
-  flex: 1;
-  min-width: 90px;
-  accent-color: var(--ink);
-}
-
-.extra-models summary {
-  cursor: pointer;
-  font-size: 13px;
-  font-weight: 600;
-  padding-block: 6px;
-}
-
-.custom-model {
-  margin-top: 8px;
-}
+.local-head, .local-model-item, .job-progress__bar { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: 2px 24px; min-width: 0; }
+.local-head > div, .local-head > p { min-width: 0; }
+.local-head strong, .local-head h4 { font-size: 15px; font-weight: 600; }
+.local-catalog, .job-progress { display: grid; gap: 6px; min-width: 0; }
+.local-model-list { margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.local-model-item { padding: 12px 0; border-bottom: 1px solid var(--line); }
+.local-model-item > div { flex: 1 1 200px; overflow-wrap: anywhere; }
+.local-model-item strong { font-size: 15px; font-weight: 600; }
+.job-progress { padding: 12px 0; border-top: 1px solid var(--line); }
+.job-progress__bar progress { flex: 1; min-width: 90px; }
+.extra-models summary { padding: 12px 0; font-size: 14px; font-weight: 600; }
+.custom-model { margin-top: 16px; }
 </style>

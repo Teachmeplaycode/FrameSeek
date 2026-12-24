@@ -1,141 +1,87 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import gsap from 'gsap'
-import { IconCheck, IconClose as IconX, IconAlert as IconAlertTriangle, IconLink as IconExternal } from './Icons'
-import { IconHelpCircle, IconShield, IconSearch } from './FactCheckIcons'
+import { IconClose, IconLink } from './Icons'
 import { prefersReducedMotion } from '../lib/motion'
 import { streamFactCheck, getFactCheck } from '../api/factcheck'
-import '../styles/factcheck-report.css'
+import '../styles/terminal.css'
+import '../styles/reports.css'
 
-const VERDICT_CONFIG = {
-  correct:    { label: '正确',   cls: 'verdict--correct',    Icon: IconCheck,        tone: 'ok' },
-  partial:    { label: '部分正确', cls: 'verdict--partial',    Icon: IconAlertTriangle, tone: 'warn' },
-  wrong:      { label: '错误',   cls: 'verdict--wrong',      Icon: IconX,            tone: 'bad' },
-  unverifiable: { label: '无法核实', cls: 'verdict--unverifiable', Icon: IconHelpCircle, tone: 'off' },
+const VERDICT = {
+  correct: { label: '正确', tone: 'ok' },
+  partial: { label: '部分正确', tone: 'warn' },
+  wrong: { label: '错误', tone: 'bad' },
+  unverifiable: { label: '无法核实', tone: 'off' },
 }
+const verdictOf = (claim) => VERDICT[claim.verdict] || VERDICT.unverifiable
 
 const RISK_LABEL = { high: '高风险', medium: '中风险', low: '低风险' }
-const RISK_TONE = { high: 'bad', medium: 'warn', low: 'ok' }
-
-const EXAGGERATION_NOTE = {
-  absolute: '绝对化用语',
-  cure: '夸大疗效',
-  alarmist: '恐吓式表述',
-  vague_authority: '模糊权威背书',
-}
-
-function fmtTime(s) {
-  const t = Math.max(0, Math.round(s))
-  return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
-}
-
 // The search engine's site authority (DeepSeek search, 0–4) for sources outside the whitelist.
 const AUTHORITY = { 3: '较可信网站', 2: '普通网页', 1: '可信度低', 0: '可信度很低' }
 
-function SourceItem({ src, i }) {
-  const trusted = src.trusted
+function Source({ src }) {
+  const about = src.trusted
+    ? [src.name || '权威来源', src.kind].filter(Boolean).join(' · ')
+    : [src.name, AUTHORITY[src.authority] || '普通网页'].filter(Boolean).join(' · ')
   return (
-    <li className={`fc-source${trusted ? ' fc-source--trusted' : ''}`} data-row>
-      <span className="fc-source__i mono-sm">{i + 1}</span>
-      <div className="fc-source__body">
-        <a className="fc-source__title" href={src.url} target="_blank" rel="noopener noreferrer"
-           title="在新标签页打开出处">
-          {src.title}
-          <IconExternal size={12} />
-        </a>
-        {src.snippet ? <p className="fc-source__snippet">{src.snippet}</p> : null}
-        <div className="fc-source__meta">
-          {trusted ? (
-            <span className="fc-trust fc-trust--yes"><IconShield size={12} />{src.name || '权威来源'} · {src.kind || ''}</span>
-          ) : (
-            <span className="fc-trust fc-trust--no">{src.name ? `${src.name} · ` : ''}{AUTHORITY[src.authority] || '普通网页'}</span>
-          )}
-          {src.authority != null ? <span className="fc-authority mono-sm" title="搜索引擎评定的站点权威度（0–4）">权威度 {src.authority}/4</span> : null}
-        </div>
-      </div>
+    <li className="report__source">
+      <a href={src.url} target="_blank" rel="noopener noreferrer" title="在新标签页打开出处">{src.title}<IconLink size={12} /></a>
+      <span data-trusted={src.trusted || undefined} title={src.authority != null ? `搜索引擎评定的站点权威度 ${src.authority}/4` : undefined}>{about}</span>
+      {src.snippet ? <blockquote>{src.snippet}</blockquote> : null}
     </li>
   )
 }
 
-function ClaimCard({ claim, onSeek }) {
-  const v = VERDICT_CONFIG[claim.verdict] || VERDICT_CONFIG.unverifiable
-  const riskTone = RISK_TONE[claim.risk] || 'off'
-  const exag = claim.exaggeration || { detected: false, terms: [], categories: [], note: '' }
-  const VerdictIcon = v.Icon
+// What was said, with the exaggerated words marked where they stand.
+function Said({ text, terms }) {
+  const found = terms.filter((t) => t && text.includes(t))
+  if (!found.length) return <>「{text}」</>
+  const parts = text.split(new RegExp(`(${found.map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, '\\$&')).join('|')})`))
+  return <>「{parts.map((part, i) => (found.includes(part) ? <mark key={i}>{part}</mark> : part))}」</>
+}
 
+function Claim({ claim, onSeek }) {
+  const verdict = verdictOf(claim)
+  const exaggeration = claim.exaggeration?.detected ? claim.exaggeration : null
+  const said = claim.original_text || claim.claim
   return (
-    <article className={`fc-claim fc-claim--${v.tone}`} data-row>
-      <header className="fc-claim__head">
-        <span className={`fc-verdict fc-verdict--${v.tone}`}>
-          <VerdictIcon size={14} />
-          <span>{v.label}</span>
-        </span>
-        <span className={`fc-risk fc-risk--${riskTone}`} title="风险等级">{RISK_LABEL[claim.risk] || '中风险'}</span>
+    <li id={`claim-${claim.id}`} data-row>
+      <header className="report__entry-head" data-tone={verdict.tone}>
+        <span className="report__mark">{verdict.label}</span>
+        <span>{RISK_LABEL[claim.risk] || '中风险'}</span>
+        <span>{claim.evidence?.source === 'screentext' ? '画面文字' : '语音转写'}</span>
+        <button type="button" className="report__time" onClick={() => onSeek?.(claim.timestamp.start)}>{claim.timestamp.label}</button>
       </header>
-
-      <p className="fc-claim__original">"{claim.original_text}"</p>
-      {claim.claim && claim.claim !== claim.original_text ? (
-        <p className="fc-claim__proposition">命题：{claim.claim}</p>
-      ) : null}
-
-      <div className="fc-claim__context">
-        <button type="button" className="fc-time" onClick={() => onSeek?.(claim.timestamp.start)}>
-          <span className="mono-sm">⏱ {claim.timestamp.label}</span>
-        </button>
-        <span className="fc-evidence">{claim.evidence.source === 'screentext' ? '画面文字' : '语音转写'}</span>
-      </div>
-
-      {exag.detected ? (
-        <div className="fc-exag">
-          <strong>夸大用语：</strong>
-          <span className="fc-exag__terms">{exag.terms.join('、')}</span>
-          <span className="fc-exag__note">（{exag.note}）</span>
-        </div>
-      ) : null}
-
-      {claim.reason ? <p className="fc-claim__reason">{claim.reason}</p> : null}
-
+      <p className="report__said"><Said text={said} terms={exaggeration?.terms || []} /></p>
+      {claim.claim && claim.claim !== said ? <p className="report__aside"><b>命题</b>{claim.claim}</p> : null}
+      {claim.reason ? <p>{claim.reason}</p> : null}
+      {exaggeration ? <p className="report__aside"><b>夸大用语</b>{exaggeration.terms.join('、')}{exaggeration.note ? `（${exaggeration.note}）` : ''}</p> : null}
       {claim.sources.length > 0 ? (
-        <details className="fc-sources" open>
-          <summary className="fc-sources__summary mono-sm">
-            出处 {claim.sources.length} 条{claim.sources.some(s => s.trusted) ? '（含权威来源）' : ''}
-          </summary>
-          <ul className="fc-sources__list">
-            {claim.sources.map((s, i) => <SourceItem key={s.url || i} src={s} i={i} />)}
-          </ul>
+        <details className="report__sources" open>
+          <summary>出处 {claim.sources.length} 条{claim.sources.some((s) => s.trusted) ? '，含权威来源' : ''}</summary>
+          <ol>{claim.sources.map((s, i) => <Source key={s.url || i} src={s} />)}</ol>
         </details>
-      ) : (
-        <p className="fc-claim__no-sources">未找到可参考的来源。</p>
-      )}
-    </article>
+      ) : <p className="report__aside">未找到可参考的来源。</p>}
+    </li>
   )
 }
 
-function Summary({ summary }) {
-  const items = [
-    { key: 'correct', label: '正确', cls: 'ok' },
-    { key: 'partial', label: '部分正确', cls: 'warn' },
-    { key: 'wrong', label: '错误', cls: 'bad' },
-    { key: 'unverifiable', label: '无法核实', cls: 'off' },
-  ]
-  const total = summary.total || 0
+function Summary({ summary, claims }) {
+  const figures = Object.entries(VERDICT).map(([key, v]) => [v.label, summary[key] || 0])
+  figures.push(['夸大用语', summary.exaggerations || 0], ['权威来源', summary.trusted_sources || 0])
   return (
-    <div className="fc-summary" data-row>
-      {items.map((it) => {
-        const n = summary[it.key] || 0
-        const pct = total ? Math.round(n / total * 100) : 0
-        return (
-          <div key={it.key} className={`fc-summary__item fc-summary__item--${it.cls}`}>
-            <span className="fc-summary__label">{it.label}</span>
-            <span className="fc-summary__num mono-sm">{n}</span>
-            <span className="fc-summary__bar"><span style={{ width: `${pct}%` }} /></span>
-          </div>
-        )
-      })}
-      <div className="fc-summary__meta">
-        <span>夸大用语 {summary.exaggerations || 0} 条</span>
-        <span>· 权威来源 {summary.trusted_sources || 0} 条</span>
-      </div>
-    </div>
+    <>
+      {claims.length > 1 ? (
+        <div className="report__cells" data-row>
+          {claims.map((c, i) => (
+            <button key={c.id} type="button" data-tone={verdictOf(c).tone} aria-label={`第 ${i + 1} 条说法：${verdictOf(c).label}`} title={c.original_text || c.claim}
+              onClick={(e) => e.currentTarget.closest('.report').querySelector(`#claim-${CSS.escape(c.id)}`)?.scrollIntoView({ behavior: prefersReducedMotion() ? 'auto' : 'smooth', block: 'start' })} />
+          ))}
+        </div>
+      ) : null}
+      <dl className="report__figures" data-row>
+        {figures.map(([label, n]) => <div key={label}><dt>{label}</dt><dd data-zero={n === 0 || undefined}>{n}</dd></div>)}
+      </dl>
+    </>
   )
 }
 
@@ -216,75 +162,35 @@ export default function FactCheckReport({ jobId, video, onSeek, onClose, open = 
 
   if (!open && !embedded) return null
 
-  const body = (
-    <>
-        <header className="fc-head">
-          <div className="fc-head__title">
-            <IconSearch size={18} />
-            <div>
-              <h2 className="h2">科普核查报告</h2>
-              <p className="muted mono-sm fc-head__video">{video?.title || '视频'}</p>
-            </div>
-          </div>
-          <div className="fc-head__actions">
-            {readOnly ? null : report ? (
-              <button type="button" className="chip-btn" onClick={() => start({})} disabled={running}>
-                {running ? '核查中…' : '重新核查'}
-              </button>
-            ) : running ? (
-              <button type="button" className="chip-btn" onClick={stop}>停止</button>
-            ) : (
-              <button type="button" className="chip-btn fc-run" onClick={() => start({})}>
-                开始核查
-              </button>
-            )}
-            {embedded ? null : (
-              <button type="button" className="fc-close" onClick={onClose} aria-label="关闭">
-                <IconX size={16} />
-              </button>
-            )}
-          </div>
-        </header>
-
-        {running && (
-          <div className="fc-progress" data-row>
-            <div className="fc-progress__bar"><span style={{ width: `${progress.total ? Math.round(progress.count / progress.total * 100) : 0}%` }} /></div>
-            <p className="mono-sm fc-progress__status">
-              {progress.total === 0 ? '正在抽取说法…' : `核实中 ${progress.count} / ${progress.total}`}
-              {progress.verifying ? <span className="fc-progress__claim">"{progress.verifying}"</span> : null}
-            </p>
-          </div>
-        )}
-
-        {error ? <div className="fc-error"><IconAlertTriangle size={14} />{error}</div> : null}
-
-        {report ? (
-          <div className="fc-body">
-            {report.summary ? <Summary summary={report.summary} /> : null}
-            <ol className="fc-claims">
-              {sortedClaims.map((c) => (
-                <li key={c.id}><ClaimCard claim={c} onSeek={onSeek} /></li>
-              ))}
-            </ol>
-            {sortedClaims.length === 0 ? (
-              <p className="fc-empty muted">未发现可核实的事实性说法。</p>
-            ) : null}
-            <p className="fc-disclaimer">⚕ {report.disclaimer}</p>
-          </div>
-        ) : !running && !error ? (
-          <div className="fc-empty" data-row>
-            <IconSearch size={40} />
-            <p>点击"开始核查"，从视频转写和画面文字中抽出可核实的说法，用权威来源逐一核实。</p>
-            <p className="muted fc-empty__sub">面向"子女帮父母查"的场景，每条结论给出正确/部分正确/错误/无法核实、出处和夸大用语标注。</p>
-          </div>
-        ) : null}
-    </>
-  )
-  if (embedded) return <div className="fc-embedded" ref={shellRef} role="region" aria-label="科普核查报告">{body}</div>
   return (
-    <div className="fc-shell" ref={shellRef} role="dialog" aria-label="科普核查报告">
-      <div className="fc-shell__backdrop" onClick={onClose} />
-      <div className="fc-shell__panel">{body}</div>
+    <div className="report" ref={shellRef} role="region" aria-label="科普核查报告">
+      {readOnly ? null : (
+        <header className="report__head">
+          <div><h2>科普核查报告</h2><p>{video?.title || '视频'}</p></div>
+          {running ? <button type="button" className="btn btn--ghost" onClick={stop}>停止</button>
+            : <button type="button" className="btn btn--dark" onClick={() => start({})}>{report ? '重新核查' : '开始核查'}</button>}
+          {embedded ? null : <button type="button" className="icon-btn" onClick={onClose} aria-label="关闭"><IconClose size={16} /></button>}
+        </header>
+      )}
+      {running ? (
+        <div className="term ink" data-row>
+          <ul className="term__log"><li data-state="now">
+            {progress.total === 0 ? '正在抽取说法' : `核实 ${progress.count} / ${progress.total}`}{progress.verifying ? `：${progress.verifying}` : ''}
+          </li></ul>
+          <div className="term__bar" aria-hidden="true"><span style={progress.total ? { width: `${Math.round(progress.count / progress.total * 100)}%` } : undefined} /></div>
+        </div>
+      ) : null}
+      {error ? <p className="field-error" role="alert">{error}</p> : null}
+      {report ? (
+        <>
+          {report.summary ? <Summary summary={report.summary} claims={report.claims || []} /> : null}
+          {sortedClaims.length ? <ol className="report__entries">{sortedClaims.map((c) => <Claim key={c.id} claim={c} onSeek={onSeek} />)}</ol>
+            : <p className="report__aside">未发现可核实的事实性说法。</p>}
+          {report.disclaimer ? <p className="report__foot">{report.disclaimer}</p> : null}
+        </>
+      ) : !running && !error && !readOnly ? (
+        <p className="report__aside">从视频转写和画面文字中抽出可核实的说法，用权威来源逐一核实。每条结论给出正确、部分正确、错误或无法核实，附出处和夸大用语标注。</p>
+      ) : null}
     </div>
   )
 }

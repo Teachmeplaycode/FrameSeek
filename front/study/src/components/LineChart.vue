@@ -11,7 +11,9 @@ const props = withDefaults(defineProps<{
   threshold?: { y: number; label: string }
   height?: number
   yMax?: number
-}>(), { yFormat: (y: number) => `${Math.round(y * 100)}%`, markers: () => [], height: 170, yMax: 1 })
+  /** Room for the labels left of the plot. */
+  gutter?: number
+}>(), { yFormat: (y: number) => `${Math.round(y * 100)}%`, markers: () => [], height: 170, yMax: 1, gutter: 38 })
 
 const host = ref<HTMLElement | null>(null)
 // Measured before the first draw, so the SVG never props its container wider than it is.
@@ -20,7 +22,7 @@ const hover = ref<number | null>(null)
 const hoverMarker = ref<number | null>(null)
 let observer: ResizeObserver | undefined
 
-const pad = { top: 12, right: 14, bottom: 24, left: 38 }
+const pad = { top: 12, right: 14, bottom: 24, left: props.gutter }
 const minX = computed(() => props.series[0]?.x ?? 0)
 const maxX = computed(() => props.series[props.series.length - 1]?.x ?? 1)
 const sx = (x: number) => pad.left + ((x - minX.value) / Math.max(1e-9, maxX.value - minX.value)) * (width.value - pad.left - pad.right)

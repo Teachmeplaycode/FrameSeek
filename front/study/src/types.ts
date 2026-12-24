@@ -149,6 +149,8 @@ export type AnswerWorkspace = {
   practice?: import('./services/workbench/spec').Work
   practiceView?: import('./services/workbench/spec').PracticeView
   practiceReview?: LanguageReview
+  dynamicSheet?: import('./services/workbench/spec').Workbench
+  dynamicTriedKinds?: string[]
   table?: string[][]
   notes?: string
   notesImage?: string
@@ -302,6 +304,7 @@ export type QuizConfig = {
   sourceSections?: string[]
   enableCloze: boolean
   clozeRatio: number
+  enableDynamicUi?: boolean
   reviewMode: ReviewMode
 }
 
@@ -318,6 +321,7 @@ export type ClozePayload = {
 export type QuizQuestion = ParsedQuestion & {
   sourceType: QuestionType
   cloze?: ClozePayload
+  dynamicAdapted?: boolean
 }
 
 export type UserAnswer = {
@@ -450,10 +454,13 @@ export type ImportBatchItem = {
   id: string
   name: string
   status: 'queued' | 'processing' | 'complete' | 'failed' | 'cancelled'
+  step?: import('./services/importers/importStep').ImportStep
   error?: string
   importWarnings?: string[]
   studySetId?: string
   jobId?: string
+  /** The bank was shown at once, so the import page has nothing more to say about it. */
+  opened?: boolean
 }
 
 export type ImportedOcrAsset = {
@@ -480,6 +487,7 @@ export type ImportOptions = {
   documentEdits?: DocumentTextEdit[]
   textOcrEnabled: boolean
   textOnly?: boolean
+  onStep?: import('./services/importers/importStep').OnStep
 }
 
 export type AiProvider = 'deepseek' | 'openai'

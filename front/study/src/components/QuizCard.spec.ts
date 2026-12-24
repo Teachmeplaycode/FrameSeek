@@ -44,6 +44,49 @@ it('starts a new mobile round with automatic focus even if it repeats the same q
   }
 })
 
+it('keeps manual desktop focus across questions and supports all four arrow keys', async () => {
+  vi.stubGlobal('matchMedia', () => ({ matches: false }))
+  const pinia = createPinia()
+  const store = useReviewStore(pinia)
+  const q: QuizQuestion = { ...openQuestion('reading'), type: 'true_false', sourceType: 'true_false', answer: '√' }
+  store.quizQuestions = [q, { ...q, id: 'q2' }, { ...q, id: 'q3' }]
+  const wrapper = mount(QuizSlide, { attachTo: document.body, global: { plugins: [pinia] } })
+  try {
+    expect(wrapper.classes()).not.toContain('quiz-page--expanded')
+    await wrapper.get('[aria-label="专注作答"]').trigger('click')
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(store.activeQuestionIndex).toBe(1)
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowRight' }))
+    await flushPromises()
+    expect(store.activeQuestionIndex).toBe(2)
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowUp' }))
+    await flushPromises()
+    expect(store.activeQuestionIndex).toBe(1)
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowLeft' }))
+    await flushPromises()
+    expect(store.activeQuestionIndex).toBe(0)
+    expect(wrapper.classes()).toContain('quiz-page--expanded')
+
+    await wrapper.get('[aria-label="退出专注"]').trigger('click')
+    expect(wrapper.classes()).not.toContain('quiz-page--expanded')
+    window.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown' }))
+    await flushPromises()
+    expect(store.activeQuestionIndex).toBe(1)
+    expect(wrapper.classes()).not.toContain('quiz-page--expanded')
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 it('tracks consecutive forward and backward moves and accepts an answer immediately', async () => {
   const pinia = createPinia()
   const store = useReviewStore(pinia)

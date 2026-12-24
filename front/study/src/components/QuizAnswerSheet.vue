@@ -49,7 +49,7 @@ const options = computed(() => {
               <MathText :text="option.text" :infer="false" />
             </div>
           </div>
-          <pre v-else-if="question.type === 'code'">{{ answer }}</pre>
+          <pre v-else-if="question.type === 'code'" class="code-answer ink pixel">{{ answer }}</pre>
           <MathText v-else :text="answer" :infer="math" :math-only="question.type === 'calculation'" />
         </template>
         <p v-else class="muted">这道题暂时没有参考答案。</p>
@@ -70,50 +70,19 @@ const options = computed(() => {
 </template>
 
 <style scoped>
-.quiz-reference {
-  inset: auto 0 0;
-  margin: 0 auto;
-  width: min(100%, 36rem);
-  max-width: none;
-  max-height: none;
-  padding: 0;
-  border: 0;
-  border-radius: 20px 20px 0 0;
-  background: var(--panel-solid);
-  color: var(--ink);
-  box-shadow: var(--shadow-lg);
-}
-.quiz-reference::backdrop { background: rgb(0 0 0 / 38%); }
-section {
-  display: grid;
-  grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr);
-  max-height: 86dvh;
-}
-header, footer { display: flex; align-items: center; gap: 10px; padding: 8px 16px; }
-header { justify-content: space-between; padding-right: 8px; border-bottom: 1px solid var(--line); }
-header button { width: 44px; height: 44px; }
-.quiz-reference__body {
-  padding: 16px 18px 20px;
-  overflow: auto;
-  overscroll-behavior: contain;
-  overflow-wrap: anywhere;
-  line-height: 1.65;
-}
-h3 { margin: 0 0 6px; font-size: .85rem; color: var(--muted); }
-h3:not(:first-child) { margin-top: 18px; }
-.quiz-reference__body :deep(p) { margin: 0; }
+/* Pulled up from the bottom edge, so the question stays in sight above it. */
+.quiz-reference { inset: auto 0 0; width: min(100%, 40rem); max-height: none; margin: 0 auto; padding: 0; border-radius: var(--radius-sheet) var(--radius-sheet) 0 0; }
+section { display: grid; grid-template: auto minmax(0, 1fr) auto / minmax(0, 1fr); max-height: 86dvh; }
+header { display: flex; align-items: center; justify-content: space-between; gap: 10px; padding: 18px 18px 10px 28px; }
+header strong { font-size: 17px; font-weight: 600; }
+header .icon-btn { width: 44px; height: 44px; margin: 0; }
+.quiz-reference__body { padding: 6px 28px 24px; overflow: auto; overflow-wrap: anywhere; overscroll-behavior: contain; font-size: 16px; line-height: 1.8; }
+h3 { margin: 0 0 4px; color: var(--faint); font: 400 13px/1.6 var(--sans); }
+h3:not(:first-child) { margin-top: 22px; padding-top: 18px; border-top: 1px solid var(--line); }
 .quiz-reference__choices { display: grid; gap: 8px; }
-.quiz-reference__choices > div { display: flex; align-items: baseline; gap: 10px; }
-.quiz-reference__choices strong {
-  flex: none;
-  width: 28px;
-  line-height: 28px;
-  font-size: .875rem;
-  text-align: center;
-  background: var(--blue-wash);
-  border-radius: 50%;
-}
-pre { overflow: auto; font-size: .875rem; }
-footer { border-top: 1px solid var(--line); padding-bottom: calc(10px + env(safe-area-inset-bottom)); }
-footer button { flex: 1; min-height: 44px; padding-inline: 8px; touch-action: manipulation; }
+.quiz-reference__choices > div { display: flex; align-items: flex-start; gap: 14px; line-height: 30px; }
+.quiz-reference__choices strong { flex: none; width: 30px; border-radius: var(--radius-sm); background: var(--signal); color: var(--signal-on); font: 400 16.5px/30px var(--pixel-text); text-align: center; }
+pre { margin: 0; overflow: auto; font-size: 13px; line-height: 1.75; }
+footer { display: flex; align-items: center; justify-content: space-between; gap: 20px; padding: 12px 28px calc(16px + env(safe-area-inset-bottom)); border-top: 1px solid var(--line); }
+footer button { min-height: 44px; touch-action: manipulation; }
 </style>

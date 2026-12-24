@@ -130,3 +130,26 @@ test.describe('compact touch layout', () => {
     await checkNoOverflow(frame)
   })
 })
+
+for (const web of [false, true]) test(`phone: every way to begin practising can be tapped, whatever part of the site came last (${web ? 'web' : 'desktop app'})`, async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
+  const mock = new MockApi(page)
+  mock.publicDemo = web
+  await mock.install()
+  if (web) await page.route('**/api/health', route => route.fulfill({ json: { ok: true, public: true, user: null, oauth: [], study_scope: 'anonymous' } }))
+  await page.goto('/')
+  await openStudySection(page, 'practice')
+  await expect(page.locator('.study-chat__composer')).toBeVisible()
+  // In a build the conversation page is fetched ahead: its styles arrive after those of this page.
+  await page.waitForFunction(() => !document.querySelector('link[rel=stylesheet][href*="/assets/"]') ||
+    [...document.styleSheets].some((sheet) => sheet.href?.includes('ChatStage-')))
+  await expect(button(page, web ? '导入现成题库' : '导入资料出题')).toBeInViewport()
+  const covered = await page.locator('.study-chat').evaluate((chat) => [...chat.querySelectorAll('button, textarea, input')].flatMap((control) => {
+    const { left, top, width, height, bottom } = control.getBoundingClientRect()
+    if (!width || !height || bottom > innerHeight || getComputedStyle(control).visibility === 'hidden') return []
+    const hit = document.elementFromPoint(left + width / 2, top + height / 2)
+    return control.contains(hit) || hit?.contains(control) ? [] : [control.textContent.trim() || control.getAttribute('aria-label')]
+  }))
+  expect(covered).toEqual([])
+})

@@ -11,6 +11,7 @@ import * as judge from './services/judge/codeReview'
 import { requestLanguageReview } from './services/judge/languageReview'
 import * as identity from './services/studyIdentity'
 import { useReviewStore } from './stores/review'
+import { xhrOver } from './testing/xhrOver'
 import type { ImportedText, ParsedQuestion, QuestionVisual, StudySet } from './types'
 
 const channel = 'frameseek-study'
@@ -36,9 +37,11 @@ async function setupBridge(localOnly = false) {
   const send = (data: Record<string, unknown>, origin = window.location.origin, source = parent) => {
     window.dispatchEvent(new MessageEvent('message', { origin, source, data: { channel, ...data } }))
   }
+  const answers = (requestId: string) => sent.mock.calls.map(([message]) => message)
+    .filter(message => message.requestId === requestId && message.type !== 'public-import-progress')
   const result = async (requestId: string) => {
-    await vi.waitFor(() => expect(sent.mock.calls.some(([message]) => message.requestId === requestId)).toBe(true))
-    return sent.mock.calls.find(([message]) => message.requestId === requestId)?.[0]
+    await vi.waitFor(() => expect(answers(requestId)).not.toHaveLength(0))
+    return answers(requestId)[0]
   }
   const read = (file: File) => send({ type: 'read-material', requestId: 'read', file })
   return { persist, read, result, send, sent, store, bridge: bridge! }
@@ -229,6 +232,7 @@ it('finishes a PDF scan and retains the native OCR question, crop, pages and ass
   }
   const fetchMock = vi.fn().mockResolvedValueOnce(Response.json(initial)).mockResolvedValueOnce(Response.json(complete))
   vi.stubGlobal('fetch', fetchMock)
+  vi.stubGlobal('XMLHttpRequest', xhrOver(fetchMock))
   read(new File(['pdf'], '带图测验.pdf'))
   const message = await result('read')
   expect(message.quiz.ocr).toEqual(complete.ocr)
@@ -247,7 +251,7 @@ it.each([true, false])('offers an image-only PDF for explicit review in chat, lo
       pages: [{ pageNumber: 1, assetId: 'p1', engine: 'failed', width: 100, height: 100, lines: [] }],
       assets: [{ id: 'p1', mimeType: 'image/png', dataUrl: 'data:image/png;base64,AA==', width: 100, height: 100 }] },
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(output)))
+  vi.stubGlobal('XMLHttpRequest', xhrOver(vi.fn().mockResolvedValueOnce(Response.json(output))))
   read(new File(['pdf'], output.sourceFile))
   const message = await result('read')
   expect(message).toMatchObject({ type: 'material-result', ok: true, material: { text: '' },
@@ -265,7 +269,7 @@ it('does not convert an unreadable image page into a quiz', async () => {
       pages: [{ pageNumber: 1, assetId: 'p1', width: 100, height: 100, lines: [], candidateCount: 1 }], assets: [],
     },
   }
-  vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(Response.json(output)))
+  vi.stubGlobal('XMLHttpRequest', xhrOver(vi.fn().mockResolvedValueOnce(Response.json(output))))
   read(new File(['image'], '普通讲义截图.png'))
   expect(await result('read')).toMatchObject({ type: 'material-result', ok: false, error: expect.stringContaining('没有读取到文字') })
 })
@@ -478,7 +482,7 @@ it('routes scoped practice uploads through the public importer without publishin
     channel, type: 'public-import-result', requestId: 'upload', study_scope: 'scope',
     ok: true, setId: 'bank', title: '练习', count: 0, warnings: [],
   })
-  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: true })
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: true, fromChat: true })
   expect(sent.mock.calls.some(([data]) => data.type === 'material' || data.type === 'material-result')).toBe(false)
   store.publicRepairNotes.other = ' unrelated '
   store.publicRepairNotes.bank = 'AI 已补充 1 题的解析'
@@ -498,7 +502,7 @@ it('keeps AI off for public guests, honours scoped cancellation and drops stale 
   const file = new File(['private document'], 'bank.docx')
   send({ type: 'public-import', requestId: 'a', mode: 'questions', file, useAi: true, study_scope: 'guest' })
   await flushPromises()
-  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: false })
+  expect(imports).toHaveBeenCalledWith([file], { mode: 'questions', useAi: false, fromChat: true })
   send({ type: 'cancel-public-import', requestId: 'a', study_scope: 'wrong' })
   send({ type: 'cancel-public-import', requestId: 'b', study_scope: 'guest' })
   expect(cancel).not.toHaveBeenCalled()
@@ -609,7 +613,7 @@ it('does not persist a generation result or respond after the hosted account cha
   await vi.waitFor(() => expect(request).toHaveBeenCalled())
   await vi.waitFor(() => expect(store.importBatch[0].status).toBe('failed'))
   expect(persist).not.toHaveBeenCalled()
-  expect(sent.mock.calls.some(([data]) => data.requestId === 'expired')).toBe(false)
+  expect(sent.mock.calls.filter(([data]) => data.requestId === 'expired').map(([data]) => data.text)).toEqual(['AI 正在出题'])
   await store.retryFailedImports()
   expect(request).toHaveBeenCalledTimes(1)
 })
@@ -618,7 +622,7 @@ it('attributes each generated note question by evidence, retains exact text and 
   vi.spyOn(identity, 'getStudyScope').mockReturnValue('account-A')
   vi.spyOn(identity, 'publicStudyMode').mockReturnValue(true)
   vi.spyOn(identity, 'publicStudySignedIn').mockReturnValue(true)
-  const { send, store, result } = await setupBridge()
+  const { send, sent, store, result } = await setupBridge()
   const sections = [' 变量 📚\n\n$x=y$ ', '```py\n    print(1)\n```']
   const text = sections.join('\n\n')
   const sources = sections.map((part, index) => ({
@@ -642,6 +646,8 @@ it('attributes each generated note question by evidence, retains exact text and 
   const message = { type: 'public-import', study_scope: 'account-A', mode: 'material', file, noteSelection: { sources, images } }
   send({ ...message, requestId: 'multi' })
   expect(await result('multi')).toMatchObject({ ok: true, count: 3 })
+  // Meanwhile the chat hears how far it is, which also keeps it from giving up.
+  expect(sent.mock.calls.filter(([m]) => m.type === 'public-import-progress').map(([m]) => [m.requestId, m.text])).toContainEqual(['multi', '正在存入题库'])
   expect(request.mock.calls[0][0]).toBe('/organize-notes')
   expect(JSON.parse(String(request.mock.calls[0][1]?.body))).toEqual({
     text, section_lengths: sections.map(t => Array.from(t).length), images: [{ section: 1, dataUrl }],

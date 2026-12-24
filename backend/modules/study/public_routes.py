@@ -7,11 +7,13 @@ from typing import Annotated, Literal
 
 from fastapi import FastAPI, HTTPException, Request
 from starlette.datastructures import UploadFile
+from starlette.formparsers import MultiPartException, MultiPartParser
 from fastapi.exceptions import RequestValidationError
 from fastapi.responses import JSONResponse
 from fastapi.routing import APIRoute
 from pydantic import BaseModel, Field, model_validator
 
+from .public import MAX_UPLOAD_BODY
 from . import question_verifier, workbench
 from .choice_explanation import CHOICE_EXPLANATION_GUIDANCE
 from .note_material import StudyMaterial
@@ -116,11 +118,27 @@ def create_app(service):
 
     @app.post("/api/ocr/import")
     async def upload(request: Request):
-        async with request.form(max_files=1, max_fields=0) as form:
+        if request.headers.get("content-type", "").split(";")[0].strip().lower() != "multipart/form-data":
+            raise HTTPException(422, "请上传单个 PDF 或图片")
+        # The default multipart parser spools files larger than 1 MiB to disk.
+        parser = MultiPartParser(request.headers, request.stream(), max_files=1, max_fields=0)
+        parser.spool_max_size = MAX_UPLOAD_BODY
+        parser.max_file_size = MAX_UPLOAD_BODY  # Starlette < 0.46
+        try:
+            form = await parser.parse()
+        except MultiPartException:
+            raise HTTPException(400, "请上传单个 PDF 或图片") from None
+        try:
             file = form.get("file")
             if not isinstance(file, UploadFile):
                 raise HTTPException(422, "请上传单个 PDF 或图片")
-            return await service.documents.import_file(file, charge=lambda: service.members.charge("uploads"))
+            stream = any(part.split(";")[0].strip().lower() == "text/event-stream"
+                         for part in request.headers.get("accept", "").split(","))
+            return await service.documents.import_file(
+                file, charge=lambda: service.members.charge("uploads"), stream=stream, http=True,
+            )
+        finally:
+            await form.close()
 
     @app.post("/api/ai/knowledge")
     async def knowledge(data: KnowledgeBatch):
@@ -279,7 +297,7 @@ def create_app(service):
         return {**result, "model": "帧寻 AI"}
 
     @app.post("/api/workbench")
-    async def build_workbench(data: workbench.WorkbenchRequest | workbench.ReviewRequest):
+    async def build_workbench(data: workbench.WorkbenchRequest | workbench.AdaptRequest | workbench.ReviewRequest):
         return await service.complete(workbench.messages(data), 4200, lambda raw: workbench.parse_workbench(raw, data))
 
     @app.post("/api/judge/review")

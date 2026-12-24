@@ -2,13 +2,13 @@
 import { publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
 import { requestStudyLogin, type HostSection } from '../frameSeekBridge'
 import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watchPostEffect } from 'vue'
-import { ChevronDown, Settings2 } from 'lucide-vue-next'
+import { ChevronDown, ChevronLeft, Settings2 } from 'lucide-vue-next'
 import { useReviewStore } from '../stores/review'
 
 const AssistSwitch = defineAsyncComponent(() => import('./AssistSwitch.vue'))
 const LiquidPill = defineAsyncComponent(() => import('./LiquidPill.vue'))
 
-const props = defineProps<{ embedded?: boolean; hostSection?: HostSection }>()
+const props = defineProps<{ embedded?: boolean; hostSection?: HostSection; narrow?: boolean; inside?: boolean }>()
 const store = useReviewStore()
 const assistOpen = ref(false)
 const assistRoot = ref<HTMLElement | null>(null)
@@ -102,7 +102,16 @@ const tabs = computed<Tab[]>(() => {
   return [library, graph, tutorial, recite, bank, practice, result, mistakes]
 })
 
-const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${tabs.value.length}`)
+// On a phone only what can be pressed is there, and the line itself only if it leads somewhere:
+// the shelf, for one, is already named in the host's bar above.
+const phone = computed(() => Boolean(props.embedded && props.narrow))
+const shownTabs = computed(() => !phone.value ? tabs.value
+  : tabs.value.filter((tab) => store.station === 'import' ? tab.id === 'library' : tab.enabled))
+const quizOpen = computed(() => !store.station && store.slideIndex === 3)
+const visible = computed(() => !phone.value || props.inside || quizOpen.value
+  || (effectiveSection.value !== 'practice' && shownTabs.value.length > 1))
+
+const activeTabKey = computed(() => `${effectiveSection.value}:${tabs.value.find((tab) => tab.active)?.id ?? ''}:${shownTabs.value.length}`)
 
 const tabList = ref<HTMLElement>()
 watchPostEffect(() => {
@@ -134,10 +143,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
 </script>
 
 <template>
-  <header class="app-header" :data-embedded="embedded || undefined">
+  <header v-if="visible" class="app-header" :data-embedded="embedded || undefined" :data-inside="inside || undefined">
     <a class="skip-link" href="#review-content">跳到正文</a>
     <button v-if="!embedded" type="button" class="brand" aria-label="返回首页" @click="store.goTo(0)">
-      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="var(--blue)" /></svg>
+      <svg viewBox="0 0 100 100" width="22" height="22" aria-hidden="true"><path d="M50 0C53 36 64 47 100 50C64 53 53 64 50 100C47 64 36 53 0 50C36 47 47 36 50 0Z" fill="currentColor" /></svg>
       <span>Recall</span>
     </button>
 
@@ -146,21 +155,21 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
       <ChevronDown :size="14" aria-hidden="true" />
     </button>
     <nav ref="tabList" class="app-tabs" aria-label="工作区">
-      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' radius="var(--radius-sm)" :blur="4.2" />
+      <LiquidPill v-if="embedded" :watch="activeTabKey" selector='[aria-current="page"]' />
       <button
-        v-for="tab in tabs"
+        v-for="tab in shownTabs"
         :key="tab.id"
         type="button"
         :disabled="!tab.enabled"
         :aria-current="tab.active ? 'page' : undefined"
         @click="tab.go()"
       >
-        {{ tab.label }}<span v-if="tab.badge" class="badge">{{ tab.badge }}</span>
+        <ChevronLeft v-if="inside && tab.id === 'library'" :size="20" aria-hidden="true" />{{ tab.label }}<span v-if="tab.badge" class="badge">{{ tab.badge }}</span>
       </button>
     </nav>
 
     <button v-if="!publicStudyMode()" type="button" class="icon-btn icon-btn--flat" aria-label="设置" title="模型与 API 设置" @click="store.openSettings()"><Settings2 :size="18" /></button>
-    <button v-if="publicStudyMode() && !publicStudySignedIn() && !embedded" class="mini-command" type="button" @click="requestStudyLogin">登录</button>
+    <button v-if="publicStudyMode() && !publicStudySignedIn() && (!embedded || inside)" class="mini-command" type="button" @click="requestStudyLogin">登录</button>
     <div v-if="!publicStudyMode() || publicStudySignedIn()" ref="assistRoot"  class="assist-pill-wrap">
       <button
         type="button"
@@ -168,9 +177,10 @@ onBeforeUnmount(() => document.removeEventListener('click', onDocumentClick))
         :class="{ on: store.assist.enabled, offline: store.assist.enabled && store.assistStatus && store.assistStatus.reason !== 'ok' }"
         :aria-expanded="assistOpen"
         aria-haspopup="dialog"
+        :aria-label="assistLabel"
         @click="toggleAssist"
       >
-        <i class="dot" aria-hidden="true" />{{ assistLabel }}
+        <i class="dot" aria-hidden="true" />{{ phone ? 'AI' : assistLabel }}
       </button>
       <div v-if="assistOpen" class="assist-popover" role="dialog" aria-label="AI 辅助">
         <p class="popover-title">AI 辅助</p>

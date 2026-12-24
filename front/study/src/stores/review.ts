@@ -1,5 +1,6 @@
 import { accountBanksEnabled, getStudyScope, publicStudyMode, publicStudySignedIn } from '../services/studyIdentity'
-import { formatModuleLoadError, isDynamicModuleLoadError } from '../services/moduleLoadError'
+import { formatModuleLoadError, formatStudyModuleError, isDynamicModuleLoadError } from '../services/moduleLoadError'
+import type { OnStep } from '../services/importers/importStep'
 import { defineStore } from 'pinia'
 import { answerTooLong, REVIEW_LIMIT } from '../services/quiz/answerLimits'
 import { submittedQuestion } from '../services/workbench/submission'
@@ -105,6 +106,8 @@ const isBankArchiveFileName = (fileName: string) => /\.json$/i.test(String(fileN
 let ocrPollTimer: ReturnType<typeof setTimeout> | null = null
 let ocrPollGeneration = 0
 let fileImportController: AbortController | null = null
+/** What every question read from an image says about itself; anything else is a reason to look at that one. */
+const readFromImage = /^(?:请对照原页核对识别(?:内容|结果和题框)|扫描识别可能漏字或缺图|未识别到标准答案)/
 const retryingOrganizations = new Set<string>()
 const pendingExplanations = new Map<string, Promise<string>>()
 
@@ -153,37 +156,39 @@ export const useReviewStore = defineStore('review', {
   actions: {
     async init() {
       this.recentSets = await listStudySets()
-      const draft = await readQuizDraft()
-      const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
-      if (draft && studySet) {
-        await this.loadStudySet(studySet, 'restore-draft')
-        this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
-          .filter((question) => !needsReadingPassage(question, studySet.origin))
-        if (this.quizQuestions.length) {
-          this.answers = draft.answers
-          this.answerWorkspaces = draft.answerWorkspaces ?? {}
-          this.codeSubmissions = draft.codeSubmissions ?? {}
-          this.codeReviews = draft.codeReviews ?? {}
-          this.codeLanguages = draft.codeLanguages ?? {}
-          this.hintUsage = draft.hintUsage ?? {}
-          this.quizConfig = draft.config
-          if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
-            const { restoreQuizReviews } = await import('../services/workbench/round')
-            restoreQuizReviews(this)
-          }
-          const activeId = draft.questions[draft.activeQuestionIndex]?.id
-          this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
-          this.unlockTo(3)
-          this.persistQuizDraft()
-        } else {
-          this.goTo(1)
-        }
-      }
+      await this.resumeRound()
       const pendingId = readLocal(PENDING_IMPORT_KEY)
       if (!publicStudyMode() && pendingId) void this.resumeAiImport(pendingId)
       void this.refreshAssistStatus()
       void this.loadAiSettings()
       void this.loadSetSummaries()
+    },
+
+    /** Back to the round that was not handed in, with its bank and all that was written. */
+    async resumeRound() {
+      const draft = await readQuizDraft()
+      const studySet = this.recentSets.find((item) => item.id === draft?.studySetId)
+      this.keptRound = ''
+      if (!draft || !studySet) return
+      await this.loadStudySet(studySet, 'restore-draft')
+      this.quizQuestions = draft.questions.map((question) => repairQuestionStructure(restoreLegacyWriting(question, studySet.sourceFile)))
+        .filter((question) => !needsReadingPassage(question, studySet.origin))
+      if (!this.quizQuestions.length) return this.goTo(1)
+      this.answers = draft.answers
+      this.answerWorkspaces = draft.answerWorkspaces ?? {}
+      this.codeSubmissions = draft.codeSubmissions ?? {}
+      this.codeReviews = draft.codeReviews ?? {}
+      this.codeLanguages = draft.codeLanguages ?? {}
+      this.hintUsage = draft.hintUsage ?? {}
+      this.quizConfig = draft.config
+      if (Object.values(this.answerWorkspaces).some(w => w.practiceReview)) {
+        const { restoreQuizReviews } = await import('../services/workbench/round')
+        restoreQuizReviews(this)
+      }
+      const activeId = draft.questions[draft.activeQuestionIndex]?.id
+      this.activeQuestionIndex = Math.max(0, this.quizQuestions.findIndex((question) => question.id === activeId))
+      this.unlockTo(3)
+      this.persistQuizDraft()
     },
 
     async loadSetSummaries() {
@@ -259,13 +264,17 @@ export const useReviewStore = defineStore('review', {
         this.unlockTo(3)
         return
       }
+      if (this.keptRound === this.currentSet.id) {
+        void this.resumeRound().catch(() => { this.error = '没有打开上一轮练习，请刷新后重试。' })
+        return
+      }
       if (this.currentSet.inspectedDocument && this.currentSet.aiOrganization?.status !== 'complete') {
         this.goTo(1)
         return
       }
-      const { origin, questions } = this.currentSet
-      if (!this.enabledQuestions.length && questions.some((question) =>
-        !question.ignored && (question.answerNeedsReview || question.optionNeedsReview || isCodeReferenceOnly(question) || needsReadingPassage(question, origin)))) {
+      // Asking to practise is the word a photo's questions wait for; the doubtful ones go on waiting.
+      if (!this.enabledQuestions.length && this.acceptCleanOcr()) void this.saveCurrentSet().catch(() => { this.error = '确认结果暂未保存，请重试保存。' })
+      if (!this.enabledQuestions.length && this.currentSet.questions.some((question) => !question.ignored)) {
         this.goTo(1)
         return
       }
@@ -334,7 +343,7 @@ export const useReviewStore = defineStore('review', {
       }
     },
 
-    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource' | 'noteSelection'>) {
+    async importFiles(files: File[], options?: Pick<FileBatchSettings, 'mode' | 'useAi' | 'instruction' | 'noteSource' | 'noteSelection' | 'fromChat'>) {
       if (!files.length || this.importing || this.submitting) return
       const batchId = createId('import')
       this.importBatch = files.map((file, index) => ({ id: `${batchId}_${index}`, name: file.name, status: 'queued' }))
@@ -345,6 +354,7 @@ export const useReviewStore = defineStore('review', {
         instruction: options?.instruction,
         noteSource: options?.noteSource,
         noteSelection: options?.noteSelection,
+        fromChat: options?.fromChat,
         textOcr: this.textOcrEnabled,
         material: { ...this.materialOptions, types: [...this.materialOptions.types] },
       }
@@ -388,6 +398,7 @@ export const useReviewStore = defineStore('review', {
           }
           item.status = 'processing'
           this.aiJob = null
+          const onStep: OnStep = (step) => { item.step = step }
           try {
             const file = this.importBatchFiles[item.id]
             const isArchive = isBankArchiveFileName(file.name)
@@ -407,8 +418,9 @@ export const useReviewStore = defineStore('review', {
             } else if (publicStudyMode()) {
               const imported = noteSelection
                 ? await (await import('../services/importers/noteExercise')).importHostedNotes(file, noteSelection, settings.instruction, signal)
-                : await (await import('../services/importers/publicImport')).importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction)
+                : await (await import('../services/importers/publicImport')).importPublicFile(file, settings.mode, settings.mode === 'material' || settings.useAi, signal, settings.instruction, onStep)
               signal.throwIfAborted()
+              onStep({ stage: 'save' })
               if (noteSource) {
                 if (!noteIsCurrent()) throw new Error('学习账号已切换。')
                 // Older hosts sent no per-section evidence. Preserve all selected
@@ -437,7 +449,7 @@ export const useReviewStore = defineStore('review', {
               set = await this.persistImportedFile(imported, item.jobId)
             } else {
               const { importStudyFile } = await import('../services/importers/fileImporter')
-              let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr }, signal)
+              let imported = await importStudyFile(file, { textOcrEnabled: settings.textOcr, onStep }, signal)
               if (multiFile) imported = await this.collectOcrImport(imported, signal)
               signal.throwIfAborted()
               set = await this.persistImportedFile(imported, item.jobId,
@@ -463,20 +475,23 @@ export const useReviewStore = defineStore('review', {
               }
             } else {
               item.status = 'failed'
-              item.error = formatModuleLoadError(cause, '导入失败')
+              item.error = formatModuleLoadError(cause, '导入没有完成，请重试。')
               if (this.aiJob?.status === 'failed' || this.aiJob?.status === 'cancelled' || (cause instanceof Error && 'status' in cause && cause.status === 404)) {
                 item.jobId = undefined
               }
             }
+          } finally {
+            item.step = undefined
           }
         }
         if (singleResult) {
+          // Somebody who has gone on to another page stays there. The chat shows a result of its own, so a running round
+          // is left alone. But whoever waits on the import page sees what became of the file, whatever else is unfinished.
+          const elsewhere = this.station ? this.station !== 'import' : this.slideIndex >= 2
           const activeQuiz = Boolean(this.quizQuestions.length && !this.results.length)
-          const onExternalStation = this.station !== null && this.station !== 'import'
-          const inPracticeSlide = this.station === null && this.slideIndex >= 2
-          if (!this.hostNavigating && !activeQuiz && !onExternalStation && !inPracticeSlide) {
-            this.quizConfig.reviewMode = 'random'
-            await this.loadStudySet(singleResult)
+          if (!this.hostNavigating && !elsewhere && !(settings.fromChat && activeQuiz) && await this.openBeside(singleResult)) {
+            this.setReviewMode('random')
+            this.importBatch[0].opened = true
           }
         }
         void this.loadSetSummaries()
@@ -492,6 +507,18 @@ export const useReviewStore = defineStore('review', {
         this.importing = false
         this.importCancelRequested = false
       }
+    },
+
+    /** Opens a bank. A round that was not handed in is kept (`keptRound`); where there is no room for that, nothing is opened. */
+    async openBeside(set: StudySet) {
+      if (this.quizQuestions.length && !this.results.length) {
+        await this.persistQuizDraft(true)
+        if (this.draftSaveError) return false
+      }
+      const round = (await readQuizDraft())?.studySetId
+      this.keptRound = this.recentSets.find((item) => item.id === round)?.id ?? ''
+      await this.loadStudySet(set)
+      return true
     },
 
     async intakeQuestionBank(file: File, signal?: AbortSignal, persistId?: string) {
@@ -772,7 +799,7 @@ export const useReviewStore = defineStore('review', {
       this.browserOcrDraft = null
       this.browserOcrMessage = ''
       this.viewingRevisionVersion = null
-      if (mode === 'open') void clearQuizDraft()
+      if (mode === 'open' && !this.keptRound) void clearQuizDraft()
       this.quizQuestions = []
       this.results = []
       this.latestAttempt = null
@@ -800,6 +827,7 @@ export const useReviewStore = defineStore('review', {
       // Visiting preview or graph here would load their assets even for a resumed quiz.
       const navigate = mode !== 'restore-draft' && mode !== 'refresh-bank'
       if (navigate) this.unlockTo(1)
+      const { station, slideIndex } = this
       if (repaired) await saveStudySet(activeSet)
       if (!studySet.inspectedDocument && studySet.sourceAssetId && !studySet.docxFigureRecovery && /\.docx$/i.test(studySet.sourceFile) &&
         (studySet.unassignedFigureAssetIds?.length || studySet.questions.some((question) => questionFigureIds(question).length))) {
@@ -845,7 +873,8 @@ export const useReviewStore = defineStore('review', {
       if (this.currentSet?.id !== studySet.id) return
       this.latestAttempt = latest ?? null
       this.roundSummary = null
-      if (navigate && studySet.knowledge?.length) this.openStation('graph')
+      // Whoever has already gone on to another page stays there.
+      if (navigate && studySet.knowledge?.length && this.station === station && this.slideIndex === slideIndex) this.openStation('graph')
       await this.loadAssetUrls(studySet.id)
       this.clampQuizCount()
       if (this.currentSet?.id === studySet.id && studySet.ocr?.jobId && studySet.ocr.status === 'processing') {
@@ -860,6 +889,7 @@ export const useReviewStore = defineStore('review', {
       this.recentSets = []
       this.setSummaries = {}
       this.dailyTaskQueue = null
+      this.keptRound = ''
       this.resetActiveStudySet()
     },
 
@@ -894,6 +924,7 @@ export const useReviewStore = defineStore('review', {
         throw cause
       }
       await clearQuizDraft(id)
+      if (this.keptRound === id) this.keptRound = ''
       if (publicStudyMode()) await import('../services/knowledge/publicKnowledge').then(m => m.forgetKnowledgeDraft(id))
       if (this.currentSet?.id === id) this.resetActiveStudySet()
       this.recentSets = this.recentSets.filter((set) => set.id !== id)
@@ -1050,14 +1081,38 @@ export const useReviewStore = defineStore('review', {
     },
 
     confirmOcrQuestion(id: string) {
-      const question = this.currentSet?.questions.find(item => item.id === id)
-      if (!question || question.ignored || question.ocrReviewState !== 'needs_review' || this.ocrConfirmationBlock(question)) return
-      question.ocrReviewState = 'confirmed'
-      question.warnings = question.warnings.filter(reason =>
-        !/^(?:请对照原页核对|请对照原页确认|题框|题干提到图表|未能分出单题|标答和题干同行)/.test(reason))
-      const page = this.currentSet?.ocr?.pages.find(item => item.assetId === question.visual?.assetId)
-      if (page) {
-        const pending = this.currentSet!.questions.some(q => q.visual?.assetId === page.assetId && !q.ignored && q.ocrReviewState === 'needs_review')
+      this.confirmOcrQuestions([id])
+    },
+
+    /** Questions read from a photo or a scan that nothing speaks against: they wait only because they were read. */
+    cleanOcrQuestions(): ParsedQuestion[] {
+      return (this.currentSet?.questions ?? []).filter(question => question.ocrReviewState === 'needs_review' && !question.ignored
+        && !question.visual?.hidePreview && question.warnings.every(reason => readFromImage.test(reason)) && !this.ocrConfirmationBlock(question))
+    },
+
+    /** Takes them all in at once; returns how many. */
+    acceptCleanOcr(): number {
+      const ids = this.cleanOcrQuestions().map(question => question.id)
+      this.confirmOcrQuestions(ids)
+      return ids.length
+    },
+
+    confirmOcrQuestions(ids: string[]) {
+      const set = this.currentSet
+      if (!set) return
+      const wanted = new Set(ids)
+      const questions = set.questions.filter(question => wanted.has(question.id) && !question.ignored
+        && question.ocrReviewState === 'needs_review' && !this.ocrConfirmationBlock(question))
+      if (!questions.length) return
+      for (const question of questions) {
+        question.ocrReviewState = 'confirmed'
+        question.warnings = question.warnings.filter(reason =>
+          !/^(?:请对照原页核对|请对照原页确认|题框|题干提到图表|未能分出单题|标答和题干同行)/.test(reason))
+      }
+      const touched = new Set(questions.map(question => question.visual?.assetId))
+      for (const page of set.ocr?.pages ?? []) {
+        if (!touched.has(page.assetId)) continue
+        const pending = set.questions.some(q => q.visual?.assetId === page.assetId && !q.ignored && q.ocrReviewState === 'needs_review')
         page.pageReviewState = pending ? 'needs_review' : 'confirmed'
       }
       this.touchCurrentSet()
@@ -1450,6 +1505,7 @@ export const useReviewStore = defineStore('review', {
       const openMistakes = new Set(this.mistakes.filter((entry) => !entry.resolved).map((entry) => entry.questionId))
       const quizQuestions = buildQuizSession(questions, config, this.reviewStats, openMistakes)
       if (!quizQuestions.length) return
+      this.keptRound = '' // There is one draft: from here on it is this round's.
       this.quizQuestions = quizQuestions
       this.answers = {}
       this.answerWorkspaces = {}
@@ -1473,6 +1529,48 @@ export const useReviewStore = defineStore('review', {
     updateWorkspace(questionId: string, patch: Partial<AnswerWorkspace>) {
       if (this.submitting || !this.quizQuestions.some((question) => question.id === questionId)) return
       this.answerWorkspaces[questionId] = { ...this.answerWorkspaces[questionId], ...patch }
+      return this.persistQuizDraft()
+    },
+
+    applyDynamicWorkbench(questionId: string, sheet: import('../services/workbench/spec').Workbench, triedKinds?: string[]) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      const prevWorkspace = this.answerWorkspaces[questionId] ?? {}
+      const sameSheet = prevWorkspace.dynamicSheet && JSON.stringify(prevWorkspace.dynamicSheet) === JSON.stringify(sheet)
+      this.quizQuestions.splice(index, 1, { ...current, workbench: sheet, dynamicAdapted: true })
+      const nextWorkspace: AnswerWorkspace = {
+        ...prevWorkspace,
+        dynamicSheet: sheet,
+        ...(triedKinds?.length ? { dynamicTriedKinds: triedKinds } : {}),
+        ...(sameSheet ? {} : { practice: undefined, practiceView: undefined, practiceReview: undefined }),
+      }
+      this.answerWorkspaces[questionId] = nextWorkspace
+      if (!sameSheet || !current.dynamicAdapted) {
+        delete this.answers[questionId]
+        delete this.instantChecks[questionId]
+        delete this.prefetchedReviews[questionId]
+      }
+      return this.persistQuizDraft()
+    },
+
+    restoreOriginalQuestion(questionId: string) {
+      if (this.submitting) return
+      const index = this.quizQuestions.findIndex((question) => question.id === questionId)
+      if (index < 0) return
+      const current = this.quizQuestions[index]!
+      if (!current.dynamicAdapted) return
+      const { workbench: _w, dynamicAdapted: _d, ...rest } = current
+      this.quizQuestions.splice(index, 1, rest)
+      const prevWorkspace = this.answerWorkspaces[questionId]
+      if (prevWorkspace) {
+        const { practice: _p, practiceView: _v, practiceReview: _r, ...kept } = prevWorkspace
+        this.answerWorkspaces[questionId] = kept
+      }
+      delete this.answers[questionId]
+      delete this.instantChecks[questionId]
+      delete this.prefetchedReviews[questionId]
       return this.persistQuizDraft()
     },
 
@@ -1659,7 +1757,7 @@ export const useReviewStore = defineStore('review', {
           }
         } catch (error) {
           if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-          const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+          const message = formatStudyModuleError(error, '解析服务暂时不可用')
           this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `解析生成未完成：${message}` })
         } finally {
           delete this.checkingQuestions[questionId]
@@ -1681,7 +1779,7 @@ export const useReviewStore = defineStore('review', {
         if (question.workbench) this.updateWorkspace(questionId, { practiceReview: review })
       } catch (error) {
         if (this.quizQuestions !== questions || answerSignature(this.answers[questionId]) !== sig) return
-        const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+        const message = formatStudyModuleError(error, '判题服务暂时不可用')
         this.instantChecks[questionId] = this.withHintPenalty({ ...grade, detail: `AI 判题未完成：${message}` })
       } finally {
         delete this.checkingQuestions[questionId]
@@ -1701,7 +1799,7 @@ export const useReviewStore = defineStore('review', {
           await this.ensureQuestionExplanation(questionId)
         } catch (error) {
           if (this.attemptId === currentAttemptId) {
-            const message = error instanceof Error ? error.message : '解析服务暂时不可用'
+            const message = formatStudyModuleError(error, '解析服务暂时不可用')
             target.detail = `解析生成未完成：${message}`
             this.results = [...this.results]
           }
@@ -1772,7 +1870,7 @@ export const useReviewStore = defineStore('review', {
         }
       } catch (error) {
         if (this.attemptId === currentAttemptId) {
-          const message = error instanceof Error ? error.message : '判题服务暂时不可用'
+          const message = formatStudyModuleError(error, '判题服务暂时不可用')
           target.detail = `AI 判题未完成：${message}`
           this.results = [...this.results]
         }
@@ -1838,7 +1936,7 @@ export const useReviewStore = defineStore('review', {
             Object.assign(grade, gradeQuestion(question, userAnswer, this.codeSubmissions[question.id], this.codeReviews[question.id]))
           } catch (cause) {
             if (this.quizQuestions !== questions) return
-            grade.detail = `AI 评判未完成：${cause instanceof Error ? cause.message : '请对照参考解自评'}`
+            grade.detail = `AI 评判未完成：${formatStudyModuleError(cause, '请对照参考解自评')}`
           }
         }
         const isCurrent = () => this.quizQuestions === questions && this.currentSet?.id === studySetId
@@ -1946,7 +2044,7 @@ export const useReviewStore = defineStore('review', {
                 result.detail = `${result.detail}（已保留更正前成绩）`
               }
             } else {
-              const message = review.reason instanceof Error ? review.reason.message : '判题服务暂时不可用'
+              const message = formatStudyModuleError(review.reason, '判题服务暂时不可用')
               result.detail = `AI 判题未完成：${message}`
             }
           })

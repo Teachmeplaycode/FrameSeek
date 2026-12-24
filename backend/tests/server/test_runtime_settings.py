@@ -230,6 +230,7 @@ PROCESS_ONLY = {
     "FRAMESEEK_STORAGE_PROVIDER": "Operator-selected cloud storage provider override.",
     "GONGJING_CONFIG_DIR": "Config directory resolved at startup (e.g. packaged desktop app userData).",
     "GONGJING_DATA_DIR": "Storage path resolved at startup.",
+    "GUESTS_PER_ADDRESS": "Operator-controlled number of guest accounts per network address and day.",
     "KEEP_UPLOADS": "Upload retention policy resolved at startup.",
     "LOCALAPPDATA": "Operating-system location for local application caches (Playwright / Ollama).",
     "OCR_READ_SLOTS": "Semaphore allocated when the module loads.",
@@ -277,6 +278,7 @@ DYNAMIC_READS = {
     ("modules/accounts/__init__.py", "key"): "Identifies the source of a platform login.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_ID'"): "OAuth client identifier supplied by the operator.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_SECRET'"): "OAuth client credential supplied by the operator.",
+    ("modules/study/recall/import_queue.py", "name"): "Study limits named by their callers: STUDY_IMPORT_CONCURRENCY, STUDY_UPLOAD_CONCURRENCY and STUDY_MAX_ACTIVE.",
 }
 
 

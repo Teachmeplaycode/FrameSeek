@@ -2,6 +2,7 @@ import { allBlocks, type Block, type Work, type Workbench } from './schema'
 import type { LanguageReview } from '../../types'
 import { photoOffset, PHOTO_LINE, withoutEmptyCalculations } from '../editor/answerBlocks'
 import { isPreparedMathImage } from '../questions/mathPhoto'
+import { isSoftware, softwareAnswer, softwareMaterial, softwareProgress, validSoftwareWork } from './software'
 export * from './schema'
 
 export function validFeedback(input: unknown): input is LanguageReview {
@@ -24,6 +25,7 @@ export function validWork(value: unknown, sheet: Workbench): value is Work {
       return row[0]!.length <= 12_000 && (row.length === 1 || (row.length === 2 && isPreparedMathImage(row[1]!)))
     }
     if (row.some(cell => cell.length > 24_000)) return false
+    if (isSoftware(block)) return validSoftwareWork(block, row)
     switch (block.kind) {
       case 'tree':
         return row.length <= block.values.length && new Set(row).size === row.length
@@ -65,6 +67,7 @@ export function describeTree(values: number[], positions: string[]) {
 }
 
 export function blockProgress(block: Block, cells: string[]): [number, number] {
+  if (isSoftware(block)) return softwareProgress(block, cells)
   switch (block.kind) {
     case 'tree': return [Math.max(0, cells.length - 1), block.values.length - 1]
     case 'order': return [cells.length, block.items.length]
@@ -83,6 +86,7 @@ export function blockProgress(block: Block, cells: string[]): [number, number] {
 // The original starter and read-only panels are never counted as submitted work.
 export function blockAnswer(block: Block, cells: string[]): string {
   if (!cells.length) return ''
+  if (isSoftware(block)) return softwareAnswer(block, cells)
   switch (block.kind) {
     case 'text': {
       const text = withoutEmptyCalculations(cells[0] ?? '').trim()
@@ -131,6 +135,7 @@ export function practiceParts(sheet: Workbench, answer?: string | string[]) {
 
 export function materialText(sheet: Workbench) {
   return sheet.blocks.map(block => {
+    if (isSoftware(block)) return softwareMaterial(block)
     switch (block.kind) {
       case 'files':
       case 'terminal': return block.files.map(f => `${f.name}（${f.editable ? '待完成' : '已提供'}）\n${f.content}`).join('\n')

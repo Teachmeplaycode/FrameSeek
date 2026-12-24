@@ -31,34 +31,9 @@ const notesLabel = computed(() => props.type === 'calculation' ? '计算过程' 
 </template>
 
 <style scoped>
-.math-answer-view {
-  display: grid;
-  gap: 12px;
-  min-width: 0;
-}
-
-.answer-content, .answer-parts { display: grid; min-width: 0; gap: 6px; margin: 0; }
-.notes-label {
-  color: var(--muted);
-  font-size: 12px;
-  font-weight: 650;
-}
-
-.math-answer-view__text {
-  margin: 0;
-  white-space: pre-wrap;
-  overflow-wrap: anywhere;
-}
-
-.math-answer-view img {
-  display: block;
-  width: auto;
-  max-width: 100%;
-  max-height: 500px;
-  margin: auto;
-  border: 1px solid var(--line-strong);
-  border-radius: var(--radius-sm);
-  background: #fff;
-  object-fit: contain;
-}
+.math-answer-view { display: grid; gap: 12px; min-width: 0; }
+.answer-content, .answer-parts { display: grid; gap: 6px; min-width: 0; margin: 0; }
+.notes-label { color: var(--faint); font-size: 13px; }
+.math-answer-view__text { overflow-wrap: anywhere; white-space: pre-wrap; }
+.math-answer-view img { display: block; width: auto; max-width: 100%; max-height: 500px; border-radius: var(--radius-xs); background: #fff; box-shadow: 0 0 0 1px var(--line); object-fit: contain; }
 </style>

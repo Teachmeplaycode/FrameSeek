@@ -24,6 +24,7 @@ RUN --mount=type=cache,target=/root/.npm node scripts/prepare-study.mjs --instal
 COPY front/ ./
 ARG BASE_PATH=/ZhenXun
 RUN --mount=type=cache,target=/root/.npm VITE_BASE="${BASE_PATH}/" VITE_API_BASE="${BASE_PATH}" npm run build
+RUN node scripts/precompress.mjs
 
 FROM python:3.12-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ffmpeg ca-certificates \

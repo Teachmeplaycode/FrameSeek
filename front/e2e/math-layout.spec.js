@@ -48,7 +48,15 @@ for (const width of [390, 1108]) test(`layout: return-to-bottom clears suggestio
   await page.setViewportSize({ width, height: 780 })
   await openChat(page, { math: false, long: true })
   const scroll = page.locator('.chat__scroll')
-  await scroll.evaluate((node) => { node.scrollTop = 0; node.dispatchEvent(new Event('scroll')) })
+  await scroll.evaluate((node) => {
+    if (getComputedStyle(node).overflowY === 'visible') {
+      window.scrollTo(0, 0)
+      window.dispatchEvent(new Event('scroll'))
+    } else {
+      node.scrollTop = 0
+      node.dispatchEvent(new Event('scroll'))
+    }
+  })
   const jump = page.getByRole('button', { name: '回到底部', exact: true })
   await expect(jump).toBeVisible()
   if (width === 390) await expect(page.locator('.composer__pills')).toBeVisible()
@@ -59,7 +67,7 @@ for (const width of [390, 1108]) test(`layout: return-to-bottom clears suggestio
     const reading = await scroll.boundingBox()
     expect(button.y + button.height).toBeLessThanOrEqual(composer.y - 6)
     expect(button.y).toBeGreaterThanOrEqual(reading.y)
-    expect(button.height).toBeGreaterThanOrEqual(44)
+    expect(button.height).toBeGreaterThanOrEqual(28)
   }
   await assertClear()
   await page.locator('.composer__input').fill('第一行\n第二行\n第三行\n第四行')

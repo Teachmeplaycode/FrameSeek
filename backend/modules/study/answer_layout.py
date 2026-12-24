@@ -22,6 +22,22 @@ layout 可为 side 或 top。blocks 选取 1 到 7 个下列对象，按需组�
 - {"kind":"tree","label":"插入节点","values":[8,3,10]} 仅用于按顺序插入二叉搜索树的互异整数。{"kind":"order","label":"排列步骤","items":["步骤乙","步骤甲"]} 按乱序给出。
 - 题目还要求解释时补 {"kind":"text","label":"说明","placeholder":"写下理由"}。""" + INTERVAL_GUIDANCE
 
+from .software_tools import SOFTWARE_GUIDANCE
+
+DYNAMIC_UI_GUIDANCE = """
+【动态生成式交互界面模式】
+请根据当前资料所属学科与主题（无论是专业软件实操、计算机与编程、理工实验，还是概念原理、流程规范与行业实务），主动将适合动手交互的题目输出为 type="short" 并附加 "workbench":{"title":"简短标题","layout":"top","blocks":[...]}，不要全部退化成纯文字简答或单调选择题！
+- 节点/工作流/状态流转/因果链路：用 nodes（节点连线，links 只留开场已连线或空数组，绝不把解法连完）
+- 软件/系统/工具快捷键：用 keys（快捷键录入键盘）
+- 参数调节/属性配置/实验变量设定：用 params（滑块、选项、开关面板，value 必须是初始值或待纠正值，绝不是答案）
+- 色调/缓动/变化趋势/响应关系：用 curve（曲线调节面板）
+- 概念与定义、命令与作用、部件与特性、工具与场景：用 match（配对连线，可加 1-2 个干扰项，次序打乱）
+- 进程调度/内存分区/磁盘排布/区间安排：用 table 并附 interval（联动时间轴与表格）
+- 流程步骤/生命周期/算法顺序：用 order（乱序步骤排序）或 nodes
+- 对比归类/状态追踪/多维度填表：用 table（已知填字符串，待填用 null）
+- 二叉搜索树插入：用 tree；命令行筛选统计：用 terminal；代码补全与配置：用 files；策略决策与简述依据：用 select 搭配 text。
+每道带 workbench 的题仍须保留完整且清晰的 stem、answer（参考答案）、explanation（解析）、knowledgeIds 和 evidenceId，且不能在 workbench 中泄露答案。""" + SOFTWARE_GUIDANCE
+
 _ALLOWED_TYPES = {"short", "calculation", "proof", "drawing"}
 _COMPONENTS = {"paper", "table", "timeline", "drawing"}
 _KEYS = {"components", "refs", "placement"}

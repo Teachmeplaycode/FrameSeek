@@ -1,0 +1,201 @@
+/* 做题：one question on the sheet. The top line is words and icons, and the stretch on the line
+   below it is how far the round has come. The question stands on the page's left line, the answer
+   below it, or beside it once both fit. Code and AI notes follow the same rules. */
+:is(.quiz-page, .question-tutor) { --quiz-tool-size: 34px; }
+@media (pointer: coarse) {
+  :is(.quiz-page, .question-tutor) { --quiz-tool-size: 38px; }
+}
+@media (max-width: 760px) and (pointer: coarse) {
+  :is(.quiz-page, .question-tutor) { --quiz-tool-size: 44px; }
+}
+.quiz-tool { position: relative; display: inline-grid; flex: none; place-items: center; width: var(--quiz-tool-size, 34px); height: var(--quiz-tool-size, 34px); padding: 0; border: 0; border-radius: 50%; background: none; color: var(--muted); }
+.quiz-tool svg { width: 17px; height: 17px; }
+.quiz-tool:not(:disabled):hover { background: var(--wash); color: var(--ink); }
+.quiz-tool:focus-visible { outline-offset: -2px; }
+.quiz-tool[aria-pressed='true'] { color: var(--ink); }
+.quiz-tool[aria-pressed='true']::after { content: ''; position: absolute; right: 9px; bottom: 1px; left: 9px; height: 2px; background: var(--signal-ink); }
+
+/* ---------- the question ---------- */
+.quiz-card { container-type: inline-size; min-width: 0; }
+.quiz-card header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; min-height: 34px; margin-bottom: 10px; }
+.quiz-card h2 { font-size: 22px; line-height: 1.6; letter-spacing: 0; overflow-wrap: anywhere; text-wrap: pretty; white-space: pre-wrap; }
+.quiz-card.visual-only h2 { color: var(--muted); font-size: 16px; font-weight: 400; }
+.quiz-card__tags { display: inline-flex; flex-wrap: wrap; gap: 0 14px; }
+@container (min-width: 44rem) {
+  .quiz-card .question-stem-block:has(> h2):has(.question-figure:only-child) { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 0.9fr); align-items: center; gap: 28px; }
+  .quiz-card .question-stem-block:has(> h2) .question-figures:has(.question-figure:only-child) { justify-content: end; margin: 0; }
+}
+:is(.source-origin-pill, .trust-badge) { display: inline-flex; align-items: center; gap: 5px; color: var(--faint); font-size: 13px; }
+.source-origin-pill--authoritative { color: var(--muted); }
+:is(.trust-badge--needs_review, .trust-reference-note) { color: var(--amber); }
+.trust-reference-note { font-size: 13px; }
+
+/* Choices: a frame each, so that it is plain what can be pressed, and its key. The chosen one is lit. */
+.choice-grid { display: grid; gap: 10px; }
+.choice-grid button { display: flex; align-items: flex-start; gap: 14px; min-height: 56px; padding: 12px 16px 12px 12px; border: 0; border-radius: var(--radius); background: none; box-shadow: inset 0 0 0 1px var(--line-strong); color: var(--ink); font-size: 17px; line-height: 32px; text-align: left; overflow-wrap: anywhere; }
+.choice-grid button > :is(span, svg):first-child { display: grid; flex: none; place-items: center; width: 32px; height: 32px; border-radius: var(--radius-sm); background: var(--wash); font: 600 15px/1 var(--sans); }
+.choice-grid button > svg:first-child { padding: 8px; stroke-width: 2.4; }
+.choice-grid button:not(:disabled, .selected):hover { box-shadow: inset 0 0 0 1px var(--ink); }
+.choice-grid button.selected { box-shadow: inset 0 0 0 1.5px var(--ink); font-weight: 600; }
+.choice-grid button.selected > :is(span, svg):first-child { background: var(--signal); color: var(--signal-on); }
+/* Marked: the right key is lit, or outlined if it was missed; a wrong pick is red. */
+.choice-grid button.is-right { box-shadow: inset 0 0 0 1.5px var(--signal-mark); }
+.choice-grid button.is-right:not(.selected) > :is(span, svg):first-child { color: var(--signal-text); }
+.choice-grid button.is-wrong { box-shadow: inset 0 0 0 1.5px var(--alert); }
+.choice-grid button.is-wrong > :is(span, svg):first-child { background: var(--alert); color: var(--paper); }
+.choice-grid .choice-grid__verdict { flex: none; align-self: center; margin-left: auto; color: var(--signal-text); }
+.choice-grid .is-wrong .choice-grid__verdict { color: var(--alert); }
+.choice-grid button:focus-visible { outline-offset: -2px; }
+.choice-grid.compact { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.blank-list { display: grid; gap: 8px; max-width: 640px; }
+.blank-list input { min-height: 52px; font-size: 18px; }
+.cloze-answer p { font-size: 17px; line-height: 2.3; }
+.cloze-answer input { display: inline-block; width: min(180px, 46vw); min-height: 34px; margin: 0 8px; font-size: 17px; text-align: center; vertical-align: baseline; }
+
+/* Hints and the suggested next sentence. */
+.assist-ghost { display: grid; grid-template-columns: minmax(0, 1fr) auto auto; align-items: center; gap: 4px 8px; }
+.assist-ghost p { overflow: hidden; font-size: 15px; }
+.assist-ghost__typed { color: var(--faint); }
+.assist-ghost mark { background: none; color: var(--ink); font-weight: 600; }
+.assist-hints { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 15px; line-height: 1.7; }
+.assist-hints li { display: grid; grid-template-columns: 22px minmax(0, 1fr); }
+.hint-level { color: var(--faint); font-variant-numeric: tabular-nums; }
+
+/* ---------- code ---------- */
+.code-editor-host { min-height: 260px; }
+.code-editor-host .cm-editor { height: clamp(260px, 42dvh, 460px); }
+:is(.code-editor-host, .practice-code) .cm-editor { background: none; color: var(--code); }
+:is(.code-editor-host, .practice-code) .cm-editor.cm-focused { outline: none; }
+:is(.code-editor-host, .practice-code) .cm-scroller { font: var(--pixel-size)/22px var(--pixel-text); }
+:is(.code-editor-host, .practice-code) .cm-content { padding: 14px 0; caret-color: var(--ink); }
+:is(.code-editor-host, .practice-code) .cm-content .cm-placeholder { color: var(--faint); }
+:is(.code-editor-host, .practice-code) .cm-gutters { border: 0; background: var(--paper); color: var(--faint); }
+:is(.code-editor-host, .practice-code) .cm-lineNumbers .cm-gutterElement { padding: 0 14px 0 2px; }
+:is(.code-editor-host, .practice-code) :is(.cm-activeLine, .cm-activeLineGutter) { background: none; }
+:is(.code-editor-host, .practice-code) .cm-focused .cm-activeLine { background: color-mix(in srgb, var(--ink) 4%, transparent); }
+:is(.code-editor-host, .practice-code) .cm-focused .cm-activeLineGutter { color: var(--ink); }
+/* A block for a caret; the letter under it turns over. */
+:is(.code-editor-host, .practice-code) .cm-cursor { width: 8px; margin: 0; border: 0; background: var(--ink); mix-blend-mode: difference; }
+:is(.code-editor-host, .practice-code) .cm-editor :is(.cm-selectionBackground, .cm-content ::selection) { background: color-mix(in srgb, var(--ink) 16%, transparent) !important; color: inherit; }
+:is(.code-editor-host, .practice-code) .cm-focused .cm-matchingBracket { background: none; box-shadow: 0 2px 0 var(--ink); }
+.code-ghost-text { color: var(--faint); font-style: italic; pointer-events: none; }
+.code-answer { max-width: 100%; margin: 0; overflow: auto; font: var(--pixel-size)/22px var(--pixel-text); white-space: pre; tab-size: 4; }
+pre.code-answer.ink { padding: 14px 18px; border-radius: 10px; }
+textarea.code-answer { min-height: 260px; white-space: pre-wrap; }
+
+.programming-workbench { display: grid; min-width: 0; background: var(--paper); }
+:is(.programming-problem, .programming-code) { min-width: 0; }
+.programming-problem { overflow: auto; overscroll-behavior: contain; }
+.programming-problem header { display: flex; flex-wrap: wrap; align-items: center; gap: 2px 16px; }
+.programming-problem header .mono { display: none; }
+.programming-stem { font-size: 16px; line-height: 1.8; }
+.programming-stem > .study-math-text { display: block; }
+.programming-stem > .study-math-text--rich { display: flex; }
+.programming-stem h3 { margin: 22px 0 2px; font-size: 14px; }
+.programming-sample { margin-top: 24px; }
+:is(.programming-sample, .programming-console__output) h3 { font-size: 14px; }
+.programming-hint { margin-top: 24px; color: var(--muted); font-size: 14px; }
+.programming-code { display: flex; min-height: 0; flex-direction: column; overflow: hidden; }
+.programming-editor-header { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; }
+.programming-assist { display: flex; flex-wrap: wrap; align-items: center; }
+.programming-completion { border-top: 1px solid var(--line); }
+.programming-completion code { min-width: 0; font: 13px/1.6 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.programming-format-note { color: var(--ink); font-size: 13px; }
+.quiz-page--code .programming-workbench { grid-template-rows: minmax(0, 1fr); }
+.quiz-page--code .code-editor-host { display: flex; min-height: 180px; flex: 1 1 0; flex-direction: column; }
+.quiz-page--code .code-editor-host .cm-editor { height: auto; min-height: 0; flex: 1 1 0; }
+.programming-console { border-top: 1px solid var(--line); }
+.quiz-page--code .programming-console { max-height: 46%; flex: 0 1 auto; overflow: auto; overscroll-behavior: contain; }
+:is(.programming-input-toolbar, .programming-actions, .programming-test-edit__footer) { display: flex; flex-wrap: wrap; align-items: center; }
+.programming-stdin { font-family: var(--mono); font-size: 14px; }
+.auto-imports-note { color: var(--muted); font-size: 13px; }
+.auto-imports-note code { margin-right: 10px; color: var(--ink); font-size: 12.5px; }
+:is(.programming-tabs, .programming-open-editor) { display: none; }
+/* What goes in and out of a program: small displays beside the task … */
+.programming-sample .code-case-fields pre { padding: 10px 16px; border-radius: 10px; background: var(--paper); line-height: 22px; }
+/* … and one entry to a line in the terminal. */
+.pixel :is(h3, code, .programming-stdin, .auto-imports-note, .programming-format-note, .setup-hint, .error-line) { font-size: inherit; line-height: inherit; }
+.pixel .code-run-result :is(header, header strong, summary, span, pre, p) { font-size: inherit; line-height: inherit; }
+.pixel .code-run-result > header { gap: 0 22px; padding: 0; }
+.pixel .code-run-result details { border: 0; }
+.pixel .code-run-result summary { padding: 0; color: var(--muted); list-style-position: outside; }
+.pixel .code-run-result .code-case-fields { gap: 0; margin: 0; }
+.pixel .code-run-result section { display: grid; grid-template-columns: 6.2em minmax(0, 1fr); }
+.pixel .code-run-result pre { margin: 0; padding: 0; border-radius: 0; background: none; }
+
+.code-run-result { display: grid; }
+.code-run-result > header { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; padding-block: 6px; color: var(--faint); font-size: 13px; font-variant-numeric: tabular-nums; }
+.code-run-result > header strong { color: var(--ink); font-size: 16px; font-weight: 600; }
+.code-run-result [data-verdict]:not([data-verdict='accepted']) { color: var(--alert); }
+.code-run-result details { min-width: 0; border-top: 1px solid var(--line); }
+.code-run-result summary { padding: 10px 0; font-size: 14px; }
+.code-case-fields { display: grid; gap: 12px; margin-bottom: 12px; }
+.code-case-fields :is(section, pre) { min-width: 0; }
+.code-case-fields span { color: var(--faint); font-size: 13px; }
+.code-case-fields pre, .code-run-stderr { max-height: 230px; margin: 4px 0 0; padding: 10px 14px; overflow: auto; border-radius: var(--radius-xs); background: var(--wash); font: 13px/1.7 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.code-run-stderr { margin-block: 0 12px; color: var(--alert); }
+.programming-tests { min-width: 0; margin-top: 14px; border-top: 1px solid var(--line); }
+.programming-tests > summary { padding: 12px 0; font-size: 14px; font-weight: 600; }
+.programming-test-edit { min-width: 0; margin: 12px 0 0; padding: 0; border: 0; }
+.programming-test-edit legend { padding: 0; font-size: 14px; font-weight: 600; }
+.programming-test-edit .field { margin-top: 10px; }
+.programming-test-edit textarea { font-family: var(--mono); font-size: 14px; }
+.programming-test-edit__footer { justify-content: space-between; gap: 4px 20px; margin-top: 6px; }
+.check-row { display: inline-flex; align-items: center; gap: 9px; font-size: 14px; }
+
+/* What the AI says about a piece of code. */
+.verdict { font-size: 19px; font-weight: 600; }
+.verdict--conflict, .verdict--wrong { color: var(--alert); }
+.verdict--partial { color: var(--amber); }
+.verdict--unknown { color: var(--muted); }
+.code-review { display: grid; gap: 14px; padding-top: 16px; border-top: 1px solid var(--ink); }
+.code-review__head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 4px 16px; }
+.code-review__score { font-size: 19px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.code-review__score small { margin-left: 2px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.code-review__head .muted { margin-left: auto; }
+.code-review__stale { display: flex; align-items: center; gap: 7px; color: var(--amber); font-size: 14px; }
+.code-review__stale svg { flex: none; }
+.code-review__summary { font-size: 15px; }
+.code-review__reqs { display: grid; margin: 0; padding: 0; border-top: 1px solid var(--line); list-style: none; }
+.code-review__reqs li { display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 12px; padding: 10px 0; border-bottom: 1px solid var(--line); font-size: 14px; line-height: 1.6; }
+.code-review__reqs li > span:last-child { display: grid; gap: 2px; }
+.code-review__reqs strong { font-weight: 600; }
+.req-mark { display: grid; place-items: center; width: 18px; height: 18px; margin-top: 2px; border: 1.5px solid currentColor; border-radius: 50%; }
+.req-mark svg { width: 10px; height: 10px; stroke-width: 3; }
+.req--met .req-mark { border-color: var(--ink); background: var(--ink); color: var(--on-ink); }
+.req--partial .req-mark { border: 0; color: var(--amber); }
+.req--partial .req-mark svg { width: 18px; height: 18px; stroke-width: 2; }
+.req--missing .req-mark { color: var(--alert); }
+.req-optional { margin-left: 8px; color: var(--faint); font-size: 13px; font-weight: 400; }
+.req-evidence { color: var(--faint); font: 12.5px/1.6 var(--mono); overflow-wrap: anywhere; white-space: pre-wrap; }
+.code-review__issues { display: grid; }
+.code-review__issues button { display: grid; grid-template-columns: 72px minmax(0, 1fr); gap: 12px; padding: 9px 0; border: 0; border-top: 1px solid var(--line); background: none; color: var(--ink); font-size: 14px; line-height: 1.6; text-align: left; }
+.code-review__issues button:disabled { opacity: 1; }
+.issue-line { color: var(--faint); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.code-review__issues button:not(:disabled) .issue-line { color: var(--ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 5px; }
+.code-review__issues button:not(:disabled):hover .issue-line { text-decoration-color: currentColor; }
+.code-review__suggestion p:last-child { font: 13px/1.75 var(--mono); white-space: pre-wrap; }
+.code-review__run summary { color: var(--muted); font-size: 14px; }
+.code-review__run pre { max-height: 200px; margin: 8px 0 0; padding: 10px 14px; overflow: auto; border-radius: var(--radius-xs); background: var(--wash); font: 13px/1.7 var(--mono); white-space: pre-wrap; }
+
+@media (max-width: 760px) {
+  .quiz-card header { min-height: 24px; margin-bottom: 6px; gap: 2px 10px; }
+  .quiz-card h2 { font-size: 17.5px; }
+  .choice-grid { gap: 8px; }
+  .choice-grid button { min-height: 50px; padding: 11px 12px 11px 11px; gap: 11px; font-size: 16px; line-height: 28px; }
+  .choice-grid button > :is(span, svg):first-child { width: 28px; height: 28px; font-size: 14px; }
+  .choice-grid button > svg:first-child { padding: 6px; }
+  .blank-list input { min-height: 46px; font-size: 16px; }
+  .cloze-answer p { font-size: 16px; line-height: 2.1; }
+  .cloze-answer input { font-size: 16px; }
+  .programming-stem { font-size: 15.5px; line-height: 1.75; }
+}
+
+/* An exercise that was just put together moves from its preview to its place here (services/workbench/handover.ts). */
+:root[data-handover] :is(.preview .page, .practice-board) { view-transition-name: exercise; }
+::view-transition-group(exercise) { overflow: clip; background: var(--paper); animation-duration: 0.38s; animation-timing-function: var(--ease); }
+::view-transition-image-pair(exercise) { overflow: clip; }
+::view-transition-old(exercise) { animation-duration: 0.12s; }
+::view-transition-new(exercise) { animation-duration: 0.26s; }
+::view-transition-old(root) { animation-duration: 0.14s; }
+::view-transition-new(root) { animation-duration: 0.28s; }

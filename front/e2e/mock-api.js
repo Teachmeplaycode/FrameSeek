@@ -234,6 +234,7 @@ export class MockApi {
     this.heldRuns = new Map()
     this.linkError = null // when set, POST /api/link-jobs answers 422 with it
     this.previewTitle = '' // An untitled preview keeps the platform label until import.
+    this.theme = 'system' // the choice already made in this browser, for emulateMedia; null: a first visit
     this.publicDemo = false // the web demo: /api/health says public, accounts are closed
     this.member = null // { name, questions, imports } once signed in
     this.oauth = [] // sign-in providers the server offers
@@ -356,6 +357,7 @@ export class MockApi {
   }
 
   async install() {
+    if (this.theme) await this.page.addInitScript((theme) => localStorage.getItem('gongjing.theme') ?? localStorage.setItem('gongjing.theme', theme), this.theme)
     // Context-level, so the PDF export's popup (a new page) is answered too.
     await this.page.context().route((url) => url.pathname.startsWith(`${API_PATH}/api/`), (route) => this.handle(route))
   }
