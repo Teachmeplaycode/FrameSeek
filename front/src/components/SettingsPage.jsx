@@ -275,10 +275,11 @@ export default function SettingsPage({
   }, [])
   const frame = useWindowMotion(entranceOrigin)
   useLayoutEffect(() => {
-    bodyRef.current.scrollTop = 0
+    if (bodyRef.current) bodyRef.current.scrollTop = 0
+    if (frame.current) frame.current.scrollTop = 0
     setError('')
     setSaved(false)
-  }, [effectiveTab])
+  }, [effectiveTab, frame])
 
   const [groups, setGroups] = useState([])
   const [values, setValues] = useState({})
