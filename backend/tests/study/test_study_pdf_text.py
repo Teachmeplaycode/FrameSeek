@@ -149,13 +149,86 @@ def test_ruled_grid_replaces_cell_fragments_once_and_does_not_pollute_cli_stdout
     assert capfd.readouterr().out == ""
 
 
-def test_merged_cells_are_flagged_without_guessing_values_or_inserting_blanks():
+def test_merged_header_keeps_a_vacant_column_without_inventing_values():
     with pdf.open() as doc:
         _grid(_page(doc), merged=True)
         result = extract_pdf(doc.tobytes())
-    assert not result.tables and not result.vector_blanks
-    assert sorted(result.text.splitlines()) == sorted(["Job", "Value", "A|B", "4", "7"])
-    assert [(w["page"], w["kind"]) for w in result.warnings] == [(1, "ambiguous_layout")]
+    assert result.tables == 1 and not result.vector_blanks and not result.warnings
+    assert result.text.splitlines() == ["| Job |  | Value |", "| --- | --- | --- |", r"| A\|B | 4 | 7 |"]
+
+
+def test_both_merge_directions_route_text_to_the_origin_even_if_written_in_the_covered_slot():
+    with pdf.open() as doc:
+        page = _page(doc)
+        for x in (50, 210, 390, 540):
+            page.draw_line((x, 340 if x == 210 else 300), (x, 420))
+        for y in (300, 340, 380, 420):
+            page.draw_line((210 if y == 380 else 50, y), (540, y))
+        for x, y, value in [(225, 320, "Merged"), (405, 320, "Value"), (60, 391, "A"),
+                            (225, 360, "1"), (225, 400, "2"), (405, 360, "3"), (405, 400, "4")]:
+            page.insert_text((x, y), value)
+        result = extract_pdf(doc.tobytes())
+    assert result.tables == 1 and not result.warnings
+    assert result.text.splitlines() == [
+        "| Merged |  | Value |", "| --- | --- | --- |", "| A | 1 | 3 |", "|  | 2 | 4 |",
+    ]
+
+
+def _three_rules(page, rows, *, strokes=(100, 128, 186), offset=0):
+    for y in strokes:
+        page.draw_line((45, y), (550, y))
+    for j, row in enumerate(rows):
+        for i, text in enumerate(row):
+            x = (65, 245, 435)[i] + (offset if j == 2 and i == 1 else 0)
+            page.insert_text((x, 119 + 27*j + i*.5), text, fontname="china-s")
+
+
+def test_three_horizontal_rules_preserve_chinese_data_and_editor_box_without_math_warnings():
+    with pdf.open() as doc:
+        page = _page(doc)
+        page.insert_text((45, 70), "1. Compare the values.")
+        _three_rules(page, [("组别", "时间", "结果"), ("甲", "12", "16"), ("乙", "10", "18")])
+        page.insert_text((45, 218), "Answer: 4")
+        content = doc.tobytes()
+    result = extract_pdf(content)
+    assert result.tables == 1 and not result.warnings and not result.vector_blanks
+    table = "| 组别 | 时间 | 结果 |\n| --- | --- | --- |\n| 甲 | 12 | 16 |\n| 乙 | 10 | 18 |"
+    assert result.text == f"1. Compare the values.\n{table}\nAnswer: 4"
+    with pdf.open(stream=content, filetype="pdf") as doc:
+        _, line, _ = extract_pdf_text_lines(doc[0], 1)
+    assert line.text == table
+    assert line.box.y == pytest.approx(100 / 800)
+    assert line.box.height == pytest.approx(86 / 800)
+
+
+@pytest.mark.parametrize("rows,strokes,offset", [
+    ([("A. 选项", "B. 选项"), ("C. 选项", "D. 选项"), ("E. 选项", "F. 选项")], (100, 128, 186), 0),
+    ([("A．1", "B．2"), ("C．3", "D．4")], (100, 128, 186), 0),
+    ([("This is the first paragraph", "This is the second paragraph")] * 3, (100, 128, 186), 0),
+    ([("左栏正文。", "右栏正文。")] * 3, (100, 128, 186), 0),
+    ([("甲", "乙")] * 3, (100, 186), 0),
+    ([("甲", "乙")] * 3, (100, 128, 186), 60),
+    ([("甲", "乙"), ("普通段落",), ("甲", "乙")], (100, 128, 186), 0),
+])
+def test_rules_require_aligned_non_prose_cells(rows, strokes, offset):
+    with pdf.open() as doc:
+        _three_rules(_page(doc), rows, strokes=strokes, offset=offset)
+        result = extract_pdf(doc.tobytes())
+    assert not result.tables and "| ---" not in result.text
+    assert all(value in result.text for row in rows for value in row)
+
+
+def test_filled_rules_centered_labels_and_right_aligned_values_do_not_use_native_write_order():
+    with pdf.open() as doc:
+        page = _page(doc)
+        for y in (100, 130, 200):
+            page.draw_rect((50, y, 420, y + 1), color=None, fill=(0, 0, 0))
+        for y, label, value in [(184, "B", "1000"), (119, "Category", "Count"), (152, "Alpha", "7")]:
+            page.insert_text((380 - pdf.get_text_length(value), y), value)
+            page.insert_text((120 - pdf.get_text_length(label) / 2, y), label)
+        result = extract_pdf(doc.tobytes())
+    assert result.tables == 1 and not result.vector_blanks and not result.warnings
+    assert result.text.splitlines() == ["| Category | Count |", "| --- | --- |", "| Alpha | 7 |", "| B | 1000 |"]
 
 
 def _scan(page):
