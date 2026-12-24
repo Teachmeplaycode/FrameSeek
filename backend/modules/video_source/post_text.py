@@ -9,11 +9,11 @@ from __future__ import annotations
 
 import json
 import re
-from urllib.parse import urlsplit
 
 import httpx
 
 from modules.config.settings import cn_proxy, settings
+from .cooldown import detect_source
 
 USER_AGENT = ("Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 "
               "(KHTML, like Gecko) Version/18.0 Safari/605.1.15")
@@ -31,8 +31,7 @@ def js_to_json(text: str) -> str:
 
 
 def is_xiaohongshu(url: str) -> bool:
-    host = urlsplit(url).hostname or ""
-    return host.endswith("xiaohongshu.com") or host.endswith("xhslink.com")
+    return detect_source(url) == "redbook"
 
 
 def clean(text: str) -> str:

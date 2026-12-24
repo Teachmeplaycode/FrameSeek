@@ -6,7 +6,7 @@ import stat
 import httpx
 import pytest
 
-from modules.video_source import alcedo
+from modules.video_source import alcedo, cooldown
 from modules.video_source.alcedo import AlcedoResolver, to_video
 from modules.video_source.base import ResolveError, ResolvedVideo, Resolver, Stream
 from modules.video_source.registry import Registry
@@ -48,7 +48,9 @@ def test_an_image_post_becomes_a_picture_set():
                   "video_headers": {"Referer": "https://www.xiaohongshu.com/"},
                   "images": [{"url": "https://i/1.webp"}, {"url": "https://i/2.webp", "live_photo_url": "https://v/2.mp4"}]}, "u")
     assert v.extra["kind"] == "images" and v.streams == [] and v.duration == 2
-    assert v.extra["images"][1] == {"url": "https://i/2.webp", "headers": {"Referer": "https://www.xiaohongshu.com/"}}
+    headers = {"Referer": "https://www.xiaohongshu.com/"}
+    assert v.extra["images"][0] == {"url": "https://i/1.webp", "headers": headers}
+    assert v.extra["images"][1] == {"url": "https://i/2.webp", "headers": headers, "live_photo_url": "https://v/2.mp4"}
     assert v.public()["kind"] == "images" and v.public()["image_count"] == 2
 
 
@@ -62,6 +64,13 @@ def fake_binary(tmp_path, stdout="", stderr="", code=0):
                       f"exit {code}\n")
     script.chmod(script.stat().st_mode | stat.S_IEXEC)
     return script
+
+
+@pytest.fixture(autouse=True)
+def reset_cooldown():
+    cooldown.reset()
+    yield
+    cooldown.reset()
 
 
 @pytest.fixture
@@ -161,18 +170,21 @@ def test_a_bilibili_failure_gets_a_second_try_through_alcedo():
     ("https://b23.tv/example", None),
     ("https://bili2233.cn/example", None),
 ])
-def test_bilibili_fallback_never_changes_a_part_or_guesses_a_short_link(url, part):
+def test_bilibili_fallback_preserves_parts_and_short_links(url, part, monkeypatch, conf):
     class Native(Flaky):
         def matches(self, url):
             return True
 
-    class MustNotRun(Backup):
-        async def resolve(self, url, part=None):
-            pytest.fail("a first-P-only fallback must not receive this target")
+    async def parse(self, target):
+        assert target == (f"{url}?p={part}" if part else url)
+        page = "https://www.bilibili.com/video/BV1GY4y1V7P8/?p=13" if "bilibili.com" not in url else target
+        return {"source": "bilibili", "duration": 25, "page_url": page, "video_url": "https://v/part"}
 
-    with pytest.raises(ResolveError) as exc:
-        asyncio.run(Registry([Native("risk_control"), MustNotRun()]).resolve(url, part))
-    assert exc.value.code == "risk_control" and exc.value.message == "B 站风控"
+    conf["ALCEDO_URL"] = "http://127.0.0.1:7878"
+    monkeypatch.setattr(AlcedoResolver, "_serve", parse)
+    r, video = asyncio.run(Registry([Native("risk_control"), AlcedoResolver()]).resolve(url, part))
+    assert isinstance(r, AlcedoResolver)
+    assert video.part == (part or 13)
 
 
 def test_bilibili_fallback_accepts_an_explicit_first_p_in_the_url():
@@ -195,3 +207,165 @@ def test_a_missing_duration_is_read_from_the_stream(tmp_path, conf, monkeypatch)
 
     monkeypatch.setattr(alcedo, "probe_duration", probe)
     assert asyncio.run(AlcedoResolver().resolve("https://weibo.com/tv/show/1")).duration == 61.5
+
+
+def test_ordered_images_keep_notice_headers_and_live_photos():
+    data = {"source": "kuaishou", "notice": "仅提供实况照片的封面", "video_headers": {"Referer": "base", "X": "1"},
+            "images": [{"url": "a", "live_photo_url": "live"}, {"url": "b", "live_photo_url": ""}],
+            "assets": [{"kind": "image", "url": "b", "headers": {"Referer": "custom"}},
+                       {"kind": "file", "url": "ignore"}, {"kind": "image", "url": "a"}]}
+    v = to_video(data, "https://kuaishou.com/1")
+    assert v.extra["kind"] == "images" and v.duration == 2
+    assert v.extra["images"] == [
+        {"url": "b", "headers": {"Referer": "custom", "X": "1"}},
+        {"url": "a", "headers": {"Referer": "base", "X": "1"}, "live_photo_url": "live"},
+    ]
+    assert v.extra["notice"] == data["notice"] and data["notice"] in v.public()["notes"]
+
+
+def test_assets_without_legacy_media_preserve_order():
+    images = [{"kind": "image", "url": "b"}, {"kind": "image", "url": "a"}]
+    v = to_video({"assets": images}, "https://example.org/post")
+    assert v.extra["kind"] == "images" and [p["url"] for p in v.extra["images"]] == ["b", "a"]
+    v = to_video({"assets": [images[0], {"kind": "video", "url": "v2", "headers": {"X": "2"}}, images[1],
+                             {"kind": "video", "url": "v1", "audio_url": "a1", "video_headers": {"X": "1"}}],
+                  "video_headers": {"Referer": "base"}, "notice": "部分素材可用"}, "https://example.org/post")
+    assert [s.url for s in v.streams] == ["v2", "v1"]
+    assert [s.url for s in v.audio_streams] == ["v2", "a1"]
+    assert v.streams[0].headers == {"Referer": "base", "X": "2"}
+    assert v.audio_streams[1].headers == {"Referer": "base", "X": "1"}
+    assert v.extra["notice"] in v.notes and v.public()["kind"] == "video"
+    assert [a["url"] for a in v.extra["assets"]] == ["b", "v2", "a", "v1"]
+    assert "assets" not in v.public()
+    assert [p["url"] for p in v.extra["images"]] == ["b", "a"]
+
+
+@pytest.mark.parametrize("hls", [
+    {"url": "https://host/list.M3U8?token=x"}, {"url": "https://host/list", "ext": "m3u8"},
+    {"url": "https://host/list", "ext": "hls"}, {"url": "https://host/list", "hls": True},
+    {"url": "https://manifest.googlevideo.com/api/manifest/hls_variant/x"},
+])
+def test_seekable_before_hls_and_hls_still_works_alone(hls):
+    direct = {"height": 1080, "codec": "H.265", "url": "https://host/direct.mp4"}
+    v = to_video({"formats": [{**hls, "height": 720}, direct]}, "u")
+    assert [s.url for s in v.streams] == [direct["url"], hls["url"]]
+    v = to_video({"formats": [hls], "video_url": direct["url"]}, "u")
+    assert v.streams[0].url == direct["url"]
+    v = to_video({"formats": [hls]}, "u")
+    assert v.streams[0].url == v.audio_streams[0].url == hls["url"]
+    v = to_video({"video_url": hls["url"]}, "u")
+    assert v.streams[0].url == hls["url"]
+
+
+@pytest.mark.parametrize("data,hint", [
+    ({"documents": [{"title": "小说", "text": "正文"}]}, "文稿"),
+    ({"is_directory": True, "entries": []}, "目录"),
+    ({"notice": "仅返回封面"}, "仅返回封面"),
+])
+def test_non_media_has_specific_guidance(data, hint):
+    with pytest.raises(ResolveError, match=hint) as exc:
+        to_video(data, "u")
+    assert exc.value.code == "no_stream"
+
+
+def test_installed_versions_sort_numerically(tmp_path, conf, monkeypatch):
+    monkeypatch.setattr(alcedo.shutil, "which", lambda _: None)
+    monkeypatch.setenv("GONGJING_DATA_DIR", str(tmp_path))
+    for version in ("0.5.0", "0.10.0", "0.9.12", "0.10.2", "0.10.11", "unknown"):
+        path = tmp_path / "tools" / f"alcedo-{version}" / "alcedo-cli-test" / "bin" / "alcedo"
+        path.parent.mkdir(parents=True)
+        path.touch()
+    assert "alcedo-0.10.11/" in alcedo.find_binary()
+
+
+@pytest.mark.parametrize("message,expected", [
+    ("解析失败", "该视频没有第 13 P"),
+    ("", "该视频没有第 13 P"),
+    ("该作品已由作者删除", "该作品已由作者删除"),
+])
+def test_serve_prefers_clear_detail_without_leaking_url(conf, monkeypatch, message, expected):
+    conf.update(ALCEDO_URL="http://127.0.0.1:7878")
+
+    def handler(request):
+        return httpx.Response(404, json={"reason": "deleted", "message": message,
+                                         "detail": "该视频没有第 13 P https://example.org/?sig=private"})
+
+    real = httpx.AsyncClient
+    monkeypatch.setattr(alcedo.httpx, "AsyncClient", lambda **kw: real(transport=httpx.MockTransport(handler), **kw))
+    with pytest.raises(ResolveError) as exc:
+        asyncio.run(AlcedoResolver().resolve("https://www.bilibili.com/video/BV1GY4y1V7P8", 13))
+    assert exc.value.code == "not_found" and exc.value.message == expected
+
+
+def test_explicit_part_replaces_query_and_refresh_keeps_part(monkeypatch, conf):
+    seen = []
+
+    async def parse(self, url):
+        seen.append(url)
+        return {"source": "bilibili", "duration": 5, "video_url": "https://v/part"}
+
+    monkeypatch.setattr(AlcedoResolver, "_run", parse)
+    resolver = AlcedoResolver()
+    video = asyncio.run(resolver.resolve("https://www.bilibili.com/video/BV1GY4y1V7P8/?p=2&t=5&%70=7#here", 13))
+    assert asyncio.run(resolver.refresh(video)).part == 13
+    assert seen == ["https://www.bilibili.com/video/BV1GY4y1V7P8/?t=5&p=13#here"] * 2
+    asyncio.run(resolver.resolve("https://youtube.com/watch?v=abc", 7))
+    assert seen[-1] == "https://youtube.com/watch?v=abc"
+
+
+@pytest.mark.parametrize("service", [True, False])
+def test_platform_cooldown_stops_before_parse(service, monkeypatch, conf):
+    if service:
+        conf["ALCEDO_URL"] = "http://127.0.0.1:7878"
+    seen = []
+
+    async def blocked(self, url):
+        seen.append(url)
+        raise alcedo.failure("blocked", "访问受限")
+
+    monkeypatch.setattr(AlcedoResolver, "_serve" if service else "_run", blocked)
+    for n in (1, 1, 2, 3):
+        with pytest.raises(ResolveError, match="访问受限"):
+            asyncio.run(AlcedoResolver().resolve(f"https://douyin.com/video/{n}"))
+    with pytest.raises(cooldown.CoolingDown):
+        asyncio.run(AlcedoResolver().resolve("https://www.toutiao.com/video/4"))
+    assert len(seen) == 4
+
+
+def test_short_link_explicit_selection_overrides_redirect(monkeypatch, conf):
+    async def expand(self, url):
+        assert url == "https://b23.tv/example"
+        return "https://www.bilibili.com/video/BV1GY4y1V7P8?p=2"
+
+    async def parse(self, url):
+        assert url == "https://www.bilibili.com/video/BV1GY4y1V7P8?p=8"
+        return {"source": "bilibili", "duration": 15, "video_url": "https://v/part"}
+
+    monkeypatch.setattr(alcedo.BilibiliResolver, "_expand", expand)
+    monkeypatch.setattr(AlcedoResolver, "_run", parse)
+    v = asyncio.run(AlcedoResolver().resolve("https://b23.tv/example", 8))
+    assert v.part == 8
+
+
+def test_implicit_first_part_refresh_and_mismatching_response(monkeypatch, conf):
+    page = "https://www.bilibili.com/video/BV1GY4y1V7P8"
+
+    async def parse(self, url):
+        return {"source": "bilibili", "duration": 15, "video_url": "https://v/part",
+                "page_url": page if url == page else page + "?p=2"}
+
+    monkeypatch.setattr(AlcedoResolver, "_run", parse)
+    resolver = AlcedoResolver()
+    v = asyncio.run(resolver.resolve(page))
+    assert asyncio.run(resolver.refresh(v)).canonical_url == page
+    with pytest.raises(ResolveError) as exc:
+        asyncio.run(resolver.resolve(page, 8))
+    assert exc.value.code == "identity_mismatch"
+
+
+def test_assets_also_listed_in_formats_keep_their_headers_without_duplicates():
+    v = to_video({"formats": [{"url": "v1", "height": 720}], "video_url": "v1",
+                  "assets": [{"kind": "video", "url": "v1", "headers": {"X": "1"}},
+                             {"kind": "video", "url": "v2", "headers": {"X": "2"}}]}, "u")
+    assert [(s.url, s.headers) for s in v.streams] == [("v1", {"X": "1"}), ("v2", {"X": "2"})]
+    assert [s.url for s in v.audio_streams] == ["v1", "v2"]

@@ -49,3 +49,11 @@ def test_an_image_post_gets_its_body(monkeypatch):
 def test_the_logged_in_page_state_with_js_maps_still_parses():
     html = page(NOTE).replace("window.__INITIAL_STATE__={", 'window.__INITIAL_STATE__={"Ai":{"noteDetailMap":new Map([]),"seen":new Set([])},')
     assert post_text.parse_note(html)["tags"] == ["催眠麦克风", "踯躅森卢笙"]
+
+
+def test_rednote_pages_are_recognized_only_on_the_real_domain():
+    assert post_text.is_xiaohongshu("https://rednote.com/explore/abc")
+    assert post_text.is_xiaohongshu("https://www.rednote.com/discovery/item/abc")
+    assert not post_text.is_xiaohongshu("https://notrednote.com/explore/abc")
+    assert not post_text.is_xiaohongshu("https://rednote.com.example.org/explore/abc")
+    assert not post_text.is_xiaohongshu("https://notxiaohongshu.com/explore/abc")
