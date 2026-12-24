@@ -274,7 +274,12 @@ RECALL_PROCESS_ONLY = {
     "REVIEW_OLLAMA_MODEL": "Explicit Recall local generator model fallback.",
     "REVIEW_ASSIST_MODEL": "Explicit Recall local study assistant model fallback.",
 }
-DYNAMIC_READS = {
+# Never let a layered user setting select a Python package installation directory.
+# The active Electron process supplies these three values only to the runtime modules.
+MODULE_PROCESS_READS = {
+    ("modules/runtime/optional_python.py", "'FRAMESEEK_DESKTOP'"): "Flag set by the desktop launcher before imports.",
+    ("modules/runtime/optional_python.py", "'FRAMESEEK_OPTIONAL_RUNTIME'"): "Desktop userData root for isolated Python.",
+    ("modules/runtime/environment.py", "'FRAMESEEK_PYTHON_SOURCE'"): "Provenance of the active Python process.",
     ("modules/accounts/__init__.py", "key"): "Identifies the source of a platform login.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_ID'"): "OAuth client identifier supplied by the operator.",
     ("modules/accounts/members.py", "f'{prefix}_CLIENT_SECRET'"): "OAuth client credential supplied by the operator.",
@@ -302,7 +307,7 @@ def test_direct_environment_reads_are_explicitly_allowed():
             if (relative.startswith("modules/study/recall/") and isinstance(key, ast.Constant)
                     and key.value in RECALL_PROCESS_ONLY):
                 continue
-            if key is not None and (relative, ast.unparse(key)) in DYNAMIC_READS:
+            if key is not None and (relative, ast.unparse(key)) in MODULE_PROCESS_READS:
                 continue
             unexpected.append(f"{relative}:{node.lineno}: {ast.unparse(node)}")
     assert not unexpected, "Use layered settings or document a process-only exception:\n" + "\n".join(unexpected)
