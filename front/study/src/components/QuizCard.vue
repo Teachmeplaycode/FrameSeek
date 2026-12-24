@@ -51,10 +51,17 @@ const ratio = defineModel<number>('ratio', { default: 44 })
 const store = useReviewStore()
 const narrow = useNarrow()
 const workspace = computed(() => store.answerWorkspaces[props.question.id] ?? {})
+const blank = computed(() => inspectBlankAnswer(props.question))
+const displayStem = computed(() => {
+  if (blank.value) return blank.value.stem
+  if (props.question.type === 'code') return props.question.stem
+  return normalizeRichQuestionText(props.question.stem)
+})
 // A new hint arriving during input must never replace a live editor.
-const plan = shallowRef(answerPlan(props.question, props.figureUrls))
+const buildPlan = () => answerPlan({ ...props.question, stem: displayStem.value }, props.figureUrls)
+const plan = shallowRef(buildPlan())
 watch([() => props.question.id, () => props.question.type, () => props.question.stem], () => {
-  plan.value = answerPlan(props.question, props.figureUrls)
+  plan.value = buildPlan()
 })
 const conditions = computed(() => workspace.value.conditions ?? plan.value.placement)
 const pinLabel = computed(() => conditions.value === 'flow' ? '固定题面' : '取消固定')
@@ -122,12 +129,6 @@ const assistEligible = computed(() => store.assist.enabled && !visualOnly.value 
   && ['blank', 'short', 'cloze', 'translation', 'writing', 'reading'].includes(props.question.type))
 const passageParts = computed(() => props.question.type === 'passage_cloze' && !choice.value ? props.question.stem.split(/(_{2,})/) : [])
 const passageBlankCount = computed(() => Math.floor(passageParts.value.length / 2))
-const blank = computed(() => inspectBlankAnswer(props.question))
-const displayStem = computed(() => {
-  if (blank.value) return blank.value.stem
-  if (props.question.type === 'code') return props.question.stem
-  return normalizeRichQuestionText(props.question.stem)
-})
 const blankCount = computed(() => {
   if (props.question.type === 'vocabulary' || props.question.type === 'passage_cloze') {
     return Math.max(1, passageBlankCount.value, languageAnswerGroups(props.question).length)
@@ -252,7 +253,7 @@ function blankIndex(part: string): number {
           <slot name="grading" />
         </header>
         <ReadingPassage v-if="question.type === 'reading' && question.passage?.trim()" :passage="question.passage" />
-        <div class="question-stem-block">
+        <div class="question-stem-block" :class="{ 'has-table': plan.source }">
           <h2 v-if="!inlinePassage" :class="{ 'reading-stem': question.type === 'reading' }">
             <template v-if="question.type === 'code'">{{ question.stem }}</template>
             <MathText v-else :text="displayStem" :infer="Boolean(mathType)" />
@@ -411,6 +412,9 @@ function blankIndex(part: string): number {
 <style scoped>
 .answer-layout { display: grid; grid-template-columns: minmax(0, 1fr); align-items: start; gap: 22px; }
 .answer-layout__response, .answer-layout__prompt { min-width: 0; }
+/* A table and a single figure each need the full prompt width, even in an unpinned card. */
+.quiz-card .question-stem-block.has-table:has(> h2) { display: block; }
+.quiz-card .question-stem-block.has-table:has(> h2) :deep(.question-figures) { justify-content: flex-start; margin-block: 12px 16px; }
 .cloze-context { white-space: pre-wrap; overflow-wrap: anywhere; }
 .slot-label { margin: 18px 0 4px; font-weight: 600; }
 .condition-controls { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; margin-inline-start: auto; }

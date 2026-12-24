@@ -55,3 +55,16 @@ describe('question context', () => {
     expect(needsConditionImage(table.replace('速度曲线', '曲线见图1'))).toBe(true)
   })
 })
+
+describe('short answer table conditions', () => {
+  const table = '｜算法｜时间｜\n｜ - ｜ - ｜\n｜归并｜$O(n \\log n)$｜'
+  it.each(['如下表', '下表所示', '请根据下表比较。'])('accepts the supplied data for %s', cue => {
+    expect(needsConditionImage(cue + '\n' + table)).toBe(false)
+    expect(needsConditionImage(cue + '\n' + table + '\n结合如图所示的过程回答。')).toBe(true)
+  })
+  it('counts recovered stem data, without using solution data to fill in missing conditions', () => {
+    expect(needsConditionImage('如下表：\n协议\n特点\nTCP\n面向连接\nUDP\n无连接')).toBe(false)
+    expect(promptNeedsImage({ stem: '如下表', options: [] }, table)).toBe(true)
+    expect(promptNeedsImage({ stem: table, options: [] }, '如图可知')).toBe(true)
+  })
+})

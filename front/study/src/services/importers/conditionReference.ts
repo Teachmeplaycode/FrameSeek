@@ -1,5 +1,5 @@
 import type { ParsedQuestion } from '../../types'
-import { parseRichTextBlocks, type RichBlock } from '../questions/richTextBlocks'
+import { parseRichTextBlocks, reconstructFlattenedTables, type RichBlock } from '../questions/richTextBlocks'
 
 export const CHART_MISSING = '【Word 图表数据缺失，请核对原图】'
 export const CHART_TABLE_ONLY = '【仅提取 Word 图表数据，图形样式请核对原件】'
@@ -43,10 +43,10 @@ function needsConditionImage(blocks: RichBlock[], hasTable: boolean) {
 /** An answer can refer to a visible prompt table, never the other way around. */
 export function promptNeedsImage(q: Pick<ParsedQuestion, 'stem' | 'passage' | 'options'>, answer?: string): boolean {
   // Keep field boundaries so an open fence or table cannot swallow the next field.
-  const prompt = [q.stem, q.passage ?? '', ...q.options.map(option => option.text)].flatMap(parseRichTextBlocks)
+  const prompt = [reconstructFlattenedTables(q.stem), q.passage ?? '', ...q.options.map(option => option.text)].flatMap(parseRichTextBlocks)
   const hasTable = hasDataTable(prompt)
   if (needsConditionImage(prompt, hasTable)) return true
   if (!answer) return false
-  const solution = parseRichTextBlocks(answer)
+  const solution = parseRichTextBlocks(reconstructFlattenedTables(answer))
   return needsConditionImage(solution, hasTable || hasDataTable(solution))
 }
