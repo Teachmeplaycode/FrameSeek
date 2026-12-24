@@ -5,7 +5,7 @@ import unicodedata
 from collections import Counter
 from dataclasses import dataclass
 
-from .docx_import import CHAPTER_HEADING, FIGURE_MARKER, REFERENCE_SECTION
+from .docx_import import CHAPTER_HEADING, FIGURE_MARKER, REFERENCE_SECTION, REFERENCE_START
 from .markdown_fences import fenced_code_lines
 from .omml import REVIEW_MARKER
 
@@ -21,6 +21,12 @@ NUMERIC_OPTION = re.compile(r"[（(]([1-8])[）)]")
 NUMERIC_KEY = re.compile(r"[（(][1-8][）)](?:[、，,;；\s]*[（(][1-8][）)])*")
 LETTER_KEY = re.compile(r"[A-Ha-h](?:[、，,;；\s]*[A-Ha-h])*")
 FIGURE_ONLY = re.compile(r"(?:第\s*\d+\s*题\s*)?[（(]?\s*(?:题目见原图|题目文字待核对|见题图(?:\s*F?\d+)?|如图所示|见下图|题干缺失)\s*[）)]?[。.]?$")
+PROMPT_FIGURE = re.compile(r"〔DOCX 题图 (F\d+)〕")
+_MISSING_STEM = re.compile(
+    r"(?:第?\d{1,4}题?)?(?:(?:原题|题目|题干|原文|图片|题图|表格)(?:文字|内容)?)?"
+    r"(?:(?:缺失|缺少|不全|缺损|乱码|无法(?:识别|辨认|读取)|不清晰|看不清|未提供|未识别|"
+    r"(?:已)?省略|略|(?:请|详|参)?见原(?:卷|题|文|图)|�)(?:或|和|及)?)+"
+)
 EXTRACT = "extract_annotated_bank"
 ORGANIZE = "organize_questions"
 # These transformations only translate or rejoin an explicit source key and its existing choices.
@@ -155,7 +161,23 @@ def _answer_table_edits(lines, fenced):
     if not keys:
         return []
     ranges = {}
-    starts = [i for i in range(header) if i not in fenced and NUMBER.match(lines[i])]
+    starts = []
+    choices = set()
+    in_choices = False
+    for i, line in enumerate(lines[:header]):
+        if i in fenced:
+            continue
+        if heading := SECTION.fullmatch(line):
+            in_choices = heading[1].endswith("选择")
+        elif CHAPTER_HEADING.match(line) or REFERENCE_SECTION.fullmatch(line.strip()):
+            in_choices = False
+        elif NUMBER.match(line):
+            starts.append(i)
+            if in_choices:
+                choices.add(i)
+    # An appendix after a free-response section may be part of the last problem.
+    if not in_choices:
+        return []
     for pos, start in enumerate(starts):
         stop = starts[pos + 1] if pos + 1 < len(starts) else header
         number = int(NUMBER.match(lines[start])[1])
@@ -167,6 +189,8 @@ def _answer_table_edits(lines, fenced):
             return []
         start, stop = span
         body = [lines[i] for i in range(start, stop) if i not in fenced]
+        if start not in choices or any("|" in line for line in body):
+            return []
         labels = _option_labels("\n".join(body))
         if not _complete_labels(labels) or not set(key) <= set(labels) or any(
                 ANSWER.match(line) or SECTION.fullmatch(line) or CHAPTER_HEADING.match(line) for line in body):
@@ -313,15 +337,122 @@ def tool_plan(raw, offered):
     return names
 
 
+def placeholder_stem(stem):
+    """Match the entire message, never a substring in a question about 乱码 or 省略."""
+    text = unicodedata.normalize("NFKC", FIGURE_MARKER.sub("", stem)).strip()
+    compact = re.sub(r"[\s()【】\[\]、。.,:;/!?…*_-]+", "", text)
+    return bool(_MISSING_STEM.fullmatch(compact))
+
+
 def unusable_question(stem, figures):
     if figures:
         return False
-    stripped = stem.strip()
+    stripped = FIGURE_MARKER.sub("", stem).strip()
     match = NUMBER.match(stripped)
     body = match[2] if match else stripped
-    return (not body or bool(re.fullmatch(r"[\s、。,.．（）()：:;；?？!！—-]+", body)) or bool(BARE_NUMBER.fullmatch(stripped))
+    return (not body or placeholder_stem(body) or bool(re.fullmatch(r"[\s、。,.．（）()：:;；?？!！—-]+", body)) or bool(BARE_NUMBER.fullmatch(stripped))
             or bool(FIGURE_ONLY.fullmatch(body) or SECTION.fullmatch(body) or REFERENCE_SECTION.fullmatch(body)
                     or (not body.startswith("解") and ANSWER.match(body))))
+
+
+_RICH_PROMPT = re.compile(r"\$|\\(?:\(|\[)|【公式待核对】|〔DOCX 题图 |(?:^|\|)\s*:?-{2,}:?\s*\|", re.M)
+_OPEN_LABEL = re.compile(r"(.*?题)?\s*第?\s*(\d{1,4})\s*题?")
+_SOLUTION = re.compile(r"(?:【|\[)?(?:正确答案|参考答案|标准答案|答案|解析|解答|解题思路)(?:】|\]|[:：])")
+
+
+def _prompt_blocks(text, single):
+    lines = text.splitlines()
+    fenced = fenced_code_lines(lines)
+    section = ""
+    blocks = []
+    current = None
+    for i, line in enumerate(lines):
+        if i not in fenced:
+            heading = SECTION.fullmatch(line)
+            if REFERENCE_SECTION.fullmatch(line.strip()) and not ANSWER.match(line):
+                break
+            if heading or CHAPTER_HEADING.match(line):
+                current = None
+                section = heading[1] + "题" if heading else ""
+                continue
+            if match := NUMBER.match(line):
+                current = (section, match[1], [])
+                blocks.append(current)
+                line = match[2]
+            elif single and not blocks and line.strip():
+                current = (section, "", [])
+                blocks.append(current)
+        if current is not None:
+            current[2].append((line, i in fenced))
+
+    for section, number, block in blocks:
+        prompt = []
+        key = ""
+        for j, (line, protected) in enumerate(block):
+            if not protected and not line.lstrip().startswith("|") and (
+                    marker := ANSWER.match(line) or REFERENCE_START.search(line) or _SOLUTION.search(line)):
+                prompt.append(line[:marker.start()])
+                if answer := ANSWER.match(line):
+                    # Only an explicit key and its contiguous table, never prose from the next problem.
+                    tail = [value for value, _ in block[j + 1:] if value.strip()]
+                    if all(value.lstrip().startswith("|") for value in tail):
+                        key = "\n".join([answer[1], *tail]).strip()
+                break
+            if not protected and "〔DOCX 参考图" in line:
+                break
+            prompt.append(line)
+        original = "\n".join(prompt).strip()
+        if not original:
+            continue
+        yield section, number, original, key
+
+
+def restore_open_prompts(rows, text):
+    """Use a unique source number or first line, never model order, to recover rich prompts."""
+    by_number, by_first = {}, {}
+    for entry in _prompt_blocks(text, len(rows) == 1):
+        _, number, original, _ = entry
+        first = FIGURE_MARKER.sub("", original.splitlines()[0]).strip()
+        for index, value in ((by_number, number), (by_first, first)):
+            index[value] = None if value in index else entry
+
+    matches = []
+    for row in rows:
+        if not isinstance(row, dict) or row.get("type") not in ("short", "calculation", "proof", "drawing"):
+            continue
+        stem = row.get("stem")
+        if not isinstance(stem, str):
+            continue
+        first = FIGURE_MARKER.sub("", stem.partition("\n")[0]).strip()
+        numbered = NUMBER.match(first)
+        label = _OPEN_LABEL.fullmatch(str(row.get("sourceLabel") or "").strip())
+        number = numbered[1] if numbered else label[2] if label else ""
+        entry = by_number.get(number) if number else by_first.get(first)
+        if not entry:
+            continue
+        section, _, original, key = entry
+        if section.endswith(("选择题", "填空题", "判断题")) or (label and label[1] and section and label[1] != section):
+            continue
+        if numbered and label and numbered[1] != label[2]:
+            continue
+        if not (placeholder_stem(stem) or not stem.strip() or _RICH_PROMPT.search(original) or _RICH_PROMPT.search(key)):
+            continue
+        if unusable_question(original, []) or (not section and _complete_labels(_option_labels(original))):
+            continue
+        # Never replace a different question just because its model-supplied number matches.
+        first_entry = by_first.get(numbered[2] if numbered else first)
+        if entry != first_entry and (first_entry or not section and not numbered and not placeholder_stem(stem)):
+            continue
+        matches.append((row, entry))
+
+    counts = Counter(entry[1] for _, entry in matches)
+    for row, (_, number, original, key) in matches:
+        if counts[number] != 1:
+            continue
+        row["stem"] = FIGURE_MARKER.sub("", original).strip()
+        row["figureRefs"] = PROMPT_FIGURE.findall(original)
+        if key and (not row.get("answer") or _RICH_PROMPT.search(key)) and not placeholder_stem(key):
+            row.update(answer=key, answerSource="source")
 
 
 def set_source_sections(questions, text):
