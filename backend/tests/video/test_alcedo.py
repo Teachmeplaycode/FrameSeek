@@ -230,14 +230,31 @@ def test_assets_without_legacy_media_preserve_order():
     v = to_video({"assets": [images[0], {"kind": "video", "url": "v2", "headers": {"X": "2"}}, images[1],
                              {"kind": "video", "url": "v1", "audio_url": "a1", "video_headers": {"X": "1"}}],
                   "video_headers": {"Referer": "base"}, "notice": "部分素材可用"}, "https://example.org/post")
-    assert [s.url for s in v.streams] == ["v2", "v1"]
-    assert [s.url for s in v.audio_streams] == ["v2", "a1"]
+    # Multi-video carousels must keep only the primary video in streams/audio_streams so fallback
+    # never mixes frames/audio from a different video asset.
+    assert [s.url for s in v.streams] == ["v2"]
+    assert [s.url for s in v.audio_streams] == ["v2"]
     assert v.streams[0].headers == {"Referer": "base", "X": "2"}
-    assert v.audio_streams[1].headers == {"Referer": "base", "X": "1"}
+    assert any("另有 1 个视频" in note for note in v.notes)
     assert v.extra["notice"] in v.notes and v.public()["kind"] == "video"
     assert [a["url"] for a in v.extra["assets"]] == ["b", "v2", "a", "v1"]
     assert "assets" not in v.public()
     assert [p["url"] for p in v.extra["images"]] == ["b", "a"]
+
+    # When formats already supply the primary video, additional video assets stay out of streams.
+    v_with_fmt = to_video({
+        "video_url": "v1",
+        "formats": [{"label": "720p", "height": 720, "url": "v1"}],
+        "assets": [{"kind": "video", "url": "v1"}, {"kind": "video", "url": "v2"}],
+    }, "https://instagram.com/p/1")
+    assert [s.url for s in v_with_fmt.streams] == ["v1"]
+    assert [s.url for s in v_with_fmt.audio_streams] == ["v1"]
+    assert any("另有 1 个视频" in note for note in v_with_fmt.notes)
+
+
+def test_failure_strips_non_http_proxy_credentials():
+    err = alcedo.failure("network", "代理失败 socks5://user:secret@10.0.0.1:1080/path 连接超时")
+    assert "secret" not in err.message and "socks5://" not in err.message and "代理失败" in err.message
 
 
 @pytest.mark.parametrize("hls", [
@@ -367,5 +384,6 @@ def test_assets_also_listed_in_formats_keep_their_headers_without_duplicates():
     v = to_video({"formats": [{"url": "v1", "height": 720}], "video_url": "v1",
                   "assets": [{"kind": "video", "url": "v1", "headers": {"X": "1"}},
                              {"kind": "video", "url": "v2", "headers": {"X": "2"}}]}, "u")
-    assert [(s.url, s.headers) for s in v.streams] == [("v1", {"X": "1"}), ("v2", {"X": "2"})]
-    assert [s.url for s in v.audio_streams] == ["v1", "v2"]
+    assert [(s.url, s.headers) for s in v.streams] == [("v1", {"X": "1"})]
+    assert [s.url for s in v.audio_streams] == ["v1"]
+    assert any("另有 1 个视频" in note for note in v.notes)

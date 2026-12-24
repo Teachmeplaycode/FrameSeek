@@ -117,7 +117,7 @@ def child_env() -> dict[str, str]:
 
 def failure(reason: str, detail: str) -> ResolveError:
     code, text = REASONS.get(reason, ("upstream", "解析失败"))
-    detail = re.sub(r"https?://\S+", "", detail or "", flags=re.I).strip()[:160]
+    detail = re.sub(r"[a-z][a-z0-9+.-]*://\S+", "", detail or "", flags=re.I).strip()[:160]
     # alcedo's own explanation is already user-facing Chinese ("这条内容已经被删除…"): show it as is.
     return ResolveError(code, detail or text, retryable=code in RETRYABLE)
 
@@ -197,12 +197,15 @@ def to_video(data: dict, url: str) -> ResolvedVideo:
         if sound and sound not in {a.url for a in audio}:
             audio.append(stream(sound, item, audio=True))
 
-    # Assets are independent files in post order, not quality variants.
-    for item in videos:
-        if item["url"] not in seen:
-            seen.add(item["url"])
-            streams.append(stream(item["url"], item))
-            audio.append(stream(item.get("audio_url") or item["url"], item, audio=True))
+    # Assets are independent files in post order, not quality variants of one video.
+    # Never append other videos from a multi-video post into streams/audio_streams, or
+    # frame sampling / OCR / transcript fallback would mix frames from different videos.
+    if not streams and videos:
+        primary = video_assets.get(default) if default in video_assets else videos[0]
+        seen.add(primary["url"])
+        streams.append(stream(primary["url"], primary))
+        audio.append(stream(primary.get("audio_url") or primary["url"], primary, audio=True))
+    extra_video_count = sum(1 for item in videos if item["url"] not in seen)
     if default and not streams:
         streams.append(stream(default, data))
         audio.append(stream(default, data, audio=True))
@@ -224,6 +227,8 @@ def to_video(data: dict, url: str) -> ResolvedVideo:
     page = data.get("page_url") or url
     source = data.get("source") or "web"
     notes = [f"经 alcedo 解析（{source}）"]
+    if extra_video_count:
+        notes.append(f"帖子里另有 {extra_video_count} 个视频，仅导入主视频")
     extra = {"resolver": PLATFORM}
     duration = float(data.get("duration") or 0)
     if assets:

@@ -67,7 +67,7 @@ def media_url(url: object, *domains: str) -> str:
         return ""
     if parts.scheme.lower() not in ("http", "https") or not host or parts.username is not None:
         return ""
-    if domains and not _within(host, *domains):
+    if domains and (not _within(host, *domains) or parts.port not in (None, 80, 443)):
         return ""
     return parts._replace(scheme="https").geturl()
 
@@ -246,12 +246,15 @@ def _tieba_page(body: bytes) -> dict:
     return page
 
 
+TIEBA_MEDIA_DOMAINS = ("baidu.com", "bdstatic.com", "bdimg.com", "bcebos.com")
+
+
 def _tieba_images(contents: list[dict]) -> list[str]:
     """The pictures in floor order, each once: the original, else the larger preview, else the small one."""
     found: dict[str, str] = {}
     for item in contents:
         if _number(item, 1) in TIEBA_IMAGES:
-            url = next((u for n in (25, 9, 8) if (u := media_url(_text(item, n)))), "")
+            url = next((u for n in (25, 9, 8) if (u := media_url(_text(item, n), *TIEBA_MEDIA_DOMAINS))), "")
             if url:
                 found.setdefault(url.split("?", 1)[0], url)
     return list(found.values())
@@ -260,9 +263,9 @@ def _tieba_images(contents: list[dict]) -> list[str]:
 def _tieba_videos(contents: list[dict]) -> list[dict]:
     found: dict[str, dict] = {}
     for item in contents:
-        if _number(item, 1) == TIEBA_VIDEO and (url := media_url(_text(item, 3))):
+        if _number(item, 1) == TIEBA_VIDEO and (url := media_url(_text(item, 3), *TIEBA_MEDIA_DOMAINS)):
             found.setdefault(url.split("?", 1)[0],
-                             {"url": url, "cover": media_url(_text(item, 4)), "duration": float(_number(item, 13))})
+                             {"url": url, "cover": media_url(_text(item, 4), *TIEBA_MEDIA_DOMAINS), "duration": float(_number(item, 13))})
     return list(found.values())
 
 

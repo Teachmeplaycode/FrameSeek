@@ -550,8 +550,8 @@ export default function EnvironmentModelsPanel({ publicDemo }) {
                           ? `可升级 · v${item.version} → v${item.latestVersion}`
                           : (item.version ? `已就绪 · v${item.version}` : '已就绪'))
                         : item.optional ? '可选 · 未安装' : '未安装'}
-                      command={!item.installed && !item.installable ? item.manualHint : ''}
-                      action={(!item.installed || item.updateAvailable) && item.installable ? (
+                      command={(!item.installed && !item.installable) || (item.updateAvailable && item.managed === false) ? item.manualHint : ''}
+                      action={((!item.installed && item.installable) || (item.updateAvailable && item.installable && item.managed !== false)) ? (
                         <button type="button" className="term__word" disabled={envActionBusy || envJobRunning}
                           aria-label={`${item.updateAvailable ? '升级' : '安装'} ${item.label}`}
                           onClick={() => runEnvInstall(item.id)}>{item.updateAvailable ? '升级' : '安装'}</button>

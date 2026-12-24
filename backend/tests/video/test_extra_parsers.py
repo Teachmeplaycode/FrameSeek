@@ -467,3 +467,9 @@ def test_default_registry_routes_extra_sites_before_alcedo_and_preserves_session
     for site in ("tieba", "jimeng", "doubao", "xiaoheihe"):
         assert ExtraSitesResolver().serves(site)
         assert not AlcedoResolver().serves(site)
+
+
+def test_tieba_rejects_non_baidu_media_hosts_and_custom_ports():
+    assert extra.media_url("https://169.254.169.254/latest/meta-data", *extra.TIEBA_MEDIA_DOMAINS) == ""
+    assert extra.media_url("https://tiebapic.baidu.com:8443/a.jpg", *extra.TIEBA_MEDIA_DOMAINS) == ""
+    assert extra.media_url("http://tiebapic.baidu.com/a.jpg", *extra.TIEBA_MEDIA_DOMAINS) == "https://tiebapic.baidu.com/a.jpg"

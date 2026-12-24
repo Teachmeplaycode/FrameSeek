@@ -83,6 +83,13 @@ def _alcedo_version(binary: str) -> str | None:
     return match.group(1) if match else None
 
 
+def _alcedo_is_managed(binary: str | None) -> bool:
+    if not binary:
+        return True
+    path = Path(binary)
+    return path.parent.name == "bin" and path.parent.parent.name.startswith("alcedo-cli-") and path.parent.parent.parent.name.startswith("alcedo-")
+
+
 def _alcedo_item() -> dict:
     from modules.video_source.alcedo import find_binary
 
@@ -90,17 +97,22 @@ def _alcedo_item() -> dict:
     binary = None if remote else find_binary()
     version = _alcedo_version(binary) if binary else None
     update = version is not None and tuple(map(int, version.split("."))) < tuple(map(int, PINNED_VERSION.split(".")))
+    managed = not remote and _alcedo_is_managed(binary)
     purpose = "可选扩展：抖音、YouTube、小红书、B站、今日头条等 59+ 平台链接解析"
+    manual_hint = "python -m modules.runtime.alcedo_installer"
     if update:
         purpose += f"（当前 {version}，可升级至 {PINNED_VERSION}）"
+        if not managed and binary:
+            manual_hint = f"当前使用外部程序 {binary}，请手动更新该程序或移除 ALCEDO_BIN 配置"
     return {
         "id": "alcedo",
         "label": "Alcedo 多平台解析器",
         "purpose": purpose,
         "installed": remote or binary is not None,
         "installable": True,
+        "managed": managed,
         "optional": True,
-        "manualHint": "python -m modules.runtime.alcedo_installer",
+        "manualHint": manual_hint,
         "version": version,
         "latestVersion": PINNED_VERSION,
         "updateAvailable": update,
