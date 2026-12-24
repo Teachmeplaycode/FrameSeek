@@ -3,12 +3,12 @@ import type { useReviewStore } from '../../stores/review'
 import { requestStudyImport } from '../hostMessages'
 import { publicStudyMode, publicStudySignedIn } from '../studyIdentity'
 
-const NEEDS_ACCOUNT = /\.(pdf|png|jpe?g|webp|gif|bmp|tiff?)$/i
+const NEEDS_ACCOUNT = /\.(pdf|png|jpe?g|webp|gif|bmp|tiff?|hei[cf])$/i
 
 /** What a visitor chose although it needs an account: kept here, the import goes on after the sign-in. */
 export const waitingFiles = shallowRef<File[]>([])
 
-export const needsAccount = (file: File) => NEEDS_ACCOUNT.test(file.name)
+export const needsAccount = (file: File) => NEEDS_ACCOUNT.test(file.name) || /^image\/|\/pdf$/.test(file.type)
 
 /** Every way in (the box, the shelf, a drop anywhere) ends here: the import page takes the files over. */
 export function takeFiles(store: ReturnType<typeof useReviewStore>, files: File[]) {

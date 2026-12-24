@@ -23,6 +23,7 @@ export default function PromptReel({ lines, field, offered }) {
     let timer = 0
     const still = prefersReducedMotion()
     const draw = () => {
+      if (!words.current) return // taken off the page, and the clean-up below is still to come
       const { tag: name = '', text } = lines[line]
       tag.current.textContent = shown || !erasing ? name : ''
       words.current.textContent = text.slice(0, shown)

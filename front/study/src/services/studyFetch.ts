@@ -39,7 +39,7 @@ async function request(path: string, init?: RequestInit) {
 export async function studyFetch(path: string, init?: RequestInit): Promise<Response> {
   if (!publicStudyMode()) return request(path, init)
   if (init?.method === 'POST' && !publicStudySignedIn()) {
-    return Response.json({ detail: '请先登录帧寻，再使用 AI 服务。' }, { status: 401 })
+    return new Response(JSON.stringify({ detail: '请先登录帧寻，再使用 AI 服务。' }), { status: 401 })
   }
   const run = async () => {
     init?.signal?.throwIfAborted()

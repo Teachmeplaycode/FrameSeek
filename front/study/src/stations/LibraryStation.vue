@@ -195,7 +195,7 @@ async function openBank(row: LibraryRow, target: OpenTarget, localOnlyOpen = fal
     const set = !localOnlyOpen && (!row.set || newer) && row.entry ? await account?.pull(row.entry) : row.set
     if (!set) return
     if (store.currentSet?.id !== set.id || (store.currentSet.bankVersion ?? 1) !== (set.bankVersion ?? 1)) {
-      await store.loadStudySet(set)
+      if (!await store.openBeside(set)) await store.loadStudySet(set)
     }
     store.clearDailyTask()
     store.viewingRevisionVersion = null

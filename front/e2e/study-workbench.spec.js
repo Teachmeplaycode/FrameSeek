@@ -484,6 +484,20 @@ test('mobile exercises have no page overflow, and resetting restores the templat
   await expect(page.getByRole('log')).toHaveText('')
 })
 
+test('the end of a long exercise can be scrolled to in browsers before Chromium 129', async ({ page }) => {
+  await page.setViewportSize({ width: 360, height: 640 })
+  await page.goto(url)
+  await button(page, 'Linux 日志').click()
+  const end = button(page, '重置本题')
+  await expect(end).toBeVisible()
+  // There a container for size queries contains its layout too: what grows out of it cannot be scrolled to.
+  await page.evaluate(() => {
+    for (const box of document.querySelectorAll('*')) if (getComputedStyle(box).containerType !== 'normal') box.style.contain = 'layout style'
+  })
+  await end.scrollIntoViewIfNeeded()
+  await expect(end).toBeInViewport({ ratio: 1 })
+})
+
 test('legacy practice drafts can be resumed without losing a saved answer or opening a separate station', async ({ page }) => {
   const previous = {
     id: 'ai_old', prompt: '调度', keepTask: false, sheet, work: [[], ['1', '0'], ['1'], ['先选短任务']],
