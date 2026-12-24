@@ -416,7 +416,7 @@ describe('review store recent study sets', () => {
       expect(store.currentSet?.id).toBe(set.id)
       expect(saveImportedStudySet).toHaveBeenCalledWith(set, [
         expect.objectContaining({ id: set.sourceAssetId, mimeType: file.type, blob: file }),
-      ])
+      ], expect.any(AbortSignal))
     } finally {
       network.mockRestore()
     }
@@ -527,7 +527,7 @@ describe('review store recent study sets', () => {
     expect(imported.unassignedFigureAssetIds).toEqual(['fig-pending'])
     expect(saveImportedStudySet).toHaveBeenCalledWith(imported, figureAssets.map(({ id }) =>
       expect.objectContaining({ id, studySetId: imported.id, mimeType: 'image/png', blob: expect.any(Blob) }),
-    ))
+    ), undefined)
     await store.loadStudySet(imported)
 
     expect(store.currentSet?.questions[1].explanationFigureAssetIds).toEqual(['fig-explanation'])
