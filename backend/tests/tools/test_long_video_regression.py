@@ -332,6 +332,46 @@ def test_worktree_code_is_judged_against_a_saved_baseline(data, report, monkeypa
         suite.run_suite(data, candidate="worktree", baseline_report={**saved, "inputs_sha256": "other"})
 
 
+def test_automatic_overview_tracks_first_citation_recovery_and_terminal_gaps(data, report):
+    with pytest.raises(ValueError, match="基线"):
+        suite.run_suite(data, candidate="automatic")
+    replay = suite.run_suite(data, candidate="automatic", baseline_report=report)
+    assert replay["gate"]["ok"] and replay["gate"]["outside_connection_attempts"] == 0
+    assert len(replay["client_parity"]) == 42 and all(p["identical"] for p in replay["client_parity"])
+    for cache in ("cold", "warm"):
+        late = variant(replay, "fault-delayed-subtitles", "candidate", cache)
+        assert late["versions"][0]["status"] == "preview" and late["versions"][0]["at_ms"] == 0
+        assert 0 < late["timings"]["first_preview_ms"] <= late["timings"]["verified_final_ms"]
+        assert late["last_check_ms"] >= late["speech_settled_ms"]
+        assert late["timings"]["verified_final_ms"] == late["last_check_ms"]
+        permanent = variant(replay, "fault-permanent-chunk-failure", "candidate", cache)
+        assert permanent["timings"]["verified_final_ms"] is None
+        assert permanent["timings"]["full_index_ms"] is None
+        assert permanent["versions"][-1]["status"] == "gaps"
+        assert permanent["versions"][-1]["failed"] == [[1800, 3600]]
+        assert permanent["versions"][-1]["missing"] == []
+        silent = variant(replay, "domain-silent-search", "candidate", cache)
+        assert silent["timings"]["first_preview_ms"] is not None
+        assert silent["timings"]["verified_final_ms"] is None
+        with_duplicates = variant(replay, "fault-duplicate-vision-events", "candidate", cache)
+        versions = with_duplicates["versions"]
+        assert [v["version"] for v in versions] == list(range(1, len(versions) + 1))
+        assert len(versions) <= 12 and versions[-1]["status"] == "verified"
+        assert len({v["index_version"] for v in versions}) == len(versions)
+    assert any(len(v["missing"]) > 1 for v in variant(replay, "fault-out-of-order-asr", "candidate")["versions"])
+
+
+def test_client_parity_includes_overview_phase_and_evidence_version(data):
+    case = data["cases"][0]
+    readings = []
+    for phase in ("updating", "gaps"):
+        event = {"type": "run.completed", "summary": "same", "overview": {
+            "phase": phase, "version": 2, "index_version": "source-v2", "speech_failed": [[40, 60]]}}
+        inputs = suite.client_request(case, "web")
+        readings.append(suite.client_reading(inputs, suite.client_stream([event], "web"), "web"))
+    assert readings[0] != readings[1]
+
+
 def test_outside_connections_are_blocked_and_counted():
     with suite.sealed() as attempts:
         with pytest.raises(OSError):
