@@ -89,16 +89,15 @@ test('commands: a skill can run without pretending its instruction was user-writ
 })
 
 for (const key of ['反诈识别', '抄作业']) {
-  test(`commands: /${key} sends the skill separately from the original draft`, async ({ page }) => {
+  test('COMPAT-02 · retired slash command stays in the draft without a request · ' + key, async ({ page }) => {
     const mock = await chat(page)
-    await pick(page, key)
-    await expect(command(page)).toContainText('技能')
-    await page.locator('.composer__input').fill(NOTE)
+    const text = '/' + key + ' ' + NOTE
+    await page.locator('.composer__input').fill(text)
     await page.getByRole('button', { name: '发送', exact: true }).click()
-    await expect.poll(() => mock.explicitRunsSent()).toMatchObject([{ command: key, question: NOTE }])
-    const user = page.locator('.msg--user').last()
-    await expect(user.locator('.message-command')).toContainText(key)
-    await expect(user.locator('.bubble__text')).toHaveText(NOTE)
+    await expect(page.getByRole('alert').filter({ hasText: '已下线' })).toBeVisible()
+    await expect(page.locator('.composer__input')).toHaveValue(text)
+    await expect(command(page)).toHaveCount(0)
+    expect(mock.explicitRunsSent()).toEqual([])
   })
 }
 

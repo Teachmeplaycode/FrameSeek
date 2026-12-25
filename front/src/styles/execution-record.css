@@ -1,0 +1,17 @@
+.execution-record, .execution-metrics {
+  min-width: 0;
+  font: 400 var(--fs-caption)/1.6 var(--font-sans);
+  color: var(--text-secondary);
+  text-align: left;
+  overflow-wrap: anywhere;
+  font-variant-numeric: tabular-nums;
+}
+.execution-record { margin-top: var(--sp-6); }
+.execution-record summary { cursor: pointer; padding-block: var(--sp-6); }
+.execution-record p { margin: 0; }
+.execution-metrics { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; padding-block: 5px; }
+.execution-metrics button { white-space: nowrap; }
+.execution-metrics .link-btn { font-size: inherit; color: var(--text-primary); }
+@media (max-width: 760px), (pointer: coarse) {
+  .execution-record summary, .execution-metrics button { min-height: 44px; padding-block: 12px; }
+}

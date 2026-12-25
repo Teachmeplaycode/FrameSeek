@@ -2,14 +2,14 @@ import React, { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import { prefersReducedMotion } from '../lib/motion'
 import { clock, host } from '../lib/steps'
-import DiffViewer from './DiffViewer'
+import { actionState } from '../lib/executionRecord'
 import { apiUrl } from '../api/client'
 import { IconChevron, IconExpand } from './Icons'
 import FrameLightbox from './FrameLightbox'
 import { captureWindowOrigin } from '../lib/window-motion'
 
 // Visual detail of one step, animated on first open: probability meters fill, result rows arrive in
-// order and get their verdict, a page scan sweeps window by window. Falls back to args + raw output.
+// order and get their verdict, a page scan sweeps window by window. Never print raw tool I/O.
 
 const VERDICT = {
   reliable: { label: '可靠', tone: 'ok' },
@@ -38,7 +38,7 @@ function useEntrance(ref, deps) {
   }, deps)
 }
 
-const INTENT_NAMES = { tutorial: '教程操作', content: '视频内容', science: '科普核查', verify: '核实说法', fraud: '反诈识别', chat: '与视频无关' }
+const INTENT_NAMES = { tutorial: '教程操作', content: '视频内容', science: '科普核查', verify: '核实说法', fraud: '风险问题', chat: '与视频无关' }
 
 function Meter({ p, threshold = 0.5, label }) {
   return (
@@ -345,9 +345,10 @@ function Danmaku({ d, onSeek }) {
 function Browse({ d }) {
   return (
     <div className="viz-browse">
-      <p className="mono-sm muted" data-row>任务：{d.task}</p>
       <ol className="viz-browse__actions">
-        {(d.actions || []).map((a, i) => <li key={i} data-row><span>{a.action}</span> {a.detail}</li>)}
+        {(d.actions || []).map((a, i) => <li key={i} data-row><span>{({
+          open: '打开网页', read: '阅读页面', click: '点击页面元素', scroll: '滚动页面', back: '返回上一页', type: '填写网页', done: '结束浏览',
+        })[a.action] || '浏览页面'}</span></li>)}
       </ol>
       {d.pages?.length ? (
         <ul className="viz-browse__pages">
@@ -433,12 +434,6 @@ function ScoutCandidates({ d, onSeek }) {
 function PlayerInspect({ d, tag, onSeek }) {
   return (
     <div className="viz-player-inspect">
-      {d.reason ? <p className="mono-sm muted" data-row>原因：{d.reason}</p> : null}
-      {d.committed_observation ? <p className="mono-sm" data-row>归档观察：{d.committed_observation}</p> : null}
-      {d.impression ? <p className="mono-sm muted" data-row>当前印象：{d.impression}</p> : null}
-      {d.open_uncertainties?.length ? (
-        <p className="mono-sm muted" data-row>待确认盲点：{d.open_uncertainties.join('；')}</p>
-      ) : null}
       {Array.isArray(d.bbox) && d.bbox.length === 4 ? (
         <p className="mono-sm muted" data-row>裁剪框：[{d.bbox.map((v) => Number(v).toFixed(2)).join(', ')}]</p>
       ) : null}
@@ -452,19 +447,13 @@ function PlayerInspect({ d, tag, onSeek }) {
   )
 }
 
-function Raw({ call }) {
-  const params = call.input?.params
-  const fmtParam = (v) => (v == null ? '' : typeof v === 'object' ? JSON.stringify(v) : String(v))
+function ObservedAction({ call }) {
+  const age = Number.isFinite(call.started) && Number.isFinite(call.ended) ? call.ended - call.started : null
   return (
-    <div className="viz-raw">
-      {params ? (
-        <dl className="tool-card__params">
-          {Object.entries(params).map(([k, v]) => <React.Fragment key={k}><dt>{k}</dt><dd>{fmtParam(v)}</dd></React.Fragment>)}
-        </dl>
-      ) : null}
-      {call.stdout ? <pre className="tool-card__stdout">{call.stdout}</pre> : null}
-      {call.stderr ? <pre className="tool-card__stderr">{call.stderr}</pre> : null}
-      {call.diff ? <DiffViewer path={call.diff.path} diff={call.diff.diff} /> : null}
+    <div className="mono-sm muted" data-row>
+      {actionState(call)}{age != null && age >= 0 && ` · ${age.toFixed(2)} 秒`}
+      {Number.isInteger(call.resultCount) && ` · ${call.resultCount} 项`}
+      {call.data?.checked && ` · 已查 ${call.data.checked.length} 帧`}
     </div>
   )
 }
@@ -486,7 +475,7 @@ export default function StepDetail({ call, onSeek }) {
         <p className="mono-sm muted">{d.sure ? '有把握：按这一类回答' : '把握不足：照常回答'}</p>
       </div>
     )
-  } else if (call.tool === 'decision.research_intent' && d.p != null) {
+  } else if (call.tool === 'decision.research_intent' && Number.isFinite(d.p) && typeof d.needed === 'boolean') {
     body = <Meter p={d.p} label={d.needed ? '需要查资料' : '不需要查资料'} />
   } else if (call.tool === 'web.search' && d.results) {
     body = <Results results={d.results} />
@@ -526,7 +515,7 @@ export default function StepDetail({ call, onSeek }) {
       </div>
     )
   } else {
-    body = <Raw call={call} />
+    body = <ObservedAction call={call} />
   }
   return <div ref={ref} className="step-detail">{body}</div>
 }

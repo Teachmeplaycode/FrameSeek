@@ -1,9 +1,7 @@
 import React, { Suspense, useCallback, useMemo, useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { flushSync } from 'react-dom'
 import gsap from 'gsap'
-import TimelineTray from './components/TimelineTray'
 import BackButton from './components/BackButton'
-import ConversationSidebar from './components/ConversationSidebar'
 import WorkspaceRail from './components/WorkspaceRail'
 import TopTools from './components/TopTools'
 import MoreMenu from './components/MoreMenu'
@@ -36,7 +34,8 @@ import useWorkspaceNavigation, {
 import useVideoImport, { EMPTY_ANALYSIS, pendingEvidence, visibleScreentext } from './hooks/useVideoImport'
 import { hasConfiguredCloudKey, needsCloudApiSetup } from './lib/envCheck'
 import EvidenceBadge from './components/EvidenceBadge'
-import { syncDefaultSwarm } from './components/Composer'
+import { syncDefaultSwarm } from './lib/composerSwitches'
+import { restorePendingTasks, savePendingTasks } from './lib/pendingTasks'
 import { EvidenceContext } from './lib/evidence'
 import { TRANSCRIPT_EDIT } from './lib/transcriptStream'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
@@ -50,6 +49,9 @@ import { askAgain, fetchAhead } from './lib/askAgain'
 import './styles/desktop-workspace.css'
 
 const loadChatStage = () => import('./stages/ChatStage')
+const loadSidebar = () => import('./components/ConversationSidebar')
+const ConversationSidebar = lazyPart(loadSidebar)
+const TimelineTray = lazyPart(() => import('./components/TimelineTray'))
 const loadStudyWorkspace = () => import('./study/StudyWorkspace')
 const loadMemberDialog = () => import('./components/MemberDialog')
 const ChatStage = lazyPart(loadChatStage)
@@ -81,7 +83,7 @@ const STEPS = [
   { n: '02', label: '解析时间轴', picturesLabel: '读取图片', stages: ['uploading', 'analyzing', 'ready'] },
   { n: '03', label: '对话分析', stages: ['chat', 'pictures'] }, // pictures: an image post's page, straight from import
 ]
-const CACHED_SOURCE = { state: 'cache' }
+const PENDING_SOURCE = { state: 'cache', pending: true }
 const memberFrom = (health) => ({
   user: health.user || null, oauth: health.oauth || [], studyScope: studyScope(health), libraryEnabled: health.library_enabled === true,
 })
@@ -128,7 +130,7 @@ export default function App() {
   // A time clicked in an answer: the timeline points at the nearest frame. `key` re-triggers the same time.
   const [seek, setSeek] = useState(null)
   // How cited moments can be looked at again (original / cache / none), and the open player, if any.
-  const [source, setSource] = useState(CACHED_SOURCE)
+  const [playback, setPlayback] = useState(null)
   const [player, setPlayer] = useState(null) // { time, key }
   const onWorkbenchClose = useCallback(() => setPlayer(null), [])
   const {
@@ -174,6 +176,7 @@ export default function App() {
     setWorkbenchBusy,
   } = useWorkspaceNavigation({ onWorkbenchClose })
 
+  const taskOwner = healthStatus === 'ready' ? (publicDemo ? member?.user && member.studyScope : 'local') : null
   const [visionEnabled, setVisionEnabled] = useState(true)
   const [localLibraryEnabled, setLocalLibraryEnabled] = useState(false)
   const [backup, setBackup] = useState(null)
@@ -190,7 +193,7 @@ export default function App() {
     reloadForMemberChange(view, announce)
   }, [])
   useStudySession(member, studyView, studyMounted || libraryOpened || studyView === 'library', switchMember)
-  useEffect(() => fetchAhead([loadChatStage, loadStudyWorkspace, loadMemberDialog]), [])
+  useEffect(() => fetchAhead([loadChatStage, loadSidebar, loadStudyWorkspace, loadMemberDialog]), [])
   useEffect(() => {
     let gone = false
     let timer
@@ -396,6 +399,7 @@ export default function App() {
     setWaitingImport,
     resetImportMedia,
   } = useVideoImport({
+    taskOwner,
     mobile,
     publicDemo,
     member,
@@ -450,12 +454,13 @@ export default function App() {
     }
   }, [conversationId, video?.jobId])
   const analysisDone = analysis.index
+  const source = playback && playback.jobId === sourceJob ? playback.source : PENDING_SOURCE
   useEffect(() => {
     setPlayer(null)
     if (!sourceJob) return undefined
     const ctl = new AbortController()
     fetchSource(sourceJob, { signal: ctl.signal }).catch(() => null).then((next) => {
-      if (!ctl.signal.aborted) setSource(next ?? CACHED_SOURCE)
+      if (!ctl.signal.aborted) setPlayback({ jobId: sourceJob, source: next ?? { state: 'cache' } })
     })
     return () => ctl.abort()
   }, [sourceJob, analysisDone])
@@ -601,7 +606,8 @@ export default function App() {
       if (signal.aborted && sessionRequestRef.current === controller) sessionRequestRef.current = null
     }
     if (signal.aborted) return
-    if (reload && !reload.answering && !saved.active_runs?.length) {
+    const pendingTasks = restorePendingTasks(taskOwner, saved.session_id || id, saved.sources?.length ? saved.sources : [saved], apiUrl)
+    if (reload && !reload.answering && !saved.active_runs?.length && !pendingTasks.length) {
       rememberConversation(null)
       return
     }
@@ -632,10 +638,9 @@ export default function App() {
       else setPlayer(null)
       setSeek(null)
       setMaskMounted(false)
-      setSource(CACHED_SOURCE)
       const nextFrames = displayJob({ ...job, task: same ? null : saved.task })
       if (!same) {
-        const restored = restoreMessages(saved.messages || [], nextFrames, job.job_id)
+        const restored = restoreMessages(saved.messages || [], nextFrames, job.job_id, root)
         setInitialMessages(restored)
         restoreActiveAnswers(agentSessions, root, restored, saved.active_runs)
       }
@@ -658,7 +663,8 @@ export default function App() {
           latest.delete(source.id)
           return alreadyWatching.has(source.id) ? source : { ...source, ...fresh, url: fresh.url || source.url, error: '' }
         })
-        return { ...activity, sources: [...reconciled, ...latest.values()] }
+        return { ...activity, sources: [...reconciled, ...latest.values()],
+          ...(activity?.pendingTasks || !pendingTasks.length ? {} : { pendingTasks }) }
       })
       for (const source of group) {
         if (!openingSource(source)) continue
@@ -680,13 +686,15 @@ export default function App() {
     return true
   }
 
+  const reloadChecked = useRef(false)
   useEffect(() => {
-    if (performance.getEntriesByType('navigation')[0]?.type !== 'reload') return
+    if (healthStatus === 'loading' || reloadChecked.current || performance.getEntriesByType('navigation')[0]?.type !== 'reload') return
+    reloadChecked.current = true
     const remembered = window.history.state?.frameSeekConversation
     if (remembered?.id) openSession(remembered.id, null, false, { reload: remembered })
     // The stored entry describes the workspace before this mount.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [])
+  }, [healthStatus])
 
   const openChatSource = (id, at, autoSignal = null) => {
     // The import promise may resolve before the new source has rendered.
@@ -697,6 +705,7 @@ export default function App() {
   const removeSession = (id) => removeSavedSession(id, () => {
     if (lastConversation.current?.conversationId === id) lastConversation.current = null
     agentSessions.remove(id)
+    savePendingTasks(taskOwner, id, null)
     updateActivity(id, () => undefined)
     if (conversationId === id) reset()
   })
@@ -805,8 +814,10 @@ export default function App() {
   }) : null
   const viewMoment = (time) => {
     if (source.state === 'original') {
-      if (desktopLayout) setWorkbenchOpen(true)
-      setPlayer({ time, key: Date.now() })
+      // On a phone the workbench drawer would cover the standalone player.
+      const returnToBench = !desktopLayout && workbenchOpen
+      if (desktopLayout || returnToBench) setWorkbenchOpen(desktopLayout)
+      setPlayer({ time, key: Date.now(), returnToBench })
     } else {
       if (desktopLayout && window.matchMedia(DRAWER_WORKBENCH).matches) setWorkbenchOpen(false)
       seekTimeline(time)
@@ -814,33 +825,35 @@ export default function App() {
   }
   const timelineProcessing = importActivity?.sources.some((item) => ['uploading', 'resolving', 'reading'].includes(item.status)) || Boolean(video && !analysis.index)
   const timelineTray = desktopLayout && !pictures && (video || timelineProcessing) ? (
-    <TimelineTray open={timelineOpen} onOpenChange={setTimelineOpen} processing={timelineProcessing} busy={chatBusy}
-      frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} cited={cited} onSeek={seekTimeline} onFind={openFinder}>
-      <Suspense fallback={null}>
-        <TimelineSculpture
-          frames={frames}
-          extras={extraFrames.filter((g) => !hiddenExtras.has(g.id))}
-          onClearExtras={(kind) => setHiddenExtras((hidden) => new Set([...hidden, ...extraFrames.filter((g) => g.kind === kind).map((g) => g.id)]))}
-          cuts={cuts}
-          cited={cited}
-          chapters={chaptersData?.status === 'done' ? chaptersData.chapters : []}
-          activeChapter={hoverChapter ?? activeChapter}
-          busy={chatBusy}
-          onRange={onRangeAction}
-          duration={meta?.duration}
-          selected={selected}
-          onToggle={toggleFrame}
-          onClear={() => setSelected([])}
-          onRetry={canRetry ? retryMissing : null}
-          retrying={retrying}
-          seek={seek}
-          onPositionChange={setTimelineTime}
-          open={timelineOpen}
-          pulse={timelinePulse}
-          onPick={video ? (event) => setPicker({ entranceOrigin: captureWindowOrigin(event.currentTarget) }) : null}
-        />
-      </Suspense>
-    </TimelineTray>
+    <Suspense fallback={null}>
+      <TimelineTray open={timelineOpen} onOpenChange={setTimelineOpen} processing={timelineProcessing} busy={chatBusy}
+        frames={frames} selected={selected} duration={meta?.duration} time={timelineTime} cited={cited} onSeek={seekTimeline} onFind={openFinder}>
+        <Suspense fallback={null}>
+          <TimelineSculpture
+            frames={frames}
+            extras={extraFrames.filter((g) => !hiddenExtras.has(g.id))}
+            onClearExtras={(kind) => setHiddenExtras((hidden) => new Set([...hidden, ...extraFrames.filter((g) => g.kind === kind).map((g) => g.id)]))}
+            cuts={cuts}
+            cited={cited}
+            chapters={chaptersData?.status === 'done' ? chaptersData.chapters : []}
+            activeChapter={hoverChapter ?? activeChapter}
+            busy={chatBusy}
+            onRange={onRangeAction}
+            duration={meta?.duration}
+            selected={selected}
+            onToggle={toggleFrame}
+            onClear={() => setSelected([])}
+            onRetry={canRetry ? retryMissing : null}
+            retrying={retrying}
+            seek={seek}
+            onPositionChange={setTimelineTime}
+            open={timelineOpen}
+            pulse={timelinePulse}
+            onPick={video ? (event) => setPicker({ entranceOrigin: captureWindowOrigin(event.currentTarget) }) : null}
+          />
+        </Suspense>
+      </TimelineTray>
+    </Suspense>
   ) : null
   const hosted = useMemo(() => hostedLibrary(member, () => switchMember(null, false)), [member, switchMember])
   const localLib = useMemo(() => (localLibraryEnabled ? localBrowserLibrary() : null), [localLibraryEnabled])
@@ -858,7 +871,10 @@ export default function App() {
   }) : undefined
   const sourcePlayer = video?.jobId && player ? (
     <Suspense fallback={null}>
-      <SourcePlayer jobId={video.jobId} request={player} label={source.label} onClose={() => setPlayer(null)}
+      <SourcePlayer jobId={video.jobId} request={player} label={source.label} onClose={() => {
+        setPlayer(null)
+        if (player.returnToBench) setWorkbenchOpen(true)
+      }}
         videoTitle={video.title} onCite={library ? (citation, frame) => {
           setPlayer(null)
           openNote(null, citation, frame)
@@ -871,7 +887,10 @@ export default function App() {
   ) : null
   const evidenceBadge = !pictures && video?.jobId && !player ? (
     <EvidenceBadge source={source} upload={meta?.platform === 'local'}
-      onDelete={async () => setSource(await deleteSource(video.jobId))} />
+      onDelete={async () => {
+        const deleted = await deleteSource(video.jobId)
+        setPlayback(current => current?.jobId === video.jobId ? { ...current, source: deleted } : current)
+      }} />
   ) : null
   const chatStage = video || stage === 'chat' ? (
     <Suspense fallback={<span hidden ref={onChatFallback} />}>
@@ -885,6 +904,12 @@ export default function App() {
       conversationKey={conversationId || viewKey}
       onImportLinks={conversationId ? addConversationLinks : null}
       onUploadVideo={conversationId ? addConversationVideos : null}
+      onQueueInitialTask={(task) => updateActivity(conversationId, (activity) => activity && {
+        ...activity, pendingTasks: [task, ...(activity.pendingTasks || []).filter(item => !item.initial)],
+      })}
+      onFinishLinkedTask={(id) => updateActivity(conversationId, (activity) => activity && {
+        ...activity, pendingTasks: activity.pendingTasks?.filter((task) => task.id !== id),
+      })}
       onInitialQuestionSent={() => updateActivity(conversationId, (activity) => activity && { ...activity, submitted: true })}
       desktopLayout={desktopLayout}
       timelineTray={timelineTray}
@@ -892,6 +917,8 @@ export default function App() {
       onWorkbenchOpenChange={setWorkbenchOpen}
       onWorkbenchBusyChange={setWorkbenchBusy}
       workbenchEvidence={desktopLayout ? sourcePlayer : null}
+      originalOpen={Boolean(player)}
+      onCloseOriginal={onWorkbenchClose}
       importActivity={importActivity}
       notice={notice}
       onRetryImport={retrySource}
@@ -1035,15 +1062,17 @@ export default function App() {
         </Suspense>
       ) : null}
       {desktopLayout ? (
-        <ConversationSidebar open={sidebarOpen} sessions={sessions} folders={sessionFolders} error={sessionsError}
-          currentId={conversationId} currentTitle={importActivity?.sources.find((item) => item.id === conversationId)?.title || video?.title}
-          onNew={newConversation} onOpen={openSession} onDelete={removeSession}
-          onCreateFolder={handleCreateFolder} onRenameFolder={handleRenameFolder}
-          onDeleteFolder={handleDeleteFolder} onMoveSession={handleMoveSession}
-          onClose={() => {
-            setSidebarOpen(false)
-            sidebarToggleRef.current?.focus()
-          }} />
+        <Suspense fallback={null}>
+          <ConversationSidebar open={sidebarOpen} sessions={sessions} folders={sessionFolders} error={sessionsError}
+            currentId={conversationId} currentTitle={importActivity?.sources.find((item) => item.id === conversationId)?.title || video?.title}
+            onNew={newConversation} onOpen={openSession} onDelete={removeSession}
+            onCreateFolder={handleCreateFolder} onRenameFolder={handleRenameFolder}
+            onDeleteFolder={handleDeleteFolder} onMoveSession={handleMoveSession}
+            onClose={() => {
+              setSidebarOpen(false)
+              sidebarToggleRef.current?.focus()
+            }} />
+        </Suspense>
       ) : null}
       <header className="topbar" hidden={Boolean(mobileProcessing)}>
         {desktopLayout ? (

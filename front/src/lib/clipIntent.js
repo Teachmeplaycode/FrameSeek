@@ -125,11 +125,3 @@ export function selectClip(input, { duration, format = 'gif', clip, frames = [],
     observe,
   }
 }
-
-/** [start, end] from the text (two times: between them; one: the few seconds around it), or null. */
-export function rangeIn(text, duration = Infinity) {
-  const t = timesIn(text).filter((x) => x <= duration + 1)
-  if (t.length >= 2) return [Math.min(t[0], t[1]), Math.max(t[0], t[1])]
-  if (t.length === 1) return [Math.max(0, t[0] - 1), Math.min(duration, t[0] + 2)]
-  return null
-}

@@ -40,12 +40,12 @@ const windowFor = (start, end, duration) => {
   return [from, from + span]
 }
 
-export default function ClipStudio({ jobId, title = '', duration = 0, frames = [], range, format: initialFormat = 'gif' }) {
+export default function ClipStudio({ jobId, title = '', duration = 0, frames = [], range, format: initialFormat = 'gif', blank, onCancel, onActivity }) {
   const playable = useEvidence().state === 'original' // else the keyframes only; the cut itself says why it can't
   const dur = duration || 0
   const [sel, setSel] = useState(() => {
     const s = Math.max(0, Math.min(range?.[0] ?? 0, dur))
-    return [s, Math.min(dur || s + 3, Math.max(s + MIN, Math.min(range?.[1] ?? s + 3, s + MAX[initialFormat])))]
+    return [s, Math.min(dur || s + 3, Math.max(s + MIN, range?.[1] ?? s + 3))]
   })
   const [view, setView] = useState(() => windowFor(sel[0], sel[1], dur))
   const [format, setFormat] = useState(initialFormat)
@@ -55,6 +55,16 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
   const [dither, setDither] = useState('bayer')
   const [cap, setCap] = useState(true)
   const [busy, setBusy] = useState(false)
+  const pending = useRef(null)
+  const activity = useRef(onActivity)
+  activity.current = onActivity
+  const edited = useRef(false)
+  const attempts = useRef(0)
+  const lastPreview = useRef(null)
+  useEffect(() => () => pending.current?.abort(), [jobId])
+  useEffect(() => {
+    if (edited.current) activity.current?.({ range: sel, confirmed: true, format })
+  }, [sel, format])
   const [result, setResult] = useState(null) // { url, blob, name, size, fps, width, note, format }
   const [error, setError] = useState('')
   const [playing, setPlaying] = useState(false)
@@ -137,6 +147,13 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
   }, [sel, playing])
   useEffect(() => () => { if (result?.url) URL.revokeObjectURL(result.url) }, [result])
 
+  function previewFrame({ currentTarget: video }) {
+    if (video.seeking || video.readyState < 2 || lastPreview.current === sel ||
+        video.currentTime < sel[0] - .1 || video.currentTime > sel[1]) return
+    lastPreview.current = sel
+    activity.current?.({ preview: sel })
+  }
+
   const toggle = () => {
     const v = videoRef.current
     if (!v) return
@@ -178,6 +195,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
       s += shift
       en += shift
     }
+    edited.current = true
     setSel([Math.round(s * 10) / 10, Math.round(en * 10) / 10])
     setResult(null)
   }
@@ -186,20 +204,52 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     drag.current = null
     setView(windowFor(sel[0], sel[1], dur))
   }
+  function handleProps(index) {
+    const min = index ? sel[0] + MIN : Math.max(0, sel[1] - MAX[format])
+    const max = index ? Math.min(dur, sel[0] + MAX[format]) : sel[1] - MIN
+    return {
+      role: 'slider', tabIndex: 0, 'aria-label': index ? '终点' : '起点',
+      'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': sel[index], 'aria-valuetext': clock(sel[index]),
+      onKeyDown(event) {
+        const step = event.shiftKey ? 1 : .1
+        const delta = { ArrowRight: step, ArrowUp: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 1, PageDown: -1 }[event.key]
+        if (delta == null && !['Home', 'End'].includes(event.key)) return
+        event.preventDefault()
+        const next = [...sel]
+        const time = event.key === 'Home' ? min : event.key === 'End' ? max : Math.round((sel[index] + delta) * 10) / 10
+        next[index] = Math.max(min, Math.min(max, time))
+        edited.current = true
+        setSel(next)
+        setView(windowFor(...next, dur))
+        setResult(null)
+      },
+    }
+  }
 
   const length = sel[1] - sel[0]
   const tooLong = length > MAX[format]
   const make = async () => {
+    if (pending.current || tooLong || length < MIN) return
+    const ctl = new AbortController()
+    pending.current = ctl
+    const start = performance.now()
+    const generation = { format, range: sel, attempts: ++attempts.current }
+    const report = state => onActivity?.({ generation: { ...generation, state, elapsedMs: Math.round(performance.now() - start) } })
+    report('生成中')
     setBusy(true)
     setError('')
     try {
       const rect = crop ? [crop.x, crop.y, crop.w, crop.h].map((v) => v.toFixed(4)).join(',') : undefined
       const look = format === 'gif' ? { fps, width, speed, dither, maxMb: cap ? 1 : 0, crop: rect } : { speed, crop: rect }
-      const r = await fetchClip(jobId, sel[0], Math.min(sel[1], sel[0] + MAX[format]), format, look)
+      const r = await fetchClip(jobId, sel[0], sel[1], format, look, { signal: ctl.signal })
+      if (ctl.signal.aborted) return
+      report('已生成')
       setResult({ ...r, url: URL.createObjectURL(r.blob), size: r.blob.size, format })
     } catch (err) {
-      setError(err.message)
+      if (ctl.signal.aborted) report('已停止')
+      else { report('失败'); setError(err.message) }
     } finally {
+      pending.current = null
       setBusy(false)
     }
   }
@@ -216,17 +266,24 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
           <h3 className="term__name clip-studio__title">片段工作室 <small>{title || '这段视频'}</small></h3>
           <div className="clip-studio__formats" role="tablist" aria-label="格式">
             {['gif', 'mp4'].map((f) => (
-              <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null) }}>
+              <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null); activity.current?.({ format: f }) }}>
                 {f === 'gif' ? 'GIF 动图' : 'MP4 片段（带声音）'}
               </button>
             ))}
           </div>
         </header>
+        {blank && <p className="term__help clip-studio__hint">默认从片头开始，请选取要剪的区间。</p>}
         <div className="clip-studio__body">
           <div className="clip-studio__left">
             <div ref={playerRef} className="clip-studio__player">
               {playable && jobId ? (
                 <video ref={videoRef} src={mediaUrl(jobId)} muted playsInline preload="metadata" onClick={toggle}
+                  onSeeked={previewFrame}
+                  onLoadedData={event => {
+                    const video = event.currentTarget
+                    if (Math.abs(video.currentTime - sel[0]) > .1) video.currentTime = sel[0]
+                    else previewFrame(event)
+                  }}
                   onLoadedMetadata={(e) => e.target.videoWidth && setNatural([e.target.videoWidth, e.target.videoHeight])}
                   onPause={() => setPlaying(false)} onPlay={() => setPlaying(true)} />
               ) : (
@@ -255,15 +312,13 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
             <div ref={stripRef} className="clip-studio__strip" onPointerMove={onMove} onPointerUp={onUp} onPointerCancel={onUp}>
               {thumbs.map((f, i) => <span key={i} className="clip-studio__thumb" style={f?.src ? { backgroundImage: `url(${f.src})` } : undefined} />)}
               <div className="clip-studio__sel" style={{ left: pct(sel[0]), width: `${(length / span) * 100}%` }} onPointerDown={onDown('move')}>
-                <span className="clip-studio__handle clip-studio__handle--start" onPointerDown={onDown('start')} role="slider"
-                  aria-label="起点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[0]} />
-                <span className="clip-studio__handle clip-studio__handle--end" onPointerDown={onDown('end')} role="slider"
-                  aria-label="终点" aria-valuemin={0} aria-valuemax={dur} aria-valuenow={sel[1]} />
+                <span className="clip-studio__handle clip-studio__handle--start" onPointerDown={onDown('start')} {...handleProps(0)} />
+                <span className="clip-studio__handle clip-studio__handle--end" onPointerDown={onDown('end')} {...handleProps(1)} />
               </div>
             </div>
             <div className="clip-studio__readout">
               <span>起点 <b>{clock(sel[0])}</b></span>
-              <span>选了 <b>{length.toFixed(1)} 秒</b>{tooLong ? `（只取前 ${MAX[format]} 秒）` : ''}</span>
+              <span>选了 <b>{length.toFixed(1)} 秒</b>{tooLong ? `（请缩短到 ${MAX[format]} 秒以内）` : ''}</span>
               <span>终点 <b>{clock(sel[1])}</b></span>
             </div>
             <div className="clip-studio__aspects" role="radiogroup" aria-label="画面范围">
@@ -300,10 +355,11 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
         {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
         <footer className="term__foot clip-studio__foot">
           {error ? <p className="clip-studio__error" role="alert">{error}</p> : <p>{format === 'gif' ? '最长 30 秒' : '最长 60 秒'} · {outcome}</p>}
+          {onCancel && <button type="button" className="term__word" onClick={onCancel}>取消剪片</button>}
           {result && !busy ? <button type="button" className="term__word" onClick={make}>重新生成</button> : null}
           {result && !busy
             ? <button type="button" className="term__run" onClick={() => saveBlob(result.blob, result.name)}>下载<span aria-hidden="true">↓</span></button>
-            : <button type="button" className="term__run" onClick={make} disabled={busy || !jobId}>{busy ? '正在生成…' : `生成 ${format.toUpperCase()}`}<span aria-hidden="true">↵</span></button>}
+            : <button type="button" className="term__run clip-studio__make" onClick={make} disabled={busy || !jobId || tooLong || length < MIN}>{busy ? '正在生成…' : error ? '重试生成' : `生成 ${format.toUpperCase()}`}<span aria-hidden="true">↵</span></button>}
         </footer>
       </section>
       <a className="clip-studio__ref" href={REF_URL} target="_blank" rel="noopener noreferrer">要整段无水印视频、原图，或做成实况照片？去「求原图」↗</a>

@@ -97,3 +97,6 @@
   .clip-studio__aspects button { min-height: 44px; }
   .clip-studio__title small { display: none; }
 }
+.clip-studio__hint { margin: 0; padding: var(--sp-8) var(--term-pad); }
+.clip-studio__foot { flex-wrap: wrap; }
+.clip-studio__handle:focus-visible { outline: 2px solid var(--border-focus); outline-offset: -2px; }

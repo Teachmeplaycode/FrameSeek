@@ -34,10 +34,13 @@ export function stepKind(call) {
   if (t.startsWith('web.') || t === 'browser.use') return 'web'
   if (t.startsWith('papers.')) return 'paper'
   if (t.startsWith('audience.')) return 'audience'
+  if (t === 'investigation.prepare') return 'wait'
+  if (t === 'investigation.text' || t === 'investigation.read' || t === 'investigation.clues') return 'text'
+  if (/^investigation\.(scan|shortlist|context|review|verify|alternate)$/.test(t)) return 'look'
   if (t.startsWith('transcript.') || t === 'timeline.scout') return 'speech'
   if (t.startsWith('screentext.') || t === 'knowledge.lookup' || t === 'chapters.read') return 'text'
   if (t.startsWith('frames.') || t.startsWith('video.') || t.startsWith('player.') || t === 'swarm.worker') return 'look'
-  if (['perception.calibrate', 'evidence.save', 'screenshot.locate', 'vision.describe'].includes(t)) return 'look'
+  if (['perception.calibrate', 'evidence.save', 'screenshot.locate', 'screenshot.review', 'vision.describe'].includes(t)) return 'look'
   if (t === 'data.wait') return 'wait'
   return 'think'
 }
@@ -81,6 +84,19 @@ export function describeStep(call) {
     return { verb: p.label || '处理练习题', target: '', meta: done ? firstLine(call.stdout) : '' }
   }
   switch (call.tool) {
+    case 'investigation.strategy': return { verb: '规划检索步骤' }
+    case 'investigation.prepare': return { verb: '等待素材就绪' }
+    case 'investigation.shortlist': return { verb: '筛选关键画面', target: span(p, d), meta: d.total && n ? d.total + ' 帧中选取 ' + n + ' 帧' : '' }
+    case 'investigation.clues': return { verb: '查找文字线索' }
+    case 'investigation.alternate': return { verb: '复核其他候选', target: span(p, d) }
+    case 'investigation.text': return { verb: '核对原文', target: span(p, d) }
+    case 'investigation.scan': return { verb: '查找目标画面', target: span(p, d) }
+    case 'investigation.review': return { verb: '补查线索', target: span(p, d) }
+    case 'investigation.verify': return { verb: '复核候选画面', target: span(p, d) }
+    case 'investigation.context': return { verb: '查看前后画面', target: span(p, d) }
+    case 'investigation.read': return { verb: '读取相邻原文', target: span(p, d) }
+    case 'investigation.report': return { verb: '整理证据时间线', target: span(p, d) }
+    case 'investigation.clip': return { verb: '拟定剪辑范围', target: span(p, d) }
     case 'video.read': {
       const legacy = firstLine(call.stdout).split('。', 1)[0]
       const material = d.material || (legacy.startsWith('画面 ') ? legacy : p.material) || ''
@@ -117,6 +133,9 @@ export function describeStep(call) {
     }
     case 'screentext.read':
       return { verb: '读取画面文字', target: p.scope || '', meta: done ? (n ? `${n} 段` : '没有文字') : '' }
+    case 'screenshot.review':
+      return { verb: d.strategy === 'neighbors' || p.strategy === 'neighbors' ? '复查相邻画面' : '补查采样空白',
+        target: span(p, d), meta: done ? `补查 ${d.sampled?.length ?? 0} 帧` : '最多 12 帧 · 5 秒' }
     case 'screenshot.locate': { // backend modules/agent/locate.py
       const best = (d.matches || [])[0]
       return { verb: '比对你的截图', target: '找视频里最像的画面', meta: done ? (best ? `最像 ${clock(best.time)}` : '没有明显相像的') : '' }

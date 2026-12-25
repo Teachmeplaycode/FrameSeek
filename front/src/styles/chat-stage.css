@@ -540,3 +540,28 @@ span.ev-chip { cursor: help; }
 
   .evidence-badge { display: none; }
 }
+.clip-request { display: grid; gap: var(--sp-12); min-width: 0; justify-items: start; }
+.clip-request p { margin: 0; line-height: 1.6; }
+.clip-request small { color: var(--text-secondary); }
+.clip-request__form, .clip-request__choices { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; }
+.clip-request__form input { width: 7em; max-width: 38%; padding: var(--sp-8); border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface-alt); color: inherit; font: inherit; }
+.clip-request button { min-height: 38px; }
+.clip-request video { width: min(100%, 28rem); max-height: 32vh; border-radius: 8px; }
+.chat :is(.shot-results, .clip-request, .clip-studio, .composer, .expression, .step-group, .execution-record, .manual-replay)
+  :is(button, summary, input, select, [role=slider]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .chat .step-group .thought-line__head,
+  .chat .step__row, .chat .msg-footer button, .chat .clip-request button, .chat .clip-request__form input,
+  .chat .clip-studio button, .chat .clip-studio select, .chat .clip-request__choices button,
+  .chat .msg--assistant .chip-btn, .chat .manual-replay button, .chat .chat__jump, .chat .msg--studio .link-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .clip-studio__head { flex-wrap: wrap; }
+  .clip-studio__handle:focus-visible { z-index: 1; }
+  .chat .clip-studio__slider input { min-height: 44px; }
+  .chat .clip-request__form input { font-size: 16px; }
+}

@@ -31,8 +31,8 @@ export default function useChatSources({ active, running, jobId, onOpenSession, 
     }
   }
 
-  const append = (links, task, options) => {
-    const result = onImportLinks?.(links, task, options)
+  const append = (links, task, options, linkedTask = null, onOpened = null) => {
+    const result = onImportLinks?.(links, task, options, linkedTask)
     if (!result) return false
     jump.current?.abort()
     setOffer(null)
@@ -50,11 +50,11 @@ export default function useChatSources({ active, running, jobId, onOpenSession, 
     }
     // Let React read the new value of the controlled textarea before a cancellation renders.
     document.addEventListener('input', stay, { passive: true, signal })
-    if (running || Array.from(document.querySelectorAll('video')).some((video) => !video.paused)) stay()
+    if (options?.keepSelection || running || Array.from(document.querySelectorAll('video')).some((video) => !video.paused)) stay()
     result.then(async ([id]) => {
       if (!id || jump.current !== controller) return
-      if (!signal.aborted) await open(id, null, signal)
-      if (jump.current === controller && signal.aborted) setOffer(id)
+      if (!signal.aborted && (id === jobId || await open(id, null, signal))) onOpened?.(id)
+      if (!linkedTask && jump.current === controller && signal.aborted) setOffer(id)
     }).finally(stay)
     return true
   }

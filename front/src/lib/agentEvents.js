@@ -1,3 +1,4 @@
+import { archivedCommand } from './commands.js'
 import { finalizeSwarmBoard } from './swarmCoverage.js'
 
 let seq = 0
@@ -30,12 +31,38 @@ function observationFrames(frames) {
 
 // Fold a §9.2 event into the assistant message it belongs to. `ev.t` is seconds since the question.
 export function applyEvent(msg, ev) {
+  if (msg.hasRun) return msg
+  if (Number.isInteger(ev.seq)) {
+    if (ev.seq <= (msg.lastSequence ?? -1)) return msg
+    msg = { ...msg, lastSequence: ev.seq }
+  }
   const parts = msg.parts
+  if (msg.progress?.reconnect && !ev.reconnect) msg = { ...msg, progress: null }
   const t = ev.t ?? null
+  const elapsed = msg.submittedAt != null ? Math.round(performance.now() - msg.submittedAt)
+    : Number.isFinite(t) ? Math.round(t * 1000) : null
+  const evidence = ev.type === 'study.quiz' || ev.type === 'investigation.result' && ev.timeline?.length
+    || ev.type === 'assistant.observation.completed' && ev.frames?.length
+    || ev.type === 'tool_call.output' && (ev.data?.matches?.length || ev.data?.frames?.length || ev.data?.papers?.length || ev.data?.results?.length)
+    || ev.type === 'evidence.checked' && ev.items?.some(item => item.ok)
+  if (elapsed != null && (ev.type === 'tool_call.started' || ev.type === 'progress.update' || evidence)) {
+    const metrics = { ...msg.metrics }
+    metrics.feedbackMs ??= elapsed
+    if (evidence) metrics.evidenceMs ??= elapsed
+    msg = { ...msg, metrics }
+  }
   switch (ev.type) {
+    case 'investigation.plan': {
+      const reasons = { ...msg.plan?.reasons }
+      if (ev.reason) reasons[ev.current] = ev.reason
+      return { ...msg, plan: { ...ev, reasons } }
+    }
+    case 'investigation.result':
+      return { ...msg, investigation: ev }
     case 'progress.update':
-      return { ...msg, progress: { step: ev.step, percent: ev.percent } }
+      return { ...msg, progress: { step: ev.step, reconnect: ev.reconnect === true } }
     case 'tool_call.started': {
+      if (!ev.call_id || parts.some(p => p.calls?.some(c => c.id === ev.call_id))) return msg
       const call = { id: ev.call_id, tool: ev.tool_name, status: 'running', started: t }
       const last = lastPart(parts)
       if (last?.kind === 'steps' && last.to == null) {
@@ -99,12 +126,15 @@ export function applyEvent(msg, ev) {
         ? { from: String(ev.fallback.from || ''), to: String(ev.fallback.to) }
         : null
       return {
-        ...msg, status: 'done', progress: null, parts: closeSteps(finalParts, t), stopPending: false, stopError: null,
+        ...msg, status: 'done', hasRun: true, progress: null, parts: closeSteps(finalParts, t), stopPending: false, stopError: null,
+        ...(ev.overview?.id && ev.overview.job_id ? { overview: ev.overview } : {}),
         completed: {
           steps: ev.steps,
           elapsedMs: ev.elapsed_ms,
           summary: ev.summary,
           model: ev.model || null,
+          usage: ev.usage,
+          modelFree: ev.model_free === true,
           fallback,
         },
       }
@@ -117,7 +147,8 @@ export function applyEvent(msg, ev) {
         if (p.kind === 'observation' && p.status === 'running') return { ...p, status: 'partial' }
         return p
       })
-      return { ...msg, status: 'error', progress: null, error: ev.message, parts: ended, stopPending: false, stopError: null }
+      return { ...msg, status: 'error', hasRun: true, stopped: cut === 'stopped', progress: null, error: ev.message,
+        errorCode: ev.code, parts: ended, stopPending: false, stopError: null }
     }
     default:
       return msg
@@ -126,23 +157,47 @@ export function applyEvent(msg, ev) {
 
 export const emptyAnswer = () => ({ id: nextMessageId(), role: 'assistant', status: 'running', text: '', parts: [], progress: null, browser: null, completed: null })
 
+// A response can race a pause, a newer version, a source switch or a conversation reopen.
+export function replaceOverview(message, incoming) {
+  const current = message.overview
+  const next = incoming?.events?.at(-1)?.overview
+  if (!current || !next || message.role !== 'assistant' || incoming.role !== 'assistant'
+    || next.id !== current.id || next.job_id !== current.job_id || !(next.revision > current.revision)
+    || (message.savedId && message.savedId !== incoming.id)
+    || (incoming.source && incoming.source.id !== current.job_id)) return message
+  const answer = incoming.events.reduce(applyEvent, emptyAnswer())
+  if (answer.status !== 'done' || answer.text !== incoming.content) return message
+  return { ...message, ...answer, id: message.id, savedId: incoming.id, evidence: answer.evidence,
+    metrics: message.metrics || answer.metrics }
+}
+
 /** Saved messages from the backend → UI messages; answers replay their stored events in order.
  * `savedId` keeps the backend row id, so the note export can name the turns to include. */
-export function restoreMessagesWithUrl(saved, frames, activeVideoId = null, resolveUrl = (url) => url) {
+export function restoreMessagesWithUrl(saved, frames, activeVideoId = null, resolveUrl = (url) => url, rootId = activeVideoId) {
   const out = []
+  const turns = new Map()
+  let latestUser
   for (const m of saved) {
     if (m.role === 'user') {
       const frameIndices = m.frames || []
-      const attachmentSourceId = m.video_id || activeVideoId
+      const attachmentSourceId = m.video_id || rootId
       const attachments = attachmentSourceId && activeVideoId && attachmentSourceId !== activeVideoId
         ? [] : frameIndices.map((i) => frames.find((f) => f.index === i)).filter(Boolean)
       const images = (m.images || []).map((image) => ({ ...image, url: resolveUrl(image.url) }))
       const command = m.command || null
       const options = { web: m.web ?? true, papers: m.papers ?? true,
+        ...(m.investigation ? { investigation: m.investigation } : {}),
+        ...(m.skip_match ? { skipMatch: true } : {}),
+        ...(m.review && images.length === 1 ? { review: m.review } : {}),
+        ...(m.inferred && command ? { inferred: true } : {}),
         ...(typeof m.swarm === 'boolean' ? { swarm: m.swarm } : {}),
         images, frameIndices, attachmentSourceId,
         ...(command ? { command } : {}), ...(m.question_count != null ? { questionCount: m.question_count } : {}) }
-      out.push({ id: nextMessageId(), role: 'user', text: m.content, command, attachments, images, options, turnId: m.turn_id || null, savedId: m.id })
+      const archivedTask = archivedCommand(m.content, command)
+      latestUser = { id: nextMessageId(), role: 'user', text: m.content, command, attachments, images, options,
+        ...(archivedTask ? { archivedTask } : {}), turnId: m.turn_id || null, savedId: m.id }
+      out.push(latestUser)
+      if (m.turn_id) turns.set(m.turn_id, latestUser)
       continue
     }
     if (m.manual === 'clip') { // a clip studio card: the request, then the card
@@ -152,12 +207,25 @@ export function restoreMessagesWithUrl(saved, frames, activeVideoId = null, reso
     }
     const events = m.events || []
     let msg = events.reduce(applyEvent, emptyAnswer())
-    if (m.content && !events.some((e) => e.type === 'assistant.message.delta')) {
+    if (msg.overview && msg.text !== m.content) {
+      // A manual edit breaks the link to both the updater and the previous version's evidence.
+      msg = { ...emptyAnswer(), parts: [{ kind: 'text', text: m.content }] }
+    } else if (m.content && !events.some((e) => e.type === 'assistant.message.delta')) {
       // Saved before answers kept their text in order: the text goes after the steps.
-      msg = applyEvent(msg, { type: 'assistant.message.delta', delta: m.content })
+      msg = { ...msg, parts: [...msg.parts, { kind: 'text', text: m.content }] }
     }
     // manual: a replay framed by hand on the timeline (no model, no question): shown as its own card.
-    out.push({ ...msg, text: m.content, progress: null, status: m.status === 'done' ? 'done' : 'error',
+    const previous = out.at(-1)
+    const options = previous?.role === 'user' && previous.options
+    if (options?.review && options.attachmentSourceId === (m.source?.id || rootId)) {
+      msg.lookup = { image: options.images[0], review: options.review }
+    }
+    const user = !m.manual && (m.turn_id ? turns.get(m.turn_id) : latestUser)
+    const archivedTask = user?.archivedTask || archivedCommand('', m.command)
+      || (events.some(e => e.tool_name === 'skill.antifraud') ? '反诈识别'
+        : events.some(e => e.tool_name === 'skill.recipe') ? '抄作业' : null)
+    if (user && archivedTask) user.archivedTask = archivedTask
+    out.push({ ...msg, ...(archivedTask ? { archivedTask } : {}), text: m.content, progress: null, status: m.status === 'done' ? 'done' : 'error',
       manual: m.manual || null, source: m.source || null, turnId: m.turn_id || null, sourceOrder: m.source_order, savedId: m.id })
   }
   return out

@@ -10,12 +10,14 @@ import {
   uploadImages,
   uploadVideo,
 } from '../api/client'
-import { mockUpload } from '../api/mock'
 import { submitAgentQuestion } from '../api/useAgentChat'
-import { STUCK, loadSwitches } from '../components/Composer'
+import { STUCK, loadSwitches } from '../lib/composerSwitches'
+import { savePendingTasks } from '../lib/pendingTasks'
 import { samplingSpec } from '../components/SamplingOptions'
 import { loadSampling } from '../stages/ImportPanel'
-import { clipIntent } from '../lib/clipIntent'
+import { archivedCommand, ARCHIVED_HINT, EXPRESSION_COMMAND, QUIZ_COMMAND, quizQuestionCount } from '../lib/commands'
+import { resolveTask, videoOnly } from '../lib/taskIntent'
+import { requestScope, wantsScreenshotLookup } from '../lib/requestScope'
 import { startClientOcr } from '../lib/clientOcr'
 import { videoLinkKey } from '../lib/links'
 import { holdPage } from '../lib/holdPage'
@@ -66,6 +68,7 @@ export const visibleScreentext = (screentext, enabled = true) =>
 export default function useVideoImport({
   mobile,
   publicDemo,
+  taskOwner,
   member,
   stage,
   setStage,
@@ -94,6 +97,18 @@ export default function useVideoImport({
 }) {
   const [importActivities, setImportActivities] = useState({})
   const importActivity = importActivities[conversationId || viewKey] || null
+
+  const savedActivities = useRef({})
+  useLayoutEffect(() => {
+    if (!taskOwner) return
+    const previous = savedActivities.current
+    for (const id of new Set([...Object.keys(previous), ...Object.keys(importActivities)])) {
+      const activity = importActivities[id]
+      if (activity === previous[id] || (!activity?.pendingTasks && !previous[id]?.pendingTasks)) continue
+      savePendingTasks(taskOwner, id, activity)
+    }
+    savedActivities.current = importActivities
+  }, [taskOwner, importActivities])
 
   const updateActivity = useCallback((id, update) => {
     setImportActivities((activities) => {
@@ -479,11 +494,39 @@ export default function useVideoImport({
     return ready
   }
 
-  const runImport = async ({ links, file, images, attachments = [], task, sampling }, draftKey, viewSignal) => {
+  // A hidden import may continue a server task. Player and clip cards wait for their conversation.
+  const backgroundQuestion = (task, selected, ready, switches) => {
+    if ((!task && !selected) || !ready.length) return null
+    const pictures = ready[0].kind === 'images'
+    const { command, question, inferred, error, investigation } = resolveTask(task, selected, { pictures, screenshots: Boolean(switches?.images?.length), skipMatch: switches?.skipMatch })
+    if (error || requestScope(question).deviceOnly) return null
+    if (!switches.skipMatch && !command && switches.images?.length === 1 && wantsScreenshotLookup(question)) return null
+    if (investigation || command === EXPRESSION_COMMAND || command === 'GIF' || (videoOnly(command) && (pictures || ready.length > 1))) return null
+    const sourceIds = ready.map(item => item.id)
+    if (command === QUIZ_COMMAND) {
+      const count = quizQuestionCount(question)
+      if (publicDemo || !Number.isInteger(count) || count < 1 || count > 30) return null
+      sourceIds.splice(1)
+    }
+    return { question, options: { ...switches, sourceIds, command, inferred } }
+  }
+
+  const submitBackgroundImport = (rootId, ready, initial) => {
+    if (!initial || agentSessions.snapshot(rootId, []).length) return
+    const [primary] = ready
+    if (submitAgentQuestion({
+      agentSessions, conversationKey: rootId, videoId: primary.id,
+      video: { jobId: primary.id, title: primary.title }, sources: ready, ...initial,
+    })) updateActivity(rootId, (activity) => activity && { ...activity, submitted: true })
+  }
+
+  const runImport = async ({ links, file, images, attachments = [], task, command, skipMatch, sampling }, draftKey, viewSignal) => {
     const signal = importSignal()
     const questionAttachments = attachments?.length ? [...attachments] : []
     const effectiveTask = task || (questionAttachments.length ? STUCK : '')
-    const autoWatch = !effectiveTask && Boolean(links?.length)
+    // File duration is only known after upload. Both the visible and background
+    // paths check it in videoImportOverview before submitting the initial turn.
+    const autoWatch = !effectiveTask && !command && !skipMatch && Boolean(links?.length || file)
     const localName = file?.name || `${images?.length || 0} 张图片`
     const sources = links?.length
       ? links.map((url, order) => ({ key: `${draftKey}:${order}`, url, title: url, order, sampling, status: 'resolving' }))
@@ -496,7 +539,7 @@ export default function useVideoImport({
     let pageSwapped = false
     let attachmentUploadTask = null
     updateActivity(key, () => ({
-      task: effectiveTask,
+      task: effectiveTask, command, skipMatch,
       autoWatch,
       sources,
       showActivity: true,
@@ -571,28 +614,20 @@ export default function useVideoImport({
       })
       return
     }
-    if (viewSignal.aborted && !agentSessions.snapshot(rootId, []).length) {
+    if (viewSignal.aborted) {
       const ready = [rootItem, ...others.filter(Boolean)]
       const currentSwitches = loadSwitches()
       const finalTask = !task && questionAttachments.length && !uploadedAttachments.length ? '' : effectiveTask
-      const overview = autoWatch ? videoImportOverview(ready, currentSwitches) : null
-      const initial = finalTask && (rootItem.kind === 'images' || !clipIntent(finalTask)) ? {
-        question: finalTask,
-        options: {
-          ...currentSwitches,
-          sourceIds: ready.map((item) => item.id),
-          ...(uploadedAttachments.length ? { images: uploadedAttachments } : {}),
-        },
-      } : overview
-      if (initial && submitAgentQuestion({
-        agentSessions, conversationKey: rootId, videoId: rootItem.id,
-        video: { jobId: rootItem.id, title: rootItem.title }, sources: ready, ...initial,
-      })) updateActivity(rootId, (activity) => activity && { ...activity, submitted: true })
+      const initial = autoWatch ? videoImportOverview(ready, currentSwitches)
+        : backgroundQuestion(finalTask, command, ready, { ...currentSwitches, skipMatch, images: uploadedAttachments })
+      submitBackgroundImport(rootId, ready, initial)
     }
     refreshSessions()
   }
 
   const askImported = (key, session, imported, followUp) => {
+    const initial = backgroundQuestion(followUp.question, followUp.options.command, imported, followUp.options)
+    if (!initial) return
     const sourceIds = imported.map((source) => source.id)
     const waiting = Boolean(session.answer)
     const mark = (queued) => updateSourceRow(key, (item) => sourceIds.includes(item.id), { queued })
@@ -601,23 +636,34 @@ export default function useVideoImport({
       if (waiting) mark(false)
       submitAgentQuestion({
         agentSessions, conversationKey: key, initialMessages, videoId: video.jobId, video,
-        sources: imported, question: followUp.question, options: { ...followUp.options, sourceIds },
+        sources: imported, ...initial,
       })
     })
   }
 
-  const addConversationLinks = (links, task, switches = {}) => {
-    if (!conversationId) return false
+  const addConversationLinks = (links, task, switches = {}, linkedTask = null) => {
+    if (!conversationId || archivedCommand(task, switches.command)
+      || archivedCommand(linkedTask?.input, linkedTask?.options?.command)) return false
     const key = conversationId
     const signal = importSignal()
     const session = agentSessions.open(key, initialMessages)
     const question = task || (!switches.command && switches.images?.length ? STUCK : '')
-    const followUp = question || switches.command ? { question, options: switches } : null
+    const followUp = !linkedTask && (question || switches.command) ? { question, options: switches } : null
+    // Bind single-video actions to just this batch. Row keys survive a failed import and its retry.
+    const rememberTask = (items) => {
+      if (!linkedTask) return
+      const keys = items.map((source) => source.key || source.id)
+      updateActivity(key, (activity) => activity && {
+        ...activity, pendingTasks: [...(activity.pendingTasks || []), { ...linkedTask, keys }],
+      })
+    }
+
     if (links.length === 1) {
       const match = videoLinkKey(links[0])
       const existing = importActivity?.sources.find((source) => source.id && ['done', 'reading'].includes(source.status)
         && videoLinkKey(source.url, source) === match)
       if (existing) {
+        rememberTask([existing])
         if (followUp) askImported(key, session, [existing], followUp)
         return Promise.resolve([existing.id])
       }
@@ -633,6 +679,7 @@ export default function useVideoImport({
       sources: [...(activity?.sources || []), ...items],
       showActivity: true,
     }))
+    rememberTask(items)
     return Promise.all(items.map(async (source) => {
       const match = (item) => item.key === source.key
       try {
@@ -657,7 +704,7 @@ export default function useVideoImport({
   }
 
   const addConversationVideos = (pickedFiles, task = '', switches = {}) => {
-    if (!conversationId) return false
+    if (!conversationId || archivedCommand(task, switches.command)) return false
     const list = Array.isArray(pickedFiles) ? pickedFiles : pickedFiles ? [pickedFiles] : []
     if (!list.length) return false
     const key = conversationId
@@ -765,6 +812,9 @@ export default function useVideoImport({
         const next = sourceFromJob(job, includeScreentext)
         patch({ ...next, url: source.url, error: '', retryable: undefined, followUp: null })
         if (source.followUp) askImported(key, session, [next], source.followUp)
+        else if (!conversationId && viewSignal?.aborted && kept?.file && importActivity?.autoWatch) {
+          submitBackgroundImport(key, [next], videoImportOverview([next], loadSwitches()))
+        }
         refreshSessions()
         if (next.status === 'reading') await watch(job, { includeScreentext, viewSignal: conversationId ? null : viewSignal })
         return
@@ -833,8 +883,12 @@ export default function useVideoImport({
   const retryMissing = () => retrySource(importActivity?.sources.find((item) => item.id === sourceJob) || { id: sourceJob })
 
   const start = useCallback(async (request) => {
-    const { file, task, links = null, images = null, attachments = null, sampling = null, trigger = document.activeElement, onAccepted } = request
-    if (navigationRef.current) return
+    const { file, task, command = null, skipMatch = false, links = null, images = null, attachments = null, sampling = null, trigger = document.activeElement, onAccepted } = request
+    if (archivedCommand(task, command)) {
+      setImportError(ARCHIVED_HINT)
+      return
+    }
+    if (requestScope(task).deviceOnly || navigationRef.current) return
     if (publicDemo && member && !member.user) {
       setWaitingImport(request)
       setMemberDialog({
@@ -869,7 +923,7 @@ export default function useVideoImport({
     setWorkbenchOpen(false)
     setSeek(null)
     if (links?.length || file || images?.length) {
-      await runImport({ links, file, images, attachments, task, sampling }, draftKey, signal)
+      await runImport({ links, file, images, attachments, task, command, skipMatch, sampling }, draftKey, signal)
       return
     }
 
@@ -884,6 +938,8 @@ export default function useVideoImport({
         if (!await wipeThrough(openSample)) return
         signal.throwIfAborted()
       } else openSample()
+      const { mockUpload } = await import('../api/mock')
+      signal.throwIfAborted()
       const uploaded = await mockUpload(null, {
         onProgress: (progress) => { if (!signal.aborted) setUploadProgress(progress) },
         signal,

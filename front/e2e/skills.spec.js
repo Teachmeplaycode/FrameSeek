@@ -1,8 +1,7 @@
 import { test, expect } from '@playwright/test'
 import { MockApi } from './mock-api.js'
 
-// 科普核查 and 反诈识别 are skills (backend modules/agent/skills.py): steps the agent takes inside an
-// answer, its report shown as the step's result, the answer citing it. No side-panel tabs.
+// Active scientific checks run in chat. Archived reports are read from saved events only.
 const LINK = 'https://www.bilibili.com/video/BV1TEST00001'
 
 const science = {
@@ -50,6 +49,24 @@ async function ask(page, runs, question) {
   return page.locator('.msg--assistant').last()
 }
 
+async function archived(page, command, events) {
+  const api = new MockApi(page)
+  api.addSession('past', { title: '历史任务', messages: [
+    { role: 'user', content: '原补充问题', command, frames: [] },
+    { role: 'assistant', content: events.at(-2).delta, events, status: 'done' },
+  ] })
+  await api.install()
+  await page.goto('/')
+  await page.locator('.btn--history:visible').first().click()
+  await page.locator('.session-item__open:visible', { hasText: '历史任务' }).first().click()
+  const answer = page.locator('.msg--assistant').last()
+  await expect(answer).toContainText(events.at(-2).delta.slice(0, 4))
+  await expect(page.locator('.msg--user')).toContainText('已下线')
+  await expect(page.getByRole('button', { name: '重新回答', exact: true })).toHaveCount(0)
+  expect(api.runsSent()).toEqual([])
+  return answer
+}
+
 test('skills: 科普核查 runs as a step of the answer, its report a card under it', async ({ page }) => {
   const answer = await ask(page, [skillAnswer('skill.factcheck', science, '「柚子千万别和降压药一起吃」部分正确 [原声 00:12]。')], '这个视频说得对吗')
   const card = answer.locator('.skill-report[data-skill="factcheck"]')
@@ -63,7 +80,7 @@ test('skills: 科普核查 runs as a step of the answer, its report a card under
 })
 
 test('skills: 反诈识别 shows model context, moments, QR codes and institution limits', async ({ page }) => {
-  const answer = await ask(page, [skillAnswer('skill.antifraud', fraud, '综合判断风险低，这是在提醒观众 [原声 00:13]。')], '这是不是骗局')
+  const answer = await archived(page, '反诈识别', skillAnswer('skill.antifraud', fraud, '综合判断风险低，这是在提醒观众 [原声 00:13]。'))
   const card = answer.locator('.skill-report[data-skill="antifraud"]')
   await expect(card.locator(':scope > summary')).toContainText('反诈识别报告风险低')
   await card.locator(':scope > summary').click()
@@ -87,20 +104,25 @@ test('skills: the composer\'s quick tasks name them, beside 卡点 for software 
   const menu = page.getByRole('listbox', { name: '常用任务' })
   await expect(menu).toContainText('卡点')
   await expect(menu).toContainText('科普核查')
-  await expect(menu.getByRole('option', { name: /反诈识别/ })).toBeVisible()
-  await expect(menu.getByRole('option', { name: /抄作业/ })).toBeVisible()
+  await expect(menu.getByRole('option', { name: /反诈识别/ })).toHaveCount(0)
+  await expect(menu.getByRole('option', { name: /抄作业/ })).toHaveCount(0)
 })
 
 test('skills: 抄作业 sums up the finished node graph, opened, and opens it on its own canvas page', async ({ page }) => {
   const { readFileSync } = await import('node:fs')
   const recipe = JSON.parse(readFileSync(new URL('./fixtures/recipe.json', import.meta.url), 'utf8')) // from a real Blender tutorial
-  const answer = await ask(page, [skillAnswer('skill.recipe', recipe, '整体分两棵节点树，最容易连错的是模拟区域 [画面 08:39]。')], '给我最终的节点图，我直接抄作业')
+  const answer = await archived(page, '抄作业', skillAnswer('skill.recipe', recipe, '整体分两棵节点树，最容易连错的是模拟区域 [画面 08:39]。'))
   const card = answer.locator('.skill-report[data-skill="recipe"]')
   await expect(card).toHaveAttribute('open', '')
   const first = recipe.trees[0]
   await expect(card.locator(':scope > summary')).toContainText(`${first.nodes.length + recipe.trees[1].nodes.length} 个节点`)
   await expect(card.locator('.recipe__trees li')).toHaveCount(recipe.trees.length) // the graph itself is on its own page
   await expect(card.locator('.recipe__trees li').first()).toContainText(`${first.nodes.length} 个节点`)
+  if (process.env.VITE_RECIPE === '0') {
+    await expect(card.getByRole('button', { name: '打开节点画布' })).toHaveCount(0)
+    await expect(card.getByRole('button', { name: '复制 Blender 脚本' })).toHaveCount(0)
+    return
+  }
   const opened = page.waitForEvent('popup')
   await card.getByRole('button', { name: '打开节点画布' }).click()
   expect((await opened).url()).toContain(`#/recipe/${recipe.job_id}`)
