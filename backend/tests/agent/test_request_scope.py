@@ -23,9 +23,14 @@ def test_same_permissions_as_composer(case):
     assert not request_scope(text, papers=False).papers
 
 
-def test_no_search_before_composing_or_saving(api):
+@pytest.mark.parametrize("q", [
+    "这次别联网，帮我核实这个结论",
+    "不要检索任何外部资料，帮我核实这个结论",
+    "不要访问网络，帮我核实这段话",
+    "请核实这辆车在视频里第几秒出现",
+])
+def test_no_search_before_composing_or_saving(api, q):
     client, store, job, seen, charged = api
-    q = "这次别联网，帮我核实这个结论"
     response = client.post("/api/agent/runs", json={"video_id": job.id, "question": q, "command": "核实"})
     assert response.status_code == 200
     assert not seen[0]["web"] and not seen[0]["papers"]
@@ -38,9 +43,14 @@ def test_no_search_before_composing_or_saving(api):
     assert charged == ["questions", "questions"]
 
 
-def test_device_only_rejected_before_charging_or_persisting(api):
+@pytest.mark.parametrize("question", [
+    "内容不能离开设备，分析视频",
+    "只在本机上处理，分析他的表情",
+    "不要把视频发给云端，看看画面",
+])
+def test_device_only_rejected_before_charging_or_persisting(api, question):
     client, store, job, seen, charged = api
-    response = client.post("/api/agent/runs", json={"video_id": job.id, "question": "内容不能离开设备，分析视频"})
+    response = client.post("/api/agent/runs", json={"video_id": job.id, "question": question})
     assert response.status_code == 422
     assert not seen and not charged and not store.messages(job.id)
 
@@ -104,18 +114,28 @@ def test_scope_is_checked_even_when_called_outside_main_loop(tmp_path, monkeypat
 
 
 @pytest.mark.parametrize("found", [True, False])
-def test_locate_screenshot_keeps_video_route_even_without_matches(tmp_path, monkeypatch, found):
+@pytest.mark.parametrize("question", [
+    "这辆车在那一个时间点出现的",
+    "请核实这辆车在视频里第几秒出现",
+    "核查这张截图对应哪个时间点",
+    "请在视频中找到这辆车",
+    "别联网，请核实这辆车在视频中什么时候出现",
+])
+def test_locate_screenshot_keeps_video_route_even_without_matches(tmp_path, monkeypatch, found, question):
     from types import SimpleNamespace
     requests = []
     job = make_job(tmp_path)
     image = job.frame_path(0)
     async def locate(*args):
         return {str(image): [SimpleNamespace(slot=job.slots[0], score=.91, shared=[], bbox=None)]} if found else {}
+    async def external_search(*args, **kwargs):
+        pytest.fail("A timing question must not dispatch web search")
+    monkeypatch.setattr(tools.web, "search", external_search)
     monkeypatch.setattr(run, "locate_shots", locate)
     monkeypatch.setattr(run.experience, "kinds", lambda: [])
     model = client_with_tools([("web_search", {"query": "example"})], requests)
     async def scenario():
-        return [e async for e in run.run_agent(job, model, "这辆车在那一个时间点出现的", images=[image])]
+        return [e async for e in run.run_agent(job, model, question, images=[image])]
     events = asyncio.run(scenario())
     assert next(e for e in events if e.get("call_id") == "locate" and e["type"] == "tool_call.completed")["result_count"] == int(found)
     route = next(e for e in events if e.get("call_id") == "route" and e["type"] == "tool_call.output")
@@ -399,7 +419,11 @@ def test_scope_receiver_controls_then_zero_for_disallowed_requests(tmp_path, mon
 
     assert not any(r.error for r in asyncio.run(exercise("查一下外部来源")))
     assert counts == {"web": 1, "papers": 1, "browser": 1, "skill": 1}
-    for question in ("这次别联网，帮我核实这个结论", "只需根据视频内容", "请勿上网"):
+    for question in (
+        "这次别联网，帮我核实这个结论", "只需根据视频内容", "请勿上网",
+        "不要访问网络，帮我核实这段话", "请勿查阅任何外部信息，帮我核实讲者的说法",
+        "请核实这辆车在视频里第几秒出现",
+    ):
         rejected = asyncio.run(exercise(question))
         assert not counts
         assert all(r.error and "未执行外部查询" in r.text for r in rejected)
