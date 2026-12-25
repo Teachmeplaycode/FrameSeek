@@ -487,6 +487,7 @@ def create_router(
         if redo_transcript:
             job.transcript.status, job.transcript.message = "running", "正在重试语音转写"
             job.transcript.diagnostics = None
+            job.transcript.coverage = None
             job.emit({"type": "transcript", **job.transcript.summary()})
         if redo_screen:
             job.screentext.status, job.screentext.message = "running", "正在重试画面文字识别"

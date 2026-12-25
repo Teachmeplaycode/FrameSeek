@@ -605,11 +605,18 @@ class AgentTools:
         )
 
     async def read_transcript(self, start=0, end=None) -> ToolResult:
+        from modules.transcript.streaming import missing
+
         texts = self._texts()
-        if not texts:
+        coverage = getattr(self.job.transcript, "coverage", None)
+        if not texts and not coverage:
             return ToolResult("这个视频没有语音转写，也没有识别到画面文字。", "没有转写")
         a, b = self._range(start, end)
-        picked = [x for x in texts if x[1] >= a and x[0] <= b]
+        gaps = missing(coverage, a, b)
+        if coverage and a < b:
+            picked = [x for x in texts if x[1] > a and x[0] < b]
+        else:
+            picked = [x for x in texts if x[1] >= a and x[0] <= b]
         text, used = [], 0
         for x in picked:
             line = f"[{clock(x[0])}] {self._label(x[3])}{x[2]}"
@@ -619,6 +626,10 @@ class AgentTools:
             text.append(line)
             used += len(line)
         legend = "\n（〔字幕〕表示画面上的字，其余是语音转写）" if any(x[3] == "screen" for x in picked) else ""
+        if gaps:
+            spans = "、".join(f"{fine_clock(x)}–{fine_clock(y)}" for x, y in gaps[:5])
+            rest = f" 等 {len(gaps)} 段" if len(gaps) > 5 else ""
+            text.append(f"（{spans}{rest} 的语音转写尚未就绪，不能据此判断没有对白。）")
         return ToolResult(("\n".join(text) + legend) or f"{clock(a)}–{clock(b)} 之间没有语音，也没有画面文字。",
                           f"{clock(a)}–{clock(b)} · {len(picked)} 句", len(picked))
 

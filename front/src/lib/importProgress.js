@@ -1,3 +1,5 @@
+import { mergeTranscriptEvent } from './transcriptStream.js'
+
 export const speechRetryable = (item) => ['failed', 'unavailable'].includes(item?.status)
 
 export const VIDEO_IMPORT_OVERVIEW = '请按时间顺序观看视频，分段记录重要发现，最后总结主要内容。'
@@ -53,7 +55,7 @@ export function importProgressPatch(source, event) {
     case 'status':
       return { detail: event.message }
     case 'transcript':
-      return { transcript: event }
+      return { transcript: mergeTranscriptEvent(source.transcript, event, source.id) }
     case 'screentext':
       return { screentext: event }
     case 'done':

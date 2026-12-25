@@ -1,5 +1,7 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { apiUrl, getLinkTranscript } from '../api/client'
+import { apiUrl } from '../api/client'
+import { useTranscriptData } from '../hooks/useTranscriptData'
+import { speechAt } from '../lib/transcriptStream'
 import { fmtClock, fmtTime } from '../lib/format'
 import { chapterAt, frameAt, lineAt, watchedFrames } from '../lib/monitor'
 import { prefersReducedMotion } from '../lib/motion'
@@ -11,21 +13,6 @@ import '../styles/monitor.css'
 
 const FLIP = 180 // ms a frame the agent fetched stays before the next one
 const NOTHING = []
-
-// What was said, read once per video while the monitor stands beside it.
-function useSegments(jobId, status, hasPartial) {
-  const [segments, setSegments] = useState(NOTHING)
-  useEffect(() => {
-    setSegments(NOTHING)
-    if (!jobId || (status !== 'done' && !hasPartial)) return undefined
-    const controller = new AbortController()
-    getLinkTranscript(jobId, { signal: controller.signal })
-      .then((loaded) => { if (!controller.signal.aborted) setSegments(loaded.segments || NOTHING) })
-      .catch(() => {}) // the 转写 tab says so; here the line stays away
-    return () => controller.abort()
-  }, [jobId, status, hasPartial])
-  return segments
-}
 
 // The frames a running answer fetches, flipped through one by one up to the newest.
 function useAgentEye(message) {
@@ -56,7 +43,10 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const [zoom, setZoom] = useState(null)
   const [ratio, setRatio] = useState(16 / 9)
   const listRef = useRef(null)
-  const segments = useSegments(jobId, transcript?.status, transcript?.status === 'failed' && transcript.count > 0 && !transcript.diagnostics?.retained)
+  const usable = transcript?.status === 'done' || (transcript?.status === 'running' && transcript.coverage)
+    || (transcript?.status === 'failed' && transcript.count > 0 && !transcript.diagnostics?.retained)
+  const { data } = useTranscriptData(jobId, usable ? transcript : null)
+  const segments = data?.segments || NOTHING
   const eye = useAgentEye(message)
   useEffect(() => {
     const onPeek = (event) => setPointed(event.detail)
@@ -69,7 +59,8 @@ export default function Monitor({ jobId, frames, duration, time, cited = NOTHING
   const moment = Math.min(span, pointed ?? eye?.time ?? time)
   const frame = pointed == null && eye ? eye : frameAt(shown, moment)
   const chapter = chapterAt(chapters, moment)
-  const line = lineAt(segments, moment)
+  const line = !transcript?.coverage || speechAt(transcript.coverage, moment) === 'indexed'
+    ? lineAt(segments, moment) : null
   const number = frame ? shown.indexOf(frame) + 1 : 0
   const isCited = cited.some((c) => Math.abs(c.time - moment) < 0.5)
   const attached = selected.some((f) => f.index === frame?.index)

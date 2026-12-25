@@ -24,6 +24,7 @@ class Chunk:
     offset: float
     frames: int
     wav: bytes
+    vad_filtered: bool = False
 
     @property
     def duration(self) -> float:
@@ -33,6 +34,55 @@ class Chunk:
     def chunk_id(self) -> str:
         start = round(self.offset * RATE)
         return f"{start}-{start + self.frames}"
+
+
+def pcm_chunk(start: int, raw: bytes, *, vad_filtered: bool = False) -> Chunk:
+    """Match the canonical WAV bytes used for existing batch checkpoints."""
+    buffer = io.BytesIO()
+    with wave.open(buffer, "wb") as out:
+        out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
+        out.writeframes(raw)
+    return Chunk(start / RATE, len(raw) // 2, buffer.getvalue(), vad_filtered)
+
+
+@dataclass
+class ChunkStream:
+    """A single producer and a fixed worker pool, shared by cloud and local imports."""
+
+    produce: Callable[[Callable[[Chunk], Awaitable[None]]], Awaitable[None]]
+    vad: bool
+    workers: int
+
+    async def consume(self, recognize):
+        queue = asyncio.Queue(maxsize=2)
+        failure = None
+
+        async def producer():
+            await self.produce(queue.put)
+            for _ in range(self.workers):
+                await queue.put(None)
+
+        async def worker():
+            nonlocal failure
+            while (chunk := await queue.get()) is not None:
+                try:
+                    await recognize(chunk)
+                except CloudASRError as exc:
+                    # The failed block remains retryable. Do not retain the request body.
+                    if failure is None:
+                        failure = exc.with_traceback(None)
+
+        tasks = [asyncio.create_task(producer()), *(asyncio.create_task(worker()) for _ in range(self.workers))]
+        try:
+            await asyncio.gather(*tasks)
+            if failure is not None:
+                raise failure
+        finally:
+            # A producer blocked on a full queue must also stop when a worker fails.
+            for task in tasks:
+                if not task.done():
+                    task.cancel()
+            await asyncio.gather(*tasks, return_exceptions=True)
 
 
 def _plan(path: Path, segments: list[tuple[float, float]] | None) -> list[tuple[int, int]]:
@@ -48,7 +98,7 @@ def _plan(path: Path, segments: list[tuple[float, float]] | None) -> list[tuple[
     return sorted((start, end) for start, end in spans if start < end)
 
 
-def _read_batch(path: Path, spans: list[tuple[int, int]]) -> list[Chunk]:
+def _read_batch(path: Path, spans: list[tuple[int, int]], *, vad_filtered: bool = False) -> list[Chunk]:
     batch = []
     with wave.open(str(path)) as source:
         for start, end in spans:
@@ -57,16 +107,12 @@ def _read_batch(path: Path, spans: list[tuple[int, int]]) -> list[Chunk]:
             raw = source.readframes(frames)
             if len(raw) != 2 * frames:
                 raise CloudASRError("音轨数据不完整，请重新读取音轨")
-            buffer = io.BytesIO()
-            with wave.open(buffer, "wb") as out:
-                out.setparams((1, 2, RATE, 0, "NONE", "not compressed"))
-                out.writeframes(raw)
-            batch.append(Chunk(start / RATE, frames, buffer.getvalue()))
+            batch.append(pcm_chunk(start, raw, vad_filtered=vad_filtered))
     return batch
 
 
 async def recognize_wav(
-    path: Path,
+    path: Path | ChunkStream,
     recognize: Callable[[Chunk], Awaitable[list[dict]]],
     *,
     segments: list[tuple[float, float]] | None = None,
@@ -79,7 +125,8 @@ async def recognize_wav(
     failure = None
 
     async def one(chunk: Chunk) -> list[dict]:
-        nonlocal reused
+        nonlocal reused, part_count
+        part_count += 1
         if not managed:
             return await recognize(chunk)
         diagnostics.record(chunk, "preparing")
@@ -103,14 +150,20 @@ async def recognize_wav(
 
     try:
         with timing.stage("recognize"):
+            if isinstance(path, ChunkStream):
+                if cache is not None:
+                    await asyncio.to_thread(cache.begin, path.vad, CHUNK_SECONDS)
+                # Each worker publishes directly after its independent checkpoint.
+                await path.consume(one)
+                return []
             spans = await asyncio.to_thread(_plan, path, segments)
             if managed:
                 diagnostics.plan(len(spans))
             if cache is not None:
                 await asyncio.to_thread(cache.begin, segments is not None, CHUNK_SECONDS)
             for index in range(0, len(spans), CONCURRENT_CHUNKS):
-                batch = await asyncio.to_thread(_read_batch, path, spans[index:index + CONCURRENT_CHUNKS])
-                part_count += len(batch)
+                batch = await asyncio.to_thread(_read_batch, path, spans[index:index + CONCURRENT_CHUNKS],
+                                                vad_filtered=segments is not None)
                 # Don't close the provider client while another request is in flight.
                 completed = await asyncio.gather(*(one(chunk) for chunk in batch), return_exceptions=True)
                 for part in completed:

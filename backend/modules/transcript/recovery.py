@@ -118,10 +118,23 @@ def confirm_silence(chunk: Chunk) -> None:
         run.silent.add(chunk.chunk_id)
 
 
+def take_segments(chunk_id):
+    """Only streaming imports consume a committed block instead of keeping full snapshots."""
+    from .asr import clean
+
+    run = _current.get()
+    if run is None:
+        return []
+    rows = run.results.pop(chunk_id, [])
+    return clean(sorted(rows, key=lambda row: row["start"]), injected_terms=run.terms)
+
+
 def local_engines(config, backend):
     """The local-only routing choice is handled before entering a cloud session."""
     from .asr import _platform_whisper
 
+    if backend not in {"qwen-cloud", "groq", "paraformer"}:
+        return ()
     policy = config.get("ASR_LOCAL_FALLBACK", "auto").strip().lower()
     whisper = "faster-whisper" if backend == "paraformer" else _platform_whisper()
     if policy == "auto":
@@ -191,7 +204,8 @@ async def _local_rows(run, chunk, engine):
         except asyncio.CancelledError:
             await asyncio.gather(write, return_exceptions=True)
             raise
-        segments = await asr._local_transcribe(path, run.config, engine, context_terms=run.terms)
+        segments = await asr._local_transcribe(path, run.config, engine, context_terms=run.terms,
+                                               vad_filtered=chunk.vad_filtered)
         rows = []
         for segment in segments:
             if not 0 <= segment.start < segment.end <= chunk.duration + 1 or segment.start >= chunk.duration:
@@ -200,10 +214,30 @@ async def _local_rows(run, chunk, engine):
                          "end": round(chunk.offset + min(segment.end, chunk.duration), 6),
                          "text": segment.text})
         if not rows:
+            if isinstance(segments, asr.VadSilence):
+                confirm_silence(chunk)
+                return []
             raise ProviderError("本机转写没有返回有效语句", category="empty")
         return rows
     finally:
         path.unlink(missing_ok=True)
+
+
+async def recognize_local(chunk: Chunk) -> list[dict]:
+    """Use the same scoped timestamps and per-chunk checkpoint as cloud fallback."""
+    from .qwen_local import LocalASRError
+
+    run = _current.get()
+    run.attempts[chunk.chunk_id] = 1
+    diagnostics.record(chunk, "running", engine=run.engine, attempts=1)
+    try:
+        return await _local_rows(run, chunk, run.engine)
+    except ProviderError:
+        raise
+    except LocalASRError as exc:
+        raise ProviderError(str(exc), category="unavailable") from None
+    except Exception:
+        raise ProviderError("本机语音识别失败，请检查引擎后重试", category="unavailable") from None
 
 
 async def recognize_chunk(chunk: Chunk, recognize) -> list[dict]:
@@ -237,6 +271,7 @@ async def recognize_chunk(chunk: Chunk, recognize) -> list[dict]:
             run.attempts[key] += 1
             try:
                 rows = await _local_rows(run, chunk, engine)
+                silent = key in run.silent
             except Exception as local_error:
                 # Loader errors may carry file paths. Never expose them in a transcript.
                 error, status = getattr(local_error, "category", "unavailable"), None

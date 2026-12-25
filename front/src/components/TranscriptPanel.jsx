@@ -1,9 +1,10 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
-import { getLinkTranscript } from '../api/client'
+import { useTranscriptData } from '../hooks/useTranscriptData'
 import { PLAYING_EVENT } from '../lib/monitor'
 import { SEEK_TITLE, useEvidence } from '../lib/evidence'
 import { fmtClock } from '../lib/format'
 import { asrAdvice, asrMessage, asrReason, correctionSummary, engineName, engineNames, transcriptLines } from '../lib/transcriptView'
+import { speechAt } from '../lib/transcriptStream'
 import '../styles/transcript-panel.css'
 
 const WAITING = {
@@ -62,48 +63,61 @@ function Diagnostics({ info, status, onSeek }) {
   )
 }
 
+function Coverage({ coverage, time, onSeek, status }) {
+  if (!coverage) return null
+  const ranges = coverage.indexed || []
+  const ready = ranges.reduce((sum, [a, b]) => sum + b - a, 0)
+  const at = speechAt(coverage, time)
+  const state = {
+    silence: '当前片段已确认没有对白', read: '当前片段已读取，等待识别', failed: '当前片段转写失败，可重试',
+    pending: status === 'running' ? '当前片段尚未读取' : '当前片段没有转写覆盖',
+  }[at]
+  return (
+    <details className="tx-diagnostics">
+      <summary>可检索 {clock(ready)} · {ranges.length} 个区间{state && ` · ${state}`}</summary>
+      <ol className="tx-diagnostics__chunks" aria-label="可检索语音区间">
+        {ranges.map(([a, b]) => <li key={a}>
+          <Timestamp start={a} onSeek={onSeek}>{clock(a)}–{clock(b)}</Timestamp>
+        </li>)}
+      </ol>
+    </details>
+  )
+}
+
 // The spoken words, line by line, each time jumping the timeline to that moment. Where the tutorial
 // glossary corrected a word (#168) the line is marked 「已校正」 and its original phrase is kept below,
 // so the fix stays visible instead of silently rewriting what was said.
 export default function TranscriptPanel({ jobId, transcript, time = 0, onSeek, visible = true, source, onRetry, publicDemo }) {
   const status = transcript?.status
   const retryable = status === 'failed' || status === 'unavailable'
-  const canRead = status === 'done' || retryable || status === 'empty'
-  const [data, setData] = useState(null)
-  const [error, setError] = useState('')
-  const [reload, setReload] = useState(0)
-  useEffect(() => {
-    setData(null)
-    setError('')
-    if (!jobId || !canRead || !visible) return undefined
-    const controller = new AbortController()
-    getLinkTranscript(jobId, { signal: controller.signal })
-      .then((loaded) => { if (!controller.signal.aborted) setData(loaded) })
-      .catch(() => { if (!controller.signal.aborted) setError('读取转写失败，稍后再试') })
-    return () => controller.abort()
-  }, [jobId, status, canRead, visible, reload, source?.retrying])
-
+  const { data, canRead, live, error, reload } = useTranscriptData(jobId, transcript, { visible, retrying: source?.retrying })
+  const coverage = data?.coverage?.revision > transcript?.coverage?.revision ? data.coverage : transcript?.coverage
   const lines = useMemo(() => transcriptLines(data), [data])
   // The sentence the timeline or the player is at.
   const listRef = useRef(null)
   const [said, setSaid] = useState(-1)
   useEffect(() => {
-    const at = (t) => setSaid(t ? lines.findLastIndex((line) => line.start <= t + 0.5) : -1)
+    const at = (t) => {
+      const range = coverage?.indexed?.find(([a, b]) => a <= t && t < b)
+      setSaid(t && (!coverage || range) ? lines.findLastIndex((line) =>
+        line.start <= t + 0.5 && (!range || (line.start >= range[0] && line.start < range[1]))) : -1)
+    }
     at(time)
     const follow = ({ detail }) => { if (detail.jobId === jobId) at(detail.time) }
     window.addEventListener(PLAYING_EVENT, follow)
     return () => window.removeEventListener(PLAYING_EVENT, follow)
-  }, [lines, time, jobId])
+  }, [coverage, lines, time, jobId])
   useEffect(() => { listRef.current?.querySelector('[data-said]')?.scrollIntoView({ block: 'nearest' }) }, [said])
   const corrected = lines.filter((line) => line.corrections.length).length
 
-  const info = data?.diagnostics || transcript?.diagnostics
+  const info = live ? transcript.diagnostics : data?.diagnostics || transcript?.diagnostics
   const message = asrMessage(transcript, publicDemo)
   const advice = retryable && message === (transcript?.message || '') && asrAdvice(info, publicDemo)
 
   return (
     <div className="tx">
       {(status !== 'done' || message.includes('未能保存')) && <p className="tx__empty">{message || WAITING[status] || '暂无语音转写'}</p>}
+      <Coverage coverage={coverage} time={time} onSeek={onSeek} status={status} />
       {status !== 'none' && <Diagnostics info={info} status={status} onSeek={onSeek} />}
       {advice && <p className="tx__empty">{advice}</p>}
       {retryable && jobId && source?.id === jobId && onRetry && <div className="tx__retry">
@@ -111,7 +125,7 @@ export default function TranscriptPanel({ jobId, transcript, time = 0, onSeek, v
           onClick={() => onRetry(source, { transcriptOnly: true })}>{source.retrying ? '正在重试…' : '仅重试语音'}</button>
         {source.retryTranscriptOnly && source.retryError && <p role="alert">{source.retryError}</p>}
       </div>}
-      {error ? <p className="tx__empty">{error} <button className="link-btn" type="button" onClick={() => setReload((n) => n + 1)}>重新读取</button></p>
+      {error ? <p className="tx__empty">{error} <button className="link-btn" type="button" onClick={reload}>重新读取</button></p>
         : canRead && !data ? <p className="tx__empty">读取转写…</p>
         : status === 'done' && !lines.length ? <p className="tx__empty">还没有可显示的转写</p> : null}
       {info?.retained && lines.length > 0 && <p className="tx__empty">下方保留上次转写的内容。</p>}

@@ -1,8 +1,7 @@
-"""Read a remote audio-only stream into a 16 kHz mono WAV for speech recognition (no video bytes).
+"""Read 16 kHz mono PCM for speech recognition, through bounded windows or a legacy WAV.
 
-A read the server cut off part-way (ffmpeg exits 0 at a dropped connection) is carried on from where
-it stopped, in further reads appended to the WAV, until the whole stated duration is there
-(modules/frames/resume.py). If it still falls short the result says how much was read.
+If the source stops early, resume at the next sample. The streaming reader reports unread
+holes explicitly while the whole-track compatibility reader pads them to preserve timestamps.
 """
 from __future__ import annotations
 
@@ -10,6 +9,7 @@ import asyncio
 import os
 import uuid
 import wave
+from dataclasses import dataclass
 from pathlib import Path
 
 from modules.runtime.concurrency import ffmpeg_threads, scan_slot
@@ -72,10 +72,18 @@ def pad_silence(into: Path, seconds: float) -> None:
     os.replace(joined, into)
 
 
+def _seek_args(stream: Stream, offset: float) -> list[str]:
+    args = resume.seek_args(stream, offset)
+    if offset > 0:
+        # A millisecond seek can duplicate or omit up to eight 16 kHz samples.
+        args[args.index("-ss") + 1] = f"{offset:.6f}"
+    return args
+
+
 async def _ffmpeg(stream: Stream, offset: float, out: Path, timeout: float) -> tuple[int | None, str]:
     """(exit code, stderr) of one read from `offset`; exit code None on timeout."""
     args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-y", "-threads", str(ffmpeg_threads()),
-            *resume.seek_args(stream, offset), "-vn", "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", str(out)]
+            *_seek_args(stream, offset), "-vn", "-ac", "1", "-ar", str(RATE), "-c:a", "pcm_s16le", str(out)]
     from modules.runtime.subproc import no_window_kwargs
 
     proc = await asyncio.create_subprocess_exec(
@@ -83,9 +91,14 @@ async def _ffmpeg(stream: Stream, offset: float, out: Path, timeout: float) -> t
     )
     try:
         _, stderr = await asyncio.wait_for(proc.communicate(), timeout=timeout)
-    except asyncio.TimeoutError:
-        proc.kill()
-        await proc.wait()
+    except (asyncio.TimeoutError, asyncio.CancelledError) as exc:
+        try:
+            proc.kill()
+        except ProcessLookupError:
+            pass
+        await proc.communicate()
+        if isinstance(exc, asyncio.CancelledError):
+            raise
         return None, ""
     return proc.returncode, stderr.decode(errors="replace")
 
@@ -138,3 +151,117 @@ async def read_audio(stream: Stream, out: Path, timeout: float) -> GrabResult:
     finally:
         tmp.unlink(missing_ok=True)
         piece.unlink(missing_ok=True)
+
+
+async def _pipe_pcm(stream: Stream, offset: float, timeout: float, consume) -> tuple[int | None, str]:
+    """Drain ffmpeg continuously. Time blocked on a slow recognizer isn't a source read timeout."""
+    from modules.runtime.subproc import no_window_kwargs
+
+    args = ["ffmpeg", "-nostdin", "-hide_banner", *resume.LOG_ARGS, "-threads", str(ffmpeg_threads()),
+            *_seek_args(stream, offset), "-vn", "-ac", "1", "-ar", str(RATE),
+            "-c:a", "pcm_s16le", "-f", "s16le", "pipe:1"]
+    proc = await asyncio.create_subprocess_exec(
+        *args, stdout=asyncio.subprocess.PIPE, stderr=asyncio.subprocess.PIPE, **no_window_kwargs(),
+    )
+
+    async def read_log():
+        # ffmpeg logs can be arbitrarily long on damaged streams. Keep the header and last error.
+        header = tail = b""
+        while data := await proc.stderr.read(16384):
+            if len(header) < 16384:
+                header += data[:16384 - len(header)]
+            tail = (tail + data)[-4096:]
+        return (header + b"\n" + tail).decode(errors="replace")
+
+    log = asyncio.create_task(read_log())
+    try:
+        while True:
+            try:
+                data = await asyncio.wait_for(proc.stdout.read(128 * 1024), timeout)
+                if not data:
+                    return await asyncio.wait_for(proc.wait(), timeout), await log
+            except asyncio.TimeoutError:
+                return None, ""
+            await consume(data)
+    finally:
+        if proc.returncode is None:
+            try:
+                proc.kill()
+            except ProcessLookupError:
+                pass
+        # Process.wait() alone can hang on a full, paused stdout pipe after cancellation.
+        await asyncio.gather(proc.stdout.read(), log, proc.wait(), return_exceptions=True)
+
+
+@dataclass
+class PartialRead(GrabResult):
+    # The video may continue after the audio ends. Only use the audio reader's own extent.
+    duration: float | None = None
+
+
+async def read_chunks(stream: Stream, timeout: float, frames: int, send) -> GrabResult:
+    """Send non-overlapping (absolute sample number, PCM) windows even across source restarts.
+
+    A jump over damaged audio closes the preceding window. No manufactured zeroes can get
+    committed as evidence of silence. Backpressure reaches the decoder via its stdout pipe.
+    """
+    if frames <= 0:
+        raise ValueError("frames must be positive")
+    # Reuse the same allocation. Repeatedly growing then slicing a multi-megabyte bytearray
+    # causes some native allocators to retain hundreds of megabytes across long imports.
+    pending = memoryview(bytearray(frames * 2))
+    filled = start = 0
+    duration = stream.audio_duration
+    stalls = resume.Stalls()
+
+    async def flush():
+        nonlocal start, filled
+        if filled:
+            await send(start, bytes(pending[:filled]))
+            start += filled // 2
+            filled = 0
+
+    async def consume(data):
+        nonlocal filled
+        view = memoryview(data)
+        while view:
+            take = min(len(view), len(pending) - filled)
+            pending[filled:filled + take] = view[:take]
+            view = view[take:]
+            filled += take
+            if filled == len(pending):
+                await flush()
+
+    for attempt in range(resume.MAX_RESUMES + 1):
+        offset = start + filled // 2
+        try:
+            async with scan_slot():
+                code, text = await _pipe_pcm(stream, offset / RATE, timeout, consume)
+        except FileNotFoundError:
+            return GrabResult(False, "error", "未安装 ffmpeg")
+        # A truncated half sample cannot be paired with a byte from the next seek.
+        filled -= filled % 2
+        duration = duration or resume.input_duration(text)
+        covered = start + filled // 2
+        if not covered:
+            return GrabResult(False, "timeout" if code is None else classify(text))
+        if covered > offset:
+            stalls.progressed()
+            if not resume.short(covered / RATE, duration):
+                break
+            continue
+        if attempt == resume.MAX_RESUMES:
+            break
+        jump = await stalls.next(covered / RATE)
+        if jump is None:
+            break
+        if jump:
+            await flush()
+            start += round(jump * RATE)
+    await flush()
+    end = start / RATE - stalls.gave_up()
+    if resume.short(end, duration) or code != 0:
+        return PartialRead(True, "partial", f"只读到 {resume.clock(end)}", duration=duration)
+    if stalls.skipped:
+        return GrabResult(True, "gaps", stalls.note())
+    return GrabResult(True)

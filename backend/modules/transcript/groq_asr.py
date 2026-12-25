@@ -9,7 +9,7 @@ import httpx
 
 from modules.accounts import spend
 from . import recovery
-from .cloud import Chunk, CloudASRError, recognize_wav
+from .cloud import Chunk, ChunkStream, CloudASRError, recognize_wav
 
 BASE_URL = "https://api.groq.com"
 ENDPOINT = "/openai/v1/audio/transcriptions"
@@ -87,7 +87,7 @@ async def _recognize(
 
 
 async def transcribe(
-    path: Path,
+    path: Path | ChunkStream,
     *,
     config: dict[str, str],
     transport: httpx.AsyncBaseTransport | None = None,

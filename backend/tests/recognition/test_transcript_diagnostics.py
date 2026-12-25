@@ -404,7 +404,8 @@ def test_retry_only_speech_preserves_partial_and_skips_failed_ocr_and_frames(tmp
 
     job = make_job(tmp_path, "partial")
     job.slots[0].status = "missing"
-    job.transcript = Transcript("failed", "上次识别中断", [Segment(1, 2, "保留")])
+    job.transcript = Transcript("failed", "上次识别中断", [Segment(1, 2, "保留")],
+                                coverage={"run_id": "previous", "indexed": [[0, 10]]})
     monkeypatch.setattr(app, "own_job", lambda _: job)
     monkeypatch.setattr(app.chapter_service, "invalidate", lambda _: None)
     tasks = []
@@ -420,6 +421,7 @@ def test_retry_only_speech_preserves_partial_and_skips_failed_ocr_and_frames(tmp
         monkeypatch.setattr(app, "transcribe", lambda j: run_transcript(j, read=offline, transcribe=never))
         result = await app.retry_missing(job.id, transcript_only=True)
         assert result == {"retrying": 0, "transcript": True, "screentext": False, "since": 0}
+        assert job.transcript.coverage is None and "coverage" not in job.events[0]
         with pytest.raises(HTTPException) as exc:
             await app.retry_missing(job.id, transcript_only=True)
         assert exc.value.status_code == 409 and len(tasks) == 1

@@ -22,6 +22,7 @@ import { holdPage } from '../lib/holdPage'
 import { timeLeft } from '../api/uploadParts'
 import { fmtBytes, fmtTime } from '../lib/format'
 import { hasSourceIssue, importProgressPatch, videoImportOverview } from '../lib/importProgress'
+import { mergeTranscriptEvent } from '../lib/transcriptStream'
 import { DUR, EASE, prefersReducedMotion } from '../lib/motion'
 import { token } from '../lib/tokens'
 import { pickFrameCount, syntheticFrames } from '../lib/video'
@@ -263,7 +264,7 @@ export default function useVideoImport({
     } else if (ev.type === 'status') {
       setAnalysis((a) => ({ ...a, status: ev.message }))
     } else if (ev.type === 'transcript') {
-      setAnalysis((a) => ({ ...a, transcript: { ...ev } }))
+      setAnalysis((a) => ({ ...a, transcript: mergeTranscriptEvent(a.transcript, ev, jobId) }))
     } else if (ev.type === 'screentext') {
       setAnalysis((a) => ({ ...a, screentext: { ...ev } }))
     } else if (ev.type === 'done') {
@@ -367,6 +368,7 @@ export default function useVideoImport({
     const signal = importSignal()
     const patch = (value) => updateSourceRow(id, (item) => item.id === jobId, value)
     let framesDone = !job.running
+    let speech = job.transcript
     const incomplete = () => !framesDone || waitForSpeech || waitForText
     const watch = async () => {
       try {
@@ -374,7 +376,10 @@ export default function useVideoImport({
           if (signal.aborted || (event.type === 'screentext' && !visibleScreentext(event, includeScreentext))) return
           if (event.type === 'started' || event.type === 'slots') framesDone = false
           if (event.type === 'done') framesDone = true
-          if (event.type === 'transcript') waitForSpeech = pendingEvidence(event)
+          if (event.type === 'transcript') {
+            speech = mergeTranscriptEvent(speech, event, jobId)
+            waitForSpeech = pendingEvidence(speech)
+          }
           if (event.type === 'screentext') waitForText = pendingEvidence(event)
           patch((item) => {
             const change = importProgressPatch(item, event)
