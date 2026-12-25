@@ -132,11 +132,16 @@ export function useCommandMenu({ id, inputRef, draft, command, onChange, clearTr
     },
     button: <button type="button" ref={trigger} className={id === 'composer-task-menu' ? 'chip-btn chip-btn--ghost' : 'home-composer__tool home-composer__command'}
       aria-label="常用任务" aria-expanded={open} aria-haspopup="listbox" aria-controls={id}
+      onMouseDown={event => {
+        // Blurring the home input mid-tap can bring bottom navigation back over the button before mouseup.
+        if (id === 'import-task-menu' && document.activeElement === inputRef.current) event.preventDefault()
+      }}
       onClick={() => {
         setManual(!open)
         setDismissed(open)
         setActive(0)
         if (window.matchMedia('(pointer: fine)').matches) focus()
+        else if (id === 'import-task-menu') inputRef.current?.blur()
       }} title="常用任务">
       <IconSlashCommand size={15} /><span className={id === 'composer-task-menu' ? undefined : 'home-composer__tool-label'}>命令</span>
     </button>,

@@ -159,15 +159,15 @@ for (const width of [320, 390, 728, 1440]) {
       await expect(option).toContainText('/' + key)
       if (key === 'GIF') await option.scrollIntoViewIfNeeded()
       const button = option.getByRole('button')
-      if (process.env.AGENT_QA_DIR) {
-        await page.screenshot({ path: process.env.AGENT_QA_DIR + '/' + info.project.name + '-picker-' + width + '-' + key + '.png' })
-      }
       // A translucent header can intercept a fully visible option. Check both edges as well as the click point.
       await expect.poll(() => button.evaluate(el => {
         const { x, y, width, height } = el.getBoundingClientRect()
         return [2, height / 2, height - 2].every(dy => el.contains(document.elementFromPoint(x + width / 2, y + dy)))
       })).toBe(true)
-      if (width <= 760) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      if (width <= 760) await expect.poll(async () => (await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      if (process.env.AGENT_QA_DIR) {
+        await page.screenshot({ path: process.env.AGENT_QA_DIR + '/' + info.project.name + '-picker-' + width + '-' + key + '.png' })
+      }
       await option.click()
       await expect(page.locator('.import-slide .composer__command')).toHaveAttribute('data-command', key)
       await expect(home(page)).toHaveValue(draft)
@@ -177,6 +177,25 @@ for (const width of [320, 390, 728, 1440]) {
     expect(api.runsSent()).toEqual([])
   })
 }
+
+test.describe('short touch viewport', () => {
+  test.use({ hasTouch: true, isMobile: true, viewport: { width: 320, height: 568 } })
+
+  test('tapping the home task menu again after scrolling keeps the tap above bottom navigation', async ({ page }) => {
+    await setup(page)
+    await home(page).fill([link, link.replace(/1$/, '2'), locateQuestion].join('\n'))
+    await page.locator('.import-slide input[type=file]').setInputFiles('e2e/fixtures/frame.jpg')
+    await menuButton(page).tap()
+    await menu(page).getByRole('option', { name: /总结/ }).tap()
+    await expect(home(page)).toBeFocused()
+    await page.evaluate(() => window.scrollTo(0, 0))
+    await menuButton(page).tap()
+    await expect(menu(page)).toBeVisible()
+    await menu(page).getByRole('option', { name: /GIF/ }).tap()
+    await expect(page.locator('.import-slide .composer__command')).toHaveAttribute('data-command', 'GIF')
+    await expect(page.locator('.home-composer__attachment')).toHaveCount(3)
+  })
+})
 
 test('home and lobby share all available commands with chat, retaining attached links and existing text', async ({ page }) => {
   const api = await setup(page)
