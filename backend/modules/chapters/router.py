@@ -6,6 +6,7 @@ import hashlib
 import json
 import time
 from collections import OrderedDict
+from copy import copy
 
 from fastapi import APIRouter
 
@@ -13,7 +14,7 @@ from modules.runtime import log
 from modules.frames import cuts
 from modules.llm import LLMError, Usage
 
-from . import semantic
+from . import semantic, term_edits
 from .task import FILE, _rows, load, prepare_inputs, run_chapters, save, write_record
 
 REFRESH_INTERVAL = 30.0  # coalesce arriving frames; completed producers bypass this delay
@@ -34,6 +35,7 @@ class ChapterService:
         self.running: set[str] = set()
         self.revisions: dict[str, int] = {}
         self.builds: dict[str, int] = {}  # finished builds, so a slower re-index never overwrites one
+        self._edits: dict[str, asyncio.Event] = {}
         self._poll_cache: OrderedDict[str, tuple[tuple, str, list[str]]] = OrderedDict()
         self.router = APIRouter()
         self.router.add_api_route('/api/link-jobs/{job_id}/chapters', self.get, methods=['GET'])
@@ -140,10 +142,18 @@ class ChapterService:
         if record.get('_index') == key:
             return record
         updated = await asyncio.to_thread(semantic.attach, record, **evidence, previous=record)
+        if updated is record:  # semantic.attach falls back to its input on failure
+            return record
+        latest = await asyncio.to_thread(load, job.root)
+        if latest != record:
+            return latest or record
         updated = {**updated, '_index': key}
         # No await between this check and the write: a build, retry or delete since then wins.
-        if job.id not in self.deleted and job.id not in self.running and seen == self._written(job):
+        if (job.id not in self.deleted and job.id not in self.running and job.id not in self._edits
+                and seen == self._written(job)):
             write_record(job.root, updated)
+            if notify := getattr(job, "on_material_change", None):
+                notify(job)
         return updated
 
     def remove(self, job_id):
@@ -152,6 +162,53 @@ class ChapterService:
         worker = self.workers.get(job_id)
         if worker is not None:
             worker.cancel()
+
+    async def edit_terms(self, job, edits, old_rows):
+        """Update the affected projections without triggering a full chapter generation."""
+        while pending := self._edits.get(job.id):
+            await pending.wait()
+        if job.id in self.deleted:
+            return
+        self._edits[job.id] = asyncio.Event()
+        self._poll_cache.pop(job.id, None)
+        self.revisions[job.id] = self.revisions.get(job.id, 0) + 1
+        seen = self._written(job)
+        rows = job.transcript.segments
+        path = job.root / FILE
+
+        def update():
+            stamp = self._stat_sig(path)
+            previous = load(job.root)
+            if not previous or previous.get("status") != "done" or not previous.get("chapters"):
+                return None, stamp
+            projected = term_edits.project(previous, edits, rows)
+            key, evidence = self._index_key(job)
+            updated = semantic.attach(projected, **evidence, previous=previous)
+            if updated is projected:
+                raise RuntimeError("could not refresh the edited chapter index")
+            # Do not hide unrelated late material from the normal chapter refresh.
+            before = copy(job)
+            before.transcript = copy(job.transcript)
+            before.transcript.segments = old_rows
+            if not previous.get("_inputs") or self.inputs(before)["signature"] == previous["_inputs"]:
+                updated["_inputs"] = self.inputs(job)["signature"]
+            updated["_index"] = key
+            return updated, stamp
+
+        try:
+            result, stamp = await asyncio.to_thread(update)
+            if not result or job.id in self.deleted or seen != self._written(job):
+                return
+            # A new ASR run or an out-of-band edit wins. The transcript change is durable,
+            # and the caller reports that its chapter index is still pending.
+            if rows is not job.transcript.segments or self._stat_sig(path) != stamp:
+                raise RuntimeError("chapter record changed during entity review")
+            write_record(job.root, result)
+            self.builds[job.id] = self.builds.get(job.id, 0) + 1
+            if notify := getattr(job, "on_material_change", None):
+                notify(job)
+        finally:
+            self._edits.pop(job.id).set()
 
     def invalidate(self, job):
         self.revisions[job.id] = self.revisions.get(job.id, 0) + 1
@@ -165,6 +222,9 @@ class ChapterService:
         self.workers[job.id] = asyncio.current_task()
         try:
             while job.id not in self.deleted:
+                if pending := self._edits.get(job.id):
+                    await pending.wait()
+                    continue
                 revision = self.revisions.get(job.id, 0)
                 if cuts.load(job.root) is None and job.id not in self.cutting:
                     self.spawn(self.ensure_cuts(job))
@@ -233,6 +293,8 @@ class ChapterService:
             self.workers.pop(job.id, None)
         if record is None or job.id in self.deleted:
             return
+        if notify := getattr(job, "on_material_change", None):
+            notify(job)
         log.event('chapters', job_id=job.id, status=record['status'],
                   count=len(record['chapters']), chosen_images=record.get('chosen_images', 0),
                   input_version=record.get('input_version', INPUT_VERSION), attempt=record.get('_attempts', 0), ms=timer.ms)
@@ -249,14 +311,20 @@ class ChapterService:
             finished_source = set(record.get('_pending_sources', [])) - set(pending)
             elapsed = time.time() - record.get('_generated_at', 0)
             retryable = record.get('needs_retry') and record.get('_attempts', 0) < MAX_ATTEMPTS
-            if stale and (not pending or finished_source or
-                          elapsed >= REFRESH_INTERVAL):
-                self.start(job)
-            elif retryable and elapsed >= REFRESH_INTERVAL:
-                self.start(job)
-            updating = job.id in self.running
+            # The transcript is already saved while a local edit is computing. A poll
+            # observing that gap must not start a model or write the previous title back.
+            updating = job.id in self._edits or seen != self._written(job)
             if not updating:
-                record = await self.refresh_index(job, record, seen)
+                if stale and (not pending or finished_source or elapsed >= REFRESH_INTERVAL):
+                    self.start(job)
+                elif retryable and elapsed >= REFRESH_INTERVAL:
+                    self.start(job)
+                updating = job.id in self.running
+                if not updating:
+                    record = await self.refresh_index(job, record, seen)
+            if seen != self._written(job):
+                record = await asyncio.to_thread(load, job.root) or record
+                updating = True
             provisional = bool(pending) or stale or bool(retryable)
             if updating:
                 message = '正在补充章节，已有章节仍可使用'
@@ -267,6 +335,7 @@ class ChapterService:
                 message = '已根据现有画面和文字生成，后续内容就绪后自动补充'
             else:
                 message = (f"已生成 {len(record['chapters'])} 个章节" if record['status'] == 'done' else record.get('message', ''))
-            return {**record, 'provisional': provisional, 'updating': updating, 'message': message}
+            public = {k: v for k, v in record.items() if k != "_entity_fields"}
+            return {**public, 'provisional': provisional, 'updating': updating, 'message': message}
         self.start(job)
         return {'status': 'running', 'chapters': [], 'message': ''}

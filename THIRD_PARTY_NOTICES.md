@@ -22,6 +22,8 @@ React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按�
 
 ## 安装时取得或单独运行的依赖
 
+- **pypinyin** 提供中文读音和词组数据，用于本地转写校正。该包按 MIT 许可分发，安装包保留上游版权声明和许可全文。[上游仓库](https://github.com/mozillazg/python-pinyin) · [许可原文](https://github.com/mozillazg/python-pinyin/blob/master/LICENSE.txt)。
+
 - **alcedo**：可选媒体链接解析组件，安装脚本默认固定为 0.5.0，由 CLI 或 HTTP 接入。本项目编写适配层，不将上游解析器作为自有实现。程序包中的 MIT LICENSE 与上游版权声明继续有效，安装包分发时保留。[上游仓库](https://github.com/hiyufan/alcedo)，[安装脚本](scripts/install-alcedo.sh)，[适配层](backend/modules/video_source/alcedo.py)。
 - **SheetJS CFB** 用于在浏览器中读取旧版 Word 的复合文档容器。依赖 cfb 1.2.2、adler-32 和 crc-32 均采用 Apache-2.0 许可。[上游仓库](https://github.com/SheetJS/js-cfb) · [随应用分发的许可原文](front/study/public/LICENSE-SheetJS-CFB.txt)。
 - **GSAP**：按安装版本附带的 GSAP 许可使用，不能因本项目采用 MIT 而将其标为 MIT。[许可页面](https://gsap.com/standard-license/)。

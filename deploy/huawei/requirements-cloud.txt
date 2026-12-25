@@ -208,6 +208,8 @@ pyobjc-framework-quartz==12.2.2 ; sys_platform == 'darwin'
     #   pyobjc-framework-vision
 pyobjc-framework-vision==12.2.2 ; sys_platform == 'darwin'
     # via gongjing-backend
+pypinyin==0.55.0
+    # via gongjing-backend
 python-dateutil==2.9.0.post0
     # via
     #   dateparser

@@ -38,17 +38,21 @@ for (const [mode, width] of [['desktop', 1440], ['web', 390]]) {
     mock.frames = 4
     mock.source = { state: 'original', label: '本地原文件' }
     await mock.install()
-    await page.route('**/api/link-jobs', route => route.fulfill({
-      json: mock.snapshot('job1', { v: video({ title: '区间转写测试', duration: 40 }) }),
-    }))
+    await page.route('**/api/link-jobs', route => {
+      const v = video({ title: '区间转写测试', duration: 40 })
+      mock.addSession('job1', { title: v.title })
+      return route.fulfill({ json: mock.snapshot('job1', { v }) })
+    })
     let snapshots = 0
+    let review = null
     const final = { ...base, count: 3, status: 'done', message: '已转写 3 句',
       coverage: { ...empty, revision: 3, read: [[0, 30]], transcribed: [[0, 30]], indexed: [[0, 30]] } }
     const rows = [update(1, 20, '第三段已就绪'), update(2, 0, '第一段已就绪'), update(3, 10, '补齐第二段')]
     await page.route('**/api/link-jobs/job1/transcript', route => {
       snapshots += 1
       const segments = [rows[1], rows[2], rows[0]].flatMap(ev => ev.patch.segments)
-      return route.fulfill({ json: { ...final, segments } })
+      if (review) segments[1] = { ...segments[1], text: '补齐第二段并校正' }
+      return route.fulfill({ json: { ...final, entity_review: review, segments } })
     })
     await page.goto('/')
     await page.locator('#import-question').fill('https://www.bilibili.com/video/BV1TEST00001')
@@ -84,9 +88,26 @@ for (const [mode, width] of [['desktop', 1440], ['web', 390]]) {
     await send([rows[2]])
     await expect(panel.locator('.tx__text')).toHaveText(['第一段已就绪', '补齐第二段', '第三段已就绪'])
     await expect(panel).toContainText('可检索 00:30 · 1 个区间')
-    await send([final], true)
+    await send([final])
+    // The panel and monitor can both refresh once at the end. Late OCR can then update the
+    // same completed transcript even though neither ASR status nor the PCM revision changed.
     await expect.poll(() => snapshots).toBeGreaterThan(0)
     expect(snapshots).toBeLessThanOrEqual(2)
+    review = { revision: 1, job_id: 'job1', terms: [], items: [] }
+    await send([{ ...final, entity_revision: 1 }], true)
     await expect(page.locator('.import-activity__source').first()).toHaveAttribute('data-status', 'done')
+    await expect(panel.locator('.tx__text')).toHaveText(['第一段已就绪', '补齐第二段并校正', '第三段已就绪'])
+    await page.evaluate(() => {
+      const update = (jobId, runId, revision, text) => window.dispatchEvent(new CustomEvent('transcript:edit', {
+        detail: { jobId, runId, entity_review: { revision, job_id: jobId, terms: [], items: [] },
+          segments: [{ start: 13, end: 15, text }] },
+      }))
+      update('job1', 'attempt1', 2, '保留用户选择')
+      update('job1', 'attempt1', 2, '重复修订')
+      update('job1', 'attempt1', 1, '过期修订')
+      update('other', 'attempt1', 3, '其他任务')
+      update('job1', 'older', 4, '过期任务')
+    })
+    await expect(panel.locator('.tx__text')).toHaveText(['第一段已就绪', '保留用户选择', '第三段已就绪'])
   })
 }

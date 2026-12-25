@@ -54,7 +54,7 @@ def _plain(text, limit):
 def _timed_rows(job, duration):
     rows = []
     for source, label in ((job.transcript, "原声"), (job.screentext, "画面文字")):
-        for a, b, text in response_plan.rows(source):
+        for a, b, text in response_plan.rows(source, verbatim=True):
             if 0 <= a < duration and a <= b and math.isfinite(b):
                 rows.append(Excerpt(a, min(b, duration), _plain(text, 100), label))
     return sorted(rows, key=lambda r: r.start)

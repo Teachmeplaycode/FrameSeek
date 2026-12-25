@@ -1,6 +1,6 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
-import { mergeTranscriptEvent, patchTranscript, speechAt } from '../src/lib/transcriptStream.js'
+import { editTranscript, mergeTranscriptEvent, patchTranscript, speechAt } from '../src/lib/transcriptStream.js'
 
 const identity = { job_id: 'video', source: 'speech', run_id: 'attempt1' }
 const start = { seq: 0, type: 'transcript', status: 'running', count: 0, coverage: {
@@ -77,4 +77,69 @@ test('adding a bridge across two ranges preserves later disjoint intervals', () 
     current = merge(current, block(index + 1, index + 1, from, String(from)))
   }
   assert.deepEqual(current.coverage.indexed, [[0, 30], [40, 50], [60, 70]])
+})
+
+test('manual edits update matched rows only and do not regress to an earlier review', () => {
+  const ready = patchTranscript(null, merge(merge(start, block(1, 1, 0, '一')), block(2, 2, 10, '二')))
+  const edit = {
+    entity_review: { revision: 2, suggestions: [] },
+    segments: [{ ...ready.segments[0], original_text: '一', text: '壹' }, { start: 11, end: 18, text: '时间不符' }],
+  }
+  const result = editTranscript(ready, edit)
+  assert.equal(result.entity_review, edit.entity_review)
+  assert.equal(result.segments[0].text, '壹')
+  assert.equal(result.segments[1], ready.segments[1])
+  assert.equal(editTranscript(result, { ...edit, entity_review: { revision: 1 } }), result)
+})
+
+test('same-timestamp utterances keep distinct identities when an edit is applied and undone', () => {
+  const first = { start: 0, end: 2, text: '这里是月一' }
+  const second = { ...first, text: '另一位发言者' }
+  const correction = { ...first, original_text: first.text, text: '这里是乐毅' }
+  const detail = { entity_review: { revision: 1 }, segments: [correction] }
+  const edited = editTranscript({ segments: [first, second] }, detail)
+  assert.deepEqual(edited.segments, [correction, second])
+  const undone = editTranscript(edited, { entity_review: { revision: 2 }, segments: [first] })
+  assert.deepEqual(undone.segments, [first, second])
+})
+
+test('a user edit without original text replaces only the unique matching interval after a late correction', () => {
+  const first = { start: 3, end: 5, text: '第一段已就绪' }
+  const middle = { start: 13, end: 15, text: '补齐第二段并校正' }
+  const last = { start: 23, end: 25, text: '第三段已就绪' }
+  const before = { segments: [first, middle, last], entity_review: { revision: 1 } }
+  const chosen = { ...middle, text: '保留用户选择' }
+  const detail = { entity_review: { revision: 2 }, segments: [chosen] }
+  const edited = editTranscript(before, detail)
+  assert.deepEqual(edited.segments, [first, chosen, last])
+  assert.equal(edited.entity_review.revision, 2)
+  assert.equal(edited.segments[0], first)
+  assert.equal(edited.segments[2], last)
+  assert.equal(before.segments[1], middle)
+  assert.equal(editTranscript(edited, { entity_review: { revision: 1 }, segments: [middle] }), edited)
+  assert.equal(editTranscript(edited, { ...detail, segments: [middle] }), edited)
+})
+
+test('time alone cannot override an explicit original, ambiguous speakers or competing edits', () => {
+  const row = { start: 13, end: 15, text: '第一位' }
+  const other = { ...row, text: '第二位' }
+  const corrected = { ...row, original_text: '原话' }
+  const change = { ...row, text: '待应用' }
+  for (const [segments, changes] of [
+    [[row, other], [change]],
+    [[other, row], [change]],
+    [[row], [change, other]],
+    [[row], [{ ...change, original_text: '别人的原话' }]],
+    [[corrected], [change]],
+    [[row], [{ ...change, end: 15 + 1 / 16000 }]],
+  ]) {
+    const result = editTranscript({ segments }, { entity_review: { revision: 2 }, segments: changes })
+    assert.deepEqual(result.segments, segments)
+  }
+})
+
+test('replaying the same revision cannot replace a previously confirmed correction', () => {
+  const row = { start: 0, end: 1, text: '乐毅', original_text: '月一' }
+  const saved = { segments: [row], entity_review: { revision: 3 } }
+  assert.equal(editTranscript(saved, { entity_review: { revision: 3 }, segments: [{ ...row, text: '过期值' }] }), saved)
 })

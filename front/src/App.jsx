@@ -38,6 +38,7 @@ import { hasConfiguredCloudKey, needsCloudApiSetup } from './lib/envCheck'
 import EvidenceBadge from './components/EvidenceBadge'
 import { syncDefaultSwarm } from './components/Composer'
 import { EvidenceContext } from './lib/evidence'
+import { TRANSCRIPT_EDIT } from './lib/transcriptStream'
 import { restoreActiveAnswers, restoreMessages, useAgentChatSessions } from './api/useAgentChat'
 import { EASE, prefersReducedMotion } from './lib/motion'
 import { captureWindowOrigin } from './lib/window-motion'
@@ -506,6 +507,14 @@ export default function App() {
     return () => { stopped = true; clearTimeout(timer) }
   }, [video?.jobId, inChat])
   // Chapters use available frames/text first; keep that list while later evidence updates it.
+  useEffect(() => {
+    const refresh = ({ detail }) => {
+      if (detail?.jobId === video?.jobId && detail?.segments?.length) setChapterRevision(n => n + 1)
+    }
+    window.addEventListener(TRANSCRIPT_EDIT, refresh)
+    return () => window.removeEventListener(TRANSCRIPT_EDIT, refresh)
+  }, [video?.jobId])
+
   useEffect(() => {
     setChaptersData(null)
     const jobId = video?.jobId

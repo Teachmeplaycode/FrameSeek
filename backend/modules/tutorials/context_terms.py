@@ -239,6 +239,8 @@ class ContextTerms:
     terms: list[TermEntry] = field(default_factory=list)
     shortcuts: list[str] = field(default_factory=list)
     applied_events: list[str] = field(default_factory=list)
+    # Local correction evidence only. Never inject the user's list into a remote ASR/LLM prompt.
+    entity_terms: list[str] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.software or self.terms or self.shortcuts)
@@ -249,6 +251,7 @@ class ContextTerms:
             "terms": [t.as_dict() for t in self.terms],
             "shortcuts": list(self.shortcuts),
             "applied_events": list(self.applied_events),
+            **({"entity_terms": list(self.entity_terms)} if self.entity_terms else {}),
         }
 
     @classmethod
@@ -263,6 +266,7 @@ class ContextTerms:
             terms=terms,
             shortcuts=shortcuts,
             applied_events=applied,
+            entity_terms=[s for s in (data.get("entity_terms") or []) if isinstance(s, str)][:64],
         )
 
     def _merge(self, source: str, software: str, new_terms: list[str], new_shortcuts: list[str]) -> None:
@@ -431,15 +435,24 @@ def correct_segments(segments: list[Any], context: ContextTerms | None) -> int:
             continue
         updated = text
         changes: list[dict[str, str]] = []
+        # A restored or streamed row may already contain a confirmed Chinese spelling.
+        # Track offsets through ASCII spacing fixes so a later undo finds the same word.
+        entities = [c for c in getattr(seg, "corrections", ()) or ()
+                    if c.get("source") == "entity" and type(c.get("offset")) is int]
         for pat, entry in patterns:
+            shifts = []
             def _repl(match: re.Match[str], target=entry) -> str:
                 found = match.group(1)
                 if found == target.text:
                     return found
+                if entities and len(found) != len(target.text):
+                    shifts.append((match.end(1), len(target.text) - len(found)))
                 changes.append({"from": found, "to": target.text, "source": target.source})
                 return target.text
 
             updated = pat.sub(_repl, updated)
+            for entity in entities:
+                entity["offset"] += sum(delta for end, delta in shifts if end <= entity["offset"])
 
         if changes and updated != text:
             if getattr(seg, "original_text", None) is None:

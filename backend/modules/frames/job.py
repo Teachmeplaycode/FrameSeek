@@ -133,6 +133,7 @@ class FrameJob:
         self.running = False
         self.filling = False  # keyframes for shots the uniform pass missed are still to come
         self.restored = False  # rebuilt from a saved session: no stream addresses yet
+        self.material_revision = 0  # local database generation for transcript, captions and terminology
         self.audience: dict = {}  # comments and danmaku read for this video, kept while the job is in memory
         self.transcript = None  # modules.transcript.Transcript, attached by the app
         self.screentext = None  # modules.screentext.ScreenText, attached by the app
@@ -145,6 +146,9 @@ class FrameJob:
         self.events.append(event)
         for waiter in list(self._waiters):
             waiter.set()
+        notify = getattr(self, "on_material_change", None)
+        if notify and event["type"] in {"transcript", "screentext", "frame", "missing", "slots", "done", "status"}:
+            notify(self)
 
     async def wait_events(self, since: int, timeout: float = 15) -> list[dict]:
         """Events from `since`; waits briefly when there are none yet (empty list = keep-alive)."""

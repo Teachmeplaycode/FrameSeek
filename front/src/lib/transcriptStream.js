@@ -70,3 +70,38 @@ export function patchTranscript(snapshot, live) {
   }
   return revision === target.revision ? { coverage: target, segments } : null
 }
+
+export const TRANSCRIPT_EDIT = 'transcript:edit'
+
+// Corrections are versioned independently of PCM delivery and can arrive before a
+// slower GET completes. Carry only rows whose original timestamp still matches.
+export function editTranscript(snapshot, detail) {
+  if (!snapshot || !detail?.entity_review || !Array.isArray(detail.segments)) return snapshot
+  const revision = detail.entity_review.revision
+  if (!Number.isSafeInteger(revision) || revision <= (snapshot.entity_review?.revision ?? -1)) return snapshot
+  const span = row => `${row.start}:${row.end}`
+  const changes = new Map()
+  for (const row of detail.segments) {
+    if (!isSpan(row?.start, row?.end) || typeof row.text !== 'string') continue
+    const key = span(row)
+    const group = changes.get(key) || { byOriginal: new Map(), count: 0 }
+    // A text-only update has no stable spelling to match. Only an interval
+    // with exactly one edit and one existing utterance can identify it.
+    group.fallback = !changes.has(key) && row.original_text == null ? row : null
+    group.byOriginal.set(row.original_text || row.text, row)
+    changes.set(key, group)
+  }
+  const rows = snapshot.segments || []
+  for (const row of rows) {
+    const group = changes.get(span(row))
+    if (group) group.count++
+  }
+  const segments = rows.map(row => {
+    const group = changes.get(span(row))
+    if (!group) return row
+    const exact = group.byOriginal.get(row.original_text || row.text)
+    if (exact) return exact
+    return group.count === 1 && group.fallback && row.original_text == null ? group.fallback : row
+  })
+  return { ...snapshot, segments, entity_review: detail.entity_review }
+}

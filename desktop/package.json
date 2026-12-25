@@ -65,6 +65,12 @@
     ],
     "mac": {
       "category": "public.app-category.education",
+      "extraResources": [
+        {
+          "from": "build/bin/pinyin-compat",
+          "to": "pinyin-compat"
+        }
+      ],
       "icon": "build/icon.icns",
       "hardenedRuntime": false,
       "gatekeeperAssess": false,
@@ -131,6 +137,6 @@
       "runAfterFinish": true,
       "shortcutName": "帧寻 FrameSeek"
     },
-    "beforePack": "./scripts/prepare-windows-python.mjs"
+    "beforePack": "./scripts/prepare-python.mjs"
   }
 }

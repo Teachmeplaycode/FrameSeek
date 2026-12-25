@@ -20,12 +20,14 @@ def is_summary(question: str) -> bool:
     return bool(SUMMARY.search(question or "")) and not DETAIL.search(question or "")
 
 
-def rows(state):
+def rows(state, *, verbatim=False):
     for item in getattr(state, "segments", ()) or ():
         if isinstance(item, (tuple, list)):
             a, b, text = item[0], item[1], item[2]
         else:
             a, b, text = item.start, item.end, item.text
+            if verbatim:
+                text = getattr(item, "original_text", None) or text
         if str(text).strip():
             yield float(a), float(b), str(text)
 

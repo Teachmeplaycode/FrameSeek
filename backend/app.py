@@ -48,6 +48,7 @@ from modules.notes.router import NotesService
 from modules.agent import browser, locate, run_agent, web as agent_web
 from modules.agent.commands import CommandKey, compose_question
 from modules.agent.evidence import with_evidence
+from modules.transcript.entity_router import EntityService
 from modules.agent.recovery import ActiveAnswer, AgentRuns
 from modules.agent.tools import AgentTools, TRACE_NAMES
 from modules.export.api import create_router as create_export_router
@@ -345,6 +346,7 @@ def learn_steps(job: FrameJob, record: dict) -> None:
 async def transcribe(job: FrameJob) -> None:
     _track_import_worker()
     timer = log.Timer()
+    entity_service.prepare(job)
     try:
         async with concurrency.account_import_slot(getattr(job, "import_owner", ""), job):
             await run_transcript(job, checkpoint=store.save_transcript)
@@ -359,6 +361,7 @@ async def transcribe(job: FrameJob) -> None:
         log.event("transcript", job_id=job.id, status=t.status if t else None, segments=len(t.segments) if t else 0,
                   diagnostics=t.diagnostics.summary() if t and t.diagnostics else None, ms=timer.ms,
                   **(t.stages if t else {}))  # read / asr and the recognizer's own stages (modules/transcript/timing.py)
+    await entity_service.automatic(job)
 
 
 # Reading on-screen text is the import's CPU-heavy part: OCR_SLOTS videos at a time (one on the web
@@ -424,6 +427,7 @@ async def read_screen(job: FrameJob) -> None:
         log.event("screentext", job_id=job.id, status=t.status, segments=len(t.segments), skipped=t.skipped,
                   message=(t.message if t.status != "done" else ""), ms=timer.ms,
                   processing=t.processing)
+    await entity_service.automatic(job)
 
 
 cutting: set[str] = set()  # job ids whose shot changes are being detected
@@ -467,7 +471,7 @@ def start_sampling(job: FrameJob, plan: sampling.Plan) -> Awaitable[None]:
 
 def busy(job: FrameJob) -> bool:
     """Frames, transcript, on-screen text, shot scan or account import queue still in progress."""
-    return (getattr(job, "queued", False) or job.running or job.filling
+    return (getattr(job, "queued", False) or getattr(job, "reviewing_entities", False) or job.running or job.filling
             or job.transcript.running or job.screentext.running or getattr(job, "id", None) in cutting)
 
 
@@ -685,6 +689,8 @@ app.include_router(create_note_agent_router(lambda: get_task_llm("chat"), lambda
 app.mount("/api/study/recall", recall_app(DATA_ROOT, public_app=public_study))
 chapter_service = ChapterService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"), cutting, lambda job: find_cuts(job))
 app.include_router(chapter_service.router)
+entity_service = EntityService(lambda key: own_job(key), lambda: store, lambda: chapter_service)
+app.include_router(entity_service.router)
 suggest_service = SuggestService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"))
 app.include_router(suggest_service.router)
 def last_question(job_id: str) -> str:
@@ -1437,7 +1443,11 @@ async def job_screentext(job_id: str):
 @app.get("/api/link-jobs/{job_id}/transcript")
 async def job_transcript(job_id: str):
     """Transcript status and timed segments."""
-    return get_job(job_id).transcript.as_dict()
+    result = get_job(job_id).transcript.as_dict()
+    if not mine(job_id):
+        result.pop("entity_review", None)
+        result["read_only"] = True
+    return result
 
 
 app.include_router(ClientOCRService(lambda job_id: own_job(job_id)).router)

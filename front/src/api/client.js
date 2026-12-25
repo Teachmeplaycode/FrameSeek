@@ -332,6 +332,10 @@ export const findObject = (jobId, query, scope, signal) => linkRequest(`/api/lin
   body: JSON.stringify(query),
 })
 export const getLinkTranscript = (jobId, { signal } = {}) => linkRequest(`/api/link-jobs/${jobId}/transcript`, { signal })
+export const editTranscriptEntities = (jobId, decision, signal) =>
+  linkRequest(`/api/link-jobs/${encodeURIComponent(jobId)}/transcript/entities`, {
+    method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(decision), signal,
+  })
 
 /** Ask the backend to sample the missing frames again. Returns { retrying, since }. */
 export function retryLinkJob(jobId, { signal, transcriptOnly = false } = {}) {

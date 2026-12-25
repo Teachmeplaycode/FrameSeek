@@ -31,6 +31,7 @@ class Transcript:
     stages: dict = field(default_factory=dict)  # milliseconds per stage of the last run (modules/transcript/timing.py), not saved
     diagnostics: Run | None = None
     coverage: dict | None = None
+    entity_review: dict = field(default_factory=dict)
 
     @property
     def running(self) -> bool:
@@ -42,6 +43,8 @@ class Transcript:
             result["diagnostics"] = self.diagnostics.summary()
         if self.coverage is not None:
             result["coverage"] = self.coverage
+        if self.entity_review:
+            result["entity_revision"] = self.entity_review["revision"]
         return result
 
     def as_dict(self) -> dict:
@@ -50,6 +53,8 @@ class Transcript:
         ]}
         if self.diagnostics:
             result["diagnostics"] = self.diagnostics.as_dict()
+        if self.entity_review:
+            result["entity_review"] = self.entity_review
         return result
 
     @classmethod
@@ -75,10 +80,12 @@ class Transcript:
         coverage = streaming.restore(saved, run)
         if isinstance(saved, dict) and (not run or saved.get("job_id") != run.job_id or saved.get("run_id") != run.run_id):
             return cls("failed", "转写任务不匹配，可以重试")
+        from .entity_review import restore_review
+        review = restore_review(data.get("entity_review"), job_id)
         if interrupted:
             return cls("failed", "转写被中断（后端重启），可以重试", segments, diagnostics=run,
-                       coverage=coverage)
-        return cls(status, data.get("message", ""), segments, diagnostics=run, coverage=coverage)
+                       coverage=coverage, entity_review=review)
+        return cls(status, data.get("message", ""), segments, diagnostics=run, coverage=coverage, entity_review=review)
 
 
 ReadAudio = Callable[[Stream, Path, float], Awaitable]

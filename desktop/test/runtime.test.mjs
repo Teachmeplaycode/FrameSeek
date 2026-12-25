@@ -303,3 +303,100 @@ test('Windows installs bypass a partial backend-venv, including a saved path to 
   assert.equal(choose([bundled, custom], bundled, { FRAMESEEK_PYTHON: custom }).python, custom)
   assert.throws(() => choose([managed]), /重新安装/)
 })
+
+test('macOS upgrades append the packaged pinyin fallback only for an existing app-managed interpreter', () => {
+  const paths = resolvePaths({
+    isPackaged: true, resourcesPath: '/Applications/帧寻 App/Resources',
+    userDataDir: '/profiles/帧寻', platform: 'darwin', env: {},
+  })
+  const managed = runtime.venvPythonPath(paths.managedVenvDir, 'darwin')
+  const compat = '/Applications/帧寻 App/Resources/pinyin-compat'
+  const files = new Set([managed, compat + '/pypinyin/__init__.py', '/custom/bin/python'])
+  const choose = (env = {}, savedConfig = {}) => resolvePythonCandidate({
+    paths, platform: 'darwin', env, savedConfig, existsSync: file => files.has(file),
+  })
+  const selected = choose()
+  assert.equal(selected.needsBootstrap, false)
+  assert.equal(selected.pinyinFallback, compat)
+  const args = runtime.backendPythonArgs({ ...selected, paths, port: 4800 })
+  assert.deepEqual(args.slice(0, 2), ['-B', '-c'])
+  assert.match(args[2], /sys\.path\.append/)
+  assert.equal(args[3], compat)
+  assert.deepEqual(args.slice(4), ['cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', '4800'])
+  for (const path of [managed, '/custom/bin/python']) {
+    for (const choice of [choose({ FRAMESEEK_PYTHON: path }), choose({}, { pythonPath: path })]) {
+      assert.equal(choice.pinyinFallback, undefined)
+      assert.deepEqual(runtime.backendPythonArgs({ ...choice, paths, port: 4800 }).slice(0, 2), ['-m', 'uvicorn'])
+    }
+  }
+  files.add(paths.backendDir + '/.venv/bin/python')
+  assert.equal(choose().pinyinFallback, undefined)
+  files.delete(paths.backendDir + '/.venv/bin/python')
+  files.delete(compat + '/pypinyin/__init__.py')
+  assert.deepEqual(choose(), { python: managed, needsBootstrap: false })
+  files.add(compat + '/pypinyin/__init__.py')
+  assert.equal(resolvePaths({
+    isPackaged: true, platform: 'darwin', resourcesPath: '/Applications/帧寻 App/Resources',
+    env: { FRAMESEEK_BACKEND_DIR: '/custom/backend' },
+  }).pinyinCompatDir, null)
+  files.delete(managed)
+  assert.deepEqual(choose(), { python: managed, needsBootstrap: true })
+})
+
+test('pinyin packaging trusts only a verified universal wheel from the backend lock', async () => {
+  const { pinyinWheel, verifyWheel } = await import('../scripts/prepare-python.mjs')
+  const lock = fs.readFileSync(new URL('../../backend/uv.lock', import.meta.url), 'utf8')
+  const manifest = JSON.parse(fs.readFileSync(new URL('../package.json', import.meta.url), 'utf8'))
+  const wheel = pinyinWheel(lock)
+  assert.match(wheel.url, /^https:\/\/files\.pythonhosted\.org\/packages\/.+\/pypinyin-[^/]+-none-any\.whl$/)
+  assert.match(wheel.sha256, /^[a-f0-9]{64}$/)
+  assert.ok(lock.includes('sha256:' + wheel.sha256))
+  assert.throws(() => verifyWheel(Buffer.from('invalid'), wheel), /SHA-256/)
+  assert.throws(() => pinyinWheel(lock.replace(wheel.url, 'https://invalid.example/other.whl')), /pypinyin/)
+  assert.equal(manifest.build.beforePack, './scripts/prepare-python.mjs')
+  assert.ok(manifest.build.mac.extraResources.some(r => r.to === 'pinyin-compat' && r.from === 'build/bin/pinyin-compat'))
+  assert.ok(!manifest.build.win.extraResources.some(r => r.to === 'pinyin-compat'))
+})
+
+test('macOS pinyin packaging keeps the license and rejects incomplete replacement wheels',
+  { skip: process.platform !== 'darwin' }, async (t) => {
+    const { execFileSync } = await import('node:child_process')
+    const { createHash } = await import('node:crypto')
+    const { unpackPinyin } = await import('../scripts/prepare-python.mjs')
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), '帧寻 pinyin '))
+    t.after(() => fs.rmSync(dir, { recursive: true, force: true }))
+    const license = 'pypinyin-1.0.dist-info/licenses/LICENSE.txt'
+    const notice = 'Copyright (c) test fixture\nTHE SOFTWARE IS PROVIDED "AS IS"\n'
+    fs.mkdirSync(path.join(dir, path.dirname(license)), { recursive: true })
+    fs.writeFileSync(path.join(dir, license), notice)
+    fs.mkdirSync(path.join(dir, 'pypinyin'))
+    for (const file of ['__init__.py', 'phrases_dict.json', 'pinyin_dict.json']) {
+      fs.writeFileSync(path.join(dir, 'pypinyin', file), '{}')
+    }
+    const build = path.join(dir, 'bin')
+    const unpack = () => {
+      const bytes = execFileSync('/usr/bin/zip', ['-qr', '-', 'pypinyin', license], { cwd: dir })
+      const sha256 = createHash('sha256').update(bytes).digest('hex')
+      return unpackPinyin(build, { version: '1.0', sha256 }, bytes)
+    }
+    await unpack()
+    assert.equal(fs.readFileSync(path.join(build, 'pinyin-compat', license), 'utf8'), notice)
+    fs.writeFileSync(path.join(dir, license), 'incomplete')
+    await assert.rejects(unpack(), /MIT notice/)
+    fs.writeFileSync(path.join(dir, license), notice)
+    fs.unlinkSync(path.join(dir, 'pypinyin/phrases_dict.json'))
+    await assert.rejects(unpack(), /phrases_dict\.json/)
+    assert.deepEqual(fs.readdirSync(build), ['pinyin-compat'])
+    assert.ok(fs.existsSync(path.join(build, 'pinyin-compat/pypinyin/phrases_dict.json')))
+  })
+
+test('Windows keeps its isolated bundled launcher when upgrading macOS pinyin support', () => {
+  const paths = resolvePaths({
+    isPackaged: true, platform: 'win32', env: {},
+    resourcesPath: 'D:/App/resources', userDataDir: 'C:/profiles/test',
+  })
+  const choice = resolvePythonCandidate({ paths, platform: 'win32', env: {}, existsSync: () => true })
+  assert.equal(choice.pinyinFallback, undefined)
+  assert.deepEqual(runtime.backendPythonArgs({ ...choice, paths, port: 4800 }).slice(0, 7),
+    ['-I', '-B', '-X', 'utf8', '-u', '-m', 'uvicorn'])
+})

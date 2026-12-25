@@ -544,6 +544,14 @@ class AgentTools:
         captions = [(c.start, c.end, c.text, "screen") for c in (screen.segments if screen is not None else [])]
         return sorted(speech + captions, key=lambda x: (x[0], x[3]))
 
+    def _originals(self):
+        return {(s.start, s.text): s.original_text for s in self._segments()
+                if getattr(s, "original_text", None) and s.original_text != s.text}
+
+    def _reading(self, start, text, source, originals):
+        raw = originals.get((start, text)) if source == "speech" else None
+        return f"〔修订转写〕{text}（识别原文：{raw}）" if raw else self._label(source) + text
+
     @staticmethod
     def _label(source: str) -> str:
         if source == "screen":
@@ -580,9 +588,10 @@ class AgentTools:
             terms = [t for t in re.split(r"[\s,，、。;；]+", q_clean) if t] or [q_clean]
             return ToolResult(f"语音转写和画面文字里都没有找到「{' '.join(terms)}」。注意识别可能有错字，可以换个说法再搜。", "0 处")
         ranked.sort(key=lambda h: h.start)
+        originals = self._originals()
         lines = [
             f"[{fine_clock(h.start)}–{fine_clock(h.end)}] 〔向量候选〕须用 view_frames 核验原画面，不能作为结论。"
-            if h.source == "vector_candidate" else f"[{clock(h.start)}] {self._label(h.source)}{h.text}"
+            if h.source == "vector_candidate" else f"[{clock(h.start)}] {self._reading(h.start, h.text, h.source, originals)}"
             for h in ranked
         ]
         legend = ""
@@ -598,6 +607,8 @@ class AgentTools:
             len(ranked),
             data={"query": query, "hits": [
                 {"t": h.start, "text": h.text, "source": h.source, "score": h.score,
+                 **({"original_text": originals[h.start, h.text]}
+                    if h.source == "speech" and (h.start, h.text) in originals else {}),
                  **({"end": h.end, "requires_raw_verification": True, "channels": list(h.channels)}
                     if h.source == "vector_candidate" else {})}
                 for h in ranked
@@ -618,8 +629,9 @@ class AgentTools:
         else:
             picked = [x for x in texts if x[1] >= a and x[0] <= b]
         text, used = [], 0
+        originals = self._originals()
         for x in picked:
-            line = f"[{clock(x[0])}] {self._label(x[3])}{x[2]}"
+            line = f"[{clock(x[0])}] {self._reading(x[0], x[2], x[3], originals)}"
             if used + len(line) > MAX_READ_CHARS:
                 text.append(f"（过长，只读到 {clock(x[0])} 之前）")
                 break

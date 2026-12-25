@@ -119,6 +119,9 @@ function resolvePaths({
     dataDir,
     configDir,
     managedVenvDir,
+    pinyinCompatDir: isPackaged && platform === 'darwin' && !env.FRAMESEEK_BACKEND_DIR
+      ? pathMod.join(resourcesPath, 'pinyin-compat')
+      : null,
     optionalRuntimeDir: pathMod.join(userDataDir || fallbackHome, 'optional-python'),
     bundledPython: isPackaged && isWindows(platform)
       ? pathMod.join(resourcesPath, 'python', 'python.exe')
@@ -154,7 +157,22 @@ function resolvePythonCandidate({
 
   const local = venvPythonPath(pathMod.join(paths.backendDir, '.venv'), platform)
   if (existsSync(local)) return { python: local, needsBootstrap: false }
-  return { python: managed, needsBootstrap: !existsSync(managed) }
+  const needsBootstrap = !existsSync(managed)
+  // Only an existing app-managed environment can predate the new dependency.
+  if (!needsBootstrap && paths.pinyinCompatDir && existsSync(pathMod.join(paths.pinyinCompatDir, 'pypinyin', '__init__.py'))) {
+    return { python: managed, needsBootstrap, pinyinFallback: paths.pinyinCompatDir }
+  }
+  return { python: managed, needsBootstrap }
+}
+
+function backendPythonArgs({ paths, python, pinyinFallback, port }) {
+  const flags = python === paths.bundledPython ? ['-I', '-B', '-X', 'utf8', '-u'] : []
+  // Append after site-packages so an existing installation wins. This path is private
+  // to the child, and -B prevents bytecode writes into the signed application bundle.
+  const entry = pinyinFallback
+    ? ['-B', '-c', 'import runpy, sys; sys.path.append(sys.argv.pop(1)); runpy.run_module("uvicorn", run_name="__main__", alter_sys=True)', pinyinFallback]
+    : ['-m', 'uvicorn']
+  return [...flags, ...entry, 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
 }
 
 function buildBackendEnv({
@@ -382,6 +400,7 @@ async function waitForBackendHealth(url, { timeoutMs = 45000, intervalMs = 250, 
 
 module.exports = {
   DEFAULT_DESKTOP_PORT,
+  backendPythonArgs,
   buildBackendEnv,
   buildRuntimePath,
   findExecutable,

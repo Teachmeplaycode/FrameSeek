@@ -1,5 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { useTranscriptData } from '../hooks/useTranscriptData'
+import EntityReview from './EntityReview'
 import { PLAYING_EVENT } from '../lib/monitor'
 import { SEEK_TITLE, useEvidence } from '../lib/evidence'
 import { fmtClock } from '../lib/format'
@@ -118,6 +119,8 @@ export default function TranscriptPanel({ jobId, transcript, time = 0, onSeek, v
     <div className="tx">
       {(status !== 'done' || message.includes('未能保存')) && <p className="tx__empty">{message || WAITING[status] || '暂无语音转写'}</p>}
       <Coverage coverage={coverage} time={time} onSeek={onSeek} status={status} />
+      {jobId && data && !data.read_only && (status === 'done' || status === 'failed') && lines.length > 0 &&
+        <EntityReview key={jobId} jobId={jobId} data={data} onSeek={onSeek} reload={reload} />}
       {status !== 'none' && <Diagnostics info={info} status={status} onSeek={onSeek} />}
       {advice && <p className="tx__empty">{advice}</p>}
       {retryable && jobId && source?.id === jobId && onRetry && <div className="tx__retry">
