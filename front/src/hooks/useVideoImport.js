@@ -10,7 +10,7 @@ import {
   uploadImages,
   uploadVideo,
 } from '../api/client'
-import { submitAgentQuestion } from '../api/useAgentChat'
+import { submitAgentQuestion } from '../api/agentSessions'
 import { STUCK, loadSwitches } from '../lib/composerSwitches'
 import { savePendingTasks } from '../lib/pendingTasks'
 import { samplingSpec } from '../components/SamplingOptions'
