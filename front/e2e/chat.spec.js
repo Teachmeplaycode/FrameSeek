@@ -842,6 +842,33 @@ test('centisecond clip bounds match the readout, keyboard controls and download 
   expect(mock.explicitRunsSent()).toEqual([])
 })
 
+test('editing a selection retires a late clip response and requires another confirmation', async ({ page }) => {
+  await start(page)
+  await enterChat(page)
+  const sent = []
+  let release
+  const wait = new Promise(resolve => { release = resolve })
+  await page.route('**/clip?**', async route => {
+    sent.push(new URL(route.request().url()).searchParams.get('end'))
+    if (sent.length === 1) await wait
+    await route.fulfill({ status: 200, contentType: 'video/mp4', body: Buffer.from('clip') })
+  })
+  await ask(page, '把 00:02.11 到 00:06 导出成 MP4')
+  const studio = page.locator('.clip-studio').last()
+  const make = studio.locator('.clip-studio__make')
+  await make.click()
+  await expect.poll(() => sent).toEqual(['6.00'])
+  await studio.getByRole('slider', { name: '终点' }).press('PageDown')
+  release()
+  await expect(studio.locator('.clip-studio__readout')).toContainText('终点 00:05.0')
+  await expect(page.locator('.execution-record').last()).toContainText('生成 MP4 · 已停止 · 00:02.11–00:06.0')
+  await expect(studio.getByRole('button', { name: '下载' })).toHaveCount(0)
+  expect(sent).toEqual(['6.00'])
+  await make.click()
+  await expect(studio.getByRole('button', { name: '下载' })).toBeVisible()
+  expect(sent).toEqual(['6.00', '5.00'])
+})
+
 test('a question about cutting or GIFs in the video is answered, not taken for a clip request', async ({ page }) => {
   const mock = await start(page)
   await enterChat(page)

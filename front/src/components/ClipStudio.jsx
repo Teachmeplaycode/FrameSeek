@@ -85,10 +85,16 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
   const area = { w: natural[0] * scale, h: natural[1] * scale }
   area.left = (box[0] - area.w) / 2
   area.top = (box[1] - area.h) / 2
+  // Edits invalidate both a finished file and any pending response for the old settings.
+  function invalidate() {
+    pending.current?.abort()
+    setResult(null)
+    setError('')
+  }
   const chooseAspect = (a) => {
     setAspect(a)
     setCrop(a === 'full' ? null : fit(ratioOf(a), pic))
-    setResult(null)
+    invalidate()
   }
   const onCropDown = (what) => (e) => {
     e.preventDefault()
@@ -123,7 +129,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
       y = top ? ay - h : ay
     }
     setCrop({ x, y, w, h })
-    setResult(null)
+    invalidate()
   }
   const onCropUp = () => { cropDrag.current = null }
   const cropSize = crop ? [Math.round(crop.w * natural[0]), Math.round(crop.h * natural[1])] : natural
@@ -195,7 +201,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     }
     edited.current = true
     setSel([clipSeconds(s), clipSeconds(en)])
-    setResult(null)
+    invalidate()
   }
   const onUp = () => {
     if (!drag.current) return
@@ -219,7 +225,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
         edited.current = true
         setSel(next)
         setView(windowFor(...next, dur))
-        setResult(null)
+        invalidate()
       },
     }
   }
@@ -240,7 +246,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
       const rect = crop ? [crop.x, crop.y, crop.w, crop.h].map((v) => v.toFixed(4)).join(',') : undefined
       const look = format === 'gif' ? { fps, width, speed, dither, maxMb: cap ? 1 : 0, crop: rect } : { speed, crop: rect }
       const r = await fetchClip(jobId, sel[0], sel[1], format, look, { signal: ctl.signal })
-      if (ctl.signal.aborted) return
+      if (ctl.signal.aborted) { report('已停止'); return }
       report('已生成')
       setResult({ ...r, url: URL.createObjectURL(r.blob), size: r.blob.size, format })
     } catch (err) {
@@ -264,7 +270,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
           <h3 className="term__name clip-studio__title">片段工作室 <small>{title || '这段视频'}</small></h3>
           <div className="clip-studio__formats" role="tablist" aria-label="格式">
             {['gif', 'mp4'].map((f) => (
-              <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null); activity.current?.({ format: f }) }}>
+              <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { if (f === format) return; setFormat(f); invalidate(); activity.current?.({ format: f }) }}>
                 {f === 'gif' ? 'GIF 动图' : 'MP4 片段'}
               </button>
             ))}
@@ -329,21 +335,21 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
           <div className="clip-studio__right">
             {format === 'gif' ? (
               <>
-                <Slider label="帧率" value={fps} unit="fps" min={5} max={30} step={1} onChange={(v) => { setFps(v); setResult(null) }} />
-                <Slider label="宽度" value={width} unit="px" min={160} max={960} step={16} onChange={(v) => { setWidth(v); setResult(null) }} />
+                <Slider label="帧率" value={fps} unit="fps" min={5} max={30} step={1} onChange={(v) => { setFps(v); invalidate() }} />
+                <Slider label="宽度" value={width} unit="px" min={160} max={960} step={16} onChange={(v) => { setWidth(v); invalidate() }} />
               </>
             ) : null}
-            <Slider label="速度" value={speed} unit="×" min={0.5} max={2} step={0.25} onChange={(v) => { setSpeed(v); setResult(null) }} />
+            <Slider label="速度" value={speed} unit="×" min={0.5} max={2} step={0.25} onChange={(v) => { setSpeed(v); invalidate() }} />
             {format === 'gif' ? (
               <>
                 <label className="clip-studio__field">
                   <span>抖动</span>
-                  <select value={dither} onChange={(e) => { setDither(e.target.value); setResult(null) }}>
+                  <select value={dither} onChange={(e) => { setDither(e.target.value); invalidate() }}>
                     {DITHER.map(([k, label]) => <option key={k} value={k}>{label}</option>)}
                   </select>
                 </label>
                 <label className="term__check">
-                  <input type="checkbox" checked={cap} onChange={(e) => { setCap(e.target.checked); setResult(null) }} />
+                  <input type="checkbox" checked={cap} onChange={(e) => { setCap(e.target.checked); invalidate() }} />
                   <span>压到 1 MB 以内<small className="term__help">微信里超过 1 MB 的 GIF 不会自动播放。勾着时帧率和宽度是上限，超了会自动往下降。</small></span>
                 </label>
               </>
