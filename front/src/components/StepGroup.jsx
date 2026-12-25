@@ -1,3 +1,4 @@
+import SwarmCoverage from './SwarmCoverage'
 import React, { useLayoutEffect, useRef, useState } from 'react'
 import gsap from 'gsap'
 import ThoughtLine from './react-bits/ThoughtLine'
@@ -76,23 +77,26 @@ export default function StepGroup({ part, working, progress, onSeek, duration = 
   const elapsed = part.from != null && part.to != null ? Math.max(0, part.to - part.from) : undefined
   const latest = working ? latestFrames(calls) : null
   return (
-    <ThoughtLine
-      className="step-group"
-      working={working}
-      label={live}
-      doneLabel={`${calls.length ? `执行了 ${calls.length} 步` : '思考'}${failed ? ` · ${failed} 步失败` : ''}`}
-      glyph={working ? <DotSpinner /> : failed ? <IconAlert /> : <IconCheck />}
-      inset={duration ? <ReadMap calls={[...before, ...calls]} duration={duration} /> : null}
-      steps={[
-        ...calls.map((c) => <StepRow key={c.id} call={c} onSeek={onSeek} />),
-        ...(latest ? [<ViewFrames key="latest" d={latest} onSeek={onSeek} />] : []),
-      ]}
-      elapsed={working ? undefined : elapsed}
-      showTimer={working || elapsed != null}
-      fontSize={12}
-      color="var(--text-secondary)"
-      defaultOpen={working}
-    />
+    <>
+      <SwarmCoverage calls={calls} onSeek={onSeek} working={working} />
+      <ThoughtLine
+        className="step-group"
+        working={working}
+        label={live}
+        doneLabel={`${calls.length ? `执行了 ${calls.length} 步` : '思考'}${failed ? ` · ${failed} 步失败` : ''}`}
+        glyph={working ? <DotSpinner /> : failed ? <IconAlert /> : <IconCheck />}
+        inset={duration ? <ReadMap calls={[...before, ...calls]} duration={duration} /> : null}
+        steps={[
+          ...calls.map((c) => <StepRow key={c.id} call={c} onSeek={onSeek} />),
+          ...(latest ? [<ViewFrames key="latest" d={latest} onSeek={onSeek} />] : []),
+        ]}
+        elapsed={working ? undefined : elapsed}
+        showTimer={working || elapsed != null}
+        fontSize={12}
+        color="var(--text-secondary)"
+        defaultOpen={working}
+      />
+    </>
   )
 }
 

@@ -61,6 +61,7 @@ export function lookedAt(call) {
   if (stepKind(call) !== 'look') return []
   const frames = (d.secs || []).filter(Number.isFinite)
   if (frames.length) return frames.map((t) => [t, t])
+  if (call.tool === 'swarm.worker') return [] // An assigned window alone proves no frames were read.
   const start = seconds(d.start ?? d.timestamp ?? p.start ?? p.start_sec ?? p.timestamp)
   const end = seconds(d.end ?? p.end ?? p.end_sec ?? p.to_sec)
   return start == null && end == null ? [] : [[start ?? end, end ?? start]]
@@ -252,7 +253,7 @@ export function describeStep(call) {
       }
     case 'swarm.plan':
       return {
-        verb: '蜂群时间切片',
+        verb: p.semantic ? '按章节领取任务' : '蜂群时间切片',
         target: p.shards ? `${p.shards} 个分片` : '',
         meta: done ? `并发 ${d.concurrency ?? p.concurrency ?? 1}${p.worker_model ? ` · ${p.worker_model}` : ''}` : '',
       }
@@ -260,7 +261,7 @@ export function describeStep(call) {
       return {
         verb: '子代理预览',
         target: [p.shard ? `#${p.shard}` : '', span(p, d), p.title || ''].filter(Boolean).join(' · '),
-        meta: done ? `${n ?? 0} 项证据` : call.status === 'error' ? '预览中断' : '',
+        meta: d.chapter_status === 'pending' ? '待补材料' : done ? `${n ?? 0} 项${d.chapter_status ? '原片材料' : '证据'}` : call.status === 'error' ? '预览中断' : '',
       }
     case 'swarm.board':
       return {
@@ -273,7 +274,7 @@ export function describeStep(call) {
         verb: '独立验证核验',
         target: '跨片对齐',
         meta: done ? (
-          d.agree ? '核验通过'
+          d.text_conflicts ? `原文疑似冲突 ${d.text_conflicts} 组` : d.agree ? '未报告分歧'
             : d.conflict_window ? `复核 ${clock(d.conflict_window[0])}–${clock(d.conflict_window[1])}` : '触发复核'
         ) : '',
       }

@@ -1,3 +1,5 @@
+import { finalizeSwarmBoard } from './swarmCoverage.js'
+
 let seq = 0
 export const nextMessageId = () => `m${(seq += 1)}`
 
@@ -92,11 +94,12 @@ export function applyEvent(msg, ev) {
     case 'evidence.checked': // backend modules/agent/evidence.py: each citation, checked before the answer is final
       return { ...msg, evidence: { items: ev.items || [], summary: ev.summary || null } }
     case 'run.completed': {
+      const finalParts = ev.swarm ? findCall(parts, 'swarm_board', c => finalizeSwarmBoard(c, ev.swarm)) : parts
       const fallback = ev.fallback && typeof ev.fallback === 'object' && ev.fallback.to
         ? { from: String(ev.fallback.from || ''), to: String(ev.fallback.to) }
         : null
       return {
-        ...msg, status: 'done', progress: null, parts: closeSteps(parts, t), stopPending: false, stopError: null,
+        ...msg, status: 'done', progress: null, parts: closeSteps(finalParts, t), stopPending: false, stopError: null,
         completed: {
           steps: ev.steps,
           elapsedMs: ev.elapsed_ms,
