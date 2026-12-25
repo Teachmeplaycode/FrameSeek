@@ -101,24 +101,26 @@ bash docs/testing/agent-tools/baseline.sh
 
 ### 填写记录
 
-**方式一，直接填表**　另存一份配套 XLSX。在「阶段总览」B4、G4 填候选版本和批次。在「执行清单」筛选冒烟或阶段，填写淡黄色的 F 至 J 列。实际结果写明观察到的行为与计数，证据索引填本轮目录内的一个相对文件路径，多个证据用一份索引文件串起。环境填设备、版本、网络与接口类型的别名，失败和阻塞记录原因、缺陷链接及复测。不要修改编号或原用例列。每份表对应一个版本和批次。
-
-**方式二，仓库内生成空白 CSV**　以下示例在当前开发树创建独立记录目录。若前后端分属不同版本，改用已映射的唯一候选标识。版本及批次以字母或数字开头，可含英文、数字、下划线、加减号和点。`init` 拒绝覆盖已有文件。
+**直接生成 CSV**　在仓库根目录运行以下命令。`gate.py init` 根据[完整用例](cases.md)生成 96 行记录，初始状态均为「未执行」。记录文件在临时目录中，`init` 不会覆盖已有文件。若前后端分属不同版本，改用已映射的唯一候选标识。版本和批次以英文字母或数字开头，可含英文字母、数字、下划线、加减号和点。
 
 ```sh
 suite=docs/testing/agent-tools
 build="dev-$(git rev-parse --short=12 HEAD)"
 run="run-$(date +%Y%m%d-%H%M%S)"
-out="$(mktemp -d)"
-python3 "$suite/gate.py" init "$out/run.csv" --build "$build" --run "$run"
-printf '记录目录 %s\n' "$out"
+out="$(mktemp -d "${TMPDIR:-/tmp}/frameseek-qa.XXXXXXXX")"
+file="$out/run.csv"
+python3 "$suite/gate.py" init "$file" --build "$build" --run "$run"
+printf '记录文件 %s\n' "$file"
 ```
 
-**两种方式共用检查**　下例接上面的变量。使用 XLSX 时将 `out` 改为实际证据目录，`file` 改为已填工作簿路径，`build` 和 `run` 使用表中原值。支持 `smoke`、`P0`、`P1`、`P2`。整套用例行都要保留，程序只统计所选阶段及之前的结果。
+**可选的 XLSX 记录方式**　仓库不附工作簿。若已有配套工作簿，请另存副本，在「阶段总览」的 B4 填候选版本、G4 填批次，在「执行清单」筛选冒烟或阶段，填写淡黄色的 F 至 J 列。
+
+**填写记录**　两种格式都要保留全部 96 行，每份表只记录一个版本和批次。只填写「状态」「实际结果」「证据索引」「环境」「缺陷与复测」。实际结果写明观察到的行为与计数，证据索引填本轮证据目录内的相对文件路径，多个证据用一份索引文件串起。环境填设备、版本、网络与接口类型的别名，失败和阻塞记录原因、缺陷链接及复测。
+
+**检查记录**　CSV 沿用上面的变量。使用 XLSX 时，先将 `out` 设为实际证据目录，`file` 设为已填工作簿路径，`build` 和 `run` 分别设为 B4 和 G4 的值。在仓库根目录运行下例检查冒烟用例。将 `smoke` 换成 `P0`、`P1` 或 `P2` 可检查该阶段及之前的全部用例。
 
 ```sh
-file="$out/run.csv"
-python3 "$suite/gate.py" check "$file" --stage smoke --build "$build" --run "$run" --evidence-dir "$out"
+python3 docs/testing/agent-tools/gate.py check "$file" --stage smoke --build "$build" --run "$run" --evidence-dir "$out"
 ```
 
 退出码 0 表示该阶段记录齐全，1 表示存在未执行、阻塞、失败或缺证据，2 表示版本、批次、编号、用例文本或文件格式不匹配等问题。检查器按原始输入重新判定，不依赖工作簿缓存。它只能检查非空记录和目录内证据文件是否存在，无法鉴定证据真实性、识别手工粘贴的旧观测或替代实片复核。严禁用模拟结果填实测通过。
