@@ -52,6 +52,7 @@ from modules.agent.screenshot_review import Review, review_screenshot
 from modules.agent.investigation import Investigation, investigate, previous_target
 from modules.agent.tools import web_enabled
 from modules.agent.evidence import with_evidence
+from modules.agent.overview_updates import OverviewService, automatic as automatic_overview
 from modules.transcript.entity_router import EntityService
 from modules.agent.recovery import ActiveAnswer, AgentRuns
 from modules.agent.tools import AgentTools, TRACE_NAMES
@@ -245,6 +246,7 @@ class AgentRequest(BaseModel):
             raise ValueError(ARCHIVED_HINT)
         return values
 
+    auto_overview: bool = False  # only the importer's automatic question opts in to local updates
     request_id: UUID | None = None  # opt in to detached, replayable answering
     video_id: str  # a link job id
     question: str  # only words the person entered; the selected task is separate
@@ -706,6 +708,9 @@ app.include_router(create_note_agent_router(lambda: get_task_llm("chat"), lambda
 app.mount("/api/study/recall", recall_app(DATA_ROOT, public_app=public_study))
 chapter_service = ChapterService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"), cutting, lambda job: find_cuts(job))
 app.include_router(chapter_service.router)
+overview_service = OverviewService(lambda: store, lambda key: own_job(key), spawn,
+                                   lambda job: jobs.get(job.id) is job)
+app.include_router(overview_service.router)
 entity_service = EntityService(lambda key: own_job(key), lambda: store, lambda: chapter_service)
 app.include_router(entity_service.router)
 suggest_service = SuggestService(lambda job_id: get_job(job_id), spawn, lambda: get_task_llm("light"))
@@ -1629,7 +1634,8 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
             yield {"type": "run.error", "code": "vision_off",
                    "message": "仅文字模式无法分析截图，请在设置中启用视觉模型"}
             return
-        local_lookup = is_review or (previous is not None and previous["method"] in ("speech", "screen"))
+        auto = keep and automatic_overview(body, job)
+        local_lookup = auto or is_review or (previous is not None and previous["method"] in ("speech", "screen"))
         try:
             if not local_lookup:
                 member_service.charge("questions")
@@ -1643,7 +1649,7 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
             return
         frames = body.scope.get("frames") if body.scope.get("type") == "frames" else None
         history = []
-        if body.history and keep and not goal:
+        if body.history and keep and not goal and not auto:
             history = store.history(session_id, source_id=job.id) if grouped else store.history(session_id)
         framed = store.framed(job.id) if keep else []  # read before the question is saved: it ends the run of hand replays
         if keep:
@@ -1674,7 +1680,9 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
         calls: dict[str, dict] = {}  # call_id → {name, start, ok, count, ms}
         final: dict = {}
         try:
-            if goal:
+            if auto:
+                checked_events = overview_service.first(job)
+            elif goal:
                 checked_events = investigate(job, body.question, goal, client=client, review=body.review,
                                              visual=vision_enabled(), previous=previous,
                                              path=attached[0][2] if is_review else None)
@@ -1742,6 +1750,8 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                     store.add_turn_message(session_id, "assistant", "".join(text), status=status, data=data)
                 else:
                     store.add_message(session_id, "assistant", "".join(text), status=status, data=data)
+                if auto and status == "done" and final.get("overview"):
+                    overview_service.watch(job)
             usage = final.get("usage") or {}
             log.event("answer", run_id=run_id, job_id=job.id, platform=job.video.platform, question=body.question[:200], command=body.command,
                       status=status, code=final.get("code"), message=final.get("message") if status == "error" else None,

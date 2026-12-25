@@ -336,6 +336,12 @@ export const editTranscriptEntities = (jobId, decision, signal) =>
   linkRequest(`/api/link-jobs/${encodeURIComponent(jobId)}/transcript/entities`, {
     method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(decision), signal,
   })
+export function overviewRequest({ job_id, id }, { since = 0, version, action, signal } = {}) {
+  const path = `/api/link-jobs/${encodeURIComponent(job_id)}/overviews/${encodeURIComponent(id)}`
+  if (action) return linkRequest(path, { method: 'POST', signal, headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ action }) })
+  return linkRequest(`${path}?${version ? 'version=' + version : 'since=' + since}`, { signal, cache: 'no-store' })
+}
 
 /** Ask the backend to sample the missing frames again. Returns { retrying, since }. */
 export function retryLinkJob(jobId, { signal, transcriptOnly = false } = {}) {

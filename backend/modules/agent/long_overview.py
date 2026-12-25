@@ -73,14 +73,21 @@ def _gaps(rows, start, end):
 def _chapters(record, duration):
     """Reject stale or incomplete boundaries rather than omitting part of the video."""
     chapters = []
-    if record.get("status") != "done":
+    if not isinstance(record, dict) or record.get("status") != "done" or not isinstance(record.get("chapters"), list):
         return chapters
+    incomplete = record.get("incomplete_chapters") or []
+    if not isinstance(incomplete, list):
+        return []
     cursor = 0.
     for i, chapter in enumerate(record.get("chapters") or []):
+        if not isinstance(chapter, dict) or not all(
+            type(chapter.get(k)) in (int, float) for k in ("start", "end")
+        ):
+            return []
         a, b = chapter["start"], chapter["end"]
         if not (abs(a - cursor) < .1 and a < b <= duration + .1):
             return []
-        title = "" if i in record.get("incomplete_chapters", ()) else _plain(chapter.get("title"), 40)
+        title = "" if i in incomplete else _plain(chapter.get("title"), 40)
         chapters.append((cursor, b, title, _plain(chapter.get("summary"), 100)))
         cursor = b
     if abs(cursor - duration) >= .1 or not 2 <= len(chapters) <= split.MAX_CHAPTERS:
@@ -128,14 +135,14 @@ def _preview(job, shard, rows, chapters, missing, last):
     return "\n".join(lines), pictures, bool(local)
 
 
-async def overview(job, duration):
+async def overview(job, duration, *, automatic=False, record=None):
     from .active_run import stream_cot_enabled
     from .run import missing_material
-    from .swarm_run import plan_shards
+    from .swarm_run import ShardSpec, plan_shards
 
     started = time.perf_counter()
     waited = 0
-    while waited < WAIT_SECONDS:
+    while not automatic and waited < WAIT_SECONDS:
         busy = missing_material(job)
         if not busy:
             break
@@ -147,9 +154,12 @@ async def overview(job, duration):
         waited += POLL_SECONDS
 
     # Refresh after waiting. Do not reuse a plan made while the first frame arrived.
-    record = load(job.root) or {}
+    if record is None:
+        record = load(job.root) or {}
+    if not isinstance(record, dict):
+        record = {}
     chapters = _chapters(record, duration)
-    shards = plan_shards(job, duration, chapters=chapters)
+    shards = plan_shards(job, duration, chapters=chapters) or [ShardSpec(1, 1, 0, duration, 0, duration)]
     rows = await asyncio.to_thread(_timed_rows, job, duration)
     # Apply the threshold once over the whole timeline. Each overlapping
     # preview shows its own portion, and the final count stays deduplicated.
@@ -158,7 +168,7 @@ async def overview(job, duration):
     results = await asyncio.gather(*(asyncio.to_thread(_preview, job, s, rows, chapters, missing, s.index == s.total)
                                      for s in shards))
     answer = []
-    show = stream_cot_enabled()
+    show = not automatic and stream_cot_enabled()
     for s, (body, frames, _) in zip(shards, results):
         span = f"{clock(s.core_start)}–{clock(s.core_end)}"
         if show:
@@ -174,12 +184,16 @@ async def overview(job, duration):
         heading += f"{label}仅供导航，引用可点击回看。"
     if missing or covered < len(shards):
         heading += " 当前材料不完整，未推断缺失内容。"
-        if missing_material(job):
+        if missing_material(job) and not automatic:
             heading += " 请在材料就绪后重试总结。"
+    if automatic and not rows:
+        heading += " 可先回看已采样的画面，或针对已有材料提问。"
     report = await asyncio.to_thread(verify_answer_claims, job, "\n\n".join([heading, *answer]),
                                      path="auto_overview", extractive=True)
     yield {"type": "assistant.message.delta", "delta": report.pop("answer")}
+    material = {"gaps": missing, "with_text": covered, "shards": len(shards)} if automatic else None
     yield {"type": "run.completed", "claim_verification": report, "model": "local-extractive", "tool_calls": 0,
+           **({"material": material} if material is not None else {}),
            "steps": len(shards), "elapsed_ms": round((time.perf_counter()-started) * 1000),
            "usage": {"known_prompt": 0, "known_completion": 0, "prompt": 0, "completion": 0,
                      "cached": 0, "complete": True},

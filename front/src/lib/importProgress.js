@@ -10,6 +10,7 @@ export function videoImportOverview(sources = [], switches = {}) {
   return {
     question: VIDEO_IMPORT_OVERVIEW,
     options: {
+      autoOverview: true,
       sourceIds: ready.map(({ id }) => id),
       web: false,
       papers: false,
