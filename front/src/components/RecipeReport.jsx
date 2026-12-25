@@ -14,7 +14,7 @@ export default function RecipeReport({ report, onSeek = null }) {
       await navigator.clipboard.writeText(await fetchRecipeScript(report.job_id))
       setScripted('脚本已复制，粘贴到 Blender 的 Scripting 运行')
     } catch {
-      setScripted('复制失败：在节点画布里点「下载 .py」')
+      setScripted('未能复制脚本。请确认节点图服务已开启，且浏览器允许写入剪贴板。')
     }
     setTimeout(() => setScripted(''), 3000)
   }

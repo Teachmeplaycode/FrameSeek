@@ -42,6 +42,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   transcript TEXT,                -- Transcript.as_dict(): {status, message, segments: [{start, end, text}]}
   screentext TEXT,                -- ScreenText.as_dict(): {status, message, segments: [{start, end, text, pos}]}
   context_terms TEXT,             -- ContextTerms.as_dict(): {software, terms, shortcuts, applied_events}
+  material_revision INTEGER NOT NULL DEFAULT 0,
   owner TEXT NOT NULL DEFAULT '', -- the visitor who made it in the public demo (modules/accounts/visitors); '' locally
   parent_id TEXT REFERENCES sessions(id) ON DELETE CASCADE,
   source_order INTEGER NOT NULL DEFAULT 0,
@@ -57,6 +58,13 @@ CREATE TABLE IF NOT EXISTS messages (
   data TEXT NOT NULL DEFAULT '{}' -- user: {frames: [index]}; assistant: {events: [non-delta §9.2 events]}
 );
 CREATE INDEX IF NOT EXISTS messages_session ON messages(session_id, id);
+-- Previous local overviews are loaded on demand only. The current answer stays in messages.
+CREATE TABLE IF NOT EXISTS overview_versions (
+  message_id INTEGER NOT NULL REFERENCES messages(id) ON DELETE CASCADE,
+  version INTEGER NOT NULL,
+  snapshot TEXT NOT NULL,
+  PRIMARY KEY(message_id, version)
+);
 -- Every typed decision (modules/decide), kept for calibration and possible fine-tuning later.
 CREATE TABLE IF NOT EXISTS decisions (
   id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -83,6 +91,15 @@ class SessionStore:
         self.db.execute("PRAGMA busy_timeout = 5000")
         self.db.execute("PRAGMA foreign_keys = ON")
         self.db.executescript(SCHEMA)
+        # A second API worker may be opening the same legacy database. Read the
+        # column list only after obtaining the SQLite write lock for this migration.
+        with self.db:
+            self.db.execute("BEGIN IMMEDIATE")
+            self._migrate_sessions()
+        self._fts_tokenizer: str | None = None
+        self._init_fts()
+
+    def _migrate_sessions(self) -> None:
         columns = {row["name"] for row in self.db.execute("PRAGMA table_info(sessions)")}
         if "transcript" not in columns:  # databases created before transcription existed
             self.db.execute("ALTER TABLE sessions ADD COLUMN transcript TEXT")
@@ -90,6 +107,8 @@ class SessionStore:
             self.db.execute("ALTER TABLE sessions ADD COLUMN screentext TEXT")
         if "context_terms" not in columns:  # ... and before tutorial context terms
             self.db.execute("ALTER TABLE sessions ADD COLUMN context_terms TEXT")
+        if "material_revision" not in columns:
+            self.db.execute("ALTER TABLE sessions ADD COLUMN material_revision INTEGER NOT NULL DEFAULT 0")
         if "owner" not in columns:  # ... and before the public demo kept visitors apart
             self.db.execute("ALTER TABLE sessions ADD COLUMN owner TEXT NOT NULL DEFAULT ''")
         if "parent_id" not in columns:
@@ -102,8 +121,6 @@ class SessionStore:
         self.db.execute("CREATE INDEX IF NOT EXISTS sessions_folder ON sessions(folder_id)")
         self.db.execute("CREATE INDEX IF NOT EXISTS sessions_owner_updated ON sessions(owner, updated DESC)")
         self.db.execute("CREATE INDEX IF NOT EXISTS sessions_parent_updated ON sessions(parent_id, updated DESC)")
-        self._fts_tokenizer: str | None = None
-        self._init_fts()
 
     def _init_fts(self) -> None:
         """Create and backfill SQLite FTS5 index over messages.content with trigram fallback."""
@@ -165,6 +182,7 @@ class SessionStore:
                  slots_json(job), owner, transcript, screentext, parent_id, source_order))
             if parent_id:
                 self.db.execute("UPDATE sessions SET updated = ? WHERE id = ?", (now, parent_id))
+        job.material_revision = 0
 
     def conversation_id(self, job_id: str) -> str | None:
         with self._lock:
@@ -178,25 +196,46 @@ class SessionStore:
 
     def save_slots(self, job: FrameJob) -> None:
         with self._lock, self.db:
-            self.db.execute("UPDATE sessions SET slots = ? WHERE id = ?", (slots_json(job), job.id))
+            saved = self.db.execute(
+                "UPDATE sessions SET slots=?, material_revision=material_revision+1 WHERE id=? AND material_revision=?",
+                (slots_json(job), job.id, job.material_revision))
+            if saved.rowcount:
+                job.material_revision += 1
 
-    def save_transcript(self, job: FrameJob) -> None:
-        with self._lock, self.db:
-            self.db.execute("UPDATE sessions SET transcript = ? WHERE id = ?",
-                            (json.dumps(job.transcript.as_dict(), ensure_ascii=False), job.id))
+    def _save_material(self, job: FrameJob, field: str) -> bool:
+        """A worker restored before a retry or edit must not replace the new material on exit."""
+        if field not in {"transcript", "screentext", "context_terms"}:
+            raise ValueError(field)
+        with self._lock:
+            payload = json.dumps(getattr(job, field).as_dict(), ensure_ascii=False)
+            with self.db:
+                saved = self.db.execute(
+                    f"UPDATE sessions SET {field}=?, material_revision=material_revision+1 "
+                    "WHERE id=? AND material_revision=?", (payload, job.id, job.material_revision))
+            if not saved.rowcount:
+                return False
+            job.material_revision += 1
+            return True
 
-    def save_screentext(self, job: FrameJob) -> None:
-        with self._lock, self.db:
-            self.db.execute("UPDATE sessions SET screentext = ? WHERE id = ?",
-                            (json.dumps(job.screentext.as_dict(), ensure_ascii=False), job.id))
+    def save_transcript(self, job: FrameJob) -> bool:
+        return self._save_material(job, "transcript")
 
-    def save_context_terms(self, job: FrameJob) -> None:
-        ctx = getattr(job, "context_terms", None)
-        if ctx is None:
-            return
+    def save_screentext(self, job: FrameJob) -> bool:
+        return self._save_material(job, "screentext")
+
+    def save_entity_review(self, job: FrameJob, revision: int, owner: str) -> bool:
+        """The local word list and its decisions must survive a restart as a single revision."""
         with self._lock, self.db:
-            self.db.execute("UPDATE sessions SET context_terms = ? WHERE id = ?",
-                            (json.dumps(ctx.as_dict(), ensure_ascii=False), job.id))
+            return bool(self.db.execute("""
+                UPDATE sessions SET transcript=?, context_terms=?, material_revision=material_revision+1
+                WHERE id=? AND owner=? AND material_revision=?
+                    AND COALESCE(json_extract(transcript, '$.entity_review.revision'), 0)=?
+            """, (json.dumps(job.transcript.as_dict(), ensure_ascii=False),
+                  json.dumps(job.context_terms.as_dict(), ensure_ascii=False), job.id, owner,
+                  job.material_revision, revision)).rowcount)
+
+    def save_context_terms(self, job: FrameJob) -> bool:
+        return getattr(job, "context_terms", None) is not None and self._save_material(job, "context_terms")
 
     def exists(self, session_id: str) -> bool:
         with self._lock:
@@ -364,6 +403,7 @@ class SessionStore:
                 slot.status, slot.reason = "missing", "interrupted"
         job.created = row["created"]
         job.restored = True
+        job.material_revision = row["material_revision"]
         job.transcript = Transcript.from_dict(json.loads(row["transcript"]) if row["transcript"] else None, job_id=session_id)
         job.screentext = ScreenText.from_dict(json.loads(row["screentext"]) if row["screentext"] else None)
         raw_ctx = row["context_terms"] if "context_terms" in row.keys() else None
@@ -410,12 +450,68 @@ class SessionStore:
                 "AND json_extract(data, '$.turn_id') = ? AND json_extract(data, '$.source.id') IS ?",
                 (session_id, role, data["turn_id"], source_id)).fetchone()["id"]
 
+    def turn_answer(self, session_id: str, turn_id: str, job_id: str) -> dict | None:
+        """The durable side of a grouped turn can outlive the transport replay window."""
+        with self._lock:
+            row = self.db.execute("""
+                SELECT status, content, data FROM messages WHERE session_id=? AND role='assistant'
+                AND json_extract(data, '$.turn_id')=? AND json_extract(data, '$.source.id')=?
+            """, (session_id, turn_id, job_id)).fetchone()
+        if row:
+            return {**json.loads(row["data"]), "status": row["status"], "content": row["content"]}
+        return None
+
     def messages(self, session_id: str) -> list[dict]:
         with self._lock:
             rows = self.db.execute(
                 "SELECT id, created, role, content, status, data FROM messages WHERE session_id = ? ORDER BY id", (session_id,)).fetchall()
         return [{"id": r["id"], "created": r["created"], "role": r["role"], "content": r["content"],
                  "status": r["status"], **json.loads(r["data"])} for r in rows]
+
+    def overviews(self, job_id: str, key: str | None = None) -> list[dict]:
+        """Read only system-managed answers. An edited message no longer belongs to the updater."""
+        with self._lock:
+            rows = self.db.execute("""
+                SELECT id, content, data FROM messages WHERE session_id = ?
+                  AND role = 'assistant' AND status = 'done'
+                  AND json_extract(data, '$.events[#-1].overview.job_id') = ?
+                  AND (? IS NULL OR json_extract(data, '$.events[#-1].overview.id') = ?)
+            """, (self.conversation_id(job_id), job_id, key, key)).fetchall()
+        result = []
+        for row in rows:
+            data = json.loads(row["data"])
+            if row["content"] == "".join(event["delta"] for event in data["events"]
+                                         if event["type"] == "assistant.message.delta"):
+                result.append({**data, "id": row["id"], "role": "assistant", "status": "done", "content": row["content"]})
+        return result
+
+    def overview_version(self, message_id: int, version: int) -> dict | None:
+        with self._lock:
+            row = self.db.execute("SELECT snapshot FROM overview_versions WHERE message_id=? AND version=?",
+                                  (message_id, version)).fetchone()
+        return json.loads(row["snapshot"]) if row else None
+
+    def update_overview(self, old: dict, events: list[dict], *, material_revision: int | None = None) -> bool:
+        """A new rendering requires the same source generation. Controls only change the message."""
+        before, after = old["events"][-1]["overview"], events[-1]["overview"]
+        content = "".join(e["delta"] for e in events if e["type"] == "assistant.message.delta")
+        with self._lock, self.db:
+            changed = self.db.execute("""
+                UPDATE messages SET content=?, data=json_set(data, '$.events', json(?))
+                  WHERE id=? AND content=? AND role='assistant' AND status='done'
+                  AND json_extract(data, '$.events[#-1].overview.id')=?
+                  AND json_extract(data, '$.events[#-1].overview.revision')=?
+                  AND (? IS NULL OR EXISTS (
+                      SELECT 1 FROM sessions WHERE id=? AND material_revision=?
+                  ))
+            """, (content, json.dumps(events, ensure_ascii=False), old["id"], old["content"],
+                  before["id"], before["revision"], material_revision, before["job_id"], material_revision)).rowcount
+            if changed and after["version"] != before["version"]:
+                snapshot = {"overview": before, "content": old["content"],
+                            "items": next((e["items"] for e in old["events"] if e["type"] == "evidence.checked"), [])}
+                self.db.execute("INSERT INTO overview_versions VALUES (?, ?, ?)",
+                                (old["id"], before["version"], json.dumps(snapshot, ensure_ascii=False)))
+            return bool(changed)
 
     def conversation_messages(self, session_id: str, source_id: str | None = None) -> list[dict]:
         """Order each turn by its question and sources. A source-specific reader gets only its answers."""
@@ -466,8 +562,13 @@ class SessionStore:
             if question["role"] == "user" and answer["role"] == "assistant" and answer["status"] == "done" and answer["content"]:
                 content = question["content"]
                 if question.get("command"):
-                    from modules.agent.commands import compose_question
-                    content = compose_question(question["command"], content)
+                    from modules.agent.commands import ARCHIVED_COMMANDS, compose_question
+                    command = question["command"]
+                    if isinstance(command, str) and command in ARCHIVED_COMMANDS:
+                        content = content or f"此前所选任务 /{command}（已下线）"
+                    else:
+                        content = compose_question(command, content, web=question.get("web", True),
+                                                   papers=question.get("papers", True))
                 pairs.append([{"role": "user", "content": content},
                               {"role": "assistant", "content": answer["content"]}])
         return [m for pair in pairs[-turns:] for m in pair]

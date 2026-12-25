@@ -13,7 +13,8 @@ python -m evals.long_video_regression --output /仓库外的目录
 | --- | --- |
 | `--cache-mode cold\|warm\|both` | 冷缓存、热缓存或两者，默认两者 |
 | `--split dev\|holdout\|all` | 只跑开发样本或留出样本，默认全部 |
-| `--candidate worktree --baseline-report 旧report.json` | 把当前检出的生产代码当候选，与基线提交上保存的报告并排 |
+| `--candidate worktree --baseline-report 旧report.json` | 当前代码的一次手动概览，与旧报告中的基线列并排 |
+| `--candidate automatic --baseline-report 旧report.json` | 当前代码的自动概览、历史版本和核验流程，与同一组输入的旧基线并排 |
 
 退出码 `0` 表示没有新的退化，`1` 表示出现新失败或检查不通过，`2` 表示参数、样例或文件有误。退出码 `0` 不代表没有失败样例，已知失败仍逐条列在报告里。
 
@@ -27,12 +28,29 @@ python -m evals.long_video_regression --output /仓库外的目录
 
 原型只看断言文字与材料，不读取参照标签，测试会抹掉全部标签核对其决定不变。它按词面重合判断，因此会放行词序颠倒、只换主语的错误断言，也会误拒同义改写。样例保留了这些情况。
 
-生产代码改动后，基线列会随之变化。报告的 `baseline_code_unchanged_since_freeze` 为 `false` 时，请先在旧提交上保存报告，再用 `--candidate worktree` 比较。
+生产代码改动后，基线列会随之变化。先在旧提交上保存报告，再在候选提交上指定 `--baseline-report`。工具选择旧报告的 `post_306_baseline` 列，校验题目、规则、参数和缓存模式，输入不同会中止。不要把同一提交生成的报告当成改动前的基线。
+
+## 比较长片自动概览
+
+在两份检出目录中分别进入 `backend`，使用各自的 Python 环境运行。输出目录放在仓库外。旧版可以选择合入本轮改动前的 `c7d72f2d`。
+
+```sh
+# 旧版
+python -m evals.long_video_regression --output /tmp/frameseek-baseline
+# 候选版
+python -m evals.long_video_regression --candidate automatic \
+  --baseline-report /tmp/frameseek-baseline/report.json --output /tmp/frameseek-automatic
+```
+
+自动模式在临时 SQLite 中调用实际的 `OverviewService.first` 与 `refresh`，回放早到、乱序、暂缺和永久失败的材料。首版如只有进度说明，等出现可用摘录或画面才记录预览耗时。每次发布记录版本、材料索引、覆盖、通过核验的摘录和失败或缺失区间。达到最后一次检查不代表已核验，最终仍有缺口时 `verified_final_ms` 留空。
+
+运行中的任务合并 350 毫秒内的通知，首批可用材料按 5 秒、后续常规变化按 30 秒控制刷新。材料结束、缺口修复或首次取得目录可提前刷新。最多 12 版，处理期间为收尾保留两版。相同材料版本不重复发布。两端载荷核对包含概览阶段、版本、证据数和缺口，但不覆盖实际桌面安装或浏览器操作。
 
 ## 数字怎么读
 
 - **时间**来自虚拟时钟，由样例声明的延迟推算，用于比较同一输入下的流程差异。它不是真实服务或某台机器的速度。首个可用预览、第一段可检索材料、全片索引、核验版完成四个阶段分开记录，缺失的阶段为 `null`。
-- **请求数与成本**来自调度模型和模拟单价。基线的整轨重来由 `recognize_wav` 探针核对。准备分块与成功分块分开计数。
+- **请求数与成本**来自调度模型和模拟单价。直接调用 `recognize_wav` 的故障探针没有绑定任务检查点，只说明底层调用的返回行为。产品路径的分块复用另由转写恢复测试核对。
+- **到达顺序**由固定样本提供，画面为占位文件，转写就绪时间为模拟值。真实解码和识别耗时需另行记录。冷、热缓存各有 21 个场景，各阶段都需报告有值的用例数。
 - **内存**是评测进程中单个用例的 Python 堆峰值，不是产品服务内存。
 - **逐字命中**与**标题语义匹配**分别计算。#316 的错配全部逐字命中。
 - 覆盖与断言按该版本定稿时的材料计算。基线最多等 30 秒便定稿，材料迟到时会误拒正确断言。

@@ -197,6 +197,7 @@ def merge_speech_segments(
     min_speech_s: float = DEFAULT_MIN_SPEECH_MS / 1000.0,
     min_silence_s: float = DEFAULT_MIN_SILENCE_MS / 1000.0,
     pad_s: float = DEFAULT_PAD_MS / 1000.0,
+    keep_edges: bool = False,
 ) -> list[SpeechSpan]:
     """Drop tiny blips, bridge short pauses, pad boundaries, and merge overlaps."""
     if not spans or duration <= 0:
@@ -218,7 +219,9 @@ def merge_speech_segments(
             bridged.append(span)
 
     # 2. Filter out segments shorter than min_speech_s.
-    kept = [s for s in bridged if s.duration >= min_speech_s]
+    # A real utterance can span two decoder windows with both fragments shorter than
+    # the normal minimum. Keep those fragments without admitting isolated short blips.
+    kept = [s for s in bridged if s.duration >= min_speech_s or (keep_edges and (s.start == 0 or s.end == duration))]
     if not kept:
         return []
 
@@ -369,17 +372,17 @@ def slice_wav_file(path: Path, start: float, end: float, out_path: Path) -> int:
     return frames
 
 
-Detector = Callable[[Path, dict[str, str]], list[SpeechSpan]]
+Detector = Callable[[Path | bytes, dict[str, str]], list[SpeechSpan]]
 
 
 def detect_speech(
-    wav_path: Path,
+    wav_path: Path | bytes,
     *,
     config: dict[str, str] | None = None,
     max_seconds: float = DEFAULT_MAX_SECONDS,
     detector: Detector | None = None,
 ) -> VadResult:
-    """Run VAD pre-segmentation on `wav_path` and record `vad_ms` in `timing`.
+    """Run VAD on a WAV file or a bounded window of mono 16 kHz little-endian PCM.
 
     Returns:
       - `VadResult(None, available=False, reason=...)` when disabled or unavailable
@@ -396,7 +399,7 @@ def detect_speech(
         timing.note(vad_reason="unavailable")
         return VadResult(None, available=False, reason="unavailable")
 
-    duration = wav_seconds(wav_path)
+    duration = len(wav_path) / (2 * RATE) if isinstance(wav_path, bytes) else wav_seconds(wav_path)
     if duration <= 0:
         timing.note(vad_reason="empty_audio", vad_segments=0)
         return VadResult([], available=True, reason="no_speech")
@@ -416,7 +419,10 @@ def detect_speech(
             raw_spans = detector(wav_path, cfg)
         else:
             try:
-                samples, rate = _read_pcm_float32(wav_path)
+                if isinstance(wav_path, bytes):
+                    samples = np.frombuffer(wav_path, dtype="<i2").astype(np.float32) / 32768.0
+                else:
+                    samples, rate = _read_pcm_float32(wav_path)
                 session = _load_session(str(model))
                 probs = _silero_speech_probs(samples, session)
                 raw_spans = probs_to_spans(probs, threshold=threshold)
@@ -438,6 +444,7 @@ def detect_speech(
             min_speech_s=min_speech_s,
             min_silence_s=min_silence_s,
             pad_s=pad_s,
+            keep_edges=isinstance(wav_path, bytes),
         )
         if not merged:
             timing.note(vad_reason="no_speech", vad_segments=0, vad_speech_s=0.0)

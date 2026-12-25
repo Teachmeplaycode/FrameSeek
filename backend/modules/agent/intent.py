@@ -4,7 +4,7 @@
   content   what the video says or shows
   science   whether the video's health / science claims as a whole are right → the 科普核查 skill runs first
   verify    one particular claim or figure to look up (searching is quicker than the whole check)
-  fraud     whether it is a scam or drawing people off-platform → the 反诈识别 skill runs first
+  fraud     whether it is a scam or drawing people off-platform → answer as an ordinary risk question
   chat      nothing to do with the video
 
 The local decision model (modules/decide) picks one with probabilities; when it is unavailable the
@@ -31,8 +31,8 @@ CRITERIA = {
     "chat": "和这个视频完全无关的闲聊或一般问题（总结、报告、知识点、视频里的概念都不算）",
 }
 QUESTION = "用户在看一个视频时提出了下面的问题。这个问题属于哪一类？结合上下文理解指代，以当前问题为准；不能因为上轮问过教程就继续按教程分类。"
-NAMES = {"tutorial": "过程拆解", "content": "视频内容", "science": "科普核查", "verify": "核实说法", "fraud": "反诈识别", "chat": "与视频无关"}
-SKILL = {"science": "check_science", "fraud": "check_fraud"}
+NAMES = {"tutorial": "过程拆解", "content": "视频内容", "science": "科普核查", "verify": "核实说法", "fraud": "风险问题", "chat": "与视频无关"}
+SKILL = {"science": "check_science"}
 CONFIDENT = 0.6
 
 KEYWORDS = [  # order matters: the first that matches wins
@@ -306,7 +306,7 @@ async def classify(question: str, decider=None, *, client=None, context: str = "
     """Correct clear content requests and references without inheriting tools from older tasks."""
     got = await _classify(question, decider, client=client, context=context)
     clear_content = KEYWORDS[0][1].search(question) or VISUAL_QUESTION.search(question) or CONTENT_QUESTION.search(question)
-    if context and got.kind in SKILL and clear_content and not CHECK_REQUEST.search(question):
+    if context and got.kind in {"science", "fraud"} and clear_content and not CHECK_REQUEST.search(question):
         got.kind, got.how = "content", got.how + "，当前内容问题不继承历史核查任务"
     elif got.kind == "chat" and KEYWORDS[0][1].search(question):
         got.kind, got.how = "content", got.how + "，按关键词改为视频内容"

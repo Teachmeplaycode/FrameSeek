@@ -22,6 +22,8 @@ React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按�
 
 ## 安装时取得或单独运行的依赖
 
+- **pypinyin** 提供中文读音和词组数据，用于本地转写校正。该包按 MIT 许可分发，安装包保留上游版权声明和许可全文。[上游仓库](https://github.com/mozillazg/python-pinyin) · [许可原文](https://github.com/mozillazg/python-pinyin/blob/master/LICENSE.txt)。
+
 - **alcedo**：可选媒体链接解析组件，安装脚本默认固定为 0.5.0，由 CLI 或 HTTP 接入。本项目编写适配层，不将上游解析器作为自有实现。程序包中的 MIT LICENSE 与上游版权声明继续有效，安装包分发时保留。[上游仓库](https://github.com/hiyufan/alcedo)，[安装脚本](scripts/install-alcedo.sh)，[适配层](backend/modules/video_source/alcedo.py)。
 - **SheetJS CFB** 用于在浏览器中读取旧版 Word 的复合文档容器。依赖 cfb 1.2.2、adler-32 和 crc-32 均采用 Apache-2.0 许可。[上游仓库](https://github.com/SheetJS/js-cfb) · [随应用分发的许可原文](front/study/public/LICENSE-SheetJS-CFB.txt)。
 - **GSAP**：按安装版本附带的 GSAP 许可使用，不能因本项目采用 MIT 而将其标为 MIT。[许可页面](https://gsap.com/standard-license/)。
@@ -31,6 +33,10 @@ React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按�
 ## 模型、资料与媒体
 
 识别模型权重、评测数据集、论文和视频图片等素材不因被本项目使用而获得新的 MIT 授权。
+
+帧寻的表情分析随附 [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models) 的两份原始权重。YuNet 人脸检测采用 [MIT](front/public/expression/LICENSE-YuNet.txt)。[Progressive Teacher 表情模型目录](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/facial_expression_recognition) 的 README 声明该目录所有文件采用 Apache-2.0，目录内未另附 LICENSE，仓库根许可与随附的 [Apache-2.0 许可](front/public/ocr/LICENSE-OpenCV.txt) 一致。[浏览器适配代码](front/src/expression/zoo.js) 参考 OpenCV 的 YuNet 解码和 OpenCV Zoo 的五点对齐与分类预处理，按 Apache-2.0 保留来源和改动声明。
+
+表情分析的浏览器测试片段节选自 [《Tears of Steel》](https://mango.blender.org/sharing/)，(CC) Blender Foundation | mango.blender.org，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。两段视频经裁剪拼接、缩放、静音和转码。模型与视频的固定版本、来源、具体改动及校验值见[随附声明](front/public/expression/NOTICE.txt)。
 
 Qwen3-ASR、本机时间戳对齐模型及以下 MLX 量化版本的模型卡标注 Apache-2.0。帧寻从用户准备的模型目录读取权重。 [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) · [Qwen3 ForcedAligner 0.6B](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B) · [MLX ASR](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit) · [MLX ForcedAligner](https://huggingface.co/mlx-community/Qwen3-ForcedAligner-0.6B-8bit)
 

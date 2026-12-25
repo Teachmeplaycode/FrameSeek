@@ -507,6 +507,8 @@ def rank(
     captions: list,
     *,
     cache_dir: str | os.PathLike | None = None,
+    review_hints: list[tuple[float, float]] | None = None,
+    temporal: bool = False,
 ) -> list[Match]:
     """Frames best first, at most TOP and APART seconds from each other; [] when nothing is close."""
     if not slots:
@@ -528,8 +530,10 @@ def rank(
     # search scales. Verify them on original pixels before trusting the grid.
     small_crop = not use_text and shot_bgr is not None and max(shot_bgr.shape[:2]) <= 224
     if small_crop:
-        hits = object_search.small_attachment(shot_bgr, slots, frame_path, cache_path)
+        hits = object_search.small_attachment(shot_bgr, slots, frame_path, cache_path, hints=review_hints)
         if hits:
+            if temporal:
+                return [Match(slots[h.position], h.score, 0., h.score, bbox=h.box) for h in hits]
             picked = []
             for hit in hits:
                 slot = slots[hit.position]
@@ -611,6 +615,10 @@ def rank(
     # A weak coarse grid match alone is especially unreliable for tiny crops.
     if (best.text if use_text else 0.0) < GOOD_TEXT and best.picture < (.65 if small_crop else GOOD_PICTURE):
         return []
+    if temporal:
+        # A top-k by similarity would discard later/earlier sightings of a
+        # repeated object before a temporal investigation can compare them.
+        return [m for m in coarse if m.picture >= (.65 if small_crop else GOOD_PICTURE)]
     picked: list[Match] = []
     for m in coarse:
         if m.score < best.score * 0.6 or len(picked) == TOP:

@@ -90,6 +90,33 @@ const readyEvents = () => [
   { type: 'transcript', status: 'done', count: 12 }, done,
 ]
 const calls = (page, type) => page.evaluate((kind) => window.ocrWorkerCalls.filter((item) => item.type === kind).length, type)
+const scheduler = /\/clientOcrCore(?:-[\w-]+)?\.js(?:\?|$)/
+
+test('OCR lifecycle: a lost scheduler notifies the local job without claiming a frame', async ({ page }) => {
+  await page.route(scheduler, route => route.fulfill({ status: 404, body: '' }))
+  const { requests } = await setup(page, { mode: 'local' })
+  await expect.poll(() => requests).toMatchObject([
+    { path: '/api/link-jobs/job1/ocr/release', body: { reason: 'model_error', client_id: expect.any(String) } },
+  ])
+  expect(await calls(page, 'construct')).toBe(0)
+})
+
+test('OCR lifecycle: returning home during module loading cancels the pending subscription', async ({ page }) => {
+  let release
+  const gate = new Promise(resolve => { release = resolve })
+  const requested = page.waitForRequest(scheduler)
+  await page.route(scheduler, async route => { await gate; await route.continue() })
+  const { requests } = await setup(page, { mode: 'local' })
+  await requested
+  await page.getByRole('button', { name: '新会话', exact: true }).click()
+  await expect(page.locator('.import-control__link')).toBeVisible()
+  const loaded = page.waitForResponse(scheduler)
+  release()
+  expect((await loaded).ok()).toBeTruthy()
+  await page.waitForLoadState('networkidle')
+  expect(await calls(page, 'construct')).toBe(0)
+  expect(requests).toEqual([])
+})
 
 for (const mode of ['local', 'hybrid']) {
   test(`OCR lifecycle: ${mode} starts the worker and claims actual work during import`, async ({ page }) => {

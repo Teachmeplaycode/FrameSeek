@@ -1,7 +1,10 @@
-import React, { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { CommandIcon, IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSlashCommand, IconSliders, IconSwarm } from '../components/Icons'
-import { COMMANDS } from '../lib/commands'
-import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../components/Composer'
+import React, { Suspense, useEffect, useLayoutEffect, useRef, useState } from 'react'
+import { IconClose, IconFilm, IconImage, IconLink, IconPlus, IconSliders, IconSwarm } from '../components/Icons'
+import { ARCHIVED_HINT, archivedCommand, QUIZ_COMMAND } from '../lib/commands'
+import { useCommandMenu } from '../components/CommandMenu'
+import { resolveTask, videoOnly } from '../lib/taskIntent'
+import { MODEL_HINT, needsVehicleModel, requestScope } from '../lib/requestScope'
+import { MAX_IMAGES as MAX_QUESTION_IMAGES, SWITCHES_EVENT, loadSwitches, setComposerSwitch } from '../lib/composerSwitches'
 import { extractLinks, withoutLinks, MAX_IMPORT_LINKS } from '../lib/links'
 import { normalizeOcrMode } from '../lib/ocrMode'
 import { forgetImportDraft, readImportDraft } from '../lib/importDraft'
@@ -103,10 +106,8 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   }
   const [dragging, setDragging] = useState(false)
   const [error, setError] = useState('')
-  const [selectedCommand, setSelectedCommand] = useState(null)
-  const [manualMenu, setManualMenu] = useState(false)
-  const [menuDismissed, setMenuDismissed] = useState(false)
-  const [menuActive, setMenuActive] = useState(0)
+  const [command, setCommand] = useState(null)
+  const [skipMatch, setSkipMatch] = useState(false)
   const inputRef = useRef(null)
   const draftRef = useRef(null)
   const offered = useRef('') // the request typed into the empty line just now
@@ -118,20 +119,23 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   const task = withoutLinks(draft)
   const hasVideoSource = Boolean(file || links.length)
   const questionAttachments = hasVideoSource ? pics : []
-  const slash = !selectedCommand ? /^\/(\S*)$/.exec(task) : null
-  const commandQuery = slash?.[1] || ''
-  const commandMatches = useMemo(() => COMMANDS.filter((c) => c.key.includes(commandQuery)), [commandQuery])
-  const menuOpen = (manualMenu || Boolean(slash)) && commandMatches.length > 0 && !menuDismissed
-  const pickCommand = (cmd) => {
-    setSelectedCommand(cmd)
-    if (slash) setDraft(links.join(' '))
-    setManualMenu(false)
-    setMenuDismissed(false)
-    setMenuActive(0)
-    clearError()
-    draftRef.current?.focus({ preventScroll: true })
-  }
+  const pictures = !hasVideoSource && pics.length > 0
+  const planned = resolveTask(links.length && archivedCommand(draft) ? draft : task, command,
+    { pictures, screenshots: questionAttachments.length, skipMatch })
+  const automatic = planned.lookup ? '截图定位' : planned.inferred ? (planned.investigation ? '自主规划' : planned.command) : null
+  const { deviceOnly } = requestScope(task)
+  useEffect(() => { if (!task.trim() || command) setSkipMatch(false) }, [task, command])
+  const tasks = useCommandMenu({
+    id: 'import-task-menu', inputRef: draftRef, draft: task, command, pictures,
+    canGenerateQuiz: !publicDemo, enabled: active,
+    onChange: key => { setCommand(key); clearError() },
+    clearTrigger: () => { setAttachedLinks(links); setDraft('') },
+  })
 
+  useEffect(() => {
+    if (pictures && videoOnly(command)) setCommand(null)
+  }, [pictures, command])
+  const selectedCommand = tasks.selected
   useEffect(() => {
     if (!hasVideoSource || !pics.length) {
       setPicPreviews([])
@@ -143,6 +147,7 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   }, [hasVideoSource, pics])
 
   useEffect(() => {
+    if (deviceOnly || planned.error) return undefined
     const pending = links.filter((url) => !resolvedRef.current.has(url))
     if (!pending.length) return undefined
     const ctrl = new AbortController()
@@ -157,13 +162,15 @@ export default function ImportPanel({ compact = false, active = true, covered = 
       })
     }
     return () => ctrl.abort()
-  }, [links.join('|')]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [links.join('|'), deviceOnly, planned.error]) // eslint-disable-line react-hooks/exhaustive-deps
   const mode = file ? 'file' : links.length > 1 ? 'links' : links.length ? 'link' : pics.length ? 'images' : 'empty'
   const shownError = error || externalError
   const sendLabel = mode === 'images' ? '读取图片' : mode === 'link' ? '解析链接'
     : mode === 'links' ? `解析 ${links.length} 个链接` : '开始解析'
   const hint = links.length > MAX_IMPORT_LINKS ? `一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`
     : hasVideoSource && pics.length > MAX_QUESTION_IMAGES ? `配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`
+    : automatic ? '自动匹配 · ' + automatic
+    : skipMatch ? '本轮普通问答'
     : hasVideoSource && pics.length && !task ? '已附带提问截图；不写问题就默认问「我卡在哪一步、下一步怎么做」'
     : mode === 'empty' ? WORKSPACE_CONTENT.sources : ''
 
@@ -281,7 +288,8 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   }, [active, covered])
   const paste = (event) => {
     const pastedImages = [...(event.clipboardData?.files || [])].filter(isImage)
-    const pastedLinks = extractLinks(event.clipboardData?.getData('text/plain') || '')
+    const pasted = event.clipboardData?.getData('text/plain') || ''
+    const pastedLinks = extractLinks(pasted)
     if (!pastedImages.length && !pastedLinks.length) return
     event.preventDefault()
     if (pastedLinks.length) {
@@ -294,7 +302,18 @@ export default function ImportPanel({ compact = false, active = true, covered = 
       setFile(null)
       setAttachedLinks([...new Set([...links, ...pastedLinks])])
       if (pastedImages.length) setPics((list) => [...list, ...pastedImages])
-      setDraft(task)
+      // Keep requests pasted alongside a link, but don't turn a platform's share caption into a question.
+      const share = pasted.replace(/【[^】]*】(?:\s*[-–—]?\s*哔哩哔哩)?/g, '').trim()
+      const words = withoutLinks(share)
+      const limits = requestScope(words)
+      // A separate line or words following the URL can be a scope, time, or ordinary question.
+      const request = words && (share.startsWith(pastedLinks[0]) || share.includes('\n')
+        || !limits.web || !limits.papers || resolveTask(words).inferred || resolveTask(words).command || /^\/|[?？]$/.test(words))
+      // An unavailable task must survive paste so Enter and the send button
+      // both show the reason instead of silently importing a bare link.
+      const retained = archivedCommand(share) ? (archivedCommand(words) ? words : share) : request && words
+      setDraft([task, retained].filter(Boolean).join('\n'))
+      tasks.edit()
       return
     }
     accept(pastedImages, { appendImages: true })
@@ -307,13 +326,24 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   }
   const changeDraft = (text) => {
     setDraft(text)
-    setMenuActive(0)
-    setMenuDismissed(false)
-    setManualMenu(false)
+    tasks.edit()
     clearError()
     if (file && extractLinks(text).length) setFile(null)
   }
   const submit = (event) => {
+    if (tasks.composing.current) return
+    if (deviceOnly) {
+      setError('仅本机处理时不会上传或解析新素材。请在已导入的视频中使用本机表情分析。')
+      return
+    }
+    if (planned.error) {
+      setError(planned.error)
+      return
+    }
+    if (!skipMatch && !videoOnly(planned.command) && needsVehicleModel(planned.question)) {
+      setError(MODEL_HINT)
+      return
+    }
     if (links.length > MAX_IMPORT_LINKS) {
       setError(`一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`)
       return
@@ -322,13 +352,24 @@ export default function ImportPanel({ compact = false, active = true, covered = 
       setError(`配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`)
       return
     }
-    const effectiveTask = selectedCommand
-      ? (task ? `${selectedCommand.text}\n${task}` : selectedCommand.text)
-      : task
-    const trigger = event?.currentTarget
-    if (mode === 'images') onStart({ images: pics, task: effectiveTask, trigger })
-    else if (mode === 'file') onStart({ file, task: effectiveTask, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
-    else if (links.length) onStart({ links, task: effectiveTask, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), trigger })
+    if (pictures && videoOnly(planned.command)) {
+      setError(planned.command + '需要视频，请更换素材或移除任务。')
+      return
+    }
+    if (publicDemo && planned.command === QUIZ_COMMAND) {
+      setError('视频出题目前仅在本机开放。')
+      return
+    }
+    if (questionAttachments.length && [QUIZ_COMMAND, '表情分析'].includes(planned.command)) {
+      setError(planned.command + '使用当前视频，请先移除截图。')
+      return
+    }
+    tasks.close()
+    const request = { task, command, skipMatch: skipMatch && !planned.command, trigger: event?.currentTarget,
+      onAccepted: () => setSkipMatch(false) }
+    if (mode === 'images') onStart({ images: pics, ...request })
+    else if (mode === 'file') onStart({ file, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), ...request })
+    else if (links.length) onStart({ links, attachments: questionAttachments, sampling: samplingSpec(sampling, { swarm }), ...request })
     else {
       setError('请先粘贴视频链接，或用「＋」上传视频或图片')
       draftRef.current?.focus()
@@ -350,19 +391,7 @@ export default function ImportPanel({ compact = false, active = true, covered = 
             </span>
           </div>
           <div className="import-slide__body home-composer__body">
-            {menuOpen ? (
-              <ul id="home-task-menu" className="slash-menu" role="listbox" aria-label="常用任务">
-                {commandMatches.map((c, i) => (
-                  <li key={c.key} role="option" aria-selected={i === menuActive}>
-                    <button type="button" className="slash-menu__item" data-active={i === menuActive || undefined}
-                      onPointerMove={() => setMenuActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pickCommand(c)}>
-                      <span className="slash-menu__key mono-sm"><CommandIcon name={c.icon} size={14} />/{c.key}</span>
-                      <span className="slash-menu__hint">{c.hint}</span>
-                    </button>
-                  </li>
-                ))}
-              </ul>
-            ) : null}
+            {tasks.menu}
             {notice ? <p className="term__out term__notice" role="status">{notice}</p> : null}
             {links.length || file || pics.length ? (
               <ul className="home-composer__attachments" aria-label="已添加内容">
@@ -405,25 +434,11 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 ) : null}
               </ul>
             ) : null}
-            {selectedCommand ? (
-              <div className="composer__command">
-                <div className="composer__command-head">
-                  <span className="command-chip">
-                    <CommandIcon name={selectedCommand.icon} size={14} />
-                    <span className="command-chip__kind">{selectedCommand.kind === 'skill' ? '技能' : '任务'}</span>
-                    <strong>/{selectedCommand.key}</strong>
-                    <button type="button" className="command-chip__remove" aria-label={`移除 /${selectedCommand.key}`}
-                      onClick={() => { setSelectedCommand(null); draftRef.current?.focus({ preventScroll: true }) }}>
-                      <IconClose size={12} />
-                    </button>
-                  </span>
-                </div>
-              </div>
-            ) : null}
+            {active && tasks.token}
             <div className="home-composer__prompt term__line">
               <span className="term__mark" aria-hidden="true">&gt;</span>
               {mode === 'empty' && !draft && !selectedCommand ? <PromptReel lines={WORKSPACE_CONTENT.prompts} field={draftRef} offered={offered} /> : null}
-              <textarea ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
+              <textarea {...tasks.inputProps} ref={draftRef} id="import-question" className="import-control__link home-composer__input term__input" rows={1}
                 value={draft} aria-label="视频链接或问题" aria-describedby="import-link-hint" autoCapitalize="off"
                 placeholder={selectedCommand ? `已选 /${selectedCommand.key}，粘贴视频链接或补充说明` : hasVideoSource && pics.length ? '写下关于截图的问题，直接发送也可以' : mode !== 'empty' ? '写下你想整理或提问的内容，也可再附截图' : '粘贴视频链接，或写下问题'}
                 onChange={(event) => changeDraft(event.target.value)} onPaste={paste}
@@ -433,24 +448,28 @@ ${url}` : url} data-platform={source?.id || undefined}>
                     changeDraft(offered.current)
                     return
                   }
-                  if (event.key === 'Backspace' && !draft && selectedCommand) {
-                    event.preventDefault()
-                    setSelectedCommand(null)
+                  if (event.nativeEvent.isComposing || event.nativeEvent.keyCode === 229) return
+                  if (tasks.composing.current) {
+                    if (event.key === 'Enter') event.preventDefault()
                     return
                   }
-                  if (menuOpen) {
-                    if (event.key === 'ArrowDown') { event.preventDefault(); setMenuActive((i) => (i + 1) % commandMatches.length); return }
-                    if (event.key === 'ArrowUp') { event.preventDefault(); setMenuActive((i) => (i - 1 + commandMatches.length) % commandMatches.length); return }
-                    if (event.key === 'Enter' || event.key === 'Tab') { event.preventDefault(); pickCommand(commandMatches[Math.min(menuActive, commandMatches.length - 1)]); return }
-                    if (event.key === 'Escape') { event.preventDefault(); setMenuDismissed(true); setManualMenu(false); return }
+                  if (event.key === 'Enter' && !event.shiftKey && archivedCommand(event.currentTarget.value, command)) {
+                    event.preventDefault()
+                    setError(ARCHIVED_HINT)
+                    return
                   }
-                  if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing && event.nativeEvent.keyCode !== 229) {
+                  const ready = mode !== 'empty' && task.startsWith('/') && planned.command && !command && !tasks.manual
+                  if (!(ready && event.key === 'Enter') && tasks.onKeyDown(event)) return
+                  if (event.key === 'Enter' && !event.shiftKey) {
                     event.preventDefault()
                     submit(event)
                   }
                 }} />
             </div>
-            <p id="import-link-hint" className={mode === 'empty' ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}</p>
+            <p id="import-link-hint" className={mode === 'empty' && !automatic && !skipMatch ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}
+              {automatic && <button type="button" className="task-dismiss" aria-label="取消自动匹配"
+                onClick={() => { setSkipMatch(true); draftRef.current?.focus() }}>取消匹配</button>}
+            </p>
           </div>
           {!compact && sessions.length ? (
             <div className="term__pane" data-exit>
@@ -486,12 +505,7 @@ ${url}` : url} data-platform={source?.id || undefined}>
                 </button>
               </>
             ) : null}
-            <button type="button" className="home-composer__tool home-composer__command"
-              data-on={menuOpen || Boolean(selectedCommand) || undefined}
-              aria-label="常用任务" aria-expanded={menuOpen} aria-controls="home-task-menu" title="常用任务命令"
-              onClick={() => { setManualMenu(!menuOpen); setMenuDismissed(menuOpen); setMenuActive(0); draftRef.current?.focus({ preventScroll: true }) }}>
-              <IconSlashCommand size={15} /> <span className="home-composer__tool-label">命令</span>
-            </button>
+            {tasks.button}
             <button type="button" className="import-control__submit home-composer__send term__run" data-idle={mode === 'empty' || undefined}
               aria-label={sendLabel} title={sendLabel} onClick={submit}>
               <span>{sendLabel}</span><span className="home-composer__go" aria-hidden="true">↵</span>

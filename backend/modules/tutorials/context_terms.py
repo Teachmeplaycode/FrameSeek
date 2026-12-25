@@ -239,6 +239,8 @@ class ContextTerms:
     terms: list[TermEntry] = field(default_factory=list)
     shortcuts: list[str] = field(default_factory=list)
     applied_events: list[str] = field(default_factory=list)
+    # Local correction evidence only. Never inject the user's list into a remote ASR/LLM prompt.
+    entity_terms: list[str] = field(default_factory=list)
 
     def empty(self) -> bool:
         return not (self.software or self.terms or self.shortcuts)
@@ -249,6 +251,7 @@ class ContextTerms:
             "terms": [t.as_dict() for t in self.terms],
             "shortcuts": list(self.shortcuts),
             "applied_events": list(self.applied_events),
+            **({"entity_terms": list(self.entity_terms)} if self.entity_terms else {}),
         }
 
     @classmethod
@@ -258,11 +261,14 @@ class ContextTerms:
         terms = [TermEntry.from_dict(item) for item in (data.get("terms") or []) if isinstance(item, dict) and item.get("text")]
         shortcuts = [str(s).strip() for s in (data.get("shortcuts") or []) if str(s).strip()]
         applied = [str(e).strip() for e in (data.get("applied_events") or []) if str(e).strip()]
+        from modules.transcript.entity_review import valid_term
+        local = data.get("entity_terms")
         return cls(
             software=str(data.get("software") or "").strip(),
             terms=terms,
             shortcuts=shortcuts,
             applied_events=applied,
+            entity_terms=[s for s in local[:64] if valid_term(s)] if isinstance(local, list) else [],
         )
 
     def _merge(self, source: str, software: str, new_terms: list[str], new_shortcuts: list[str]) -> None:
@@ -419,8 +425,10 @@ def correct_segments(segments: list[Any], context: ContextTerms | None) -> int:
     patterns: list[tuple[re.Pattern[str], TermEntry]] = []
     for entry in trusted:
         # Allow optional whitespace between CamelCase boundaries (e.g. "boolean modifier" -> "BooleanModifier").
-        spaced = re.sub(r"([a-z])([A-Z])", r"\1\\s*\2", entry.text)
-        escaped = re.escape(entry.text) if spaced == entry.text else spaced.replace(" ", r"\s+")
+        parts = re.split(r"(?<=[a-z])(?=[A-Z])", entry.text)
+        escaped = r"\s*".join(re.escape(part) for part in parts)
+        if len(parts) > 1:
+            escaped = escaped.replace(r"\ ", r"\s+")
         pat = re.compile(rf"(?<![A-Za-z0-9_])({escaped})(?![A-Za-z0-9_])", re.IGNORECASE)
         patterns.append((pat, entry))
 
@@ -431,24 +439,40 @@ def correct_segments(segments: list[Any], context: ContextTerms | None) -> int:
             continue
         updated = text
         changes: list[dict[str, str]] = []
+        # Keep confirmed spellings intact, including spaces and capitalization.
+        # Shift their rendered offsets only when an earlier match changes length.
+        existing = getattr(seg, "corrections", None) or []
+        if any(not isinstance(c, dict) for c in existing):
+            continue
+        if any(c.get("source") == "entity" for c in existing):
+            from modules.transcript.entity_review import _editable
+
+            if not _editable(seg):
+                continue
+            existing = [dict(c) for c in existing]
+        entities = [c for c in existing if c.get("source") == "entity"]
         for pat, entry in patterns:
+            shifts = []
             def _repl(match: re.Match[str], target=entry) -> str:
                 found = match.group(1)
-                if found == target.text:
+                if found == target.text or any(
+                    match.start(1) < c["offset"] + len(c["to"]) and c["offset"] < match.end(1)
+                    for c in entities
+                ):
                     return found
+                if entities and len(found) != len(target.text):
+                    shifts.append((match.end(1), len(target.text) - len(found)))
                 changes.append({"from": found, "to": target.text, "source": target.source})
                 return target.text
 
             updated = pat.sub(_repl, updated)
+            for entity in entities:
+                entity["offset"] += sum(delta for end, delta in shifts if end <= entity["offset"])
 
         if changes and updated != text:
             if getattr(seg, "original_text", None) is None:
                 seg.original_text = text
-            existing = getattr(seg, "corrections", None)
-            if existing is None:
-                seg.corrections = list(changes)
-            else:
-                existing.extend(changes)
+            seg.corrections = [*existing, *changes]
             seg.text = updated
             modified += 1
     return modified

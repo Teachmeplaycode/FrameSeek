@@ -11,6 +11,7 @@ async function open(page) {
   const mock = new MockApi(page)
   await mock.install()
   await page.addInitScript(() => localStorage.setItem('zhenxun.guide.v1', '1'))
+  return mock
 }
 
 /** Loses the first `times` requests for these files; `state.down` goes on losing them. */
@@ -63,6 +64,24 @@ test.describe('files of a build', () => {
     script.down = false
     await button(note, '重新加载').click()
     await expect(page.locator('.home-composer__input')).toBeVisible()
+  })
+
+  test('a lost chat view can be retried without importing or answering twice', async ({ page }) => {
+    const mock = await open(page)
+    const chat = await lose(page, asset('ChatStage'))
+    await page.goto('/')
+    await page.locator('.import-control__link').fill('https://www.bilibili.com/video/BV1TEST00001')
+    await page.locator('.import-control__submit').click()
+    const notice = page.locator('.part-lost')
+    await expect(notice).toContainText('这部分没有加载出来')
+    expect(chat.lost).toBeGreaterThan(0)
+    chat.down = false
+    await button(notice, '重试').click()
+    await expect(page.locator('.composer__input')).toBeVisible()
+    await expect(page.locator('.msg--assistant .streaming-text')).toHaveText('视频概览已完成。')
+    await expect(notice).toHaveCount(0)
+    expect(mock.requests.filter(r => r.method === 'POST' && r.path === '/api/link-jobs')).toHaveLength(1)
+    expect(mock.runsSent()).toHaveLength(1)
   })
 
   test('a part of the page that was lost twice still comes, and the chosen file waits through it', async ({ page }) => {

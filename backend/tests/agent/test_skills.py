@@ -1,4 +1,4 @@
-"""Skills: the fact check and the fraud check as steps the agent can take."""
+"""Only active skills can run inside a new answer."""
 import asyncio
 
 from modules.agent import skills
@@ -22,8 +22,8 @@ def test_the_model_reads_each_verdict_with_its_moment_and_links():
 
 def test_skills_are_offered_by_the_composer_switches():
     names = lambda **kw: {d["function"]["name"] for d in definitions(**kw)}  # noqa: E731
-    assert {"check_science", "check_fraud"} <= names()
-    assert "check_science" not in names(web=False) and "check_fraud" in names(web=False)
+    assert "check_science" in names() and {"check_fraud", "copy_result"}.isdisjoint(names())
+    assert {"check_science", "check_fraud", "copy_result"}.isdisjoint(names(web=False))
 
 
 def test_a_skill_streams_its_progress_then_returns_the_report(monkeypatch):
@@ -55,7 +55,7 @@ def test_a_skill_that_fails_says_so_to_the_model(monkeypatch):
         return [item async for item in AgentTools(job=None, llm=object()).stream("check_science", {})]
     result = asyncio.run(go())[-1]
     assert result.error and "转写尚未完成" in result.text
-    assert asyncio.run(_first(AgentTools(job=None, llm=None).stream("check_fraud", {}))).error  # no model, no skill
+    assert asyncio.run(_first(AgentTools(job=None, llm=None).stream("check_science", {}))).error  # no model, no skill
 
 
 async def _first(gen):

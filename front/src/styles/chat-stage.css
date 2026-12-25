@@ -18,14 +18,12 @@
 .chat__vision-note { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
 .chat__vision-note[role='alert'] { color: var(--accent-error); }
 
-/* Back to the end of the thread. Anchored above the composer dock, so a tall composer or mobile pills never cover it. */
+/* Keep the return button inside the dock. Floating into the thread obscures clip settings. */
 .chat__dock { position: relative; flex: none; width: 100%; }
 .chat__jump {
-  position: absolute;
-  bottom: calc(100% + var(--sp-10));
-  left: 50%;
-  z-index: 3;
-  display: inline-flex;
+  display: flex;
+  width: max-content;
+  margin: 0 auto var(--sp-8);
   align-items: center;
   gap: 5px;
   height: 30px;
@@ -37,7 +35,6 @@
   color: var(--text-primary);
   font: 500 12px/1 var(--font-sans);
   box-shadow: var(--shadow-float);
-  transform: translateX(-50%);
   cursor: pointer;
 }
 .chat__jump:hover { border-color: var(--text-primary); }
@@ -516,7 +513,14 @@ span.ev-chip { cursor: help; }
   .chat__reading { flex: 1 0 auto; }
   .chat__scroll { overflow: visible; padding: var(--sp-10) var(--sp-16) var(--sp-14); }
   .chat__dock { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 18; padding: 4px var(--sp-16) max(6px, env(safe-area-inset-bottom, 0px)); background: var(--bg-canvas); }
-  .chat__jump { z-index: 19; min-height: 36px; }
+  .chat__dock:has(> .chat__jump + .chat__vision-note:not([role])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--sp-8);
+    align-items: center;
+  }
+  .chat__dock:has(> .chat__jump + .chat__vision-note:not([role])) > .chat__jump { grid-area: 1 / 2; }
+  .chat__dock > :is(.chat__vision-note[role='alert'], .composer) { grid-column: 1 / -1; }
   .composer { background: var(--bg-canvas); }
   .msg .avatar { display: none; }
   .bubble__text { font-size: 16px; line-height: 1.5; }
@@ -539,4 +543,29 @@ span.ev-chip { cursor: help; }
   .step__chevron { display: none; }
 
   .evidence-badge { display: none; }
+}
+.clip-request { display: grid; gap: var(--sp-12); min-width: 0; justify-items: start; }
+.clip-request p { margin: 0; line-height: 1.6; }
+.clip-request small { color: var(--text-secondary); }
+.clip-request__form, .clip-request__choices { display: flex; flex-wrap: wrap; gap: var(--sp-8); align-items: center; }
+.clip-request__form input { width: 7em; max-width: 38%; padding: var(--sp-8); border-radius: 6px; border: 1px solid var(--border-default); background: var(--bg-surface-alt); color: inherit; font: inherit; }
+.clip-request button { min-height: 38px; }
+.clip-request video { width: min(100%, 28rem); max-height: 32vh; border-radius: 8px; }
+.chat :is(.shot-results, .clip-request, .clip-studio, .composer, .expression, .step-group, .execution-record, .manual-replay)
+  :is(button, summary, input, select, [role=slider]):focus-visible {
+  outline: 2px solid var(--border-focus);
+  outline-offset: -2px;
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .chat .step-group .thought-line__head,
+  .chat .step__row, .chat .msg-footer button, .chat .clip-request button, .chat .clip-request__form input,
+  .chat .clip-studio button, .chat .clip-studio select, .chat .clip-request__choices button,
+  .chat .msg--assistant .chip-btn, .chat .manual-replay button, .chat .chat__jump, .chat .msg--studio .link-btn {
+    min-width: 44px;
+    min-height: 44px;
+  }
+  .clip-studio__head { flex-wrap: wrap; }
+  .clip-studio__handle:focus-visible { z-index: 1; }
+  .chat .clip-studio__slider input { min-height: 44px; }
+  .chat .clip-request__form input { font-size: 16px; }
 }

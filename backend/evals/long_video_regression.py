@@ -10,7 +10,9 @@ input. They are not equally real, and the report says so:
                       SwarmShardProgress) run against a virtual clock
   candidate           by default a prototype of #310/#312/#314/#315/#316 that never reads the reference
                       labels. It is not a product feature. `--candidate worktree` scores this checkout's
-                      production code instead, against a report saved from the base commit
+                      production code instead, against a report saved from the base commit.
+                      `--candidate automatic` runs the import overview's actual updater and SQLite
+                      history, with simulated material arrivals and no paid model (#308, #314).
 
 Arrival times, request counts and costs come from a scheduling model. They describe the fixtures' declared
 latencies, never the speed of a real provider or computer.
@@ -21,7 +23,7 @@ import argparse
 import asyncio
 import codecs
 from collections import Counter
-from contextlib import contextmanager
+from contextlib import closing, contextmanager
 from dataclasses import dataclass, field
 import hashlib
 import heapq
@@ -723,6 +725,103 @@ def material_version(world: World) -> str:
     return digest([[(s.start, s.text) for s in job.transcript.segments], job.screentext.status, job.coverage()["ok"]])
 
 
+async def _automatic_versions(world, store):
+    """Replay material notifications on virtual time, including the updater's real cooldowns."""
+    from types import SimpleNamespace
+    from modules.agent import overview_updates as updates
+
+    job = world.job
+    service = updates.OverviewService(lambda: store, None, None, lambda current: current is job)
+    spans = chunk_spans(world.case)
+    arrivals = sorted({*world.index.commits.values(), world.screen_at, world.visual_at, world.settled})
+    now = 0.0
+    preview_ms = None
+    versions = []
+
+    def arrive():
+        world.apply(now)
+        indices = {i for i, at in world.index.commits.items() if at <= now}
+        transcribed = [list(spans[i]) for i in sorted(indices - world.index.silent)]
+        silent = [list(spans[i]) for i in sorted(indices & world.index.silent)]
+        failed = [list(span) for i, span in enumerate(spans) if i not in indices and now >= world.index.settled_ms]
+        job.transcript.coverage = {"revision": len(indices), "transcribed": transcribed, "indexed": transcribed,
+                                   "silence": silent, "failed": failed}
+        if failed:
+            job.transcript.status = "failed"
+
+    def remember(events):
+        nonlocal preview_ms
+        meta = events[-1]["overview"]
+        if versions and meta["version"] == versions[-1]["version"]:
+            return
+        if preview_ms is None and usable(events):
+            preview_ms = now
+        versions.append({"version": meta["version"], "at_ms": now, "status": meta["phase"],
+                         "index_version": meta["index_version"],
+                         "claims": meta["claims"], "supported": meta["supported"], "frames": meta["frames"],
+                         "missing": meta["speech_missing"], "failed": meta["speech_failed"]})
+
+    with mock.patch.object(updates, "time", SimpleNamespace(time=lambda: now / 1000)):
+        arrive()
+        store.create(job, "constructed")
+        store.add_message(job.id, "user", IMPORT_OVERVIEW_PROMPT)
+        events = [e async for e in service.first(job)]
+        text = "".join(e["delta"] for e in events if e["type"] == "assistant.message.delta")
+        mid = store.add_message(job.id, "assistant", text, data={"events": events})
+        remember(events)
+        due = None
+        while arrivals or due is not None:
+            # The event loop coalesces every notification that arrives during the debounce window.
+            now = min(arrivals[:1] + ([] if due is None else [due])) + updates.DEBOUNCE * 1000
+            while arrivals and arrivals[0] <= now:
+                arrivals.pop(0)
+            arrive()
+            delay = await service.refresh(job)
+            due = now + delay * 1000 if delay else None
+            message, = store.overviews(job.id)
+            assert message["id"] == mid
+            events = message["events"]
+            remember(events)
+        for _ in range(world.case.get("duplicate_notifications", 0)):
+            await service.refresh(job)
+        assert len(store.messages(job.id)) == 2
+        assert store.overviews(job.id)[0]["events"] == events
+        if len(versions) > 1:
+            assert store.overview_version(mid, 1)["content"] == text
+    return events, versions, preview_ms
+
+
+def run_automatic(case: dict, data: dict, cache: str) -> tuple[dict, list[dict]]:
+    """The real overview and verification code, with the fixture's simulated chunk ledger."""
+    from modules.store.sessions import SessionStore
+
+    params, peak = data["params"], []
+    outcomes = Outcomes(case, params["chunk_timeout_ms"])
+    index = index_ledger(case, params, outcomes, case.get("restart_at_ms"))
+    if cache == "warm":
+        first = index
+        index = index_ledger(case, params, outcomes, None, cached=set(first.commits))
+        index.silent.update(first.silent)
+        index.settled_ms = max(index.settled_ms, params["cache_read_ms"])
+    with tempfile.TemporaryDirectory(prefix="automatic-eval-") as root, heap_peak(peak):
+        world = World(case, index, Path(root) / "fixture", warm=cache == "warm", params=params)
+        with closing(SessionStore(Path(root) / "sessions.sqlite3")) as store:
+            events, versions, preview_ms = asyncio.run(_automatic_versions(world, store))
+        final = versions[-1]
+        verdicts = {c["id"]: gate_production(world, c) for c in case["claims"]}
+        verified = final["at_ms"] if final["status"] == "verified" else None
+        result = finish_result(case, data, world, verdicts=verdicts, shown=excerpts_shown(events),
+                               preview_ms=preview_ms, final_ms=final["at_ms"], verified_ms=verified, checks=0,
+                               memory=None, unique_rows=unique_count(case))
+        if verified is None:
+            result["skipped_reasons"]["verified_final_ms"] = "材料仍有缺口，未标为核验完成"
+        result["versions"] = versions
+        result["last_check_ms"] = final["at_ms"]
+        result["speech_settled_ms"] = index.settled_ms
+    fill(result, resources={"peak_memory_mb": peak[0]})
+    return result, events
+
+
 # ---------------------------------------------------------------- same question, same budget
 
 def control_group(case: dict, data: dict) -> dict:
@@ -763,8 +862,10 @@ CLIENTS = {
 REQUEST_DEFAULTS = {"scope": {"type": "all"}, "web": True, "papers": True, "history": True, "images": []}
 
 
-def client_request(case: dict, client: str) -> dict:
+def client_request(case: dict, client: str, *, automatic: bool = False) -> dict:
     body = {"video_id": case["id"], "question": case["question"], "swarm": True, "web": False, "papers": False}
+    if automatic:
+        body.update(question=IMPORT_OVERVIEW_PROMPT, auto_overview=True)
     return {**REQUEST_DEFAULTS, **body} if CLIENTS[client]["explicit_defaults"] else body
 
 
@@ -797,12 +898,15 @@ def client_reading(request: dict, stream: list[bytes], client: str) -> dict:
         "frames": [[f["src"].removeprefix(base), f["time"]] for e in of("assistant.observation.completed") for f in e.get("frames", [])],
         "citations": [[i["marker"], i["ok"], i["reason"]] for e in of("evidence.checked") for i in e["items"]],
         "finished": [e["summary"] for e in of("run.completed")],
+        "overview": [{k: v for k, v in e["overview"].items() if k not in {"id", "job_id", "published_at"}}
+                     for e in of("run.completed") if e.get("overview")],
     }
 
 
 def client_parity(case: dict, events: list[dict]) -> dict:
-    # Elapsed time is the only field that may differ between two deliveries of one answer.
-    seen = {c: digest(client_reading(client_request(case, c), client_stream(events, c), c)) for c in CLIENTS}
+    automatic = any(e.get("overview") for e in events if e["type"] == "run.completed")
+    seen = {c: digest(client_reading(client_request(case, c, automatic=automatic), client_stream(events, c), c))
+            for c in CLIENTS}
     return {"case": case["id"], "interpretation_sha256": seen, "identical": len(set(seen.values())) == 1}
 
 
@@ -973,6 +1077,8 @@ def compare(rows: list[dict]) -> list[dict]:
 
 def run_suite(data: dict, *, cache_modes=("cold", "warm"), split_name="all", candidate="prototype",
               baseline_report: dict | None = None) -> dict:
+    if candidate == "automatic" and not baseline_report:
+        raise ValueError("自动更新对照需要固定的基线报告")
     cases = [c for c in data["cases"] if split_name in ("all", c["split"])]
     inputs = digest([data["rules"], data["params"], data["cases"]])
     saved = {}
@@ -989,10 +1095,13 @@ def run_suite(data: dict, *, cache_modes=("cold", "warm"), split_name="all", can
         run_production(cases[0], data, "cold")  # first-use imports would otherwise land in one case's heap peak
         for case in cases:
             for mode in cache_modes:
-                live, events = run_production(case, data, mode)
+                if candidate == "automatic":
+                    live, events = run_automatic(case, data, mode)
+                else:
+                    live, events = run_production(case, data, mode)
                 variants = {"historical_answer": run_historical(case, data, mode),
                             "post_306_baseline": saved.get((case["id"], mode), live),
-                            "candidate": live if candidate == "worktree" else run_prototype(case, data, mode)}
+                            "candidate": run_prototype(case, data, mode) if candidate == "prototype" else live}
                 rows.append({"case": case["id"], "scenario": case["scenario"], "split": case["split"], "cache_mode": mode,
                              "faults": case["faults"], "issues": case["issues"], "question": case["question"],
                              "negative_target": case.get("negative_target"), "variants": variants})
@@ -1004,7 +1113,7 @@ def run_suite(data: dict, *, cache_modes=("cold", "warm"), split_name="all", can
                 for r in rows for v in VARIANTS for f in r["variants"][v]["failures"]]
     found = {failure_key(f) for f in failures if f["variant"] != "historical_answer"}
     known = {k for k in data["known_failures"] if any(k.startswith(f"{v}/{m}/{c['id']}/") for v in VARIANTS for m in cache_modes for c in cases)}
-    if candidate == "worktree":  # judged against the baseline column beside it, not the prototype's list
+    if candidate in {"worktree", "automatic"}:  # judged against the saved baseline column
         known = {k for k in found | known if k.startswith("post_306_baseline/")}
         known |= {k.replace("post_306_baseline/", "candidate/", 1) for k in known}
     new = sorted(found - known)
@@ -1035,7 +1144,9 @@ def run_suite(data: dict, *, cache_modes=("cold", "warm"), split_name="all", can
             "peak_memory_mb": "本次评测进程单个用例的 Python 堆峰值，不是产品服务内存",
             "requests_and_cost": "调度模型的请求数与模拟单价，没有真实调用",
             "post_306_baseline": "当前检出的生产代码" if not saved else "传入的基线报告",
-            "candidate": "评测内的原型，未接入产品，不能当作已实现的能力" if candidate == "prototype" else "当前检出的生产代码",
+            "candidate": {"prototype": "评测内的原型，未接入产品，不能当作已实现的能力",
+                          "worktree": "当前检出的生产代码，单次手动概览",
+                          "automatic": "生产代码的自动概览、版本存储和核验。分块到达为模拟，画面使用占位文件"}[candidate],
             "baseline_code_sha256": code, "baseline_code_unchanged_since_freeze": code == BASELINE_SHA256},
         "summary": summary,
         "three_way": {"note": "只含三列都有断言的用例，即公开记录过的历史错误，不代表历史回答的整体质量",
@@ -1175,15 +1286,15 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument("--output", type=Path, help="报告目录，须在仓库外。默认新建临时目录")
     parser.add_argument("--cache-mode", choices=("cold", "warm", "both"), default="both")
     parser.add_argument("--split", choices=("dev", "holdout", "all"), default="all")
-    parser.add_argument("--candidate", choices=("prototype", "worktree"), default="prototype",
-                        help="worktree 用当前检出的生产代码作候选，须同时传入 --baseline-report")
+    parser.add_argument("--candidate", choices=("prototype", "worktree", "automatic"), default="prototype",
+                        help="worktree 对照单次概览，automatic 对照自动更新。两者均需 --baseline-report")
     parser.add_argument("--baseline-report", type=Path, help="在基线提交上保存的 report.json")
     args = parser.parse_args(argv)
     for stream in (sys.stdout, sys.stderr):
         if hasattr(stream, "reconfigure"):
             stream.reconfigure(encoding="utf-8")
-    if args.candidate == "worktree" and not args.baseline_report:
-        parser.error("--candidate worktree 需要 --baseline-report，否则两列是同一份代码")
+    if args.candidate != "prototype" and not args.baseline_report:
+        parser.error(f"--candidate {args.candidate} 需要 --baseline-report，否则两列是同一份代码")
     output = args.output.resolve() if args.output else Path(tempfile.mkdtemp(prefix="long-video-regression-"))
     if output.is_relative_to(BACKEND.parent):
         parser.error("报告目录须在仓库外，避免把运行产物提交进来")

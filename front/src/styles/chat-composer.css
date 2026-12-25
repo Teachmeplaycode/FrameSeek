@@ -328,3 +328,19 @@
 
 .composer__links { display: flex; align-items: center; gap: var(--sp-8); padding: var(--sp-10) var(--term-pad) 0; color: var(--signal-lit); }
 .composer__links .link-btn { margin-left: auto; min-height: 36px; }
+
+/* Keep the active input above a visual-viewport keyboard without touching zoom. */
+@media (max-width: 1000px) {
+  .workspace-shell .app[data-chat-keyboard] {
+    position: relative;
+    top: var(--visible-chat-top);
+    height: var(--visible-chat-height);
+    padding-block: 4px;
+    gap: 4px;
+  }
+  .app[data-chat-keyboard] :is(.topbar, .composer__pills, .turn-nav-entry) { display: none; }
+  .app[data-chat-keyboard] .composer__box .composer__input { max-height: min(90px, 22dvh); }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .composer .composer__box .composer__input { font-size: 16px; min-height: 44px; }
+}

@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import asyncio
 import logging
+import math
 import re
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -112,22 +113,40 @@ def span(start: float, end: float, duration: float, fmt: str) -> tuple[float, fl
     """The stretch clamped to the video and to the format's limit (a GIF is at most MAX['gif'] s)."""
     if fmt not in MAX:
         raise ClipError(400, "格式只能是 gif 或 mp4")
+    if not all(math.isfinite(t) for t in (start, end, duration)):
+        raise ClipError(400, "片段时间必须是有限数值")
+    start, end = max(0.0, start), max(0.0, end)
     if duration > 0:
-        start, end = max(0.0, min(start, duration)), max(0.0, min(end, duration))
+        start, end = min(start, duration), min(end, duration)
     if end < start:
         start, end = end, start
-    if end - start < 0.3:
+    # Apply the minimum to the actual hundredth-second endpoints, including
+    # differences like 2.40 - 2.10 that round just below 0.30 in binary.
+    start, end = round(start, 2), round(end, 2)
+    if round(end - start, 2) < 0.3:
         raise ClipError(400, "片段太短，至少 0.3 秒")
-    return round(start, 2), round(min(end, start + MAX[fmt]), 2)
+    return start, round(min(end, start + MAX[fmt]), 2)
 
 
 def _cut_args(source: list[str], start: float, end: float, speed: float, out: Path, tone_map: str = "") -> list[str]:
     """The stretch as an MP4 (sound kept; sped up or slowed down when asked; HDR to SDR with `tone_map`)."""
     *before, i, url = source
-    video = f"scale='min({MP4_WIDTH},iw)':-2{tone_map}" + (f",setpts=PTS/{speed}" if speed != 1 else "")
-    audio = ["-af", f"atempo={speed}"] if speed != 1 else []
-    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", i, url, "-t", f"{end - start:.3f}",
-            "-vf", video, *audio, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
+    length = f"{end - start:.3f}"
+    # Input -t limits decoding. FFmpeg may still admit the frame at the endpoint
+    # after a fractional seek, so enforce [start, end) in the video's own time base.
+    video = f"trim=start=0:end={length},scale='min({MP4_WIDTH},iw)':-2{tone_map}"
+    retime = []
+    audio = []
+    if speed != 1:
+        # Preserve every selected frame, including VFR input. Scale timestamps and
+        # durations on a fine time base so faster playback doesn't collapse frames.
+        retime = ["-fps_mode:v", "passthrough", "-enc_time_base:v", "1:90000",
+                  "-bsf:v", f"setts=pts=round(PTS/{speed}):dts=round(DTS/{speed}):duration=round(DURATION/{speed})"]
+        # Flush the tempo filter with a short silent tail, then discard the excess.
+        # atempo retimes samples but leaves the initial delay of a late track alone.
+        audio = ["-af", f"apad=pad_dur=0.1,atempo={speed},asetpts=PTS-STARTPTS+STARTPTS/{speed},atrim=end={(end - start) / speed:.6f}"]
+    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", "-t", length, i, url,
+            "-vf", video, *retime, *audio, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             *(hdr.COLOR_TAGS if tone_map else []), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
 
 
@@ -216,12 +235,16 @@ async def make(job: FrameJob, start: float, end: float, fmt: str, look: Look | N
     folder = job.root / "clips"
     folder.mkdir(parents=True, exist_ok=True)
     name = _name(job.video.title, start, end, fmt)
-    mp4 = folder / f"{start:.2f}-{end:.2f}-s{look.speed:g}.mp4"
+    # Old retimed cuts and fractional seeks can include the wrong frames. Bypass
+    # their derivatives too, but continue to reuse normal whole-second cuts.
+    legacy = look.speed == 1 and start % 1 == 0 and end % 1 == 0
+    prefix = f"{start:.2f}-{end:.2f}-" + ("" if legacy else "v3-")
+    mp4 = folder / f"{prefix}s{look.speed:g}.mp4"
     if not (mp4.is_file() and mp4.stat().st_size > 0):
         await _cut(job, start, end, look.speed, mp4)
     if fmt == "mp4":
         if look.crop is not None:  # the cropped one is made from the stretch's MP4, sound copied
-            cropped = folder / f"{start:.2f}-{end:.2f}-s{look.speed:g}{crop_key(look.crop)}.mp4"
+            cropped = folder / f"{mp4.stem}{crop_key(look.crop)}.mp4"
             if not (cropped.is_file() and cropped.stat().st_size > 0):
                 tmp = cropped.with_suffix(".part.mp4")
                 async with _slots:
@@ -239,7 +262,7 @@ async def make(job: FrameJob, start: float, end: float, fmt: str, look: Look | N
         await _keep(job, mp4)
         _trim(folder, {mp4})
         return Clip(mp4, name, "video/mp4")
-    out = folder / f"{start:.2f}-{end:.2f}-{look.key()}.gif"
+    out = folder / f"{prefix}{look.key()}.gif"
     meta = out.with_suffix(".txt")
     if out.is_file() and out.stat().st_size > 0 and meta.is_file():
         fps, width = (int(x) for x in meta.read_text().split())

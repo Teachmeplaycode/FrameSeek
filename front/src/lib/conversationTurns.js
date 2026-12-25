@@ -54,7 +54,10 @@ export function conversationTurns(messages) {
   for (let i = 0; i < messages.length; i += 1) {
     const m = messages[i]
     const next = messages[i + 1]
-    if (m.role === 'user' && next?.manual === 'clip') {
+    if (m.role === 'user' && next?.manual === 'expression') {
+      turns.push(describe({ key: m.id, kind: 'expression', user: m, answer: next, title: '表情分析 · ' + fmtTime(next.time) }))
+      i += 1
+    } else if (m.role === 'user' && next?.manual === 'clip') {
       turns.push(describe({ key: m.id, kind: 'clip', user: m, answer: next, title: m.text || '生成视频片段' }))
       i += 1
     } else if (m.manual === 'clip') {
@@ -77,7 +80,7 @@ export function conversationTurns(messages) {
 
 // Existing Q&A exports still include hand-framed replays, and keep their own selection defaults.
 export function exportItems(messages) {
-  return conversationTurns(messages).filter((turn) => turn.kind !== 'clip').map((turn) => ({
+  return conversationTurns(messages).filter((turn) => !['clip', 'expression'].includes(turn.kind)).map((turn) => ({
     ...turn, kind: turn.kind === 'replay' ? 'manual' : 'qa',
     pending: turn.answer?.status === 'running' || (turn.user && turn.user.savedId == null)
       || (turn.answer ? turn.answer.savedId == null : true),

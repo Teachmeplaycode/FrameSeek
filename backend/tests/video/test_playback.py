@@ -177,3 +177,21 @@ def test_uploads_are_kept_unless_turned_off(monkeypatch):
     assert importlib.reload(app).KEEP_UPLOADS is False
     monkeypatch.delenv("KEEP_UPLOADS")
     importlib.reload(app)
+
+
+def test_source_revision_changes_on_same_name_same_length_replacement(tmp_path):
+    upload = tmp_path / "source.mp4"
+    upload.write_bytes(BODY)
+    job = job_for(tmp_path, "local", [Stream(str(upload), {}, "local-file")])
+    before = asyncio.run(playback.state(job))
+    assert before["revision"] == asyncio.run(playback.state(job))["revision"]
+    assert str(tmp_path) not in str(before)
+    replacement = tmp_path / "other.mp4"
+    replacement.write_bytes(BODY[::-1])
+    replacement.replace(upload)
+    assert asyncio.run(playback.state(job))["revision"] != before["revision"]
+    upload.unlink()
+    assert "revision" not in asyncio.run(playback.state(job))
+    remote = asyncio.run(playback.state(job_for(tmp_path)))
+    assert remote["revision"] != before["revision"]
+    assert "cdn.example" not in str(remote)

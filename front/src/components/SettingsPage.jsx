@@ -6,7 +6,8 @@ import { apiUrl, getSettings, probeModel, saveSettings } from '../api/client'
 import { effectiveVisionMode, recallModelPatch } from '../lib/recallModelSettings'
 import { notifyStudyModelsUpdated } from '../lib/studyPrefs'
 import { AccountsList } from './AccountsDrawer'
-import { setComposerSwitch } from './Composer'
+import { RECIPE_ON } from '../lib/recipeAccess'
+import { setComposerSwitch } from '../lib/composerSwitches'
 import LiquidIndicator from './LiquidIndicator'
 import SettingsProvider, { modelService, OLLAMA_PROFILE } from './SettingsProvider'
 import FeatureRoutingCard from './FeatureRoutingCard'
@@ -94,6 +95,15 @@ const TABS = [
 
 function isAsrField({ name }) {
   return name === 'ASR_BACKEND' || name === 'ASR_LOCAL_FALLBACK' || Object.hasOwn(ASR_FIELDS, name)
+}
+
+function runtimeField(field) {
+  if (field.name !== 'RECIPE_ENABLED' || RECIPE_ON) return field
+  return {
+    ...field,
+    label: '节点图本机服务',
+    hint: '当前版本未包含节点画布，历史报告仍可阅读。此开关仅为带画布的客户端提供本机服务。「抄作业」对话命令已下线。',
+  }
 }
 
 function FieldRow({
@@ -525,7 +535,7 @@ export default function SettingsPage({
       if (effectiveTab === 'routing') {
         await quizPanelRef.current?.save()
       }
-      onSettingsSaved?.()
+      onSettingsSaved?.(data?.values?.RECIPE_ENABLED?.value)
       await syncRecallSettings(data?.values || values)
       if (alive.current) setSaved(true)
     } catch (err) {
@@ -1043,7 +1053,7 @@ export default function SettingsPage({
                 ) : null}
               </>
             ) : activeGroup ? (() => {
-              const visible = activeGroup.fields.filter(fieldApplies)
+              const visible = activeGroup.fields.filter(fieldApplies).map(runtimeField)
               const primary = visible.filter((f) => !f.advanced)
               const advanced = visible.filter((f) => f.advanced)
               return (

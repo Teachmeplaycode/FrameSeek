@@ -214,8 +214,7 @@ def test_definitions_follow_the_composer_switches(monkeypatch):
     assert "search_papers" in names(web=False) and "web_search" not in names(web=False)
     assert "search_papers" not in names(papers=False) and "web_search" in names(papers=False)
     monkeypatch.setattr(tools, "settings", lambda: {"LLM_WEB": "off"})
-    # Without the web: the fraud check still runs (the fraud institution lookup says it couldn't), the science check doesn't;
-    # 抄作业 only when RECIPE_ENABLED=1.
-    assert names() == {"search_transcript", "read_transcript", "read_chapters", "view_frames", "replay", "measure_motion", "check_fraud", "lookup_software"}
+    # Independent recipe support must not bring either retired chat skill back.
+    assert names() == {"search_transcript", "read_transcript", "read_chapters", "view_frames", "replay", "measure_motion", "lookup_software"}
     monkeypatch.setenv("RECIPE_ENABLED", "1")
-    assert "copy_result" in names()
+    assert {"copy_result", "check_fraud"}.isdisjoint(names())

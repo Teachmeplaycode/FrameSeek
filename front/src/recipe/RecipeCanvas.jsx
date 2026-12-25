@@ -106,7 +106,10 @@ export default function RecipeCanvas({ jobId }) {
   useEffect(() => {
     getRecipe(jobId).then((r) => {
       if (r.status !== 'done') {
-        setState({ loading: false, error: r.message || '还没有抄作业', recipe: null })
+        const error = r.status === 'none'
+          ? '此会话没有保存的节点图。「抄作业」命令已下线，已有报告仍可在原对话中查看。'
+          : r.message || '暂时无法读取节点图'
+        setState({ loading: false, error, recipe: null })
         return
       }
       let saved = r.layout || {}
@@ -463,7 +466,7 @@ export default function RecipeCanvas({ jobId }) {
             {unmatched ? ` 虚线框的 ${unmatched} 个节点不在 Blender ${recipe.catalog || ''} 节点目录里，按视频里的叫法画出。` : ''}
             {inferred ? ` ${inferred} 条虚线是视频里没直接看到、按常规用法推断的连线，鼠标停在线上看理由，照着连之前请核对。` : ''}</p>
           {recipe.source_height && recipe.source_height < 720 ? (
-            <p className="rc-warn">这次只读到 {recipe.source_height}p 的画面，节点上的小字可能认错。登录 B 站（账号 → 扫码）或上传原视频后重新抄作业会更准。</p>
+            <p className="rc-warn">这张节点图来自 {recipe.source_height}p 画面，小字可能认错。请回看原视频，核对节点名称和参数。</p>
           ) : null}
           <section>
             <h4>导入 Blender</h4>

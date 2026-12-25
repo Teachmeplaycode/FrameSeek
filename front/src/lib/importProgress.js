@@ -1,13 +1,21 @@
+import { mergeTranscriptEvent } from './transcriptStream.js'
+
 export const speechRetryable = (item) => ['failed', 'unavailable'].includes(item?.status)
 
 export const VIDEO_IMPORT_OVERVIEW = '请按时间顺序观看视频，分段记录重要发现，最后总结主要内容。'
 
 export function videoImportOverview(sources = [], switches = {}) {
-  const ready = sources.filter(({ id }) => id)
+  if (switches?.autoOverview === false) return null
+  const ready = sources.filter(({ id, appended }) => id && !appended)
   if (!ready.length || ready.some(({ kind }) => kind !== 'video')) return null
+  // Short links retain their existing summary. Only opt uploaded files into
+  // the backend's local, model-free long-video path (overview_updates.automatic).
+  if (ready.some(({ platform, duration }) => platform === 'local'
+    && (!Number.isFinite(duration) || duration < 3600))) return null
   return {
     question: VIDEO_IMPORT_OVERVIEW,
     options: {
+      autoOverview: true,
       sourceIds: ready.map(({ id }) => id),
       web: false,
       papers: false,
@@ -53,7 +61,7 @@ export function importProgressPatch(source, event) {
     case 'status':
       return { detail: event.message }
     case 'transcript':
-      return { transcript: event }
+      return { transcript: mergeTranscriptEvent(source.transcript, event, source.id) }
     case 'screentext':
       return { screentext: event }
     case 'done':

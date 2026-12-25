@@ -7,6 +7,7 @@ const path = require('node:path')
 const { app, BrowserWindow, dialog, ipcMain, Menu, nativeTheme, shell } = require('electron')
 const {
   DEFAULT_DESKTOP_PORT,
+  backendPythonArgs,
   buildBackendEnv,
   buildRuntimePath,
   findExecutable,
@@ -200,7 +201,7 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     }
 
     const saved = readDesktopConfig()
-    let { python, needsBootstrap } = resolvePythonCandidate({ paths, savedConfig: saved })
+    let { python, needsBootstrap, pinyinFallback } = resolvePythonCandidate({ paths, savedConfig: saved })
     if (needsBootstrap) {
       const runtimePath = buildRuntimePath(process.env.PATH || '')
       let uvBin = findExecutable('uv', runtimePath)
@@ -253,9 +254,8 @@ async function bootBackend({ allowAutoInstallUv = false } = {}) {
     const stderrTail = []
     const bundled = python === paths.bundledPython
     // Keep system Python settings and user packages out of the bundled runtime.
-    const flags = bundled ? ['-I', '-B', '-X', 'utf8', '-u'] : []
     if (bundled) appendLog('[backend] bundled Python 3.12\n')
-    const args = [...flags, '-m', 'uvicorn', 'cloud_app:app', '--app-dir', paths.backendDir, '--host', '127.0.0.1', '--port', String(port)]
+    const args = backendPythonArgs({ paths, python, pinyinFallback, port })
     const proc = spawn(python, args, { cwd: paths.backendDir, env, stdio: ['ignore', 'pipe', 'pipe'], windowsHide: true })
     backendProc = proc
 

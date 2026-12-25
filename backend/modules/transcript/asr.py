@@ -265,6 +265,10 @@ def clean(raw: list[dict], *, injected_terms: list[str] | None = None) -> list[S
     return out
 
 
+class VadSilence(list[Segment]):
+    """An empty transcript backed by a positive VAD decision, not an empty decode."""
+
+
 def _run(
     path: Path,
     config: dict[str, str] | None = None,
@@ -281,7 +285,7 @@ def _run(
     if backend_name(config) in ("faster-whisper", "paraformer"):  # paraformer here: its local fallback
         threads = settings_int("ASR_CPU_THREADS", 4, minimum=1, config=config)
         beam = settings_int("ASR_BEAM_SIZE", 2, minimum=1, config=config)
-        segments, _ = _cpu_model(name, threads).transcribe(
+        segments, info = _cpu_model(name, threads).transcribe(
             str(path), language=None if language == "auto" else language,
             initial_prompt=prompt,
             condition_on_previous_text=False, vad_filter=use_internal_vad, beam_size=beam,
@@ -293,6 +297,12 @@ def _run(
                         "compression_ratio": s.compression_ratio})
             if on_progress is not None and len(raw) % 15 == 0:
                 on_progress(clean(raw, injected_terms=context_terms))
+        if use_internal_vad and not raw:
+            duration = getattr(info, "duration", None)
+            remaining = getattr(info, "duration_after_vad", None)
+            if (type(duration) in (int, float) and duration > 0
+                    and type(remaining) in (int, float) and remaining == 0):
+                return VadSilence()
         return clean(raw, injected_terms=context_terms)
 
     import mlx_whisper
@@ -344,6 +354,7 @@ async def _local_transcribe(
     on_progress=None,
     *,
     spans=None,
+    vad_filtered: bool = False,
     context_terms: list[str] | None = None,
 ) -> list[Segment]:
     async with _lock:
@@ -358,6 +369,18 @@ async def _local_transcribe(
                 kwargs["context_terms"] = context_terms
             return clean(await qwen_local.transcribe(path, config=config, **kwargs), injected_terms=context_terms)
         cfg = {**config, "ASR_BACKEND": backend}
+        if recovery.active() and not spans and on_progress is None:
+            # A native worker can still hold the per-chunk WAV after cancellation. Keep the
+            # model lock and temporary file until that single bounded decode has stopped.
+            kwargs = {"context_terms": context_terms} if context_terms else {}
+            if vad_filtered:
+                kwargs["use_internal_vad"] = False
+            worker = asyncio.create_task(asyncio.to_thread(_run, path, cfg, **kwargs))
+            try:
+                return await asyncio.shield(worker)
+            except asyncio.CancelledError:
+                await asyncio.gather(worker, return_exceptions=True)
+                raise
         if spans:
             if context_terms:
                 return await asyncio.to_thread(_run_segments, path, cfg, spans, on_progress, context_terms=context_terms)

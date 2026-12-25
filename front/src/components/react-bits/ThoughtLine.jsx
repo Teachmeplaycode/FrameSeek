@@ -253,7 +253,7 @@ export default function ThoughtLine({
         <div className="thought-line__head">{head}</div>
       )}
       {hasTrace || inset ? (
-        <div className="thought-line__trace" data-open={shown ? '' : undefined} aria-hidden={!shown}>
+        <div className="thought-line__trace" data-open={shown ? '' : undefined} aria-hidden={!shown} inert={shown ? undefined : ''}>
           <div className="thought-line__fold">
             {inset}
             <div className="thought-line__steps">

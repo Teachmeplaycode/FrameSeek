@@ -32,10 +32,14 @@ test('recipe canvas: trees as tabs, every node and link drawn, a dragged node sa
   await expect(page.locator('.rc-node')).toHaveCount(recipe.trees[1].nodes.length)
 })
 
-test('recipe canvas: a session without one says how to get it', async ({ page }) => {
-  await new MockApi(page).install()
+test('recipe canvas: a legacy empty response does not recommend a retired command', async ({ page }) => {
+  const mock = new MockApi(page)
+  mock.recipe = { status: 'none', message: '还没有抄作业：在对话里说「给我最终的节点图」' }
+  await mock.install()
   await page.goto('/#/recipe/job1')
-  await expect(page.locator('.rc-empty')).toContainText('还没有抄作业')
+  await expect(page.locator('.rc-empty')).toContainText('已下线')
+  await expect(page.locator('.rc-empty')).not.toContainText('给我最终的节点图')
+  await expect(page.getByRole('link', { name: '回到帧寻' })).toBeVisible()
 })
 
 test('recipe canvas: a Math node is titled by its operation, a vector setting gets X / Y / Z rows', async ({ page }) => {
@@ -49,8 +53,17 @@ test('recipe canvas: a Math node is titled by its operation, a vector setting ge
   await expect(transform.locator('text', { hasText: /^Z$/ })).toHaveCount(3) // 移动, 旋转, 缩放 each with an X / Y / Z
 })
 
-test('recipe canvas: the Blender script is one click away; add-ons and a low resolution are said', async ({ page, context }) => {
-  await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+test('recipe canvas: the Blender script is one click away; add-ons and a low resolution are said', async ({ page, context, browserName }) => {
+  if (browserName === 'webkit') {
+    // Playwright WebKit cannot grant clipboard-write. Check the submitted text at the API boundary.
+    await page.addInitScript(() => {
+      Object.defineProperty(navigator, 'clipboard', { value: {
+        writeText: async text => { window.copiedScript = text },
+      } })
+    })
+  } else {
+    await context.grantPermissions(['clipboard-read', 'clipboard-write'])
+  }
   const mock = new MockApi(page)
   mock.recipe = { ...JSON.parse(readFileSync(new URL('./fixtures/recipe-zone.json', import.meta.url), 'utf8')), source_height: 480,
     plugins: [{ term: 'Node Wrangler', plugin: 'Node Wrangler', provides: '节点快捷操作', install: '扩展平台安装', url: 'https://extensions.blender.org/add-ons/node-wrangler/' }] }
@@ -58,10 +71,15 @@ test('recipe canvas: the Blender script is one click away; add-ons and a low res
   await page.goto('/#/recipe/job1')
   await page.getByRole('button', { name: '复制 Blender 脚本' }).click()
   await expect(page.getByRole('button', { name: '脚本已复制' })).toBeVisible()
-  expect(await page.evaluate(() => navigator.clipboard.readText())).toContain('import bpy')
+  const copied = browserName === 'webkit'
+    ? await page.evaluate(() => window.copiedScript)
+    : await page.evaluate(() => navigator.clipboard.readText())
+  expect(copied).toContain('import bpy')
   await expect(page.locator('.rc-panel')).toContainText('需要的插件')
   await expect(page.locator('.rc-panel a', { hasText: '出处' })).toHaveAttribute('href', /extensions\.blender\.org/)
   await expect(page.locator('.rc-warn')).toContainText('480p')
+  await expect(page.locator('.rc-warn')).not.toContainText('重新抄作业')
+  await expect(page.locator('.rc-warn')).toContainText('回看原视频')
 })
 
 test('recipe canvas: with Blender connected, apply the graph and 对答案 marks what is missing', async ({ page }) => {

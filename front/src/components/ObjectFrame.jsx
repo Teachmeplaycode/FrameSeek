@@ -70,7 +70,8 @@ export default function ObjectFrame({ frame, box, onChange, onFailure, onLoad })
     if (next[2] > next[0] && next[3] > next[1]) onChange(next)
   }
   const key = event => {
-    if (!ready) return
+    // Keyboard moves work in normalized coordinates even while the JPEG loads.
+    if (!onChange) return
     const direction = { ArrowLeft: [-1, 0], ArrowRight: [1, 0], ArrowUp: [0, -1], ArrowDown: [0, 1] }[event.key]
     if (!direction && event.key !== 'Enter' && event.key !== ' ') return
     event.preventDefault()
@@ -94,7 +95,7 @@ export default function ObjectFrame({ frame, box, onChange, onFailure, onLoad })
       aria-label={onChange ? '框选物品，按回车生成选框，方向键移动，按住 Shift 加方向键调整大小' : undefined}
       onKeyDown={key} onPointerDown={start} onPointerMove={drag} onPointerUp={finish} onPointerCancel={reset}
       onLostPointerCapture={() => { if (press.current) reset() }}>
-      <img alt={'采样画面 ' + fmtTime(frame.time)} src={frame.src} draggable={false}
+      <img alt={frame.time == null ? '用于复查的截图' : '采样画面 ' + fmtTime(frame.time)} src={frame.src} draggable={false}
         onError={onFailure} onLoad={event => {
           const { naturalWidth: w, naturalHeight: h } = event.target
           setAspect(w / h)

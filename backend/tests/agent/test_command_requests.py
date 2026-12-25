@@ -134,7 +134,7 @@ def test_gif_studio_preserves_command_metadata_without_a_template(api):
     assert card['manual'] == 'clip' and card['request'] == '' and card['command'] == 'GIF'
 
 
-@pytest.mark.parametrize('command,tool', [('科普核查','skill.factcheck'), ('反诈识别','skill.antifraud')])
+@pytest.mark.parametrize('command,tool', [('科普核查','skill.factcheck')])
 def test_explicit_skill_selection_is_not_taken_over_by_summary_words(tmp_path, monkeypatch, command, tool):
     from modules.agent.commands import compose_question
     from modules.agent import run
@@ -246,8 +246,91 @@ def test_single_seconds_point_is_ready_for_automatic_frame_reading():
     from modules.agent.run import asked_ranges
     ranges = asked_ranges(compose_question('细看', '看100秒的按钮'))
     assert [(float(a), float(b)) for a, b in ranges] == [(90, 110)]
-    # A compound Chinese time is left intact rather than turning its seconds suffix into a new point.
-    assert not asked_ranges(compose_question('细看', '看1分40秒的按钮'))
+    # The entire expression denotes 100 seconds, never a second point at 40.
+    compound = asked_ranges(compose_question('细看', '看1分40秒的按钮'))
+    assert [(float(a), float(b)) for a, b in compound] == [(90, 110)]
+
+
+@pytest.mark.parametrize('text, start, end', [
+    ('一分零八秒时画面右下角有点小，把那一块放大给我看。', 68, None),
+    ('看1分40秒的按钮', 100, None),
+    ('第 50 秒到第 54 秒', 50, 54),
+    ('四分之一倍速播放 01:15 至 01:21', 75, 81),
+    ('第六十八秒', 68, None),
+    ('第 一 分 零八 秒 至 第 １ 分 １２．５ 秒', 68, 72.5),
+    ('０１：０８．５ ～ ０１：１２', 68.5, 72),
+    ('第５０至第５４秒', 50, 54),
+    ('从 00:58 到 一分零二秒', 58, 62),
+    ('两分钟到两分三十秒', 120, 150),
+    ('一小时零二分三秒', 3723, None),
+    ('一百零八秒到一百一十秒', 108, 110),
+    ('第 十二点五 秒', 12.5, None),
+    ('看 １分 ０８ 秒 - １分 １０ 秒', 68, 70),
+    ('放大时间：１分０８秒', 68, None),
+    ('指定范围:０１：１５－０１：２１', 75, 81),
+    ('０１：１５－０１：２１', 75, 81),
+    ('第十一秒到第十七秒', 11, 17),
+    ('第零秒', 0, None),
+])
+def test_explicit_video_time_has_one_consistent_target(text, start, end):
+    from modules.agent.commands import compose_question
+    from modules.agent.run import asked_ranges, slowmo_ranges
+    from modules.agent.tools import parse_time
+
+    for command, reader, window in [('细看', asked_ranges, 10), ('慢放', slowmo_ranges, 1)]:
+        effective = compose_question(command, text)
+        targets = [(parse_time(a), parse_time(b)) for a, b in reader(effective)]
+        expected = (start, end) if end is not None else (max(0, start - window), start + window)
+        assert targets == [expected], (command, effective)
+
+
+@pytest.mark.parametrize('text', ['给我看一份报告', '画面一分为二', '用四分之一倍速播放', '剪成三分之一的尺寸'])
+def test_time_non_temporal_words_do_not_override_the_default(text):
+    from modules.agent.commands import compose_question
+    assert '00:00 到 00:30' in compose_question('细看', text)
+    assert '00:00 到 00:02' in compose_question('慢放', text)
+
+
+@pytest.mark.parametrize('text', ['一分六十秒', '1分75秒', '第 -4 秒', '－５秒', '00:75', '00:00:62',
+                                  '１：６０', '第54秒到第50秒', '10秒到10秒', '1分40秒到0分95秒',
+                                  '十十秒', '100小时', pytest.param('9' * 400 + '秒', id='overflow')])
+def test_invalid_video_time_cannot_trigger_an_unrelated_sample(text):
+    from modules.agent.commands import compose_question
+    from modules.agent.run import asked_ranges, slowmo_ranges
+    for key in ('细看', '慢放'):
+        effective = compose_question(key, text)
+        assert not asked_ranges(effective) and not slowmo_ranges(effective), effective
+
+
+def test_compound_time_reaches_real_frame_selection_without_rewriting_history(api, tmp_path, monkeypatch):
+    from contextlib import aclosing
+    from types import SimpleNamespace
+    from modules.agent import run
+    from modules.agent.tools import AgentTools
+    from tests.agent.test_tools import grabber, make_job as video_job
+
+    client, store, job, seen, _ = api
+    text = '一分零八秒时画面右下角有点小，把那一块放大给我看。'
+    response = client.post('/api/agent/runs', json={'video_id': job.id, 'question': text, 'command': '细看'})
+    assert response.status_code == 200
+    assert store.messages(job.id)[0]['content'] == text
+    assert len(seen) == 1
+    effective = seen[0]['question']
+    assert store.history(job.id)[0]['content'] == effective
+    grab = grabber({'https://v'})
+    monkeypatch.setattr(run, 'AgentTools', lambda job, **kw: AgentTools(job, grab=grab, **kw))
+    model = SimpleNamespace(config=SimpleNamespace(model='test', tools_supported=True))
+
+    async def prelook():
+        async with aclosing(run.run_agent(video_job(tmp_path), model, effective, command='细看')) as events:
+            async for event in events:
+                if event['type'] == 'tool_call.output' and event['call_id'] == 'zoom0':
+                    return event['data']
+
+    result = asyncio.run(prelook())
+    assert (result['start'], result['end']) == (58, 78)
+    assert result['secs'] == [59.67, 63, 66.33, 69.67, 73, 76.33]
+    assert sorted(t for _, t in grab.calls) == result['secs']
 
 
 def test_process_task_adapts_to_a_pv_without_classifying_it_as_software(tmp_path, monkeypatch):
@@ -333,3 +416,101 @@ def test_video_quiz_enforces_study_access_before_starting(api, monkeypatch):
         assert local.post("/api/agent/runs", json={**body, "scope": {"type": "frames", "frames": [0]}}).status_code == 422
         assert local.post("/api/agent/runs", json=body, headers={"Origin": "https://example.org"}).status_code == 403
         assert not calls and not charged and not store.messages(job.id)
+
+
+def test_parallel_tools_announce_only_dispatched_work_and_cancel_before_the_next_batch(tmp_path, monkeypatch):
+    from contextlib import aclosing
+
+    from modules.agent import run
+    from modules.agent.commands import compose_question
+    from modules.agent.tools import ToolResult
+    from modules.llm import ToolCall
+    from tests.agent.test_tools import make_job as tool_job
+
+    monkeypatch.setenv("LLM_WEB", "on")
+    monkeypatch.setattr(run.experience, "kinds", lambda: [])
+    launched = []
+
+    async def search(self, name, params):
+        launched.append(params["query"])
+        await asyncio.sleep(0)
+        return ToolResult("fixture", "fixture", count=1)
+
+    monkeypatch.setattr(run.AgentTools, "run", search)
+
+    class Client:
+        config = type("Config", (), {"model": "test"})()
+        calls = 0
+
+        async def stream(self, messages, usage, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                usage.tool_calls = [ToolCall("q" + str(i), "web_search", {"query": str(i)}) for i in range(4)]
+                usage.finish_reason = "tool_calls"
+                return
+            usage.finish_reason = "stop"
+            yield "结论"
+
+    job = tool_job(tmp_path)
+
+    async def observe(stop):
+        active, peaks = set(), []
+        async with aclosing(run.run_agent(job, Client(), compose_question("核实", "罗尔定理"), command="核实")) as events:
+            async for event in events:
+                if event.get("tool_name") == "web.search":
+                    active.add(event["call_id"])
+                    peaks.append(len(active))
+                if event["type"] == "tool_call.completed" and event["call_id"] in active:
+                    active.remove(event["call_id"])
+                    if stop:
+                        break
+        return peaks
+
+    assert max(asyncio.run(observe(True))) == 2
+    assert launched == ["0", "1"]
+    launched.clear()
+    assert max(asyncio.run(observe(False))) == 2
+    assert launched == ["0", "1", "2", "3"]
+
+
+@pytest.mark.parametrize('handles', [
+    ['abcdef012345'],
+    ['invalid-handle'],
+    ['aa1122334455', 'abcdef012345'],
+    ['abcdef012345', 'aa1122334455'],
+    ['aa1122334455'] * 5,
+])
+def test_unresolved_attachments_are_not_silently_dropped_or_charged(api, monkeypatch, handles):
+    import app
+
+    client, store, job, seen, charged = api
+    monkeypatch.setattr(app, 'vision_enabled', lambda: True)
+    folder = app.DATA_DIR / job.id / 'attachments'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'aa1122334455.jpg').write_bytes(b'fixture')
+    response = client.post('/api/agent/runs', json={
+        'video_id': job.id, 'question': '截图中的这辆车在第几秒出现？', 'images': handles,
+    })
+    assert 'not_available' in response.text and 'run.completed' not in response.text
+    assert not seen and not charged and not store.messages(job.id)
+
+
+def test_ordinary_attachments_require_ownership_and_keep_the_order(api, monkeypatch):
+    import app
+
+    client, store, job, seen, charged = api
+    monkeypatch.setattr(app, 'vision_enabled', lambda: True)
+    folder = app.DATA_DIR / job.id / 'attachments'
+    folder.mkdir(parents=True, exist_ok=True)
+    handles = ['ee1122334455', 'aa1122334455']
+    paths = [folder / (handle + '.jpg') for handle in handles]
+    for path in paths:
+        path.write_bytes(b'fixture')
+    body = {'video_id': job.id, 'question': '比较两张图', 'images': handles}
+    monkeypatch.setattr(app, 'mine', lambda _: False)
+    assert 'not_available' in client.post('/api/agent/runs', json=body).text
+    assert not seen and not charged and not store.messages(job.id)
+    monkeypatch.setattr(app, 'mine', lambda _: True)
+    assert 'run.completed' in client.post('/api/agent/runs', json=body).text
+    assert charged == ['questions'] and seen[0]['images'] == paths
+    assert [image['id'] for image in store.messages(job.id)[0]['images']] == handles

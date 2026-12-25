@@ -27,6 +27,28 @@ export const isVisibleStep = (call) => call.tool === 'vision.describe' || !call.
 
 const RISK = { high: '高', medium: '中', low: '低' }
 
+export function savedRisk(report) {
+  const level = report?.assessment?.risk || report?.score?.level
+  return typeof level === 'string' && Object.hasOwn(RISK, level) ? RISK[level] : '未知'
+}
+
+export function savedTrees(report) {
+  return Array.isArray(report?.trees)
+    ? report.trees.filter(tree => Array.isArray(tree?.nodes) && Array.isArray(tree?.links)) : []
+}
+
+// Only enum labels and counts may leave a saved report for the step timeline.
+export function savedSkillOutcome(tool, report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return ''
+  if (tool === 'skill.antifraud') return '风险' + savedRisk(report)
+  if (tool !== 'skill.recipe') return ''
+  const trees = savedTrees(report)
+  if (!trees.length) return ''
+  const nodes = trees.reduce((sum, tree) => sum + tree.nodes.length, 0)
+  const links = trees.reduce((sum, tree) => sum + tree.links.length, 0)
+  return `${nodes} 个节点 · ${links} 条连线`
+}
+
 /** What kind of step a call is, for its icon: look / listen / read text / web / papers / viewers / skill / think. */
 export function stepKind(call) {
   const t = call.tool || ''
@@ -34,10 +56,13 @@ export function stepKind(call) {
   if (t.startsWith('web.') || t === 'browser.use') return 'web'
   if (t.startsWith('papers.')) return 'paper'
   if (t.startsWith('audience.')) return 'audience'
+  if (t === 'investigation.prepare') return 'wait'
+  if (t === 'investigation.text' || t === 'investigation.read' || t === 'investigation.clues') return 'text'
+  if (/^investigation\.(scan|shortlist|context|review|verify|alternate)$/.test(t)) return 'look'
   if (t.startsWith('transcript.') || t === 'timeline.scout') return 'speech'
   if (t.startsWith('screentext.') || t === 'knowledge.lookup' || t === 'chapters.read') return 'text'
   if (t.startsWith('frames.') || t.startsWith('video.') || t.startsWith('player.') || t === 'swarm.worker') return 'look'
-  if (['perception.calibrate', 'evidence.save', 'screenshot.locate', 'vision.describe'].includes(t)) return 'look'
+  if (['perception.calibrate', 'evidence.save', 'screenshot.locate', 'screenshot.review', 'vision.describe'].includes(t)) return 'look'
   if (t === 'data.wait') return 'wait'
   return 'think'
 }
@@ -61,6 +86,7 @@ export function lookedAt(call) {
   if (stepKind(call) !== 'look') return []
   const frames = (d.secs || []).filter(Number.isFinite)
   if (frames.length) return frames.map((t) => [t, t])
+  if (call.tool === 'swarm.worker') return [] // An assigned window alone proves no frames were read.
   const start = seconds(d.start ?? d.timestamp ?? p.start ?? p.start_sec ?? p.timestamp)
   const end = seconds(d.end ?? p.end ?? p.end_sec ?? p.to_sec)
   return start == null && end == null ? [] : [[start ?? end, end ?? start]]
@@ -80,6 +106,19 @@ export function describeStep(call) {
     return { verb: p.label || '处理练习题', target: '', meta: done ? firstLine(call.stdout) : '' }
   }
   switch (call.tool) {
+    case 'investigation.strategy': return { verb: '规划检索步骤' }
+    case 'investigation.prepare': return { verb: '等待素材就绪' }
+    case 'investigation.shortlist': return { verb: '筛选关键画面', target: span(p, d), meta: d.total && n ? d.total + ' 帧中选取 ' + n + ' 帧' : '' }
+    case 'investigation.clues': return { verb: '查找文字线索' }
+    case 'investigation.alternate': return { verb: '复核其他候选', target: span(p, d) }
+    case 'investigation.text': return { verb: '核对原文', target: span(p, d) }
+    case 'investigation.scan': return { verb: '查找目标画面', target: span(p, d) }
+    case 'investigation.review': return { verb: '补查线索', target: span(p, d) }
+    case 'investigation.verify': return { verb: '复核候选画面', target: span(p, d) }
+    case 'investigation.context': return { verb: '查看前后画面', target: span(p, d) }
+    case 'investigation.read': return { verb: '读取相邻原文', target: span(p, d) }
+    case 'investigation.report': return { verb: '整理证据时间线', target: span(p, d) }
+    case 'investigation.clip': return { verb: '拟定剪辑范围', target: span(p, d) }
     case 'video.read': {
       const legacy = firstLine(call.stdout).split('。', 1)[0]
       const material = d.material || (legacy.startsWith('画面 ') ? legacy : p.material) || ''
@@ -116,6 +155,9 @@ export function describeStep(call) {
     }
     case 'screentext.read':
       return { verb: '读取画面文字', target: p.scope || '', meta: done ? (n ? `${n} 段` : '没有文字') : '' }
+    case 'screenshot.review':
+      return { verb: d.strategy === 'neighbors' || p.strategy === 'neighbors' ? '复查相邻画面' : '补查采样空白',
+        target: span(p, d), meta: done ? `补查 ${d.sampled?.length ?? 0} 帧` : '最多 12 帧 · 5 秒' }
     case 'screenshot.locate': { // backend modules/agent/locate.py
       const best = (d.matches || [])[0]
       return { verb: '比对你的截图', target: '找视频里最像的画面', meta: done ? (best ? `最像 ${clock(best.time)}` : '没有明显相像的') : '' }
@@ -169,10 +211,10 @@ export function describeStep(call) {
         meta: done ? (d.report ? `${d.report.summary?.total ?? n} 条说法 · 错误 ${d.report.summary?.wrong ?? 0} · 部分正确 ${d.report.summary?.partial ?? 0}` : '未完成') : '' }
     case 'skill.recipe': // backend modules/blender/recipe.py
       return { verb: '抄作业', target: '整理最终节点图、参数和版本差异',
-        meta: done ? (d.report ? `${d.report.trees.reduce((k, t) => k + t.nodes.length, 0)} 个节点 · ${d.report.trees.reduce((k, t) => k + t.links.length, 0)} 条连线` : '未完成') : '' }
+        meta: done ? savedSkillOutcome(call.tool, d.report) : '' }
     case 'skill.antifraud':
       return { verb: '反诈识别', target: '话术、引流、二维码与机构登记',
-        meta: done ? (d.report ? `风险${RISK[d.report.assessment?.risk || d.report.score?.level] || '未知'}` : '未完成') : '' }
+        meta: done ? savedSkillOutcome(call.tool, d.report) : '' }
     case 'chapters.read':
       return { verb: '读取章节目录', target: '全片结构', meta: done ? `${n ?? 0} 章` : '' }
     case 'player.step_forward': {
@@ -252,7 +294,7 @@ export function describeStep(call) {
       }
     case 'swarm.plan':
       return {
-        verb: '蜂群时间切片',
+        verb: p.semantic ? '按章节领取任务' : '蜂群时间切片',
         target: p.shards ? `${p.shards} 个分片` : '',
         meta: done ? `并发 ${d.concurrency ?? p.concurrency ?? 1}${p.worker_model ? ` · ${p.worker_model}` : ''}` : '',
       }
@@ -260,7 +302,7 @@ export function describeStep(call) {
       return {
         verb: '子代理预览',
         target: [p.shard ? `#${p.shard}` : '', span(p, d), p.title || ''].filter(Boolean).join(' · '),
-        meta: done ? `${n ?? 0} 项证据` : call.status === 'error' ? '预览中断' : '',
+        meta: d.chapter_status === 'pending' ? '待补材料' : done ? `${n ?? 0} 项${d.chapter_status ? '原片材料' : '证据'}` : call.status === 'error' ? '预览中断' : '',
       }
     case 'swarm.board':
       return {
@@ -273,7 +315,7 @@ export function describeStep(call) {
         verb: '独立验证核验',
         target: '跨片对齐',
         meta: done ? (
-          d.agree ? '核验通过'
+          d.text_conflicts ? `原文疑似冲突 ${d.text_conflicts} 组` : d.agree ? '未报告分歧'
             : d.conflict_window ? `复核 ${clock(d.conflict_window[0])}–${clock(d.conflict_window[1])}` : '触发复核'
         ) : '',
       }

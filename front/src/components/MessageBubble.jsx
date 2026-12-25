@@ -1,12 +1,16 @@
 import React, { useRef, useState } from 'react'
 import BrowserViewport from './BrowserViewport'
 import StreamingText from './StreamingText'
+import OverviewHistory from './OverviewHistory'
 import StepGroup, { SkillBlock } from './StepGroup'
+import ExecutionRecord from './ExecutionRecord'
+import InvestigationPanel from './InvestigationPanel'
+import { executionRecord } from '../lib/executionRecord'
 import { Replay, ViewFrames } from './StepDetail'
 import MathText from './MathText'
 import SnakeMark from './SnakeMark'
 import { CommandIcon, IconArrowRight, IconBook, IconCheck, IconCopy, IconRefresh } from './Icons'
-import { fmtElapsed, fmtTime, frameNo } from '../lib/format'
+import { fmtClipTime, fmtElapsed, fmtTime, frameNo } from '../lib/format'
 import { host, isVisibleStep, stepKind } from '../lib/steps'
 import EvidenceSummary, { useCiteChips } from './EvidenceSummary'
 import SkillReports, { skillReports } from './SkillReports'
@@ -119,12 +123,11 @@ function VideoQuiz({ quiz, onOpen }) {
   )
 }
 
-function Footer({ message, onRegenerate }) {
+function Footer({ message, onRegenerate, retryTask }) {
   const [copied, setCopied] = useState(false)
   const done = message.completed
+  const steps = executionRecord(message)?.toolCalls
   const retryLabel = message.resume ? '续接回答' : '重新回答'
-  // The same count the step groups show (model rounds aren't listed as steps).
-  const steps = message.parts.reduce((n, p) => n + (p.kind === 'steps' ? p.calls.filter(isVisibleStep).length : 0), 0)
   const copy = async () => {
     try {
       await navigator.clipboard.writeText(message.text)
@@ -135,14 +138,17 @@ function Footer({ message, onRegenerate }) {
     }
   }
   const fallback = done?.fallback?.to ? done.fallback : null
-  const summaryTail = done?.summary ? done.summary.split(' · ').slice(-2).join(' · ') : ''
-  const isTokenSummary = /token|输入|输出/i.test(summaryTail)
+  // Some old runs kept free-form tool output in summary. Render only usage counts.
+  const { prompt, completion } = done?.usage || {}
+  const tokenSummary = Number.isInteger(prompt) && prompt >= 0 && Number.isInteger(completion) && completion >= 0
+    ? `输入 ${prompt} · 输出 ${completion} tokens`
+    : typeof done?.summary === 'string' && done.summary.match(/(?:^| · )(输入 (?:\d+|未知（已知 \d+）) · 输出 (?:\d+|未知（已知 \d+）) tokens)$/)?.[1]
   return (
     <div className="msg-footer">
       {done ? (
         <span className="msg-footer__meta mono-sm">
-          {steps ? `${steps} 步 · ` : ''}{fmtElapsed(done.elapsedMs)}
-          {summaryTail ? <span className={isTokenSummary ? 'msg-footer__tokens' : undefined}>{` · ${summaryTail}`}</span> : null}
+          {[steps && steps + ' 步', Number.isFinite(done.elapsedMs) && fmtElapsed(done.elapsedMs)].filter(Boolean).join(' · ')}
+          {tokenSummary ? <span className="msg-footer__tokens">{` · ${tokenSummary}`}</span> : null}
         </span>
       ) : null}
       {fallback ? (
@@ -164,7 +170,7 @@ function Footer({ message, onRegenerate }) {
         ) : null}
         {onRegenerate ? (
           <button type="button" className={message.resume ? 'link-btn' : 'icon-btn'}
-            onClick={onRegenerate} title={retryLabel} aria-label={retryLabel}>
+            onClick={onRegenerate} title={retryTask ? retryLabel + ' · ' + retryTask : retryLabel} aria-label={retryLabel}>
             <IconRefresh size={14} />{message.resume ? retryLabel : null}
           </button>
         ) : null}
@@ -199,6 +205,7 @@ function ManualReplay({ message, onTime, onStop }) {
         ) : null}
         {message.error ? <div className="bubble__error">{message.error}</div> : null}
         {d.frames ? <Replay d={d} onSeek={onTime} autoPlay={fresh} /> : null}
+        <ExecutionRecord message={message} onTime={onTime} />
       </div>
     </div>
   )
@@ -209,15 +216,20 @@ function ManualReplay({ message, onTime, onStop }) {
 // A question is set as a heading; one longer than this reads better as text.
 const LONG_QUESTION = 80
 
-export default function MessageBubble({ message, onStop, onTime = null, duration = null, onRegenerate = null, onOpenStudyQuiz = null, pictures = false, renderStudio = null, compactSources = false }) {
+export default function MessageBubble({ message, onStop, onTime = null, duration = null, onRegenerate = null, retryTask = null, onOpenStudyQuiz = null, pictures = false, renderStudio = null, renderExpression = null, renderLookup = null, expressionActive = false, compactSources = false, planProps = null, onOverviewChange = null }) {
   if (message.role === 'user') {
     const command = commandFor(message.command || message.options?.command)
+    const inferred = message.inferred || message.options?.inferred
     return (
       <div className="msg msg--user">
         <div className="bubble bubble--user">
+          {message.archivedTask && <div className="message-command">
+            <span>历史任务</span><strong>/{message.archivedTask}（已下线）</strong>
+          </div>}
+          {message.options?.investigation && <div className="message-command"><span>自动匹配</span><strong>自主规划</strong></div>}
           {command ? <div className="message-command" data-command={command.key}>
             <CommandIcon name={command.icon} size={14} />
-            <span>{command.kind === 'skill' ? '技能' : '任务'}</span><strong>/{command.key}</strong>
+            <span>{inferred ? '自动匹配' : command.kind === 'skill' ? '技能' : '任务'}</span><strong>{inferred ? '' : '/'}{command.key}</strong>
           </div> : null}
           <Attachments frames={message.attachments} />
           {message.images?.length ? (
@@ -231,7 +243,7 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
             </div>
           ) : null}
           {message.text ? <div className={command ? 'message-command__input' : undefined}>
-            {command ? <span className="message-command__input-label">补充问题</span> : null}
+            {command && !inferred ? <span className="message-command__input-label">补充问题</span> : null}
             <div className="bubble__text" data-long={message.text.length > LONG_QUESTION || undefined}><MathText text={message.text} /></div>
           </div> : null}
           {message.options && (message.options.web === false || message.options.papers === false) ? (
@@ -244,10 +256,24 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
     )
   }
   if (message.manual === 'replay') return <ManualReplay message={message} onTime={onTime} onStop={onStop} />
-  if (message.manual === 'clip') {
+  if (message.manual === 'reference') return (
+    <div className="msg msg--assistant">
+      <div className="bubble bubble--assistant">
+        <p role="status">{message.text}</p>
+        {message.range && <button type="button" className="chip-btn" onClick={() => onTime(message.range[0])}>
+          回看第 {message.index + 1} 段 · {fmtClipTime(message.range[0])}–{fmtClipTime(message.range[1])}
+        </button>}
+        {message.range && <ExecutionRecord message={message} onTime={onTime} />}
+      </div>
+    </div>
+  )
+  if (message.manual === 'clip' || message.manual === 'expression') {
     return (
       <div className="msg msg--assistant msg--studio">
-        <div className="bubble bubble--assistant">{renderStudio?.(message)}</div>
+        <div className="bubble bubble--assistant">
+          {message.manual === 'expression' ? renderExpression?.(message) : renderStudio?.(message)}
+          <ExecutionRecord message={message} active={expressionActive} onTime={onTime} />
+        </div>
       </div>
     )
   }
@@ -260,10 +286,20 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
   const length = pictures ? null : duration // of the video the steps look at
   const lastText = parts.map((p) => p.kind).lastIndexOf('text')
   const settled = message.status !== 'running'
+  const calls = settled ? parts.flatMap(part => part.calls || []).filter(isVisibleStep) : []
+  const hasSteps = calls.some(c => stepKind(c) !== 'skill')
   const [cites, setCites] = useCiteChips()
   return (
     <div className="msg msg--assistant" data-streaming={streaming || undefined}>
       <div className={`bubble bubble--assistant${cites ? '' : ' bubble--cites-off'}`}>
+        {message.overview && <OverviewHistory message={message} onChange={onOverviewChange} onTime={onTime}
+          duration={duration} cites={cites} onCites={setCites} />}
+        {message.plan && planProps ? <InvestigationPanel {...planProps} message={message} onTime={onTime}
+          onStop={onStop} renderStudio={renderStudio} renderLookup={renderLookup} /> : renderLookup?.()}
+        {streaming && !showPending && message.progress?.reconnect &&
+          <p role="status" className="caption">{message.progress.step}</p>}
+        {settled && hasSteps && !message.plan && <StepGroup part={{ calls, from: calls[0].started, to: calls.at(-1).ended }}
+          working={false} duration={length} onSeek={onTime} record={executionRecord(message)} />}
         {parts.map((part, i) => (part.kind === 'observation' ? (
           <section key={part.id} className="answer-observation" aria-label={part.title}>
             <p className="answer-observation__title">{part.title}{part.status === 'partial' ? ' · 部分发现' : ''}</p>
@@ -276,18 +312,18 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
           </section>
         ) : part.kind === 'steps' ? (
           <React.Fragment key={part.id}>
-            {part.calls.some((c) => isVisibleStep(c) && stepKind(c) !== 'skill') || !part.calls.length ? (
+            {streaming && !message.plan && (part.calls.some((c) => isVisibleStep(c) && stepKind(c) !== 'skill') || !part.calls.length) ? (
               <StepGroup part={part} working={streaming && i === parts.length - 1} progress={message.progress?.step} onSeek={onTime}
                 duration={length} before={callsBefore(i)} />
             ) : null}
             {part.calls.filter((c) => stepKind(c) === 'skill').map((c) => <SkillBlock key={c.id} call={c} progress={message.progress?.step} />)}
           </React.Fragment>
-        ) : (
+        ) : message.investigation && planProps && message.status === 'done' ? null : (
           <StreamingText key={`t${i}`} text={part.text} streaming={streaming && i === lastText && i === parts.length - 1}
             onTime={onTime} duration={duration} pictures={pictures} evidence={message.evidence} />
         )))}
-        {streaming && showPending ? (
-          <StepGroup part={{ id: 'pending', calls: [], from: null, to: null }} working progress={message.progress?.step}
+        {streaming && showPending && !message.plan ? (
+          <StepGroup part={{ id: 'pending', calls: [], from: null, to: null }} working progress={message.progress?.step || (message.task && '准备' + message.task)}
             duration={length} before={callsBefore(parts.length)} />
         ) : null}
         {message.browser ? <BrowserViewport session={message.browser} onStop={onStop} /> : null}
@@ -297,7 +333,8 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
         {settled ? <SkillReports reports={skillReports(message)} onSeek={onTime} /> : null}
         {settled && message.evidence ? <EvidenceSummary evidence={message.evidence} cites={cites} onCites={setCites} /> : null}
         {settled ? <Sources sources={collectSources(message)} compact={compactSources} /> : null}
-        {settled ? <Footer message={message} onRegenerate={onRegenerate} /> : null}
+        {settled && (!hasSteps || message.plan) && <ExecutionRecord message={message} onTime={onTime} />}
+        {settled ? <Footer message={message} retryTask={retryTask} onRegenerate={message.archivedTask ? null : onRegenerate} /> : null}
       </div>
     </div>
   )

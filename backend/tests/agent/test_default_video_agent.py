@@ -95,7 +95,7 @@ def test_disabling_composer_swarm_switch_falls_back_to_classic_default(default_v
     ("核查这段视频的医疗信息", {}, "all"),
     ("这是不是骗局", {}, "all"),
     ("查一下这些结论的来源", {}, "all"),
-    ("请执行这项任务", {"command": "反诈识别"}, "all"),
+    ("请执行这项任务", {"command": "科普核查"}, "all"),
     ("总结这个视频", {}, "text-only"),
     ("总结这个视频", {}, "no-tools"),
 ])

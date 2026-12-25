@@ -1,13 +1,19 @@
-import React, { useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import gsap from 'gsap'
-import { CommandIcon, IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconMore, IconPlus, IconSend, IconSlashCommand, IconStop, IconSwarm } from './Icons'
+import { MAX_IMAGES, STUCK, SWITCHES_EVENT, loadSwitches, saveSwitches } from '../lib/composerSwitches'
+import React, { useEffect, useRef, useState } from 'react'
+import { IconBook, IconClose, IconFilm, IconGlobe, IconImage, IconMore, IconPlus, IconSend, IconStop, IconSwarm } from './Icons'
 import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
-import { prefersReducedMotion } from '../lib/motion'
-import { useMedia } from '../lib/useMobileViewport'
-import { COMMANDS, commandFor, QUIZ_COMMAND, quizCommandInput } from '../lib/commands'
-import '../styles/terminal.css'
+import { useCommandMenu } from './CommandMenu'
+import { archivedCommand, EXPRESSION_COMMAND, QUIZ_COMMAND } from '../lib/commands'
+import { requestScope } from '../lib/requestScope'
+import { chatTask } from '../lib/taskIntent'
 import '../styles/chat-composer.css'
+import { useEvidence } from '../lib/evidence'
+import { expressionFollowUp, followUp } from '../lib/clipIntent'
+import { investigationFollowUp, investigationPrompts } from '../lib/investigationFollowUp'
+
+import { useMedia } from '../lib/useMobileViewport'
+import '../styles/terminal.css'
 
 // Input bar in the manner of React Bits' PromptBar, trimmed to what this app uses: a growing text
 // field, switches for the tools a question may use, a "/" menu of common tasks, the frames attached
@@ -15,8 +21,7 @@ import '../styles/chat-composer.css'
 
 export { COMMANDS } from '../lib/commands'
 
-export const SWITCHES_EVENT = 'composer:switches'
-const SWITCHES_KEY = 'composer.switches'
+export { SWITCHES_EVENT, loadSwitches, saveSwitches, setComposerSwitch, syncDefaultSwarm } from '../lib/composerSwitches'
 
 const SWITCHES = [
   { key: 'web', label: '联网', Icon: IconGlobe, title: '允许搜索网页和阅读网页' },
@@ -24,71 +29,10 @@ const SWITCHES = [
   { key: 'swarm', label: '蜂群', Icon: IconSwarm, title: '蜂群并行观看：派多个子代理并行切片预览与跨片核验（长视频更快）', videoOnly: true },
 ]
 
-export const loadSwitches = () => {
-  try {
-    return { web: true, papers: true, ...JSON.parse(localStorage.getItem(SWITCHES_KEY) || '{}') }
-  } catch {
-    return { web: true, papers: true }
-  }
-}
-
-export function saveSwitches(next) {
-  try {
-    localStorage.setItem(SWITCHES_KEY, JSON.stringify(next))
-  } catch {
-    // private mode: the switch still works for this session
-  }
-  if (typeof window !== 'undefined') {
-    window.dispatchEvent(new CustomEvent(SWITCHES_EVENT, { detail: next }))
-  }
-  return next
-}
-
-export function setComposerSwitch(key, value) {
-  return saveSwitches({ ...loadSwitches(), [key]: value })
-}
-
-export function syncDefaultSwarm(agentMode) {
-  if (!agentMode) return
-  try {
-    const raw = JSON.parse(localStorage.getItem(SWITCHES_KEY) || '{}')
-    if (typeof raw.swarm === 'boolean') return
-  } catch {
-    // proceed with runtime broadcast
-  }
-  if (agentMode === 'swarm') setComposerSwitch('swarm', true)
-}
-
-export const MAX_IMAGES = 4
-export const STUCK = '我跟着做卡在这一步了，帮我看看我现在在视频的哪一步、哪里不一样、下一步该怎么做？'
 const isImageFile = (file) => file.type.startsWith('image/') || /\.(jpe?g|png|webp|bmp|gif)$/i.test(file.name)
 const isVideoFile = (file) => file.type.startsWith('video/') || /\.(mp4|mov|webm|mkv|m4v)$/i.test(file.name)
 // Grey completion after the caret (Tab takes it) only where there is a keyboard and a mouse.
 const canComplete = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(hover: hover) and (pointer: fine)').matches)
-
-function SelectedCommand({ command, onRemove }) {
-  const [expanded, setExpanded] = useState(false)
-  const id = useId()
-  return (
-    <section className="composer__command" data-command={command.key} aria-label="已选任务">
-      <div className="composer__command-head">
-        <span className="command-chip">
-          <CommandIcon name={command.icon} size={14} />
-          <span className="command-chip__kind">{command.kind === 'skill' ? '技能' : '任务'}</span>
-          <strong>/{command.key}</strong>
-          <button type="button" className="command-chip__remove" aria-label="移除任务" title={`移除${command.key}`} onClick={onRemove}>
-            <IconClose size={13} />
-          </button>
-        </span>
-        <button type="button" className="composer__instruction-toggle" aria-expanded={expanded} aria-controls={id}
-          onClick={() => setExpanded((value) => !value)}>{expanded ? '收起指令' : '查看指令'}</button>
-      </div>
-      {expanded ? <div id={id} className="composer__instruction"><span>内置指令</span><p>{command.text}</p>
-        {['细看', '慢放'].includes(command.key) ? <small>补充的时间范围会替代默认范围。</small> : null}
-      </div> : null}
-    </section>
-  )
-}
 
 // clip { start, end }: a stretch framed on the timeline, sent with the question (which may then be empty).
 // suggestions [{ question }]: small pills above the box, sent with a click (onSuggest).
@@ -96,13 +40,10 @@ function SelectedCommand({ command, onRemove }) {
 // onUpload(file) → { id, url }: a picture for the question (button, paste or drop); a question with
 //   pictures and no text asks where the person is stuck.
 // complete(text, signal) → the rest of the question; hints: questions to complete from without asking.
-export default function Composer({ sourceControl = null, draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
-  canGenerateQuiz = false, canImportLinks = false, linksToImport = 0, suggestions = [], onSuggest = null, stuckPill = false, attachmentSourceId = null,
+export default function Composer({ sourceControl = null, linkedTask = null, draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
+  canGenerateQuiz = false, canImportLinks = false, previousExpression = null, previousInvestigation = null, lookupOnly = false, suggestions = [], onSuggest = null, stuckPill = false, attachmentSourceId = null,
   onUpload = null, onUploadVideo = null, complete = null, hints = [], timeline = null, pictures = false }) {
   const [switches, setSwitches] = useState(loadSwitches)
-  const [active, setActive] = useState(0)
-  const [dismissed, setDismissed] = useState(false)
-  const [manualMenu, setManualMenu] = useState(false)
   const [moreOpen, setMoreOpen] = useState(false)
   const moreRef = useRef(null)
   const [focused, setFocused] = useState(false)
@@ -117,31 +58,85 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     // Delay compacting past mouseup/click so clicking a control in the chat never shifts under the pointer.
     blurTimerRef.current = setTimeout(() => setFocused(false), 220)
   }
-  const menuRef = useRef(null)
   const inputRef = useRef(null)
   const fileRef = useRef(null)
   const [uploads, setUploads] = useState([])
   const images = uploads.filter((image) => image.sourceId === attachmentSourceId)
   const [ghost, setGhost] = useState('') // the predicted rest of the question
+  const [skipMatch, setSkipMatch] = useState(false)
+  // iOS can resize only the visual viewport when its keyboard opens.
+  // Affect just the active chat and leave pinch zoom to the browser.
+  useEffect(() => {
+    const screen = window.visualViewport
+    const app = inputRef.current?.closest('.app')
+    if (!screen || !app) return
+    const clear = () => {
+      app.style.removeProperty('--visible-chat-height')
+      app.style.removeProperty('--visible-chat-top')
+      app.removeAttribute('data-chat-keyboard')
+    }
+    const position = () => {
+      if (document.activeElement !== inputRef.current || screen.scale !== 1 || innerHeight - screen.height < 95) {
+        clear()
+        return
+      }
+      app.setAttribute('data-chat-keyboard', '')
+      app.style.setProperty('--visible-chat-height', screen.height + 'px')
+      app.style.setProperty('--visible-chat-top', screen.offsetTop + 'px')
+    }
+    const input = inputRef.current
+    input.addEventListener('focus', position)
+    input.addEventListener('blur', clear)
+    screen.addEventListener('resize', position)
+    screen.addEventListener('scroll', position)
+    return () => {
+      input.removeEventListener('focus', position)
+      input.removeEventListener('blur', clear)
+      screen.removeEventListener('resize', position)
+      screen.removeEventListener('scroll', position)
+      clear()
+    }
+  }, [])
+  useEffect(() => { if (!draft.trim() || command) setSkipMatch(false) }, [draft, command])
   const uploading = images.some((im) => !im.id && !im.error)
   const ready = images.filter((im) => im.id)
 
-  const selectedCommand = commandFor(command)
-  const quiz = selectedCommand?.key === QUIZ_COMMAND || (!selectedCommand && quizCommandInput(draft) !== null)
-  const slash = /^\/(\S*)$/.exec(draft)
-  const query = slash?.[1] || ''
-  const matches = useMemo(() => COMMANDS.filter((c) => c.key.includes(query)
-    && (c.key !== QUIZ_COMMAND || canGenerateQuiz)), [query, canGenerateQuiz])
-  const menuOpen = (manualMenu || Boolean(slash)) && matches.length > 0 && !dismissed
-
-  useLayoutEffect(() => {
-    if (menuOpen && menuRef.current && !prefersReducedMotion()) {
-      gsap.fromTo(menuRef.current, { opacity: 0, y: 6, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.16, ease: 'power2.out' })
-    }
-  }, [menuOpen])
-  useLayoutEffect(() => {
-    if (menuOpen) menuRef.current?.querySelector('[data-active]')?.scrollIntoView({ block: 'nearest' })
-  }, [menuOpen, active, query])
+  const tasks = useCommandMenu({
+    id: 'composer-task-menu', inputRef, draft, command, pictures, canGenerateQuiz,
+    onChange: key => { setCommand?.(key); setGhost('') }, clearTrigger: () => setDraft(''),
+  })
+  const { open: menuOpen, selected: selectedCommand } = tasks
+  const planned = chatTask(draft, command, {
+    pictures, skipMatch, screenshots: images.length, canImport: canImportLinks, selection: Boolean(clip || selected.length),
+  })
+  const linksToImport = planned.links.length
+  const expressions = planned.command === EXPRESSION_COMMAND && !linksToImport
+  const source = useEvidence()
+  const maxImages = lookupOnly ? 1 : MAX_IMAGES
+  const lookup = planned.lookup && (!selected.length || linksToImport)
+  const continuation = !linksToImport && !pictures && !skipMatch && !planned.command && !selected.length && !clip && !images.length
+    && investigationFollowUp(draft, previousInvestigation, attachmentSourceId, attachmentSourceId)
+  const planning = planned.investigation || continuation
+  const localMatch = planning ? '自主规划' : lookup && (linksToImport || source.screenshot_review) ? '截图定位'
+    : !linksToImport && !pictures && !skipMatch && !planned.command && !selected.length && !clip
+    ? !images.length && expressionFollowUp(draft, previousExpression, attachmentSourceId) ? '表情分析'
+      : !images.length && followUp(draft) ? '片段追问' : null
+    : null
+  const directExpression = expressions && !selectedCommand && !tasks.manual
+  const quiz = planned.command === QUIZ_COMMAND
+  const videoTask = quiz || expressions
+  const limits = requestScope(planned.question, { ...switches, command: planned.command, investigation: planning, skipMatch })
+  const canAttach = onUpload && !limits.deviceOnly && (!videoTask || planned.inferred)
+  const scope = linksToImport ? '' : quiz ? '出题范围：当前视频' : expressions ? '当前视频 · 本机分析' : scopeNote
+  const planScope = linksToImport ? '新视频' : continuation ? fmtTime(continuation.goal.start, 2) + ' – ' + fmtTime(continuation.goal.end, 2) : '当前视频'
+  const restriction = limits.deviceOnly ? '仅本机处理'
+    : planning && (images.length || continuation?.images) ? '仅比对' + planScope + ' · 不调用问答模型'
+    : continuation && ['screen', 'speech'].includes(previousInvestigation.investigation.channel) ? '仅查已有文字 · ' + planScope
+    : planning ? '只查' + planScope + ' · 使用已配模型'
+    : lookup && !linksToImport && !source.pending && !source.screenshot_review ? '当前版本不支持截图补查，发送将使用截图问答'
+    : !videoTask && planned.command !== 'GIF' && ((!limits.web && switches.web) || (!limits.papers && switches.papers))
+      ? !limits.web && !limits.papers ? '本轮不外查' : !limits.web ? '本轮不查网页' : '本轮不查论文'
+      : ''
 
   useEffect(() => {
     const onSync = (event) => setSwitches(event.detail || loadSwitches())
@@ -162,24 +157,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     }
   }, [moreOpen])
 
-  const toggle = (key) => setSwitches((s) => saveSwitches({ ...s, [key]: !s[key] }))
-
-  const pick = (cmd) => {
-    setCommand?.(cmd.key)
-    // A pure slash trigger is navigation, while existing user notes stay untouched.
-    if (slash) setDraft('')
-    setManualMenu(false)
-    setDismissed(true)
-    setGhost('')
-    requestAnimationFrame(() => inputRef.current?.focus())
-  }
-  const removeCommand = () => {
-    setCommand?.(null)
-    setManualMenu(false)
-    setDismissed(true)
-    setGhost('')
-    requestAnimationFrame(() => inputRef.current?.focus())
-  }
+  const toggle = (key) => saveSwitches({ ...switches, [key]: !switches[key] })
 
   const openImagePicker = () => {
     if (!fileRef.current) return
@@ -194,13 +172,13 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     fileRef.current.click()
   }
   const addFiles = (files) => {
-    if (quiz) return
+    if (planned.error || quiz || limits.deviceOnly) return
     const picked = [...(files || [])]
     if (!picked.length) return
     const videos = onUploadVideo ? picked.filter(isVideoFile) : []
     if (videos.length) onUploadVideo(videos, { ...switches })
-    if (!onUpload) return
-    const pictures = picked.filter(isImageFile).slice(0, MAX_IMAGES - images.length)
+    if (!canAttach) return
+    const pictures = picked.filter(isImageFile).slice(0, Math.max(0, maxImages - images.length))
     for (const file of pictures) {
       const key = `${Date.now()}-${Math.random()}`
       const preview = URL.createObjectURL(file)
@@ -213,13 +191,13 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
   const removeImage = (key) => setUploads((list) => list.filter((im) => im.key !== key))
   const onPaste = (e) => {
     const files = [...(e.clipboardData?.files || [])].filter(isImageFile)
-    if (files.length && onUpload && !quiz) { e.preventDefault(); addFiles(files) }
+    if (files.length && canAttach) { e.preventDefault(); addFiles(files) }
   }
 
   // Tab completion: a question the app already knows that starts with what's typed, else the model.
   useEffect(() => {
     setGhost('')
-    if (selectedCommand || menuOpen || !complete || !canComplete() || running || extractLinks(draft).length || /^\//.test(draft) || draft.trim().length < 2 || /\s$/.test(draft)) return undefined
+    if (planned.error || limits.deviceOnly || extractLinks(draft).length || planned.command || images.length || localMatch || menuOpen || !complete || !canComplete() || running || /^\s*\//.test(draft) || draft.trim().length < 2 || /\s$/.test(draft)) return undefined
     const known = hints.find((h) => h.length > draft.length && h.startsWith(draft))
     if (known) { setGhost(known.slice(draft.length)); return undefined }
     const ctl = new AbortController()
@@ -227,22 +205,32 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       complete(draft, ctl.signal).then((rest) => { if (!ctl.signal.aborted && rest) setGhost(rest) }).catch(() => {})
     }, 450)
     return () => { clearTimeout(timer); ctl.abort() }
-  }, [draft, running, selectedCommand?.key, menuOpen, attachmentSourceId]) // eslint-disable-line react-hooks/exhaustive-deps
+  }, [draft, running, planned.command, planned.error, images.length, localMatch, menuOpen, attachmentSourceId]) // eslint-disable-line react-hooks/exhaustive-deps
 
   const submit = () => {
-    const q = draft.trim() || (!selectedCommand && ready.length ? STUCK : '')
-    if ((!q && !clip && !selectedCommand) || (running && !linksToImport) || blocked || menuOpen || uploading) return
-    const accepted = onSend(q, { ...switches, ...(selectedCommand ? { command: selectedCommand.key } : {}), images: ready.map(({ id, url }) => ({ id, url })) })
+    if (tasks.composing.current) return
+    const q = draft.trim() || (!selectedCommand && ready.length ? lookupOnly ? '这张截图在视频中什么时候出现？' : STUCK : '')
+    if ((!q && !clip && !selectedCommand) || (running && !expressions && !linksToImport) || blocked || (menuOpen && !directExpression) || uploading) return
+    const accepted = onSend(q, { ...switches, ...(skipMatch && !planned.command ? { skipMatch: true } : {}),
+      ...(selectedCommand ? { command: selectedCommand.key } : {}), images: ready.map(({ id, url }) => ({ id, url })) })
     if (accepted === false) return
+    setSkipMatch(false)
     setUploads((list) => list.filter((image) => image.sourceId !== attachmentSourceId))
     setGhost('')
+    if (expressions) inputRef.current?.blur()
   }
 
   const onKeyDown = (e) => {
     if (e.nativeEvent.isComposing || e.isComposing || e.keyCode === 229) return
-    if (e.key === 'Backspace' && !draft && selectedCommand && !menuOpen) {
+    if (tasks.composing.current) {
+      if (e.key === 'Enter') e.preventDefault()
+      return
+    }
+    // WebKit may deliver Enter before the filtered slash menu has re-rendered.
+    // Check the live input before picking a previously highlighted command.
+    if (e.key === 'Enter' && !e.shiftKey && archivedCommand(e.currentTarget.value, command)) {
       e.preventDefault()
-      removeCommand()
+      onSend(e.currentTarget.value, { ...switches, command })
       return
     }
     const atEnd = inputRef.current && inputRef.current.selectionStart === draft.length
@@ -253,12 +241,12 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       return
     }
     if (ghost && e.key === 'Escape') { setGhost(''); return }
-    if (menuOpen) {
-      if (e.key === 'ArrowDown') { e.preventDefault(); setActive((i) => (i + 1) % matches.length); return }
-      if (e.key === 'ArrowUp') { e.preventDefault(); setActive((i) => (i - 1 + matches.length) % matches.length); return }
-      if (e.key === 'Enter' || e.key === 'Tab') { e.preventDefault(); pick(matches[Math.min(active, matches.length - 1)]); return }
-      if (e.key === 'Escape') { e.preventDefault(); setDismissed(true); setManualMenu(false); return }
+    if (directExpression && e.key === 'Enter' && !e.shiftKey) {
+      e.preventDefault()
+      submit()
+      return
     }
+    if (tasks.onKeyDown(e)) return
     if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       submit()
@@ -267,20 +255,29 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
 
   const phone = useMedia('(max-width: 760px)')
   const visibleSwitches = SWITCHES.filter((item) => !pictures || !item.videoOnly)
-  const pills = !selectedCommand && !draft && !running && !blocked && onSuggest ? suggestions.slice(0, 4) : []
-  const stuck = !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
+  const canSuggest = !selectedCommand && !draft && !running && !blocked
+  const prompts = canSuggest && !selected.length && !clip && !images.length && !pictures
+    ? investigationPrompts(previousInvestigation, attachmentSourceId) : []
+  const pills = canSuggest && !previousInvestigation && onSuggest ? suggestions.slice(0, 4) : []
+  const stuck = !previousInvestigation && !selectedCommand && stuckPill && onUpload && !draft && !running && !images.length
   const attachmentHint = [canImportLinks && '粘贴视频链接', onUploadVideo && '拖入视频', onUpload && '截图'].filter(Boolean).join('、')
   const placeholder = selectedCommand?.key === QUIZ_COMMAND ? '例如：出 3 道选择题，重点考操作顺序'
+    : selectedCommand?.key === EXPRESSION_COMMAND ? '直接发送，或输入起点，如 01:20'
     : selectedCommand ? '补充你关注的问题（可选），直接发送也可以'
     : phone ? `问点什么…${canImportLinks ? '  可粘贴视频链接' : ''}`
     : attachmentHint ? `问点什么…  可以${attachmentHint}`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
-  const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport
+  // Closing the source menu on pointerdown must not move a pending action before click.
+  const idle = !linkedTask && !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport && !moreOpen && !tasks.open
   return (
     <div className="composer" data-compact={idle || undefined} data-focused={focused || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
-      {pills.length || stuck ? (
+      {prompts.length || pills.length || stuck ? (
         <div className="composer__pills" aria-label="推荐的问题">
+          {prompts.map(question => <button key={question} type="button" className="composer__pill"
+            title="填入追问，确认后发送" onClick={() => { setDraft(question); inputRef.current?.focus() }}>
+            {question}
+          </button>)}
           {stuck ? (
             <button type="button" className="composer__pill composer__pill--stuck" onClick={openImagePicker}
               title="附上你屏幕卡住时的截图，直接发送就问卡在哪一步">
@@ -303,7 +300,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
               <button type="button" className="icon-btn icon-btn--sm" aria-label="移除图片" onClick={() => removeImage(im.key)}><IconClose size={12} /></button>
             </span>
           ))}
-          {!selectedCommand && !draft.trim() && ready.length ? <span className="caption muted">不写问题就问「我卡在哪一步、下一步怎么做」</span> : null}
+          {!selectedCommand && !draft.trim() && ready.length ? <span className="caption muted">{lookupOnly
+            ? '直接发送即可查找截图出现时间' : '不写问题就问「我卡在哪一步、下一步怎么做」'}</span> : null}
         </div>
       ) : null}
       {clip ? (
@@ -313,7 +311,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
             <span className="mono-sm">{fmtTime(clip.start)} – {fmtTime(clip.end)}</span>
             <button type="button" className="icon-btn icon-btn--sm" aria-label="移除慢放区间" onClick={onClearClip}><IconClose size={12} /></button>
           </span>
-          <span className="caption muted">发送时先慢放这一段再回答；不写问题就问"这段发生了什么"</span>
+          <span className="caption muted">{planning ? '只在所选区间内查找' : expressions ? '从所选区间的起点分析表情' : '发送时先慢放这一段再回答；不写问题就问"这段发生了什么"'}</span>
         </div>
       ) : null}
       {selected.length ? (
@@ -333,28 +331,17 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       <div className="composer__box term ink" data-compact={idle || undefined}>
         {timeline}
         {sourceControl}
+        {linkedTask}
         {linksToImport > 0 ? (
           <div className="composer__links">
             <IconFilm size={14} />
-            <span>{linksToImport} 个链接 · {running ? '保留当前视频' : linksToImport === 1 ? '加入当前会话，就绪后切换' : '加入当前会话，手动切换'}</span>
+            <span>{linksToImport} 个链接 · {clip || selected.length ? '已选帧和区间保留在当前视频' : running ? '保留当前视频' : linksToImport === 1 ? '加入当前会话，就绪后切换' : '加入当前会话，手动切换'}</span>
             {running ? <button type="button" className="link-btn" onClick={submit}
               disabled={blocked || menuOpen || uploading}>加入会话</button> : null}
           </div>
         ) : null}
-        {menuOpen ? (
-          <ul ref={menuRef} id="composer-task-menu" className="slash-menu" role="listbox" aria-label="常用任务">
-            {matches.map((c, i) => (
-              <li key={c.key} role="option" aria-selected={i === active}>
-                <button type="button" className="slash-menu__item" data-active={i === active || undefined}
-                  onPointerMove={() => setActive(i)} onMouseDown={(e) => e.preventDefault()} onClick={() => pick(c)}>
-                  <span className="slash-menu__key mono-sm"><CommandIcon name={c.icon} size={14} />/{c.key}</span>
-                  <span className="slash-menu__hint">{c.hint}</span>
-                </button>
-              </li>
-            ))}
-          </ul>
-        ) : null}
-        {selectedCommand ? <SelectedCommand key={selectedCommand.key} command={selectedCommand} onRemove={removeCommand} /> : null}
+        {tasks.menu}
+        {tasks.token}
         <div className="composer__field term__line">
           <span className="term__mark" aria-hidden="true">&gt;</span>
           {ghost && !selectedCommand ? (
@@ -363,18 +350,30 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
             </div>
           ) : null}
           <textarea
+            {...tasks.inputProps}
+            aria-label="输入问题或命令"
             ref={inputRef}
             className="composer__input term__input"
             rows={1}
             value={draft}
             placeholder={placeholder}
             onFocus={onInputFocus}
-            onBlur={onInputBlur}
-            onChange={(e) => { setDraft(e.target.value); setActive(0); setDismissed(false); setManualMenu(false) }}
+            onBlur={() => { tasks.inputProps.onBlur(); onInputBlur() }}
+            onChange={(e) => { setDraft(e.target.value); tasks.edit() }}
             onKeyDown={onKeyDown}
             onPaste={onPaste}
           />
         </div>
+        {planned.inferred || localMatch || skipMatch || restriction ? (
+          <div className="composer__decision">
+            {planned.inferred || localMatch ? <>
+              <small className="composer__match" role="status">自动匹配 · {localMatch || planned.command}</small>
+              <button type="button" className="task-dismiss" aria-label="取消自动匹配"
+                onClick={() => { setSkipMatch(true); inputRef.current?.focus() }}>取消匹配</button>
+            </> : skipMatch && <small role="status">本轮普通问答</small>}
+            {restriction && <small>{restriction}</small>}
+          </div>
+        ) : null}
         <div className="composer__bar term__foot">
           <div className="composer__tools">
             {onPickFrames && !quiz ? (
@@ -383,9 +382,9 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
                 <IconPlus size={15} /> {pictures ? '选图' : '选帧'}
               </button>
             ) : null}
-            {onUpload && !quiz ? (
-              <button type="button" className="chip-btn" onClick={openImagePicker} disabled={images.length >= MAX_IMAGES}
-                title="附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）">
+            {canAttach ? (
+              <button type="button" className="chip-btn" onClick={openImagePicker} disabled={images.length >= maxImages}
+                title={lookupOnly ? '附上一张截图定位出现时间' : '附上图片，比如你屏幕卡住时的截图（最多 4 张；也可以直接粘贴或拖进来）'}>
                 <IconImage size={15} /> 截图
               </button>
             ) : null}
@@ -409,14 +408,11 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
                 </button>
               )
             })}
-            <button type="button" className="chip-btn" aria-label="常用任务" aria-expanded={menuOpen} aria-controls="composer-task-menu"
-              onClick={() => { setMoreOpen(false); setManualMenu(!menuOpen); setDismissed(menuOpen); setActive(0); setGhost(''); inputRef.current?.focus() }} title="常用任务">
-              <IconSlashCommand size={15} /> 命令
-            </button>
+            {tasks.button}
             {phone && !quiz && (onUploadVideo || visibleSwitches.length > 0) ? (
               <div ref={moreRef} className="composer__more">
                 <button type="button" className="chip-btn composer__more-btn" aria-label="更多工具" aria-haspopup="menu" aria-expanded={moreOpen}
-                  onClick={() => { setManualMenu(false); setMoreOpen((v) => !v) }} title="更多工具">
+                  onClick={() => { tasks.close(); setMoreOpen((v) => !v) }} title="更多工具">
                   <IconMore size={18} />
                 </button>
                 {moreOpen ? (
@@ -442,19 +438,19 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
               </div>
             ) : null}
           </div>
-          {running ? (
+          {running && !expressions ? (
             <button type="button" className="composer__action composer__stop term__run" onClick={onStop} disabled={stopping} aria-label="停止" title={stopping ? '正在停止' : '停止'}>
               <span className="composer__send-label">停止</span><span className="composer__go" aria-hidden="true"><IconStop size={phone ? 14 : 11} fill="currentColor" /></span>
             </button>
           ) : (
-            <button type="button" className="composer__action composer__send term__run" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || menuOpen || uploading}
+            <button type="button" className="composer__action composer__send term__run" onClick={submit} disabled={(!draft.trim() && !clip && !ready.length && !selectedCommand) || blocked || (menuOpen && !directExpression) || uploading}
               aria-label="发送" title={uploading ? '图片还在上传' : '发送'}>
               <span className="composer__send-label">发送</span><span className="composer__go" aria-hidden="true">{phone ? <IconSend size={18} /> : '↵'}</span>
             </button>
           )}
         </div>
       </div>
-      {scopeNote && !linksToImport ? <p className="composer__scope" title={scopeNote}>{scopeNote}</p> : null}
+      {scope ? <p className="composer__scope" title={scope}>{scope}</p> : null}
     </div>
   )
 }

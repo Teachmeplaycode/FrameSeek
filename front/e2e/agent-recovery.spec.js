@@ -172,3 +172,61 @@ test('Stop keeps listening when the server already finished the answer', async (
     release()
   }
 })
+
+test('SOURCE-05 · two tabs isolate stop, permissions and events received after the terminal event', async ({ context, page: first }) => {
+  const second = await context.newPage()
+  const tabs = [first, second]
+  const api = []
+  const releases = []
+  const stops = []
+  try {
+    for (const [index, page] of tabs.entries()) {
+      const mock = new MockApi(page)
+      api.push(mock)
+      mock.addSession('video' + index)
+      await page.route(url => url.pathname.startsWith('/api/'), route => mock.handle(route))
+      await page.goto('/')
+      await page.locator('.btn--history:visible').first().click()
+      await page.locator('.session-item__open:visible').first().click()
+      await expect(page.locator('.composer__input')).toBeVisible()
+      releases.push(mock.holdNextRun())
+    }
+    api[0].runs.push([
+      { type: 'assistant.message.delta', seq: 0, delta: '停止前的内容' },
+      { type: 'run.error', seq: 1, code: 'stopped', message: '已停止' },
+      { type: 'assistant.message.delta', seq: 2, delta: '迟到的内容' },
+      { type: 'run.completed', seq: 3, steps: 1, elapsed_ms: 19 },
+    ])
+    api[1].runs.push([
+      { type: 'assistant.message.delta', seq: 0, delta: '另一页正常完成' },
+      { type: 'run.completed', seq: 1, steps: 1, elapsed_ms: 20 },
+    ])
+    // The stop acknowledgement can arrive before the final SSE batch. Model a late packet in that batch.
+    await first.route(url => url.pathname.endsWith('/stop'), async route => {
+      stops.push(new URL(route.request().url()).pathname)
+      await route.fulfill({ json: { ok: true, status: 'stopped' } })
+      releases[0]()
+    })
+    for (const [i, page] of tabs.entries()) {
+      const input = page.locator('.composer__input')
+      await input.fill(i ? '查一下公开来源' : '只看视频，核实这个结论')
+      await input.press('Enter')
+      await expect.poll(() => api[i].heldRuns.size).toBe(1)
+    }
+    const stop = page => page.getByRole('button', { name: '停止', exact: true })
+    await stop(first).click()
+    await expect(first.locator('.composer__send')).toBeVisible()
+    await expect(stop(second)).toBeEnabled()
+    releases[1]()
+    await expect(second.locator('.msg--assistant .streaming-text')).toHaveText('另一页正常完成')
+    await expect(first.locator('.msg--assistant .streaming-text')).toHaveText('停止前的内容', { timeout: 2000 })
+    await expect(first.getByText('已停止', { exact: true })).toBeVisible()
+    expect(stops).toEqual(['/api/agent/runs/' + api[0].runsSent()[0].request_id + '/stop'])
+    expect(api.map(m => m.runsSent().map(r => [r.video_id, r.web, r.papers]))).toEqual([
+      [['video0', false, false]], [['video1', true, true]],
+    ])
+  } finally {
+    releases.forEach(release => release())
+    await second.close()
+  }
+})

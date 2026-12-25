@@ -1,0 +1,30 @@
+.swarm-coverage {
+  margin-block: .5rem;
+  padding-inline-start: .8rem;
+  border-inline-start: 2px solid var(--line, currentColor);
+  font-size: .82rem;
+  line-height: 1.65;
+  font-variant-numeric: tabular-nums;
+}
+.swarm-coverage__stats, .swarm-coverage__times, .swarm-coverage__page {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: .35rem .8rem;
+}
+.swarm-coverage summary { cursor: pointer; padding-block: .25rem; }
+.swarm-coverage p { margin: .25rem 0; color: var(--text-secondary); }
+.swarm-coverage__times { margin-block: .45rem; }
+.swarm-coverage__times .ts-chip { min-height: 2rem; }
+.swarm-coverage__page select {
+  color: inherit;
+  font: inherit;
+  background: transparent;
+  border: 1px solid var(--line, currentColor);
+  border-radius: .25rem;
+  padding: .25rem;
+  max-width: 100%;
+}
+@media (pointer: coarse) {
+  .swarm-coverage__times .ts-chip, .swarm-coverage summary, .swarm-coverage__page select { min-height: 2.75rem; }
+}

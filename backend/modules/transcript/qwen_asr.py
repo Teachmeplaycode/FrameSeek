@@ -15,7 +15,7 @@ from ..llm.client import LLMConfig, LLMError, origin_of
 from modules.config.llm_protocol import PRESETS, endpoint_parts, preset_name
 from . import paraformer, recovery, timing
 from .audio import RATE
-from .cloud import Chunk, recognize_wav
+from .cloud import Chunk, ChunkStream, recognize_wav
 
 BASE_URL = "https://maas.qianwenaiapi.com"
 ENDPOINT = "/api/v1/services/aigc/multimodal-generation/generation"
@@ -394,7 +394,7 @@ async def _request(client: httpx.AsyncClient, model: str, chunk: Chunk, body: di
 
 
 async def transcribe(
-    path: Path,
+    path: Path | ChunkStream,
     *,
     config: dict[str, str],
     transport: httpx.AsyncBaseTransport | None = None,
@@ -436,7 +436,8 @@ async def transcribe(
         finally:
             if silent_chunks:
                 timing.note(qwen_silent_chunks=silent_chunks)
-    if invalid_rows:
+    if invalid_rows and not isinstance(path, ChunkStream):
+        # Streaming publishes recovered rows directly and returns no aggregate list.
         timing.note(qwen_invalid_rows=invalid_rows)
         if not segments:
             raise QwenASRError("千问语音转写返回了无效的时间戳")

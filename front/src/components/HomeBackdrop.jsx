@@ -120,7 +120,7 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
       }
       wake()
     }
-    const later = () => { if (!maskAt) maskAt = window.setTimeout(remask, 120) }
+    const later = () => { if (!gone && !maskAt) maskAt = window.setTimeout(remask, 120) }
     const measure = () => {
       const { width, height } = host.getBoundingClientRect()
       const dpr = Math.min(window.devicePixelRatio || 1, pace.dpr)
@@ -252,7 +252,9 @@ export default function HomeBackdrop({ active = true, quiet = false, calm = fals
     root.addEventListener('click', onClick)
     document.documentElement.addEventListener('pointerleave', onLeave)
     document.addEventListener('visibilitychange', wake)
-    document.fonts.load(`500 16px ${token('--font-mono')}`, '#').then(() => { if (!gone) { scene.resetGlyphs(); wake() } })
+    document.fonts.load(`500 16px ${token('--font-mono')}`, '#').then(() => {
+      if (!gone) { scene.resetGlyphs(); wake() }
+    }, () => { /* The atlas already uses the system monospace fallback. */ })
     document.fonts.ready.then(later)
     host.wake = wake
     if (import.meta.env.DEV) {

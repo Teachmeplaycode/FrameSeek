@@ -14,6 +14,8 @@
   4. 开发模式下的 `backend/.venv`
   5. macOS 或开发模式下应用托管的 `userData/backend-venv`（若首次运行不存在且本机安装了 `uv`，将自动执行一次 `uv sync --no-dev` 初始化）
 
+macOS 更新后会继续使用已有的托管环境。安装包在 `Resources/pinyin-compat` 中附带本地转写校正所需的 pypinyin 和上游 MIT 许可。启动器把它放在托管解释器的模块查找路径末尾，已安装的模块优先。这个兼容步骤可离线运行，无需修改虚拟环境。显式选择的 Python、项目自建环境和 Windows 运行时均沿用原有启动方式。
+
 ## 学习组件存储
 
 桌面开发版和安装版都以启动器传入的 `GONGJING_DATA_DIR` 为数据目录。开发版默认使用 `backend/data`，安装版默认使用系统应用目录下的 `data`。可以在启动前将 `GONGJING_DATA_DIR` 指向自定义目录。更改目录不会搬迁或删除原有学习记录。
@@ -41,11 +43,14 @@ npm --prefix desktop run dev
 npm --prefix desktop run icons
 
 # 打包 macOS 安装包（输出在 desktop/dist/）
+# 如需离线提供拼音库，可先将 FRAMESEEK_PYPINYIN_WHEEL 设为 backend/uv.lock 中对应的官方 wheel 路径
 npm --prefix desktop run dist:mac
 
 # 打包 Windows NSIS 安装包（构建机需 uv 0.12.9，依赖仅使用通过锁文件哈希校验的 wheel）
 npm --prefix desktop run dist:win
 ```
+
+构建 macOS 安装包时，打包脚本按 `backend/uv.lock` 中的 SHA-256 校验 pypinyin 的通用 wheel，并保留原作者的完整 MIT 声明。未指定本机文件时脚本会从锁文件列出的 PyPI 官方地址获取该 wheel。设置 `UV_OFFLINE=1` 后，脚本只读取显式指定的本机 wheel。
 
 ## 开发启动前的 Electron 检查
 

@@ -5,6 +5,7 @@ worker votes, chat history, chapter titles and evidence.save notes are not.
 """
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
@@ -170,24 +171,29 @@ def _resolve_job_frame_path(job, ref: str):
 
 def _frames(job, windows, extra_materials: Iterable[Material] = ()):
     """Bind a VisionRouter inspection to the exact bytes of an original or tool-inspected frame."""
-    from .run import encode_jpeg
-
     try:
         cache = json.loads((job.root / VISION_CACHE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
     descriptions = {}
     if isinstance(cache, dict):
-        descriptions = {k.rsplit(":", 1)[-1]: v for k, v in cache.items() if isinstance(v, str)}
+        for key, value in cache.items():
+            model, _, digest = key.rpartition(":")
+            if not model or not isinstance(value, str) or not value.strip():
+                continue
+            # A last-write-wins choice between disagreeing models would manufacture agreement.
+            if descriptions.setdefault(digest, value) != value:
+                descriptions[digest] = ""
 
     def _describe(path) -> str:
         if not descriptions:
             return ""
         try:
-            uri = "data:image/jpeg;base64," + encode_jpeg(path)
+            # Bypass the request encoder's stat cache. Restores can preserve size and mtime.
+            uri = b"data:image/jpeg;base64," + base64.b64encode(path.read_bytes())
         except OSError:
             return ""
-        return descriptions.get(sha256(uri.encode()).hexdigest(), "")
+        return descriptions.get(sha256(uri).hexdigest(), "")
 
     seen_refs: set[str] = set()
     for slot in job.slots:
@@ -218,6 +224,8 @@ def _frames(job, windows, extra_materials: Iterable[Material] = ()):
 def _overlap(a, b, start, end):
     # clock() truncates to whole seconds. Never borrow the preceding/following second.
     if a == b:
+        if start == end and abs(start - a) < 1e-6:
+            return True  # decimal clock stamps can lose a fraction of a microsecond in conversion
         return (start < a + 1 if int(a) == a else start <= a) and (end > a or start == end == a)
     return start <= b and (end > a or start == end == a)
 
@@ -424,6 +432,31 @@ def _matching_rows(phrase, eligible, extractive):
     return []
 
 
+def _edge_caption_rows(edge, body, item, eligible, duration):
+    """A position label describes the citation, not words printed on screen."""
+    if item["kind"] != "screentext" or not _norm(body):
+        return []
+    # Restrict both the citation and the original caption to the outer tenth,
+    # capped at 30 seconds so a long recording cannot turn whole chapters into credits.
+    limit = min(duration / 10, 30)
+    lo, hi = (0, limit) if edge == "片头" else (duration - limit, duration)
+    if not lo <= item["start"] <= item["end"] <= hi:
+        return []
+    return [m for m in eligible if lo <= m.start <= m.end <= hi and m.text.strip() == body][:1]
+
+
+def _spoken_action_rows(action, eligible):
+    """Match the whole clause. Substrings can drop a condition, a negation or part of a name."""
+    for row in eligible:
+        raw = row.text.strip().rstrip("。！")
+        clause = re.sub(r"^(?:所以|于是)[，,]?\s*", "", raw)
+        if raw == action[0] or clause in (action[0], action[0] + "了"):
+            return [row]
+        if len(eligible) == 1 and clause != raw and clause == action[1] + "就把" + action[2] + "了":
+            return [row]
+    return []
+
+
 def _evaluate(job, fragment, rows, version, claim_id, extractive):
     parsed = parse(fragment)
     cites = parsed or _citations(fragment)
@@ -491,14 +524,34 @@ def _evaluate(job, fragment, rows, version, claim_id, extractive):
         if not eligible:
             result["material_refs"].extend(m.ref for m in local[:4])
             return finish("insufficient", "missing_or_weak_material")
-        terms = [phrase]
-        if not extractive and len(bindings) == 1 and len(sections) > 1 and all(sections):
+        caption = None if extractive else re.fullmatch(r"(片头|片尾)字幕写着[：:]?\s*(.+)", phrase.strip())
+        action = None
+        if not extractive and kinds == {"speech"} and len(bindings) == 1 and perspective == "in_work_claim":
+            action = re.fullmatch(r"([\u4e00-\u9fff]+)把([^把，。？！,!?]+)", phrase.strip())
+        if caption:
+            body = caption[2]
+            if QUOTED.fullmatch(body):
+                body = body[1:-1]
+            terms = [body]
+        elif not extractive and not action and len(bindings) == 1 and len(sections) > 1 and all(sections):
             terms = sections
+        else:
+            terms = [phrase]
         conflicts = [] if extractive else [m for m in eligible if any(_negated(t, m.text) for t in terms)]
         if conflicts:
             result["material_refs"].extend(m.ref for m in conflicts[:4])
             return finish("contradicted", "negated_in_material")
-        matched = _matching_rows(phrase, eligible, extractive)
+        if extractive and kind == "frame":
+            # A picture quote is one complete, previously recorded reading. Do not borrow a
+            # neighbouring sample in the same second or normalize away a sign or decimal point.
+            matched = [m for m in eligible if m.kind == "raw_frame" and a == b
+                       and m.start == m.end and abs(m.start - a) < 1e-6 and m.text.strip() == phrase][:1]
+        elif caption:
+            matched = _edge_caption_rows(caption[1], body, item, eligible, float(job.video.duration or 0))
+        elif action:
+            matched = _spoken_action_rows(action, eligible)
+        else:
+            matched = _matching_rows(phrase, eligible, extractive)
         if not matched and len(terms) > 1 and a != b:
             # A single explicit range may cover two events in separate rows.
             # Require every term in order without searching outside the range.
@@ -565,7 +618,7 @@ def verify_answer_claims(job, answer: str, *, path: str = "followup",
         original = fragment
         if extractive:
             # Only timed verbatim excerpts, not navigation headings or gap notices.
-            quote = re.search(r"(\[(?:原声|画面文字) [^\]]+\]) 「(.*)」", fragment)
+            quote = re.search(r"(\[(?:原声|画面文字|画面) [^\]]+\]) 「(.*)」", fragment)
             if not quote:
                 output.append(fragment)
                 continue
