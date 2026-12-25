@@ -3,22 +3,29 @@ from __future__ import annotations
 
 import asyncio
 from copy import copy, deepcopy
-from typing import Annotated, Literal
+from typing import Literal
 
 from fastapi import APIRouter, HTTPException
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, field_validator
 
 from modules.runtime import log
 from . import streaming
-from .entity_review import DECIDED, MAX_ITEMS, _key, _overlap, apply_saved_choices, inspect_entities, rebind_choices
+from .entity_review import DECIDED, MAX_ITEMS, _key, _overlap, apply_saved_choices, inspect_entities, rebind_choices, valid_term
 
 
 class Decision(BaseModel):
     model_config = ConfigDict(extra="forbid")
     revision: int = Field(ge=0, strict=True)
     action: Literal["scan", "accept", "reject", "undo"]
-    terms: list[Annotated[str, Field(pattern=r"^[\u3400-\u9fff]{2,12}$")]] | None = Field(None, max_length=64)
+    terms: list[str] | None = Field(None, max_length=64)
     id: str | None = Field(None, min_length=1, max_length=64)
+
+    @field_validator("terms")
+    @classmethod
+    def check_terms(cls, terms):
+        if terms and not all(map(valid_term, terms)):
+            raise ValueError("词表仅支持 2–12 个汉字或 2–32 个字符的英文名称")
+        return terms
 
 
 def _scan(rows, captions, terms, previous):

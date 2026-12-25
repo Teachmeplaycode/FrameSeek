@@ -7,7 +7,11 @@ import '../styles/entity-review.css'
 
 const labels = { pending: '待确认', auto: '已自动修订', accepted: '已确认', rejected: '已拒绝', undone: '已撤销' }
 const applied = item => ['auto', 'accepted'].includes(item.status)
-const termsOf = value => [...new Set(value.trim().split(/[\s,，、;；]+/).filter(Boolean))]
+const englishTerm = /^[A-Za-z][A-Za-z0-9 ._+#'&/-]{0,30}[A-Za-z0-9+#]$/
+const termsOf = value => [...new Set(value.split(/[,，、;；\n]+/).flatMap(part => {
+  const term = part.trim()
+  return englishTerm.test(term) ? [term] : term.split(/\s+/).filter(Boolean)
+}))]
 
 function LinkTime({ seconds, onSeek }) {
   const { state } = useEvidence()
@@ -45,8 +49,8 @@ export default function EntityReview({ jobId, data, onSeek, reload }) {
   const submit = async (action, item) => {
     if (running.current) return
     const terms = termsOf(value)
-    if (action === 'scan' && (terms.length > 64 || terms.some(t => !/^[\u3400-\u9fff]{2,12}$/.test(t)))) {
-      setError('请用逗号或空格分隔，每项 2–12 个汉字，最多 64 项。')
+    if (action === 'scan' && (terms.length > 64 || terms.some(t => !/^[\u3400-\u9fff]{2,12}$/.test(t) && !englishTerm.test(t)))) {
+      setError('请用逗号分隔，每项 2–12 个汉字或 2–32 个字符的英文名称，最多 64 项。')
       return
     }
     const controller = new AbortController()
@@ -81,7 +85,7 @@ export default function EntityReview({ jobId, data, onSeek, reload }) {
     {review?.truncated && <p role="status">还有候选未列出。处理当前候选后可再次检查，每次最多列出 256 条新候选。</p>}
     <p>词表仅用于本片的本地核对。对照画面文字和重复用词后再确认，原始转写会保留。</p>
     <label>本片词表
-      <input value={value} onChange={event => setDraft(event.target.value)} placeholder="输入人名或术语，逗号分隔" maxLength={1024} />
+      <input value={value} onChange={event => setDraft(event.target.value)} placeholder="输入人名或术语，逗号分隔" maxLength={2111} />
     </label>
     <button type="button" className="link-btn" disabled={busy} onClick={() => submit('scan')}>保存词表并检查</button>
     {busy && <p role="status">正在核对原片材料…</p>}
