@@ -220,6 +220,7 @@ export default function ChatStage({
   const scrollRef = useRef(null)
   const followRef = useRef(true)
   const pinnedCardTop = useRef(null)
+  const openedOverview = useRef(null)
   const jumpRef = useRef(null)
   const chatRef = useRef(null)
   const messageRefs = useRef(new Map())
@@ -264,18 +265,22 @@ export default function ChatStage({
   }
 
   const latest = messages.at(-1)
+  const overviewId = latest?.overview?.id
   const followLatest = useCallback(() => {
     const scroll = scrollRef.current
     if (!scroll || !latest || !active || !followRef.current) return
+    // Reveal the version and coverage once. Revisions must respect a reader who scrolled to the end.
+    if (overviewId && openedOverview.current === overviewId) return
     // Tall result cards should open at the first useful item, not the footer.
-    const card = messageRefs.current.get(latest.id)?.querySelector('.investigation, .shot-results, .source-player[data-expression], .clip-studio, .clip-request, .video-quiz')
+    const card = messageRefs.current.get(latest.id)?.querySelector('.overview-history, .investigation, .shot-results, .source-player[data-expression], .clip-studio, .clip-request, .video-quiz')
     const m = scrollMetrics(scroll)
     const offset = isDocScroll(scroll) ? 92 : scroll.getBoundingClientRect().top + 12
     const top = card ? Math.min(m.height - m.viewport, card.getBoundingClientRect().top - offset + m.top) : m.height
     if (isDocScroll(scroll)) window.scrollTo({ top, behavior: 'auto' })
     else scroll.scrollTop = top
     pinnedCardTop.current = card ? scrollMetrics(scroll).top : null
-  }, [latest?.id, active])
+    openedOverview.current = card ? overviewId : null
+  }, [latest?.id, overviewId, active])
 
   // Read the actual visible question, including after images or tool panels change height.
   // Token updates don't reattach observers or cache increasingly stale absolute positions.
