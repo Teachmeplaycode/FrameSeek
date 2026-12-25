@@ -90,7 +90,11 @@ export default function SourcePicker({ sources, jobId, navigation, onRetry }) {
                 {source.id === jobId ? <IconCheck size={16} /> : null}
               </button>
               {retry && onRetry ? <button type="button" className="link-btn" disabled={source.retrying}
-                onClick={() => onRetry(source)}>{source.retrying ? '正在重试' : retry}</button> : null}
+                onClick={() => {
+                  // The retry button disappears while resolving. Keep Escape on this picker.
+                  trigger.current?.focus({ preventScroll: true })
+                  onRetry(source)
+                }}>{source.retrying ? '正在重试' : retry}</button> : null}
             </div>
           })}
         </div>

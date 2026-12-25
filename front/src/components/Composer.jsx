@@ -40,7 +40,7 @@ const canComplete = () => typeof window !== 'undefined' && Boolean(window.matchM
 // onUpload(file) → { id, url }: a picture for the question (button, paste or drop); a question with
 //   pictures and no text asks where the person is stuck.
 // complete(text, signal) → the rest of the question; hints: questions to complete from without asking.
-export default function Composer({ sourceControl = null, draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
+export default function Composer({ sourceControl = null, linkedTask = null, draft, setDraft, command = null, setCommand, running, stopping = false, blocked = false, onSend, onStop, selected, onRemoveFrame, onClearSelection, onPickFrames, scopeNote, clip = null, onClearClip = null,
   canGenerateQuiz = false, canImportLinks = false, previousExpression = null, previousInvestigation = null, lookupOnly = false, suggestions = [], onSuggest = null, stuckPill = false, attachmentSourceId = null,
   onUpload = null, onUploadVideo = null, complete = null, hints = [], timeline = null, pictures = false }) {
   const [switches, setSwitches] = useState(loadSwitches)
@@ -267,7 +267,8 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     : phone ? `问点什么…${canImportLinks ? '  可粘贴视频链接' : ''}`
     : attachmentHint ? `问点什么…  可以${attachmentHint}`
       : '问点什么…  输入 / 选择常用任务，Enter 发送，Shift + Enter 换行'
-  const idle = !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport && !moreOpen && !tasks.open
+  // Closing the source menu on pointerdown must not move a pending action before click.
+  const idle = !linkedTask && !focused && !draft.trim() && !images.length && !selected.length && !clip && !selectedCommand && !menuOpen && !running && !linksToImport && !moreOpen && !tasks.open
   return (
     <div className="composer" data-compact={idle || undefined} data-focused={focused || undefined} onDragOver={(e) => { if ((onUpload || onUploadVideo) && [...e.dataTransfer.types].includes('Files')) e.preventDefault() }}
       onDrop={(e) => { if ((onUpload || onUploadVideo) && e.dataTransfer.files.length) { e.preventDefault(); addFiles(e.dataTransfer.files) } }}>
@@ -330,6 +331,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
       <div className="composer__box term ink" data-compact={idle || undefined}>
         {timeline}
         {sourceControl}
+        {linkedTask}
         {linksToImport > 0 ? (
           <div className="composer__links">
             <IconFilm size={14} />

@@ -127,6 +127,7 @@ export default function ChatStage({
     || pickedMatch.replaying && messages.at(-1)?.manual === 'replay') ? pickedMatch : null
   const [pendingRetry, setPendingRetry] = useState(null)
   const sourceRequest = importActivity?.pendingTasks?.find(task => task.initial)
+  const linkedTasks = importActivity?.pendingTasks?.filter(task => !task.initial)
   const evidence = useEvidence()
   const [expressionId, setExpressionId] = useState(null)
   useEffect(() => {
@@ -936,14 +937,14 @@ export default function ChatStage({
         ? '仅文字模式。仍可附一张截图，查找它在视频中出现的时间。' : '仅文字模式。截图问答需启用视觉模型。'}</p> : null}
       {importError || importActivity?.attachmentError ? <p className="chat__vision-note mono-sm" role="alert">{importError || importActivity?.attachmentError}</p> : null}
       <Composer
-        sourceControl={<>
-          <SourcePicker sources={sources} jobId={jobId} navigation={navigation} onRetry={onRetryImport} />
-          {!navigation.automatic && <LinkedTask tasks={importActivity?.pendingTasks?.filter(task => !task.initial)} sources={sources} jobId={jobId}
+        sourceControl={<SourcePicker sources={sources} jobId={jobId} navigation={navigation} onRetry={onRetryImport} />}
+        linkedTask={!navigation.automatic && linkedTasks?.length ? (
+          <LinkedTask tasks={linkedTasks} sources={sources} jobId={jobId}
             disabled={preparing || running || Boolean(pendingRetry)} onChoose={retry} onDismiss={(id) => {
               setPendingRetry((pending) => pending?.id === id ? null : pending)
               onFinishLinkedTask(id)
-            }} />}
-        </>}
+            }} />
+        ) : null}
         previousExpression={latest?.manual === 'expression' ? latest : null}
         previousInvestigation={latest?.investigation && (latest.source?.id || conversationKey) === jobId ? latest : null}
         draft={draft}

@@ -240,7 +240,7 @@ test('appended plans only offer this batch, keep a draft and wait for an explici
   expect(api.runsSent()).toMatchObject([{ video_id: 'multi2', session_id: 'primary', investigation: { order: 'last' } }])
 })
 
-test('a failed linked plan survives retry without auto-switch and can be run explicitly', async ({ page }) => {
+async function retryLinkedPlan(page) {
   const api = await open(page)
   api.batch = { fail: [1] }
   api.runs.push(sample)
@@ -248,12 +248,43 @@ test('a failed linked plan survives retry without auto-switch and can be run exp
   await expect(taskPicker(page)).toContainText('自主规划')
   await page.locator('.source-picker__trigger').click()
   await page.getByRole('group', { name: '会话视频' }).getByRole('button', { name: '重试链接' }).click()
-  await page.keyboard.press('Escape')
   const run = taskPicker(page).getByRole('button', { name: /切换并执行/ })
   await expect(run).toBeEnabled()
   await expect(page.locator('.source-picker__trigger')).toContainText('已导入的片段')
   expect(api.runsSent()).toHaveLength(0)
+  return { api, run }
+}
+
+test('a failed linked plan survives retry without auto-switch and can be run explicitly', async ({ page }) => {
+  const { api, run } = await retryLinkedPlan(page)
+  await page.keyboard.press('Escape')
+  const trigger = page.locator('.source-picker__trigger')
+  await expect(trigger).toHaveAttribute('aria-expanded', 'false')
+  await expect(trigger).toBeFocused()
   await run.click()
+  await expect(panel(page)).toContainText('最晚候选')
+  expect(api.runsSent()).toMatchObject([{ video_id: 'multi2', session_id: 'primary', investigation: { order: 'last' } }])
+  await expect(taskPicker(page)).toHaveCount(0)
+})
+
+test('closing the source menu on pointer down keeps the linked action under the pointer', async ({ page }) => {
+  const { api, run } = await retryLinkedPlan(page)
+  // Let the textarea lose focus with the menu still open. Pressing the action
+  // dismisses the menu before the browser can finish the click.
+  await expect(page.locator('.composer[data-focused]')).toHaveCount(0)
+  const menu = page.getByRole('group', { name: '会话视频' })
+  await expect(menu).toBeVisible()
+  const box = await run.boundingBox()
+  const point = { x: box.x + box.width / 2, y: box.y + box.height / 2 }
+  await page.mouse.move(point.x, point.y)
+  await page.mouse.down()
+  try {
+    await expect(menu).toHaveCount(0)
+    expect(await run.evaluate((button, { x, y }) => button.contains(document.elementFromPoint(x, y)), point)).toBe(true)
+    expect(api.runsSent()).toHaveLength(0)
+  } finally {
+    await page.mouse.up()
+  }
   await expect(panel(page)).toContainText('最晚候选')
   expect(api.runsSent()).toMatchObject([{ video_id: 'multi2', session_id: 'primary', investigation: { order: 'last' } }])
   await expect(taskPicker(page)).toHaveCount(0)

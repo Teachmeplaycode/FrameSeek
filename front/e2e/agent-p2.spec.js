@@ -44,6 +44,7 @@ async function gestures(page, delay = 2) {
           ? null : window.probe.skip ? { status: window.probe.skip } : { label } }
         const reply = () => this.onmessage?.({ data: response })
         if (!base && time === 0 && window.probe.holdFirst) window.probe.releaseFirst = reply
+        else if (window.probe.ms === 0) queueMicrotask(reply)
         else this.timer = setTimeout(reply, window.probe.ms)
       }
       terminate() {
@@ -101,7 +102,7 @@ test('LONG-04 · resizing an incoming result keeps the player in view without sc
 })
 
 test('EVENT-01 · seeking the visible player does not move the independent first-event search', async ({ page }) => {
-  await gestures(page)
+  await gestures(page, 0)
   const api = await open(page)
   // Hold one result until the visible seek actually happens. Delaying every
   // frame made this race depend on timer scheduling across busy workers.
@@ -118,7 +119,8 @@ test('EVENT-01 · seeking the visible player does not move the independent first
   })
   const first = scan(page).getByRole('button', { name: /回看 .*微笑/ }).first()
   await expect(first).toHaveAccessibleName(/00:02\.0/)
-  await expect(scan(page)).toContainText('最早的微笑候选')
+  await expect(scan(page)).toContainText('最早的微笑候选 · 00:02.0', { timeout: 16000 })
+  await expect(scan(page)).toContainText('已取样 200/200 帧')
   expect(await page.evaluate(() => window.probe.frames[0])).toBe(0)
   expect(await video.evaluate(v => v.currentTime)).toBeCloseTo(21)
   expect(await page.evaluate(() => window.probe.frames)).toEqual(Array.from({ length: 200 }, (_, i) => i / 5))
