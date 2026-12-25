@@ -417,6 +417,43 @@ async function tapTarget(locator, label, width, onScreen = false) {
 }
 
 for (const [width, height] of [[320, 640], [390, 844], [728, 900], [1440, 960]]) {
+  test('UX-01 · back to latest leaves clip controls readable at ' + width, async ({ page }, info) => {
+    await page.setViewportSize({ width, height })
+    const api = await open(page)
+    await send(page, '把 00:02.11 到 00:05 导出成 MP4')
+    const studios = page.locator('.clip-studio')
+    await expect(studios).toHaveCount(1)
+    await send(page, '把 00:06 到 00:09 做成 GIF')
+    await expect(studios).toHaveCount(2)
+    await expect(studios.last().getByRole('tab', { name: 'GIF 动图' })).toBeInViewport()
+    await page.getByRole('button', { name: /对话目录.*2 轮|展开对话目录/ }).click()
+    await page.locator('.turn-directory__item').first().click()
+    await expect(page.locator('.turn-directory')).toHaveCount(0)
+    const speed = studios.first().getByRole('slider', { name: /速度/ })
+    await speed.evaluate(node => node.scrollIntoView({ block: 'center', behavior: 'instant' }))
+    const jump = page.getByRole('button', { name: '回到底部' })
+    await tapTarget(jump, 'return to latest', width, true)
+    await tapTarget(speed, 'speed control', width, true)
+    await speed.fill('0.5')
+    await expect(studios.first().locator('.clip-studio__slider-head')).toContainText('0.5')
+    await capture(page, 'jump-clip-' + width, info)
+    const button = await jump.boundingBox()
+    const dock = await page.locator('.chat__dock').boundingBox()
+    expect(button.y, 'no floating control over the reading area').toBeGreaterThanOrEqual(dock.y - .5)
+    expect(button.y + button.height).toBeLessThanOrEqual((await page.locator('.composer').boundingBox()).y)
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+    await jump.click()
+    await expect(jump).toHaveCount(0)
+    await expect(studios.last().locator('.clip-studio__make')).toBeInViewport({ ratio: .95 })
+    await expect.poll(() => page.locator('.chat__scroll').evaluate(async pane => {
+      // Account for relayout after removing the return button from the dock.
+      await new Promise(resolve => requestAnimationFrame(() => requestAnimationFrame(() => resolve())))
+      const root = getComputedStyle(pane).overflowY === 'visible' ? document.scrollingElement : pane
+      return root.scrollHeight - root.clientHeight - root.scrollTop
+    }), { timeout: 2000 }).toBeLessThan(2)
+    expect(api.requests.filter(r => r.path.endsWith('/clip'))).toHaveLength(0)
+  })
+
   test('UX-01/05 · task, evidence, controls and reversible review at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
     const { calls } = await findVehicle(page)

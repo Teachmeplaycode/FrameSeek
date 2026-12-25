@@ -18,14 +18,12 @@
 .chat__vision-note { margin: 0; color: var(--text-secondary); font-size: var(--fs-caption); }
 .chat__vision-note[role='alert'] { color: var(--accent-error); }
 
-/* Back to the end of the thread. Anchored above the composer dock, so a tall composer or mobile pills never cover it. */
+/* Keep the return button inside the dock. Floating into the thread obscures clip settings. */
 .chat__dock { position: relative; flex: none; width: 100%; }
 .chat__jump {
-  position: absolute;
-  bottom: calc(100% + var(--sp-10));
-  left: 50%;
-  z-index: 3;
-  display: inline-flex;
+  display: flex;
+  width: max-content;
+  margin: 0 auto var(--sp-8);
   align-items: center;
   gap: 5px;
   height: 30px;
@@ -37,7 +35,6 @@
   color: var(--text-primary);
   font: 500 12px/1 var(--font-sans);
   box-shadow: var(--shadow-float);
-  transform: translateX(-50%);
   cursor: pointer;
 }
 .chat__jump:hover { border-color: var(--text-primary); }
@@ -516,7 +513,14 @@ span.ev-chip { cursor: help; }
   .chat__reading { flex: 1 0 auto; }
   .chat__scroll { overflow: visible; padding: var(--sp-10) var(--sp-16) var(--sp-14); }
   .chat__dock { position: sticky; bottom: var(--workspace-rail-bottom); z-index: 18; padding: 4px var(--sp-16) max(6px, env(safe-area-inset-bottom, 0px)); background: var(--bg-canvas); }
-  .chat__jump { z-index: 19; min-height: 36px; }
+  .chat__dock:has(> .chat__jump + .chat__vision-note:not([role])) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    column-gap: var(--sp-8);
+    align-items: center;
+  }
+  .chat__dock:has(> .chat__jump + .chat__vision-note:not([role])) > .chat__jump { grid-area: 1 / 2; }
+  .chat__dock > :is(.chat__vision-note[role='alert'], .composer) { grid-column: 1 / -1; }
   .composer { background: var(--bg-canvas); }
   .msg .avatar { display: none; }
   .bubble__text { font-size: 16px; line-height: 1.5; }
