@@ -48,6 +48,7 @@
 #import-link-hint .task-dismiss { margin-left: var(--sp-8); }
 @media (max-width: 760px), (pointer: coarse) {
   .task-dismiss, .home-composer__tool, .home-composer__send { min-width: 44px; min-height: 44px; }
+  .slash-menu .slash-menu__item { min-height: 44px; }
   .home-composer__input { font-size: 16px; }
 }
 

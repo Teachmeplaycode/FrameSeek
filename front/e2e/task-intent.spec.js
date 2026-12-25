@@ -143,6 +143,41 @@ for (const mode of ['lookup', 'dismiss', 'select']) {
   })
 }
 
+for (const width of [320, 390, 728, 1440]) {
+  test('home task menu keeps the first and last choices reachable with attachments at ' + width + 'px', async ({ page }, info) => {
+    await page.setViewportSize({ width, height: width === 320 ? 640 : width === 1440 ? 960 : 844 })
+    const api = await setup(page)
+    api.source.screenshot_review = true
+    api.batch = {}
+    await home(page).fill([link, link.replace(/1$/, '2'), locateQuestion].join('\n'))
+    await page.locator('.import-slide input[type=file]').setInputFiles('e2e/fixtures/frame.jpg')
+    await expect(page.locator('#import-link-hint')).toContainText('自动匹配 · 截图定位')
+    const draft = await home(page).inputValue()
+    const choices = menu(page).getByRole('option')
+    for (const [option, key] of [[choices.first(), '总结'], [choices.last(), 'GIF']]) {
+      await menuButton(page).click()
+      await expect(option).toContainText('/' + key)
+      if (key === 'GIF') await option.scrollIntoViewIfNeeded()
+      const button = option.getByRole('button')
+      if (process.env.AGENT_QA_DIR) {
+        await page.screenshot({ path: process.env.AGENT_QA_DIR + '/' + info.project.name + '-picker-' + width + '-' + key + '.png' })
+      }
+      // A translucent header can intercept a fully visible option. Check both edges as well as the click point.
+      await expect.poll(() => button.evaluate(el => {
+        const { x, y, width, height } = el.getBoundingClientRect()
+        return [2, height / 2, height - 2].every(dy => el.contains(document.elementFromPoint(x + width / 2, y + dy)))
+      })).toBe(true)
+      if (width <= 760) expect((await button.boundingBox()).height).toBeGreaterThanOrEqual(44)
+      await option.click()
+      await expect(page.locator('.import-slide .composer__command')).toHaveAttribute('data-command', key)
+      await expect(home(page)).toHaveValue(draft)
+      await expect(page.locator('.home-composer__attachment')).toHaveCount(3)
+    }
+    expect(imports(api)).toHaveLength(0)
+    expect(api.runsSent()).toEqual([])
+  })
+}
+
 test('home and lobby share all available commands with chat, retaining attached links and existing text', async ({ page }) => {
   const api = await setup(page)
   expect(COMMANDS).toHaveLength(11)

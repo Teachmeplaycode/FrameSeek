@@ -85,7 +85,8 @@ export function useCommandMenu({ id, inputRef, draft, command, onChange, clearTr
   useLayoutEffect(() => {
     if (!open) return
     const node = list.current
-    const panel = node.parentElement
+    // Home wraps the list below a title bar. Measure the box that actually anchors the absolute menu.
+    const panel = node.offsetParent || node.parentElement
     const viewport = window.visualViewport
     const layer = panel.closest('.layer')
     const place = () => {
@@ -102,12 +103,14 @@ export function useCommandMenu({ id, inputRef, draft, command, onChange, clearTr
     const observer = new ResizeObserver(place)
     observer.observe(panel)
     viewport?.addEventListener('resize', place)
+    viewport?.addEventListener('scroll', place)
     window.addEventListener('resize', place)
     window.addEventListener('scroll', place, true)
     if (!prefersReducedMotion()) gsap.fromTo(node, { opacity: 0, y: 6, scale: 0.98 }, { opacity: 1, y: 0, scale: 1, duration: 0.16, ease: 'power2.out' })
     return () => {
       observer.disconnect()
       viewport?.removeEventListener('resize', place)
+      viewport?.removeEventListener('scroll', place)
       window.removeEventListener('resize', place)
       window.removeEventListener('scroll', place, true)
     }
