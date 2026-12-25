@@ -8,7 +8,7 @@ import '../styles/clip-studio.css'
 // The clip studio: the card a "我要这段的 GIF" message gets instead of an answer. Pick the stretch
 // on a strip of keyframes (it shows the stretch's neighbourhood, so a few seconds of a long video
 // are still easy to grab), watch it loop in the original, set the GIF's look — frame rate, width,
-// speed, dithering, a 1 MB cap for WeChat — or take it as an MP4 with sound, then make it, see it,
+// speed, dithering, a 1 MB cap for WeChat — or take it as an MP4 with the available audio, then make it, see it,
 // keep it. Laid out after 求原图's converter (ynvan.com), which it points to for what it doesn't do.
 
 const MAX = { gif: 30, mp4: 60 }
@@ -257,7 +257,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
   // What comes out: frames and pixels as set; under 1 MB they are the most it may have.
   const outcome = format === 'gif'
     ? `${Math.max(1, Math.round((length / speed) * fps))} 帧 · ${width}×${Math.round((width * cropSize[1]) / (cropSize[0] || 1))}`
-    : `${(length / speed).toFixed(1)} 秒 · 带声音`
+    : `预计 ${(length / speed).toFixed(1)} 秒`
 
   return (
     <div className="clip-studio">
@@ -267,7 +267,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
           <div className="clip-studio__formats" role="tablist" aria-label="格式">
             {['gif', 'mp4'].map((f) => (
               <button key={f} type="button" role="tab" aria-selected={format === f} onClick={() => { setFormat(f); setResult(null); activity.current?.({ format: f }) }}>
-                {f === 'gif' ? 'GIF 动图' : 'MP4 片段（带声音）'}
+                {f === 'gif' ? 'GIF 动图' : 'MP4 片段'}
               </button>
             ))}
           </div>
@@ -349,12 +349,12 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
                   <span>压到 1 MB 以内<small className="term__help">微信里超过 1 MB 的 GIF 不会自动播放。勾着时帧率和宽度是上限，超了会自动往下降。</small></span>
                 </label>
               </>
-            ) : <p className="term__help">MP4 保留声音，最长 60 秒，宽度最大 1280 px。</p>}
+            ) : <p className="term__help">原片有音轨时保留声音。最多选取 60 秒，宽度最大 1280 px。</p>}
           </div>
         </div>
         {busy ? <div className="term__bar" aria-hidden="true"><span /></div> : null}
         <footer className="term__foot clip-studio__foot">
-          {error ? <p className="clip-studio__error" role="alert">{error}</p> : <p>{format === 'gif' ? '最长 30 秒' : '最长 60 秒'} · {outcome}</p>}
+          {error ? <p className="clip-studio__error" role="alert">{error}</p> : <p>选区最长 {MAX[format]} 秒 · {outcome}</p>}
           {onCancel && <button type="button" className="term__word" onClick={onCancel}>取消剪片</button>}
           {result && !busy ? <button type="button" className="term__word" onClick={make}>重新生成</button> : null}
           {result && !busy

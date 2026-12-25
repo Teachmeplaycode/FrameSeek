@@ -732,6 +732,7 @@ test('a framed stretch can be cut out as a GIF, and points to 求原图 for whol
       headers: { 'content-disposition': "attachment; filename*=utf-8''%E5%B8%A7%E5%AF%BB_%E6%B5%8B%E8%AF%95_0054-0058.gif" } })
   })
   const menu = await frame(page, 0.45, 0.55)
+  await expect(menu.getByRole('menuitem', { name: '截成 MP4' })).toHaveAttribute('title', /有音轨时保留声音/)
   await expect(menu.getByRole('menuitem', { name: /求原图/ })).toHaveAttribute('href', /ynvan\.com/)
   const download = page.waitForEvent('download')
   await menu.getByRole('menuitem', { name: '截成 GIF' }).click()
@@ -792,12 +793,19 @@ test('"我要片段的 GIF" opens the clip studio, not the model: pick, tune, ma
   await expect(card.getByRole('link', { name: /求原图/ })).toHaveAttribute('href', /ynvan\.com/)
   await page.screenshot({ path: 'test-results/clip-studio.png', fullPage: false })
 
-  // "/GIF" is in the task menu; MP4 asks for sound
+  // The source can be silent. Format selection alone cannot promise sound.
   await page.locator('.composer__input').fill('/GIF')
   await expect(page.locator('.slash-menu__item', { hasText: '/GIF' })).toBeVisible()
   await page.locator('.composer__input').fill('截一段 00:10-00:20 的视频片段 mp4')
   await page.locator('.composer__input').press('Enter')
-  await expect(page.locator('.clip-studio').last().getByRole('tab', { name: /MP4/ })).toHaveAttribute('aria-selected', 'true')
+  const mp4 = page.locator('.clip-studio').last()
+  await expect(mp4.getByRole('tab', { name: 'MP4 片段', exact: true })).toHaveAttribute('aria-selected', 'true')
+  await expect(mp4).toContainText('有音轨时保留声音')
+  await expect(mp4).not.toContainText('带声音')
+  await expect(mp4.locator('.clip-studio__foot')).toContainText('预计 10.0 秒')
+  await mp4.locator('input[type="range"]').last().fill('2')
+  await expect(mp4.locator('.clip-studio__foot')).toContainText('预计 5.0 秒')
+  expect(asked).toHaveLength(1)
   expect(mock.explicitRunsSent()).toEqual([])
 })
 

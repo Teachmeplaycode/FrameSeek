@@ -312,7 +312,7 @@ export default function TimelineSculpture({ frames, pictures = false, extras = [
           <button type="button" role="menuitem" onClick={() => choose('gif')} title="从原片截出这一段做成 GIF（最长 10 秒，无声），比如表情包">
             <IconImage size={16} />截成 GIF
           </button>
-          <button type="button" role="menuitem" onClick={() => choose('mp4')} title="从原片截出这一段存成 MP4（最长 60 秒，带声音）">
+          <button type="button" role="menuitem" onClick={() => choose('mp4')} title="从原片截出这一段存成 MP4（选区最长 60 秒，有音轨时保留声音）">
             <IconFilm size={16} />截成 MP4
           </button>
           <a role="menuitem" className="tl-range__ref" href={REF_URL} target="_blank" rel="noopener noreferrer">要整段无水印视频、原图或实况照片？去「求原图」↗</a>
