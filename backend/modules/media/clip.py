@@ -125,7 +125,10 @@ def span(start: float, end: float, duration: float, fmt: str) -> tuple[float, fl
 def _cut_args(source: list[str], start: float, end: float, speed: float, out: Path, tone_map: str = "") -> list[str]:
     """The stretch as an MP4 (sound kept; sped up or slowed down when asked; HDR to SDR with `tone_map`)."""
     *before, i, url = source
-    video = f"scale='min({MP4_WIDTH},iw)':-2{tone_map}"
+    length = f"{end - start:.3f}"
+    # Input -t limits decoding. FFmpeg may still admit the frame at the endpoint
+    # after a fractional seek, so enforce [start, end) in the video's own time base.
+    video = f"trim=start=0:end={length},scale='min({MP4_WIDTH},iw)':-2{tone_map}"
     audio = []
     if speed != 1:
         # Set the cadence as well as timestamps. Otherwise ffmpeg can drop frames on
@@ -135,8 +138,7 @@ def _cut_args(source: list[str], start: float, end: float, speed: float, out: Pa
         # Flush the tempo filter with a short silent tail, then discard the excess.
         # atempo retimes samples but leaves the initial delay of a late track alone.
         audio = ["-af", f"apad=pad_dur=0.1,atempo={speed},asetpts=PTS-STARTPTS+STARTPTS/{speed},atrim=end={(end - start) / speed:.6f}"]
-    # -t belongs to the input: bound both tracks in source time before setpts / atempo.
-    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", i, url,
+    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", "-t", length, i, url,
             "-vf", video, *audio, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             *(hdr.COLOR_TAGS if tone_map else []), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
 
@@ -226,8 +228,10 @@ async def make(job: FrameJob, start: float, end: float, fmt: str, look: Look | N
     folder = job.root / "clips"
     folder.mkdir(parents=True, exist_ok=True)
     name = _name(job.video.title, start, end, fmt)
-    # Older retimed cuts used an output-time limit. Invalidate their derivatives too.
-    prefix = f"{start:.2f}-{end:.2f}-" + ("v2-" if look.speed != 1 else "")
+    # Old retimed cuts and fractional seeks can include the wrong frames. Bypass
+    # their derivatives too, but continue to reuse normal whole-second cuts.
+    legacy = look.speed == 1 and start % 1 == 0 and end % 1 == 0
+    prefix = f"{start:.2f}-{end:.2f}-" + ("" if legacy else "v3-")
     mp4 = folder / f"{prefix}s{look.speed:g}.mp4"
     if not (mp4.is_file() and mp4.stat().st_size > 0):
         await _cut(job, start, end, look.speed, mp4)

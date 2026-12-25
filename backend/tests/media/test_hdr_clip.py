@@ -245,7 +245,7 @@ def test_the_input_selection_precedes_retiming_and_keeps_stream_headers(tmp_path
         assert args[args.index("-headers"):args.index("-i") + 2] == [
             *source[:2], "-ss", "1.000", "-t", "2.000", "-i", ADDRESS]
         assert args.count("-t") == 1
-        assert args[args.index("-vf") + 1].startswith("scale='min(1280,iw)':-2" + tone_map + ",setpts=")
+        assert args[args.index("-vf") + 1].startswith("trim=start=0:end=2.000,scale='min(1280,iw)':-2" + tone_map + ",setpts=")
         assert "atempo=2.0" in args[args.index("-af") + 1]
         assert ("-color_trc" in args) == bool(tone_map)
     plain = clip._cut_args(["-i", "a.mp4"], 1, 3, 1.0, out)

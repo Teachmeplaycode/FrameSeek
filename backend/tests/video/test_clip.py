@@ -64,7 +64,7 @@ def _numbered_upload(tmp_path, sound, delay=0):
 
 def _source_frames(path):
     raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-an", "-vf", "scale=8:1:flags=area",
-                                   "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+                                   "-fps_mode", "passthrough", "-pix_fmt", "gray", "-f", "rawvideo", "-"])
     return np.packbits(np.frombuffer(raw, dtype=np.uint8) > 128).tolist()
 
 
@@ -106,16 +106,24 @@ def test_a_late_audio_track_keeps_its_offset_at_the_new_speed(tmp_path, speed):
     assert float(audio["start_time"]) + float(audio["duration"]) == pytest.approx(3 / speed, abs=0.025)
 
 
-@pytest.mark.parametrize("speed", [1, 2])
-def test_only_retimed_exports_bypass_the_old_cache(tmp_path, monkeypatch, speed):
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg and ffprobe")
+@pytest.mark.parametrize("speed", [0.5, 1, 1.5, 2])
+def test_a_fractional_seek_excludes_the_frame_exactly_at_the_end(tmp_path, speed):
+    job = _numbered_upload(tmp_path, False)
+    path = asyncio.run(clip.make(job, 2.11, 5, "mp4", clip.Look.of(speed=speed))).path
+    assert _source_frames(path) == list(range(51, 120))
+
+
+@pytest.mark.parametrize(("speed", "start", "reuse"), [(1, 2, True), (1, 2.11, False), (2, 2, False)])
+def test_retimed_and_fractional_cuts_bypass_the_old_cache(tmp_path, monkeypatch, speed, start, reuse):
     video = ResolvedVideo(LOCAL, "u1", "file", "t", 8, [])
     job = FrameJob("job1", video, None, tmp_path / "job1", count=2)
     folder = job.root / "clips"
     folder.mkdir(parents=True)
     look = clip.Look.of(speed=speed, crop="0,0.25,1,0.5")
-    plain = folder / f"2.00-5.00-s{speed}.mp4"
-    cropped = folder / f"2.00-5.00-s{speed}{clip.crop_key(look.crop)}.mp4"
-    gif = folder / f"2.00-5.00-{look.key()}.gif"
+    plain = folder / f"{start:.2f}-5.00-s{speed}.mp4"
+    cropped = folder / f"{start:.2f}-5.00-s{speed}{clip.crop_key(look.crop)}.mp4"
+    gif = folder / f"{start:.2f}-5.00-{look.key()}.gif"
     for path in (plain, cropped, gif):
         path.write_bytes(b"old")
     gif.with_suffix(".txt").write_text("5 160")
@@ -131,13 +139,13 @@ def test_only_retimed_exports_bypass_the_old_cache(tmp_path, monkeypatch, speed)
     monkeypatch.setattr(clip, "_cut", cut)
     monkeypatch.setattr(clip, "_run", run)
     for fmt, settings, old in [("mp4", clip.Look.of(speed=speed), plain), ("mp4", look, cropped), ("gif", look, gif)]:
-        result = asyncio.run(clip.make(job, 2, 5, fmt, settings))
-        assert (result.path == old) == (speed == 1)
+        result = asyncio.run(clip.make(job, start, 5, fmt, settings))
+        assert (result.path == old) == reuse
         assert old.read_bytes() == b"old"
         if fmt == "gif":
-            assert (result.fps, result.width) == ((5, 160) if speed == 1 else (12, 480))
+            assert (result.fps, result.width) == ((5, 160) if reuse else (12, 480))
         result.path.write_bytes(b"cached")
-        assert asyncio.run(clip.make(job, 2, 5, fmt, settings)).path.read_bytes() == b"cached"
+        assert asyncio.run(clip.make(job, start, 5, fmt, settings)).path.read_bytes() == b"cached"
 
 
 def test_a_deleted_upload_says_so(tmp_path):
