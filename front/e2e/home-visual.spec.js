@@ -24,6 +24,26 @@ test('the homepage works without WebGL: words and terminal stand on a plain shee
   await expect(page.getByRole('textbox', { name: '视频链接或问题' })).toHaveValue('这一步怎么操作？')
 })
 
+test('a failed monospace font leaves the home composer and navigation usable', async ({ page }) => {
+  const errors = []
+  let blocked = 0
+  page.on('pageerror', error => errors.push(error.message))
+  await page.route(/jetbrains-mono[^/]*\.woff2?(?:\?.*)?$/i, route => {
+    blocked++
+    return route.abort('failed')
+  })
+  await openHome(page)
+  const input = page.getByRole('textbox', { name: '视频链接或问题' })
+  await input.fill('从哪里开始复习？')
+  await page.evaluate(() => document.fonts.ready)
+  await expect(input).toHaveValue('从哪里开始复习？')
+  // Without WebGL the backdrop has no glyph atlas to refresh.
+  if (await page.evaluate(() => Boolean(window.__backdrop))) expect(blocked).toBeGreaterThan(0)
+  await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '对话', exact: true }).click()
+  await expect(page.getByRole('region', { name: '新会话素材' })).toBeVisible()
+  expect(errors).toEqual([])
+})
+
 test('the page of a new conversation has no pattern behind it', async ({ page }) => {
   await openHome(page)
   await page.getByRole('navigation', { name: '工作区导航' }).getByRole('button', { name: '对话', exact: true }).click()
