@@ -28,6 +28,24 @@ def test_span_clamps_to_the_video_and_the_format_limit():
         clip.span(1, 4, 100, "webm")
 
 
+def test_the_minimum_span_is_measured_at_clip_precision():
+    assert clip.span(2.1, 2.4, 8, "mp4") == (2.1, 2.4)
+    assert clip.span(2.4, 2.1, 0, "gif") == (2.1, 2.4)
+    assert clip.span(2.104, 2.396, 0, "gif") == (2.1, 2.4)
+    with pytest.raises(clip.ClipError):
+        clip.span(2.106, 2.404, 0, "mp4")  # rounds to 2.11–2.40
+    with pytest.raises(clip.ClipError):
+        clip.span(2.1, 2.4, 2.39, "mp4")  # shorter after clamping
+
+
+@pytest.mark.parametrize("invalid", [float("nan"), float("inf"), -float("inf")])
+def test_nonfinite_selections_are_rejected_before_ffmpeg(invalid):
+    for start, end, duration in [(invalid, 3, 0), (1, invalid, 8), (1, 3, invalid)]:
+        with pytest.raises(clip.ClipError) as error:
+            clip.span(start, end, duration, "mp4")
+        assert error.value.status == 400
+
+
 def test_names_carry_the_title_and_the_stretch():
     assert clip._name("VLOOKUP 函数/详解", 63.2, 70.9, "gif") == "帧寻_VLOOKUP_函数_详解_0103-0110.gif"
 
