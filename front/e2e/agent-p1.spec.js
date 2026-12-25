@@ -416,6 +416,39 @@ async function tapTarget(locator, label, width, onScreen = false) {
   }
 }
 
+test.describe('mobile clip controls', () => {
+  test.use({ isMobile: true, hasTouch: true, viewport: { width: 390, height: 844 } })
+
+  test('UX-01 · a late layout change keeps the speed control under the finger', async ({ page }) => {
+    const api = new MockApi(page)
+    api.source = { state: 'original', label: '原片' }
+    api.addSession('primary', { title: '剪辑片段', messages: [] })
+    await api.install()
+    await page.route('**/api/health', route => route.fulfill({ json: { ok: true, vision: false, platforms: ['local'], ffmpeg: true } }))
+    await page.goto('/')
+    await page.locator('.btn--history:visible').first().click()
+    await page.locator('.session-item__open:visible', { hasText: '剪辑片段' }).first().click()
+    await send(page, '把 00:02.11 到 00:05 导出成 MP4')
+    const studio = page.locator('.clip-studio')
+    await expect(studio.getByRole('tab', { name: 'MP4 片段' })).toBeInViewport()
+    const speed = studio.getByRole('slider', { name: /速度/ })
+    const target = await speed.evaluate(async el => {
+      const frame = () => new Promise(resolve => requestAnimationFrame(() => resolve()))
+      el.scrollIntoView({ block: 'center', behavior: 'instant' })
+      const { x, y, height } = el.getBoundingClientRect()
+      // A new line of activity arrives at the end of the thread in the same frame.
+      el.closest('.chat__thread').style.paddingBottom = '35px'
+      for (let i = 0; i < 5; i++) await frame()
+      return { x: Math.round(x + 2), y: Math.round(y + height / 2) }
+    })
+    expect(await speed.evaluate((el, p) => document.elementFromPoint(p.x, p.y) === el, target)).toBe(true)
+    await page.touchscreen.tap(target.x, target.y)
+    await expect(speed).toHaveValue('0.5')
+    expect(api.runsSent()).toHaveLength(0)
+    expect(api.requests.filter(r => r.path.endsWith('/clip'))).toHaveLength(0)
+  })
+})
+
 for (const [width, height] of [[320, 640], [390, 844], [728, 900], [1440, 960]]) {
   test('UX-01 · back to latest leaves clip controls readable at ' + width, async ({ page }, info) => {
     await page.setViewportSize({ width, height })
@@ -437,13 +470,22 @@ for (const [width, height] of [[320, 640], [390, 844], [728, 900], [1440, 960]])
     await speed.fill('0.5')
     await expect(studios.first().locator('.clip-studio__slider-head')).toContainText('0.5')
     await capture(page, 'jump-clip-' + width, info)
-    const button = await jump.boundingBox()
-    const dock = await page.locator('.chat__dock').boundingBox()
-    expect(button.y, 'no floating control over the reading area').toBeGreaterThanOrEqual(dock.y - .5)
-    expect(button.y + button.height).toBeLessThanOrEqual((await page.locator('.composer').boundingBox()).y)
+    // Compare all three boxes in one layout frame, including during keyboard dismissal.
+    const bounds = await jump.evaluate(el => {
+      const dock = el.closest('.chat__dock')
+      const { top, bottom } = el.getBoundingClientRect()
+      return { top, bottom, dock: dock.getBoundingClientRect().top, composer: dock.querySelector('.composer').getBoundingClientRect().top }
+    })
+    expect(bounds.top, 'no floating control over the reading area').toBeGreaterThanOrEqual(bounds.dock - .5)
+    expect(bounds.bottom).toBeLessThanOrEqual(bounds.composer)
     expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(width + 1)
+    if (width === 390) {
+      await input(page).focus()
+      await expect(page.locator('.workspace-rail')).toBeHidden()
+    }
     await jump.click()
     await expect(jump).toHaveCount(0)
+    if (width === 390) await expect(page.locator('.workspace-rail')).toBeVisible()
     await expect(studios.last().locator('.clip-studio__make')).toBeInViewport({ ratio: .95 })
     await expect.poll(() => page.locator('.chat__scroll').evaluate(async pane => {
       // Account for relayout after removing the return button from the dock.

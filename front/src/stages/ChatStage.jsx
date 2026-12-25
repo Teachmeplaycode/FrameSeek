@@ -219,7 +219,7 @@ export default function ChatStage({
   const [following, setFollowing] = useState(true)
   const scrollRef = useRef(null)
   const followRef = useRef(true)
-  const pinnedCardTop = useRef(null)
+  const pinnedCard = useRef(null)
   const openedOverview = useRef(null)
   const jumpRef = useRef(null)
   const chatRef = useRef(null)
@@ -266,6 +266,7 @@ export default function ChatStage({
 
   const latest = messages.at(-1)
   const overviewId = latest?.overview?.id
+  const atCardTop = top => pinnedCard.current != null && Math.abs(top - pinnedCard.current.top) < 2
   const followLatest = useCallback(() => {
     const scroll = scrollRef.current
     if (!scroll || !latest || !active || !followRef.current) return
@@ -274,11 +275,14 @@ export default function ChatStage({
     // Tall result cards should open at the first useful item, not the footer.
     const card = messageRefs.current.get(latest.id)?.querySelector('.overview-history, .investigation, .shot-results, .source-player[data-expression], .clip-studio, .clip-request, .video-quiz')
     const m = scrollMetrics(scroll)
+    // Import progress can resize the thread before the scroll handler runs. Never
+    // pull an open editor back to its header after the reader moved to a control.
+    if (card?.classList.contains('clip-studio') && pinnedCard.current?.node === card && !atCardTop(m.top)) return
     const offset = isDocScroll(scroll) ? 92 : scroll.getBoundingClientRect().top + 12
     const top = card ? Math.min(m.height - m.viewport, card.getBoundingClientRect().top - offset + m.top) : m.height
     if (isDocScroll(scroll)) window.scrollTo({ top, behavior: 'auto' })
     else scroll.scrollTop = top
-    pinnedCardTop.current = card ? scrollMetrics(scroll).top : null
+    pinnedCard.current = card ? { node: card, top: scrollMetrics(scroll).top } : null
     openedOverview.current = card ? overviewId : null
   }, [latest?.id, overviewId, active])
 
@@ -289,14 +293,28 @@ export default function ChatStage({
     if (!scroll) return undefined
     let frame = 0
     let resized = false
+    // The mobile rail returns after the composer's blur grace period. It adds
+    // space below the thread without resizing the thread itself.
+    const rail = scroll.closest('.workspace-shell')?.querySelector('.workspace-rail')
+    let railHeight = rail?.offsetHeight
+    let restoredHeight = 0
     const update = () => {
       frame = 0
       if (resized) {
         resized = false
         followLatest()
       }
-      const m = scrollMetrics(scroll)
-      const near = m.height - m.top - m.viewport < STICK_THRESHOLD || (pinnedCardTop.current != null && Math.abs(m.top - pinnedCardTop.current) < 2)
+      let m = scrollMetrics(scroll)
+      if (restoredHeight) {
+        // Only carry a reader who was at the very end before the rail appeared.
+        if (active && followRef.current && isDocScroll(scroll) &&
+            Math.abs(m.height - m.viewport - m.top - restoredHeight) < 2) {
+          window.scrollTo({ top: m.height, behavior: 'instant' })
+          m = scrollMetrics(scroll)
+        }
+        restoredHeight = 0
+      }
+      const near = m.height - m.top - m.viewport < STICK_THRESHOLD || atCardTop(m.top)
       if (isDocScroll(scroll)) {
         followRef.current = near && !navigationLockRef.current
         setFollowing(followRef.current)
@@ -315,10 +333,17 @@ export default function ChatStage({
     const schedule = () => { if (!frame) frame = requestAnimationFrame(update) }
     scroll.addEventListener('scroll', schedule, { passive: true })
     window.addEventListener('scroll', schedule, { passive: true })
-    const observer = new ResizeObserver(() => {
-      resized = true
+    const observer = new ResizeObserver(entries => {
+      for (const { target } of entries) {
+        if (target === rail) {
+          const height = rail.offsetHeight
+          restoredHeight = railHeight === 0 ? height : 0
+          railHeight = height
+        } else resized = true
+      }
       schedule()
     })
+    if (rail) observer.observe(rail)
     observer.observe(scroll)
     if (scroll.firstElementChild) observer.observe(scroll.firstElementChild)
     schedule()
@@ -361,7 +386,7 @@ export default function ChatStage({
     const el = scrollRef.current
     if (!el) return
     const m = scrollMetrics(el)
-    const near = m.height - m.top - m.viewport < STICK_THRESHOLD || (pinnedCardTop.current != null && Math.abs(m.top - pinnedCardTop.current) < 2)
+    const near = m.height - m.top - m.viewport < STICK_THRESHOLD || atCardTop(m.top)
     followRef.current = near && !navigationLockRef.current
     setFollowing(followRef.current)
   }
