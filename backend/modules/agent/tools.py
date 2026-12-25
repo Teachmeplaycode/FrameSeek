@@ -25,6 +25,7 @@ from modules.video_source.base import Comment
 from modules.decide import questions as dq
 
 from . import browser, papers, skills, web
+from .request_scope import RequestScope
 
 DEFAULT_VIEW = 6      # default HD frames per view_frames call (#214)
 MAX_VIEW = 8          # max HD frames per view_frames call (#214)
@@ -267,7 +268,8 @@ class ToolResult:
 
 class AgentTools:
     def __init__(self, job: FrameJob, grab=None, decider=None, llm=None, *,
-                 enable_multimodal_embedding: bool | None = None):
+                 enable_multimodal_embedding: bool | None = None, scope: RequestScope | None = None):
+        self.scope = scope or RequestScope()
         self.enable_multimodal_embedding = enable_multimodal_embedding
         self.job = job
         self.llm = llm  # drives browse; None: browse is unavailable
@@ -278,14 +280,25 @@ class AgentTools:
         self.refreshed = False
         self.refreshing = None  # the one refresh concurrent reads wait on (step pictures are read 4 at a time)
         self.pages: dict[str, web.Page] = {}  # fetched this answer, so offset reads don't refetch
+        self.result_urls: set[str] = set()
+
+    def permits(self, name: str) -> bool:
+        if not self.scope.allows(name):
+            return False
+        if name in {"web_search", "fetch_page", "browse", "search_papers", "read_comments", "read_danmaku"} or name in skills.BY_NAME:
+            return web_enabled()
+        return True
 
     async def stream(self, name: str, args: dict):
         """Like run, but yields the tool's live events (browser.*, a skill's progress) before its ToolResult."""
+        if not self.permits(name):
+            yield ToolResult("本轮未允许该工具，未执行外部查询。", "本轮未授权", error=True)
+            return
         if name in skills.BY_NAME:
             if self.llm is None:
                 yield ToolResult("这个技能需要模型服务，现在不可用。", "不可用", error=True)
                 return
-            async for item in skills.run(name, self.job, self.llm, web=web_enabled(), grab=self.sharp, viewers=self.viewers):
+            async for item in skills.run(name, self.job, self.llm, web=self.scope.web, papers=self.scope.papers):
                 if isinstance(item, tuple):
                     _, text, summary, count, data, error = item
                     yield ToolResult(text, summary, count, error=error, data=data)
@@ -307,13 +320,30 @@ class AgentTools:
             else:
                 yield item
 
+    def public_page_args(self, args: dict) -> dict | None:
+        """Only open URLs returned by this turn's public lookup. Discard all other fields."""
+        url = args.get("url")
+        if not isinstance(url, str) or url not in self.result_urls:
+            return None
+        offset = args.get("offset")
+        return {"url": url, **({"offset": offset} if type(offset) is int and offset >= 0 else {})}
+
     async def run(self, name: str, args: dict) -> ToolResult:
+        if not self.permits(name):
+            return ToolResult("本轮未允许该工具，未执行外部查询。", "本轮未授权", error=True)
+        if self.scope.public_query:
+            if name == "web_search":
+                args = {"query": self.scope.public_query}
+            elif name == "fetch_page":
+                args = self.public_page_args(args)
+                if args is None:
+                    return ToolResult("只能打开本轮检索返回的链接。", "没有对应来源", error=True)
         handler = {"search_transcript": self.search_transcript, "read_transcript": self.read_transcript,
                    "view_frames": self.view_frames, "replay": self.replay, "measure_motion": self.measure_motion, "web_search": self.web_search, "fetch_page": self.fetch_page,
                    "search_papers": self.search_papers, "read_comments": self.read_comments,
                    "read_danmaku": self.read_danmaku, "read_chapters": self.read_chapters,
                    "lookup_software": self.lookup_software}.get(name)
-        if handler is None or (name in ARGS and name in {d["function"]["name"] for d in WEB_DEFINITIONS} and not web_enabled()):
+        if handler is None:
             return ToolResult(f"没有名为 {name} 的工具", "未知工具", error=True)
         try:
             return await handler(**{k: v for k, v in args.items() if k in ARGS[name]})
@@ -325,6 +355,8 @@ class AgentTools:
             return ToolResult(f"失败：{exc.message}", exc.message, error=True)
 
     def audience(self) -> tuple[str, ...]:
+        if not self.permits("read_comments"):
+            return ()
         resolver = self.job.resolver if self.job is not None else None
         if resolver is not None and hasattr(resolver, "audience_for"):
             return tuple(resolver.audience_for(self.job.video) or ())
@@ -453,6 +485,7 @@ class AgentTools:
         if not query.strip():
             return ToolResult("请给出搜索词。", "没有搜索词", error=True)
         results = await web.search(query.strip(), clamp(limit, 1, MAX_WEB_RESULTS, 6), str(freshness or ""))
+        self.result_urls.update(r.url for r in results)
         if not results:
             return ToolResult(f"没有搜到「{query}」的结果。", "0 条")
         verdicts, note, probs = await self._screen(query, results)

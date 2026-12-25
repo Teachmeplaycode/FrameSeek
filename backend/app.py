@@ -22,7 +22,7 @@ from fastapi.exception_handlers import request_validation_exception_handler
 from fastapi.exceptions import RequestValidationError
 from fastapi import Depends, FastAPI, File, Form, HTTPException, Query, Request, UploadFile
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
-from pydantic import BaseModel, Field
+from pydantic import BaseModel, Field, model_validator
 
 from modules import accounts, blender
 from modules.store import archive, backup
@@ -46,7 +46,11 @@ from modules.composer.suggest import SuggestService
 from modules.composer.complete import CompleteService
 from modules.notes.router import NotesService
 from modules.agent import browser, locate, run_agent, web as agent_web
-from modules.agent.commands import CommandKey, compose_question
+from modules.agent.commands import ARCHIVED_HINT, CommandKey, archived_request, compose_question
+from modules.agent.request_scope import request_scope
+from modules.agent.screenshot_review import Review, review_screenshot
+from modules.agent.investigation import Investigation, investigate, previous_target
+from modules.agent.tools import web_enabled
 from modules.agent.evidence import with_evidence
 from modules.transcript.entity_router import EntityService
 from modules.agent.recovery import ActiveAnswer, AgentRuns
@@ -233,10 +237,22 @@ async def visitor(request: Request, call_next):
 
 
 class AgentRequest(BaseModel):
+    @model_validator(mode="before")
+    @classmethod
+    def reject_archived_commands(cls, values):
+        # Older clients may place a slash command in the question instead of command metadata.
+        if isinstance(values, dict) and archived_request(values.get("question"), values.get("command")):
+            raise ValueError(ARCHIVED_HINT)
+        return values
+
     request_id: UUID | None = None  # opt in to detached, replayable answering
     video_id: str  # a link job id
     question: str  # only words the person entered; the selected task is separate
     command: CommandKey | None = None
+    skip_match: bool = False  # explicit dismissal, unlike a legacy turn without command metadata
+    review: Review | None = None
+    investigation: Investigation | None = None
+    inferred: bool = False
     question_count: int = Field(default=8, strict=True, ge=1, le=30)
     scope: dict = {"type": "all"}  # {"type": "all"} or {"type": "frames", "frames": [index, ...]}
     web: bool = True     # composer switch: may the model search the web for this question
@@ -603,6 +619,7 @@ answering: set[str] = set()  # answers still running (run ids), for /api/interna
 agent_runs = AgentRuns()
 object_searches: set[str] = set()
 answering_sessions: dict[str, str] = {}  # run id → saved conversation while its answer is live
+answering_turns: set[tuple[str, str, str]] = set()  # one producer per owner, source and turn across transport IDs
 
 
 def from_inside(request: Request) -> bool:
@@ -1274,7 +1291,10 @@ async def save_recipe_layout(job_id: str, body: RecipeLayout):
 @app.get("/api/link-jobs/{job_id}/source")
 async def job_source(job_id: str):
     """Whether a cited moment can be played in the original, or only seen in the cached frames."""
-    return await playback.state(get_job(job_id))
+    job = get_job(job_id)
+    state = await playback.state(job)
+    review = mine(job_id) and job.video.extra.get("kind") != "images"
+    return {**state, "screenshot_review": review, "screenshot_window": review}
 
 
 @app.get("/api/link-jobs/{job_id}/clip")
@@ -1469,7 +1489,29 @@ def get_video_quiz(job_id: str, quiz_id: UUID):
 async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, resume: bool = False, request: Request = None):
     """SSE stream of one answer: progress / tool_call.* / assistant.message.delta / run.completed | run.error."""
     run_id = uuid.uuid4().hex[:12]
+    run = None  # Legacy connections have no replay controller.
+    if body.skip_match and body.command:
+        raise HTTPException(422, "取消匹配后请移除已选任务")
+    permitted = web_enabled()
+    scope = request_scope(body.question, web=body.web and permitted, papers=body.papers and permitted,
+                          command=body.command, skip_match=body.skip_match)
+    if scope.device_only:
+        raise HTTPException(422, "本轮只允许设备内处理，无法提交模型问答。可在已打开的原片中使用本机表情分析。")
+    if scope.public_query is not None and not body.skip_match and not (body.review or body.investigation or body.command == "出题"):
+        if not scope.public_query:
+            raise HTTPException(422, "请先提供明确的车型和年款，未使用图片查询。")
+        if not scope.web:
+            raise HTTPException(422, "本轮未允许网页检索，未查询官网价格。")
     quiz_command = body.command == "出题"
+    is_review = body.review is not None
+    goal = body.investigation
+    if goal and (body.command or body.skip_match or body.web or body.papers or body.scope.get("type") != "all"
+                 or not body.question.strip() or len(body.question) > 3000 or bool(body.images) != is_review
+                 or is_review and (goal.prior or body.review.exclude or body.review.after != goal.start or body.review.before != goal.end)):
+        raise HTTPException(422, "自主规划仅限当前视频。请检查选区、目标截图和外部检索开关。")
+    if is_review and (body.command or body.skip_match or len(body.images) != 1 or body.web or body.papers
+                      or body.scope.get("type") != "all" or not ATTACH_ID.fullmatch(body.images[0])):
+        raise HTTPException(422, "截图复查仅支持本视频的一张截图，请关闭外部检索。")
     if quiz_command:
         if visitors.enabled() or request is None:
             raise HTTPException(403, "视频出题目前仅在本机开放")
@@ -1478,16 +1520,41 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
             raise HTTPException(422, "出题要求最多 3000 字")
         if body.images or body.scope.get("type") == "frames":
             raise HTTPException(422, "视频出题使用当前整段视频，请先移除附图或帧选区")
-    question = compose_question(body.command, body.question)
+    question = compose_question(body.command, body.question, web=scope.web, papers=scope.papers)
     owner = visitors.owner()
 
     async def events():
         answering.add(run_id)
+        gate = concurrency.answer_gate(owner)
+        acquired = False
+        reserved = None
         try:
+            if gate.locked():
+                yield {"type": "progress.update", "run_id": run_id, "step": "正在排队，最多等 30 秒，可随时停止"}
+            try:
+                async with asyncio.timeout(30):
+                    await gate.acquire()
+                    acquired = True
+            except TimeoutError:
+                yield {"type": "run.error", "run_id": run_id, "code": "queue_timeout",
+                       "message": "排队超时，未启动任务。请稍后重试。"}
+                return
+            if body.turn_id and body.session_id:
+                key = (owner, body.video_id, body.turn_id)
+                if key in answering_turns:
+                    yield {"type": "run.error", "run_id": run_id, "code": "turn_in_progress",
+                           "message": "该素材本轮回答正在生成，请续接原请求。"}
+                    return
+                answering_turns.add(key)
+                reserved = key
             async with aclosing(answer()) as inner:
                 async for chunk in inner:
                     yield {"run_id": run_id, **chunk}
         finally:
+            if reserved:
+                answering_turns.discard(reserved)
+            if acquired:
+                gate.release()
             answering.discard(run_id)
             answering_sessions.pop(run_id, None)
 
@@ -1495,6 +1562,10 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
         job = find_job(body.video_id)
         if job is None:
             yield {"type": "run.error", "code": "job_not_found", "message": "这个会话已被删除，请重新解析链接"}
+            return
+        if goal and (job.video.extra.get("kind") == "images" or
+                     not goal.start < (goal.end or float(job.video.duration or 0)) <= float(job.video.duration or 0)):
+            yield {"type": "run.error", "code": "outside", "message": "请打开当前视频并指定有效的查找范围。"}
             return
         if quiz_command and job.video.extra.get("kind") == "images":
             yield {"type": "run.error", "code": "video_required", "message": "请在视频对话中使用出题指令"}
@@ -1510,28 +1581,33 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                 return
             session_id = root_id
         answering_sessions[run_id] = session_id
-        if body.images and not vision_enabled():
-            yield {"type": "run.error", "code": "vision_off",
-                   "message": "仅文字模式无法分析截图，请在设置中启用视觉模型"}
-            return
-        try:
-            member_service.charge("questions")
-        except HTTPException as exc:  # signed out, or today's questions used up
-            yield {"type": "run.error", **exc.detail}
-            return
-        try:
-            client = get_task_llm("quiz" if quiz_command else "chat")
-        except LLMError as err:
-            yield {"type": "run.error", **err.as_dict()}
-            return
-        frames = body.scope.get("frames") if body.scope.get("type") == "frames" else None
         keep = mine(session_id)  # someone else's sample: answered, but nothing is written into it
-        history = []
-        if body.history and keep:
-            history = store.history(session_id, source_id=job.id) if grouped else store.history(session_id)
-        framed = store.framed(job.id) if keep else []  # read before the question is saved: it ends the run of hand replays
+        if grouped and keep:
+            prior = store.turn_answer(session_id, body.turn_id, job.id)
+            if prior:
+                # Never send an overview ID that was discarded by add_turn_message's deduplication.
+                saved = prior.get("events") or []
+                if (prior.get("turn_signature") == signature and prior["status"] == "done" and saved
+                        and prior["content"] == "".join(e["delta"] for e in saved if e["type"] == "assistant.message.delta")):
+                    for event in saved:
+                        yield event
+                else:
+                    yield {"type": "run.error", "code": "turn_conflict",
+                           "message": "这轮对话已保存，请重新打开会话或使用新的提问。"}
+                return
+        previous = None
+        if goal and goal.prior:
+            if keep and body.history:
+                previous = previous_target(goal, store.conversation_messages(session_id, source_id=job.id),
+                                           float(job.video.duration or 0))
+            if not previous:
+                yield {"type": "run.error", "code": "prior_unavailable",
+                       "message": "没有可沿用的本片记录或范围不符，请重新说明目标和时间段。"}
+                return
+        # An attachment can have been uploaded before the new source was imported.
+        # Resolve handles only inside this conversation, before charging or saving a turn.
         attachment_sources = [job.id]
-        if grouped:
+        if grouped and body.images:
             for candidate_id in (session_id, *store.children(session_id)):
                 if candidate_id not in attachment_sources:
                     attachment_sources.append(candidate_id)
@@ -1541,13 +1617,43 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                 continue
             for source_id in attachment_sources:
                 candidate_path = DATA_DIR / source_id / "attachments" / f"{i}.jpg"
-                if candidate_path.is_file():
+                if candidate_path.is_file() and mine(source_id):
                     attached.append((source_id, i, candidate_path))
                     break
+        if body.images and (len(attached) != len(body.images) or not keep or not mine(job.id)
+                            or is_review and job.video.extra.get("kind") == "images"):
+            message = "当前视频没有这张可复查的截图。" if is_review else "部分截图不可用，请重新附图后再发送。"
+            yield {"type": "run.error", "code": "not_available", "message": message}
+            return
+        if body.images and not is_review and not vision_enabled():
+            yield {"type": "run.error", "code": "vision_off",
+                   "message": "仅文字模式无法分析截图，请在设置中启用视觉模型"}
+            return
+        local_lookup = is_review or (previous is not None and previous["method"] in ("speech", "screen"))
+        try:
+            if not local_lookup:
+                member_service.charge("questions")
+        except HTTPException as exc:  # signed out, or today's questions used up
+            yield {"type": "run.error", **exc.detail}
+            return
+        try:
+            client = None if local_lookup else get_task_llm("quiz" if quiz_command else "chat")
+        except LLMError as err:
+            yield {"type": "run.error", **err.as_dict()}
+            return
+        frames = body.scope.get("frames") if body.scope.get("type") == "frames" else None
+        history = []
+        if body.history and keep and not goal:
+            history = store.history(session_id, source_id=job.id) if grouped else store.history(session_id)
+        framed = store.framed(job.id) if keep else []  # read before the question is saved: it ends the run of hand replays
         if keep:
             user = {"frames": frames or [], "images": [
                 {"id": i, "url": f"/api/link-jobs/{source_id}/attachments/{i}.jpg"} for source_id, i, _ in attached],
-                "web": body.web, "papers": body.papers,
+                "web": scope.web, "papers": scope.papers,
+                **({"review": body.review.model_dump(exclude_defaults=True)} if is_review else {}),
+                **({"investigation": goal.model_dump(exclude_defaults=True)} if goal else {}),
+                **({"skip_match": True} if body.skip_match else {}),
+                **({"inferred": True} if body.command and body.inferred else {}),
                 **({"swarm": body.swarm} if body.swarm is not None else {}),
                 **({"command": body.command} if body.command else {}),
                     **({"question_count": body.question_count} if quiz_command else {})}
@@ -1568,18 +1674,31 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
         calls: dict[str, dict] = {}  # call_id → {name, start, ok, count, ms}
         final: dict = {}
         try:
-            if quiz_command:
+            if goal:
+                checked_events = investigate(job, body.question, goal, client=client, review=body.review,
+                                             visual=vision_enabled(), previous=previous,
+                                             path=attached[0][2] if is_review else None)
+            elif is_review:
+                checked_events = review_screenshot(job, attached[0][2], body.review)
+            elif quiz_command:
                 discussion = store.conversation_messages(session_id, source_id=job.id)[-9:] if body.history and keep else []
                 checked_events = run_chat_quiz(job, client, body.question, body.question_count, discussion, vision_enabled())
             else:
                 agent_events = run_agent(job, client, question, frames=frames, history=history, decider=get_decider(),
-                                         web=body.web, papers=body.papers, swarm=body.swarm, framed=framed,
+                                         web=scope.web, papers=scope.papers, swarm=body.swarm, framed=framed,
+                                         **({"skip_match": True} if body.skip_match else {}),
                                          images=[path for _, _, path in attached],
-                                         **({"command": body.command} if body.command else {}))
+                                         **({"command": body.command, "original_question": body.question} if body.command else {}))
                 checked_events = with_evidence(agent_events, job, question)
             async with aclosing(checked_events) as checked:
                 async for event in checked:
+                    # Successful generators may still have cleanup to finish after run.completed.
+                    # A second event can never change the outcome, live or in saved history.
+                    if final or (run is not None and run.stopping):
+                        break
                     event = {**event, "t": round(time.perf_counter() - started, 2)}
+                    if keep and goal and not is_review and event["type"] == "investigation.result" and event["target"]:
+                        event["reference_id"] = user_id
                     if event["type"] in ("assistant.message.delta", "assistant.observation.delta"):
                         if event["type"] == "assistant.message.delta":
                             text.append(event["delta"])
@@ -1595,21 +1714,31 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                         events.append(event)
                         if event["type"] in ("run.completed", "run.error"):
                             status = "done" if event["type"] == "run.completed" else "error"
+                            if event["type"] == "run.error" and event.get("code") == "stopped":
+                                status = "stopped"
                             final = event
                         track(calls, event)
                     yield event
+                    if event["type"] == "run.error":
+                        # A stopped producer must never be advanced to its next task.
+                        break
         except Exception as exc:
+            if run is not None and run.stopping:
+                return  # A provider may turn cancellation into an exception or a late chunk.
             log.error("answer", exc, run_id=run_id, job_id=job.id)
+            if final:
+                return  # A cleanup failure cannot change an outcome already delivered to the client.
             status, final = "error", {"code": "internal", "message": str(exc)[:200]}
             events.append({"type": "run.error", "code": "internal", "message": "后端出错了，详情见日志"})
             yield events[-1]
         finally:
-            if status == "stopped":
+            if status == "stopped" and not final:
                 events.append({"type": "run.error", "code": "stopped", "message": "已停止"})
             if keep:
                 data = {"events": events}
                 if grouped:
-                    data.update(turn_id=body.turn_id, source_order=body.source_order, source=conversation_source(job))
+                    data.update(turn_id=body.turn_id, turn_signature=signature,
+                                source_order=body.source_order, source=conversation_source(job))
                     store.add_turn_message(session_id, "assistant", "".join(text), status=status, data=data)
                 else:
                     store.add_message(session_id, "assistant", "".join(text), status=status, data=data)
@@ -1622,7 +1751,7 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                       known_completion_tokens=usage.get("known_completion", usage.get("completion")),
                       usage_complete=usage.get("complete", usage.get("prompt") is not None and usage.get("completion") is not None),
                       rounds=sum(1 for c in calls.values() if c["name"].startswith("vision.") and c["name"] != "vision.describe"),
-                      web=body.web, papers=body.papers, scope="frames" if frames else "all",
+                      web=scope.web, papers=scope.papers, scope="frames" if frames else "all",
                       tools=[{k: c[k] for k in ("name", "ms", "ok", "count")} for c in calls.values()
                              if "ms" in c and (c["name"] == "vision.describe" or not c["name"].startswith("vision."))])
 
@@ -1631,13 +1760,15 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
             async for event in stream:
                 yield sse(event)
 
+    signature = None
+    if body.request_id is not None or body.turn_id:
+        data = body.model_dump(mode="json", exclude={"request_id"} if quiz_command else {"request_id", "question_count"})
+        signature = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
     if body.request_id is None:
         if resume or since:
             raise HTTPException(422, "恢复分析需要提供 request_id")
         content = legacy_stream()
     else:
-        data = body.model_dump(mode="json", exclude={"request_id"} if quiz_command else {"request_id", "question_count"})
-        signature = sha256(json.dumps(data, sort_keys=True).encode()).hexdigest()
         run = agent_runs.attach(owner, body.request_id, signature, run_id, events, cursor=since, resume=resume)
         content = run.stream(since)
     return StreamingResponse(content, media_type="text/event-stream", headers={"Cache-Control": "no-cache"})

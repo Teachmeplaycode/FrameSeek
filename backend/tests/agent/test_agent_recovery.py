@@ -183,6 +183,43 @@ def test_explicit_stop_and_owner_bound_replay(tmp_path, monkeypatch):
     asyncio.run(scenario())
 
 
+@pytest.mark.parametrize("stopped", [True, False])
+def test_first_terminal_seals_answer_and_history(tmp_path, monkeypatch, stopped):
+    """SOURCE-05: stop cancels further work, success permits cleanup, neither permits a second outcome."""
+    async def scenario():
+        late_work = []
+        stop = {"type": "run.error", "code": "stopped", "message": "已停止"}
+        done = {"type": "run.completed"}
+        terminal = stop if stopped else done
+
+        async def model(*_args, **_kwargs):
+            yield {"type": "assistant.message.delta", "delta": "partial"}
+            yield terminal
+            if stopped:
+                late_work.append("task after stop")
+            yield {"type": "assistant.message.delta", "delta": "late"}
+            late_work.append("task after late result")
+            yield done if stopped else stop
+
+        async with server(tmp_path, monkeypatch, model) as (app, store, base):
+            async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=5) as client:
+                owner = await login(client, "fixture")
+                body = job(app, store, "alpha", owner)
+                live = events(await client.post("/api/agent/runs", json=body))
+                assert [e["type"] for e in live] == ["assistant.message.delta", terminal["type"]]
+                assert not late_work
+                resumed = events(await client.post("/api/agent/runs?resume=true&since=1", json=body))
+                assert resumed == live[1:]
+                saved = (await client.get("/api/sessions/alpha")).json()["messages"]
+                assert [m["role"] for m in saved] == ["user", "assistant"]
+                assert saved[1]["content"] == "partial"
+                assert saved[1]["status"] == ("stopped" if stopped else "done")
+                assert [e["type"] for e in saved[1]["events"]] == [e["type"] for e in live]
+                assert (await client.get("/api/health")).json()["user"]["questions"]["used"] == 1
+
+    asyncio.run(scenario())
+
+
 def test_replay_window_and_finished_run_expiration(monkeypatch):
     from modules.agent import recovery
 
@@ -336,5 +373,73 @@ def test_stop_intent_can_arrive_before_start_without_affecting_other_owner(tmp_p
                 assert (await other.post(f"{route}?pending=true")).status_code == 200
                 [done] = events(await owner_client.post("/api/agent/runs", json=independent))
                 assert done["type"] == "run.completed" and calls == ["independent"]
+
+    asyncio.run(scenario())
+
+
+def test_third_tab_queues_and_cancels_before_model_history_or_quota(tmp_path, monkeypatch):
+    async def scenario():
+        started = []
+        release = asyncio.Event()
+
+        async def model(job, *_args, **_kwargs):
+            started.append(job.id)
+            yield {"type": "assistant.message.delta", "delta": job.id}
+            await release.wait()
+            yield {"type": "run.completed", "elapsed_ms": 100}
+
+        async with server(tmp_path, monkeypatch, model) as (app, store, base):
+            async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=5) as client:
+                owner = await login(client, "queue_fixture")
+                a, b, c, d = [job(app, store, name, owner) for name in ("one", "two", "three", "four")]
+                async with (client.stream("POST", "/api/agent/runs", json=a) as left,
+                            client.stream("POST", "/api/agent/runs", json=b) as right):
+                    assert (await first_event(left))["delta"] == "one"
+                    assert (await first_event(right))["delta"] == "two"
+                    async with client.stream("POST", "/api/agent/runs", json=c) as queued:
+                        try:
+                            pending = await first_event(queued)
+                            assert pending.get("type") == "progress.update" and "排队" in pending["step"]
+                            assert started == ["one", "two"]
+                            stopped = await client.post("/api/agent/runs/" + c["request_id"] + "/stop?pending=true")
+                            assert stopped.json()["status"] == "stopped"
+                            assert not store.messages("three")
+                            assert (await client.get("/api/health")).json()["user"]["questions"]["used"] == 2
+                        finally:
+                            release.set()
+                assert events(await client.post("/api/agent/runs", json=d))[-1]["type"] == "run.completed"
+                assert started == ["one", "two", "four"]
+    asyncio.run(scenario())
+
+
+@pytest.mark.parametrize("late", ["delta", "completion", "exception"])
+def test_explicit_stop_is_terminal_even_if_the_provider_suppresses_cancellation(tmp_path, monkeypatch, late):
+    async def scenario():
+        async def model(*_args, **_kwargs):
+            yield {"type": "assistant.message.delta", "delta": "partial"}
+            try:
+                await asyncio.Future()
+            except asyncio.CancelledError:
+                if late == "exception":
+                    raise RuntimeError("late provider error")
+                if late == "delta":
+                    yield {"type": "assistant.message.delta", "delta": "late"}
+                yield {"type": "run.completed"}
+
+        async with server(tmp_path, monkeypatch, model) as (app, store, base):
+            async with httpx.AsyncClient(base_url=base, trust_env=False, timeout=5) as client:
+                owner = await login(client, "late_fixture")
+                body = job(app, store, "alpha", owner)
+                async with client.stream("POST", "/api/agent/runs", json=body) as response:
+                    assert (await first_event(response))["delta"] == "partial"
+                    stop = await client.post(f"/api/agent/runs/{body['request_id']}/stop?pending=true")
+                    assert stop.json()["status"] == "stopped"
+                replay = events(await client.post("/api/agent/runs?resume=true&since=1", json=body))
+                assert len(replay) == 1 and replay[0]["code"] == "stopped"
+                user, answer = store.messages("alpha")
+                assert user["role"] == "user"
+                assert answer["status"] == "stopped" and answer["content"] == "partial"
+                assert answer["events"][-1]["code"] == "stopped"
+                assert (await client.get("/api/health")).json()["user"]["questions"]["used"] == 1
 
     asyncio.run(scenario())

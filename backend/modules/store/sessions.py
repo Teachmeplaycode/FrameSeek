@@ -562,8 +562,13 @@ class SessionStore:
             if question["role"] == "user" and answer["role"] == "assistant" and answer["status"] == "done" and answer["content"]:
                 content = question["content"]
                 if question.get("command"):
-                    from modules.agent.commands import compose_question
-                    content = compose_question(question["command"], content)
+                    from modules.agent.commands import ARCHIVED_COMMANDS, compose_question
+                    command = question["command"]
+                    if isinstance(command, str) and command in ARCHIVED_COMMANDS:
+                        content = content or f"此前所选任务 /{command}（已下线）"
+                    else:
+                        content = compose_question(command, content, web=question.get("web", True),
+                                                   papers=question.get("papers", True))
                 pairs.append([{"role": "user", "content": content},
                               {"role": "assistant", "content": answer["content"]}])
         return [m for pair in pairs[-turns:] for m in pair]

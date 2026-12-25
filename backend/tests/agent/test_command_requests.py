@@ -134,7 +134,7 @@ def test_gif_studio_preserves_command_metadata_without_a_template(api):
     assert card['manual'] == 'clip' and card['request'] == '' and card['command'] == 'GIF'
 
 
-@pytest.mark.parametrize('command,tool', [('科普核查','skill.factcheck'), ('反诈识别','skill.antifraud')])
+@pytest.mark.parametrize('command,tool', [('科普核查','skill.factcheck')])
 def test_explicit_skill_selection_is_not_taken_over_by_summary_words(tmp_path, monkeypatch, command, tool):
     from modules.agent.commands import compose_question
     from modules.agent import run
@@ -333,3 +333,101 @@ def test_video_quiz_enforces_study_access_before_starting(api, monkeypatch):
         assert local.post("/api/agent/runs", json={**body, "scope": {"type": "frames", "frames": [0]}}).status_code == 422
         assert local.post("/api/agent/runs", json=body, headers={"Origin": "https://example.org"}).status_code == 403
         assert not calls and not charged and not store.messages(job.id)
+
+
+def test_parallel_tools_announce_only_dispatched_work_and_cancel_before_the_next_batch(tmp_path, monkeypatch):
+    from contextlib import aclosing
+
+    from modules.agent import run
+    from modules.agent.commands import compose_question
+    from modules.agent.tools import ToolResult
+    from modules.llm import ToolCall
+    from tests.agent.test_tools import make_job as tool_job
+
+    monkeypatch.setenv("LLM_WEB", "on")
+    monkeypatch.setattr(run.experience, "kinds", lambda: [])
+    launched = []
+
+    async def search(self, name, params):
+        launched.append(params["query"])
+        await asyncio.sleep(0)
+        return ToolResult("fixture", "fixture", count=1)
+
+    monkeypatch.setattr(run.AgentTools, "run", search)
+
+    class Client:
+        config = type("Config", (), {"model": "test"})()
+        calls = 0
+
+        async def stream(self, messages, usage, **kwargs):
+            self.calls += 1
+            if self.calls == 1:
+                usage.tool_calls = [ToolCall("q" + str(i), "web_search", {"query": str(i)}) for i in range(4)]
+                usage.finish_reason = "tool_calls"
+                return
+            usage.finish_reason = "stop"
+            yield "结论"
+
+    job = tool_job(tmp_path)
+
+    async def observe(stop):
+        active, peaks = set(), []
+        async with aclosing(run.run_agent(job, Client(), compose_question("核实", "罗尔定理"), command="核实")) as events:
+            async for event in events:
+                if event.get("tool_name") == "web.search":
+                    active.add(event["call_id"])
+                    peaks.append(len(active))
+                if event["type"] == "tool_call.completed" and event["call_id"] in active:
+                    active.remove(event["call_id"])
+                    if stop:
+                        break
+        return peaks
+
+    assert max(asyncio.run(observe(True))) == 2
+    assert launched == ["0", "1"]
+    launched.clear()
+    assert max(asyncio.run(observe(False))) == 2
+    assert launched == ["0", "1", "2", "3"]
+
+
+@pytest.mark.parametrize('handles', [
+    ['abcdef012345'],
+    ['invalid-handle'],
+    ['aa1122334455', 'abcdef012345'],
+    ['abcdef012345', 'aa1122334455'],
+    ['aa1122334455'] * 5,
+])
+def test_unresolved_attachments_are_not_silently_dropped_or_charged(api, monkeypatch, handles):
+    import app
+
+    client, store, job, seen, charged = api
+    monkeypatch.setattr(app, 'vision_enabled', lambda: True)
+    folder = app.DATA_DIR / job.id / 'attachments'
+    folder.mkdir(parents=True, exist_ok=True)
+    (folder / 'aa1122334455.jpg').write_bytes(b'fixture')
+    response = client.post('/api/agent/runs', json={
+        'video_id': job.id, 'question': '截图中的这辆车在第几秒出现？', 'images': handles,
+    })
+    assert 'not_available' in response.text and 'run.completed' not in response.text
+    assert not seen and not charged and not store.messages(job.id)
+
+
+def test_ordinary_attachments_require_ownership_and_keep_the_order(api, monkeypatch):
+    import app
+
+    client, store, job, seen, charged = api
+    monkeypatch.setattr(app, 'vision_enabled', lambda: True)
+    folder = app.DATA_DIR / job.id / 'attachments'
+    folder.mkdir(parents=True, exist_ok=True)
+    handles = ['ee1122334455', 'aa1122334455']
+    paths = [folder / (handle + '.jpg') for handle in handles]
+    for path in paths:
+        path.write_bytes(b'fixture')
+    body = {'video_id': job.id, 'question': '比较两张图', 'images': handles}
+    monkeypatch.setattr(app, 'mine', lambda _: False)
+    assert 'not_available' in client.post('/api/agent/runs', json=body).text
+    assert not seen and not charged and not store.messages(job.id)
+    monkeypatch.setattr(app, 'mine', lambda _: True)
+    assert 'run.completed' in client.post('/api/agent/runs', json=body).text
+    assert charged == ['questions'] and seen[0]['images'] == paths
+    assert [image['id'] for image in store.messages(job.id)[0]['images']] == handles

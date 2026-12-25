@@ -143,6 +143,12 @@ def _refine(frame, query, hit: Hit, cue, threshold, *, use_core=False):
     left, top = max(0, int(x1 * w) - mx), max(0, int(y1 * h) - my)
     area = frame[top:math.ceil(y2 * h) + my, left:math.ceil(x2 * w) + mx]
     templates = _templates(query, bw, bh, (.78, .88, .95, 1., 1.06, 1.15, 1.28), w, h)
+    if not use_core and min(query.shape[:2]) >= 96 and min(bw, bh) < 72:
+        # A single rounded index pixel shifts the restored crop by several
+        # source pixels. Refine around the original aspect ratio as well.
+        qh, qw = query.shape[:2]
+        scale = min(bw / qw, bh / qh)
+        templates += _templates(query, qw, qh, (scale + delta / qw for delta in (-2, -1, 0, 1, 2)), w, h)
     score, bounds = _peak(area, templates, use_core=use_core)
     if hit.by_color:
         patch = crop(frame, hit.box)
@@ -158,12 +164,15 @@ def _refine(frame, query, hit: Hit, cue, threshold, *, use_core=False):
     return Hit(hit.position, score, box)
 
 
-def search(query, source_size, sheet, slots, frame_path, positions, *, from_video=False):
+def search(query, source_size, sheet, slots, frame_path, positions, *, from_video=False, hints=None):
     """Return verified candidate regions and the actual number of refined frames."""
     if not useful(query):
         return [], 0
     width, height = source_size
     scales = (.76, 1., 1.30) if from_video else (.60, .88, 1., 1.36, 1.85)
+    if not from_video and min(query.shape[:2]) >= 96:
+        # An enlarged screen crop may occupy only a few dozen pixels in video.
+        scales += (.18, .25, .34, .46)
     w, h = query.shape[1] / width * index.WIDTH, query.shape[0] / height * index.HEIGHT
     templates = _templates(query, w, h, scales, index.WIDTH, index.HEIGHT)
     cue = Cue.from_crop(query)
@@ -188,13 +197,17 @@ def search(query, source_size, sheet, slots, frame_path, positions, *, from_vide
     for hit in shortlist:
         frame = cv_compat.imread(frame_path(slots[hit.position].index))
         if frame is not None:
-            verified = _refine(frame, query, hit, cue, threshold, use_core=use_core)
+            verified = _refine(frame, query, hit, cue, .56 if hints is not None else threshold, use_core=use_core)
             if verified:
-                results.append(verified)
+                if verified.score >= threshold or verified.by_color:
+                    results.append(verified)
+                elif hints is not None:
+                    # A weak lead may guide more sampling, never a reported hit.
+                    hints.append((verified.score, slots[hit.position].time))
     return sorted(results, key=lambda h: -h.score), len(shortlist)
 
 
-def small_attachment(query, slots, frame_path, cache_dir: Path | None):
+def small_attachment(query, slots, frame_path, cache_dir: Path | None, *, hints=None):
     """Look for a small attached crop without requiring an OCR or ORB feature."""
     if not useful(query) or not slots or len(slots) > index.MAX_FRAMES:
         return []
@@ -213,7 +226,7 @@ def small_attachment(query, slots, frame_path, cache_dir: Path | None):
                     pass
                 else:
                     index.cache(cache_dir, sheet)
-        return search(query, first.shape[1::-1], sheet, slots, frame_path, range(len(slots)))[0]
+        return search(query, first.shape[1::-1], sheet, slots, frame_path, range(len(slots)), hints=hints)[0]
     except (OSError, ValueError, cv2.error):
         # Keep the existing general-purpose locator available for partial sessions.
         return []

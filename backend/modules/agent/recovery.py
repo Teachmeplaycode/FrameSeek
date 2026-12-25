@@ -211,6 +211,8 @@ class AgentRuns:
         try:
             async with aclosing(events()) as stream:
                 async for event in stream:
+                    if run.stopping or run.terminal:
+                        break
                     run.append(event)
         except Exception as exc:
             log.error("answer.recovery", exc, run_id=run.run_id)

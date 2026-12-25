@@ -46,6 +46,7 @@ from .state import (
     requires_full_video_pass,
 )
 from .tools import TRACE_NAMES, AgentTools, instruments_enabled, sort_timed_images
+from .request_scope import request_scope
 
 ALL_TRACE_NAMES = {**TRACE_NAMES, **ACTIVE_TRACE_NAMES}
 
@@ -690,6 +691,15 @@ async def run_active_agent(
     routing_usage: dict | None = None,
 ) -> AsyncGenerator[dict, None]:
     """Execute Online Sequential ReAct Perception (+ Offline Holistic Full-Video Review when `mode == 'two_stage'`)."""
+    from .commands import ARCHIVED_HINT, archived_request
+    if archived_request(question, command):
+        yield {"type": "run.error", "code": "archived_command", "message": ARCHIVED_HINT}
+        return
+    scope = request_scope(question, web=web, papers=papers, command=command)
+    if scope.device_only:
+        yield {"type": "run.error", "code": "device_only", "message": "本轮只允许在设备内处理，未调用模型。"}
+        return
+    web, papers = scope.web, scope.papers
     from .run import (
         CONTINUE,
         CONTINUATIONS,
@@ -858,7 +868,7 @@ async def run_active_agent(
 
     is_local_llm = _is_local_llm(client)
     keep_visual_window = 1 if is_local_llm else CLOUD_CACHE_VISUAL_WINDOW
-    base_tools = AgentTools(job, decider=decider, llm=client)
+    base_tools = AgentTools(job, decider=decider, llm=client, scope=scope)
     audience = base_tools.audience()
     active_tools = ActiveVideoTools(base_tools, state, allow_unwatched=False, pause_width=PAUSE_WIDTH)
     tool_defs = active_tools.definitions(
@@ -1010,7 +1020,7 @@ async def run_active_agent(
         for turn in transient_visual_turns:
             if not turn.evicted:
                 seen_frames.update(turn.frames)
-        asked = usage.tool_calls
+        asked = [call for call in usage.tool_calls if call.name in offered_online and base_tools.permits(call.name)]
         yield tool_ev(
             m_cid,
             "output",

@@ -21,7 +21,7 @@ from modules.llm import LLMError, Usage
 FILE = "suggestions.json"
 COUNT = 3
 MAX_CHARS = 36
-KINDS = {"tutorial": "教程操作", "content": "视频内容", "science": "科普核查", "fraud": "反诈识别"}
+KINDS = {"tutorial": "教程操作", "content": "视频内容", "science": "科普核查", "fraud": "风险问题"}
 SPEECH_CHARS, SCREEN_CHARS = 3500, 2000
 
 SYSTEM = """你在为一个视频理解助手写「推荐问题」：用户刚打开这个视频，还没想好问什么，你替他想 3 个值得问、而且这个视频真能回答的问题。

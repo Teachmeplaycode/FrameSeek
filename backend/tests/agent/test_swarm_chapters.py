@@ -311,6 +311,20 @@ def test_worker_extra_reads_count_real_pixels_only_and_share_requests(tmp_path, 
     assert len([m for m in report["materials"] if m["start_sec"] == 18 and m["kind"] == "raw_frame"]) == 1
 
 
+def test_forbidden_worker_tool_and_device_only_mode_never_execute(tmp_path, monkeypatch):
+    from modules.agent.active_tools import ActiveVideoTools
+
+    job, _ = indexed(tmp_path, 2)
+    failed = lambda *args, **kwargs: pytest.fail("不应执行")
+    monkeypatch.setattr(ActiveVideoTools, "run", failed)
+    assert collect(run_swarm_agent(job, client(failed), "只在本机处理"))[-1]["code"] == "device_only"
+    def handler(request):
+        return httpx.Response(200, text=tool_call_sse("w", "web_search", {"query": "视频内容"}))
+    complete = collect(run_swarm_agent(job, client(handler), "别联网，只看本视频"))[-1]
+    assert complete["swarm"]["task_progress"]["pending_chapters"] == 2
+    assert complete["tool_calls"] == 0
+
+
 def test_every_worker_failed_retains_a_board_for_chat_history(tmp_path):
     job, _ = indexed(tmp_path, 3)
     events = collect(run_swarm_agent(job, client(lambda _: httpx.Response(400, json={"error": {"message": "bad"}})),

@@ -76,11 +76,21 @@ class RdsStorage:
                        "VALUES (%s,%s,%s,%s,%s,%s)",
                        (owner, item.id, item.name, item.size, item.sha256, item.created))
             path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
-            with path.open("xb") as out:
+            try:
+                out = path.open("xb")
+            except FileExistsError:
+                # A transaction may have rolled back after fsync. The new
+                # INSERT holds the owner lock and proves the key was free.
+                # Never overwrite or adopt an unrelated file on retry.
+                if path.is_symlink() or not path.is_file() or path.stat().st_size != item.size:
+                    raise StorageError(409, "已有的站点副本不匹配。") from None
+                item.verify(path.read_bytes())
+            else:
                 try:
-                    out.write(data)
-                    out.flush()
-                    os.fsync(out.fileno())
+                    with out:
+                        out.write(data)
+                        out.flush()
+                        os.fsync(out.fileno())
                 except OSError:
                     path.unlink(missing_ok=True)
                     raise

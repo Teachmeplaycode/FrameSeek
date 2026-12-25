@@ -248,7 +248,8 @@ def test_local_video_can_attach_to_existing_conversation_and_share_attachments(t
     monkeypatch.setattr(app, "spawn", lambda work: work.close())
     monkeypatch.setattr(app, "warm_decider", lambda: None)
     monkeypatch.setattr(app.chapter_service, "start", lambda _: None)
-    monkeypatch.setattr(app.member_service, "charge", lambda _: None)
+    charges = []
+    monkeypatch.setattr(app.member_service, "charge", charges.append)
     monkeypatch.setattr(app, "vision_enabled", lambda: True)
     monkeypatch.setattr(app, "get_llm", lambda: None)
     monkeypatch.setattr(app, "get_decider", lambda: None)
@@ -307,19 +308,28 @@ def test_local_video_can_attach_to_existing_conversation_and_share_attachments(t
             files={"file": ("other.png", png.tobytes(), "image/png")},
         ).json()
 
-        # Asking the newly attached local video with primary's screenshot resolves primary's attachment,
-        # while an attachment ID from an unrelated conversation is ignored.
-        resp = client.post(
-            "/api/agent/runs",
-            json={
-                "video_id": child_id,
-                "session_id": primary.id,
-                "turn_id": "turn-with-shot",
-                "source_order": 0,
-                "question": "帮我对照截图看看这段新视频",
-                "images": [primary_att["id"], unrelated_att["id"]],
-            },
-        )
+        # Every handle must resolve inside the conversation. A partially valid request
+        # must not spend a question or persist a turn without all the requested evidence.
+        request = {
+            "video_id": child_id,
+            "session_id": primary.id,
+            "turn_id": "turn-with-shot",
+            "source_order": 0,
+            "question": "帮我对照截图看看这段新视频",
+        }
+        charges.clear()  # only count questions after the upload
+        for unavailable in (unrelated_att["id"], "0" * len(primary_att["id"])):
+            rejected = client.post("/api/agent/runs", json={
+                **request, "images": [primary_att["id"], unavailable],
+            })
+            assert rejected.status_code == 200, rejected.text
+            assert '"code": "not_available"' in rejected.text
+            assert not seen_images and not charges
+            assert not client.get(f"/api/sessions/{primary.id}").json()["messages"]
+
+        # Reusing the unspent turn with only the primary's attachment must work.
+        resp = client.post("/api/agent/runs", json={**request, "images": [primary_att["id"]]})
+        assert charges == ["questions"]
         assert resp.status_code == 200, resp.text
         assert '"type": "run.completed"' in resp.text
         assert len(seen_images) == 1

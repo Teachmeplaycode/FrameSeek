@@ -83,9 +83,18 @@ def load(job, slots, signature, directory=None, owner=None) -> Loaded:
         try:
             catalog.mark_synced(owner, synced)
         except StorageError:
-            # Don't leave an unlisted OBS object if committing its metadata fails.
-            cloud.remove(owner, synced)
-            raise
+            # A lost commit acknowledgement is ambiguous. Only compensate
+            # after verifying the transaction rolled back or the row is gone.
+            try:
+                stored = catalog.get(owner, key)
+            except StorageError as error:
+                if error.status != 404:
+                    return replace(current, cloud="unavailable")
+                stored = None
+            if stored != synced:
+                if stored is None or stored == item:
+                    cloud.remove(owner, synced)
+                return current if stored == item else replace(current, cloud="unavailable")
         return replace(current, cloud="saved")
     except (StorageError, OSError, ValueError, cv2.error) as error:
         # No database failover. A failed cloud lookup must not overwrite the

@@ -3,7 +3,7 @@ from __future__ import annotations
 
 import asyncio
 from contextlib import asynccontextmanager
-from weakref import WeakKeyDictionary
+from weakref import WeakKeyDictionary, WeakValueDictionary
 
 from modules.config.settings import settings, settings_int
 
@@ -51,6 +51,7 @@ class _LoopState:
         self.scan_sem = asyncio.Semaphore(scan_slots_limit())
         self.alcedo_sem = asyncio.Semaphore(alcedo_slots_limit())
         self.account_sems: dict[str, asyncio.Semaphore] = {}
+        self.answers: WeakValueDictionary[str, asyncio.Semaphore] = WeakValueDictionary()
         self.account_queues: dict[str, list[object]] = {}
         self.job_holds: dict[tuple[str, str], _JobHold] = {}
 
@@ -70,6 +71,17 @@ def _state() -> _LoopState:
 def reset() -> None:
     """Clear cached semaphores (used by tests after changing environment limits)."""
     _states.clear()
+
+
+def answer_gate(owner: str) -> asyncio.Semaphore:
+    """Two active answers per account across tabs. Replay attaches to its existing producer."""
+    gates = _state().answers
+    key = owner or "__local__"
+    gate = gates.get(key)
+    if gate is None:
+        gate = asyncio.Semaphore(2)
+        gates[key] = gate
+    return gate
 
 
 @asynccontextmanager

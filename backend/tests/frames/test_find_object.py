@@ -231,6 +231,66 @@ def test_failed_upload_retries_same_copy_and_corruption_does_not_overwrite(clien
     assert remote.calls == ["put", "put", "get"]
 
 
+@pytest.mark.parametrize("committed", [False, True])
+def test_catalogue_write_interruption_and_version_change(client, job, monkeypatch, committed):
+    remote = client.remote
+    cloud = {**QUERY, "cloud": True}
+    reference = client.post(URL, json=cloud).json()
+    monkeypatch.setattr(index, "VERSION", index.VERSION + b"-changed")
+    original = LocalStorage.mark_synced
+
+    def interrupted(store, owner, item):
+        if committed:
+            original(store, owner, item)
+        raise StorageError(503, "lost acknowledgement")
+
+    with monkeypatch.context() as fault:
+        fault.setattr(LocalStorage, "mark_synced", interrupted)
+        result = client.post(URL, json=cloud).json()
+    assert result["matches"] == reference["matches"]
+    assert result["stats"]["source"] == "built"
+    assert result["stats"]["cloud"] == ("saved" if committed else "pending")
+    assert remote.calls == (["put", "put"] if committed else ["put", "put", "delete"])
+    assert len(remote.objects) == (2 if committed else 1)
+    # A retry after a rollback must reuse the verified copy, never compute a third sheet.
+    monkeypatch.setattr(index, "build", lambda *a: pytest.fail("unexpected rebuild"))
+    again = client.post(URL, json=cloud).json()
+    assert again["stats"]["cloud"] == ("cached" if committed else "saved")
+    assert len(remote.objects) == 2
+    rows = client.post("/api/storage/list", json={}).json()["items"]
+    assert len(rows) == 2 and all(row["mode"] == "obs" for row in rows)
+    (job.root / index.CACHE).unlink()
+    assert client.post(URL, json=cloud).json()["stats"]["source"] == "obs"
+
+
+def test_rolled_back_insert_reuses_only_an_identical_completed_copy(monkeypatch, tmp_path):
+    from contextlib import contextmanager
+    from modules.storage import rds
+
+    @contextmanager
+    def transaction():
+        yield SimpleNamespace(execute=lambda *args: SimpleNamespace(fetchone=lambda: (0, 0)))
+        if fail:
+            raise StorageError(503, "rolled back")
+
+    monkeypatch.setattr(rds, "connection", transaction)
+    catalog = rds.RdsStorage(tmp_path)
+    owner = "3" * 32
+    data = b"thumbnail"
+    item = rds.Item.create("sheet.jpg", data)
+    fail = True
+    with pytest.raises(StorageError):
+        catalog.upload(owner, item, data)
+    fail = False
+    assert catalog.upload(owner, item, data) == item
+    assert catalog.download(owner, item) == data
+    path = catalog.root / owner / item.id
+    path.write_bytes(b"different")
+    with pytest.raises(StorageError):
+        catalog.upload(owner, item, data)
+    assert path.read_bytes() == b"different"
+
+
 def test_validation_missing_or_blank_reference_and_no_candidate(client, job):
     for patch in [{"box": [0, 0, 1, 1]}, {"box": [0, 0, 0, .1]}, {"box": [0, True, .3, .4]},
                   {"box": [0, 0, .001, .001]}, {"frame": True}, {"cloud": 1}, {"x": 1},

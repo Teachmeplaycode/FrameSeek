@@ -13,6 +13,7 @@ Platform addresses expire; a relayed request that is refused re-acquires them on
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import re
 import time
 from dataclasses import dataclass
@@ -120,11 +121,32 @@ def forget(job_id: str) -> None:
     _cache.pop(job_id, None)
 
 
+def _revision(job: FrameJob, playable: Playable) -> str | None:
+    """Opaque, job-bound validator for short-lived in-page checkpoints.
+
+    A replacement file invalidates earlier observations even with an unchanged
+    name and length. A new upstream address invalidates conservatively. Never
+    expose file metadata or a platform playback address to the UI.
+    """
+    if playable.path:
+        try:
+            stat = playable.path.stat()
+        except OSError:
+            return None
+        source = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+    elif playable.stream:
+        source = playable.stream.url
+    else:
+        return None
+    return hashlib.sha256(repr((job.id, playable.kind, source)).encode()).hexdigest()
+
+
 async def state(job: FrameJob) -> dict:
     """{state, label, message} for the client: which kind of looking back this job offers."""
     playable = await find(job)
     if playable is not None:
-        return {"state": "original", "label": playable.label, "message": "点击时间点会在原片里播放"}
+        return {"state": "original", "label": playable.label, "message": "点击时间点会在原片里播放",
+                "revision": _revision(job, playable)}
     has_frames = any(s.status == "ok" for s in job.slots)
     if has_frames:
         reason = ("上传的原视频已删除" if job.video.platform == LOCAL

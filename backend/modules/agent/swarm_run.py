@@ -57,6 +57,7 @@ from .state import (
     span_iou,
 )
 from .tools import AgentTools, ToolResult, parse_time
+from .request_scope import RequestScope, request_scope
 from .swarm_chapters import ChapterSources, InspectionPool, ShardSpec, drive_chapters, indexed_plan, text_line
 
 DEFAULT_SWARM_MIN_DURATION = 90.0
@@ -688,6 +689,17 @@ async def run_swarm_agent(
     max_rechecks: int = 1,
 ) -> AsyncGenerator[dict, None]:
     """Execute parallel shard preview + shared board deduplication + zero-pixel/tie-breaker `@verifier`."""
+    from .commands import ARCHIVED_HINT, archived_request
+    if archived_request(question, command):
+        yield {"type": "run.error", "code": "archived_command", "message": ARCHIVED_HINT}
+        return
+    scope = request_scope(question, web=web, papers=papers, command=command)
+    if scope.device_only:
+        yield {"type": "run.error", "code": "device_only", "message": "本轮只允许在设备内处理，未调用模型。"}
+        return
+    web, papers = scope.web, scope.papers
+    # Shards and the tie breaker inspect local evidence only, even on a web-enabled turn.
+    inspect_scope = RequestScope(web=False, papers=False, source_only=True)
     from .response_plan import balanced_lines, rows
     from .run import (
         CONTINUE,
@@ -948,7 +960,7 @@ async def run_swarm_agent(
         if attempt > 1:
             w_cid += f"_try{attempt}"
             event_queue.put_nowait({"type": "progress.update", "step": f"重新领取第 {shard.index} 章"})
-        shard_base = AgentTools(job, decider=decider, llm=worker_client)
+        shard_base = AgentTools(job, decider=decider, llm=worker_client, scope=inspect_scope)
         shard_state = VideoAgentState(
             video_id=job.id,
             video_duration=shard.end_sec,
@@ -1298,7 +1310,7 @@ async def run_swarm_agent(
 
             tie_state = VideoAgentState(video_id=job.id, video_duration=vid_dur, cursor_sec=vid_dur, watched_until_sec=vid_dur)
             tie_tools = ActiveVideoTools(
-                AgentTools(job, decider=decider, llm=client), tie_state,
+                AgentTools(job, decider=decider, llm=client, scope=inspect_scope), tie_state,
                 allow_unwatched=True, pause_width=PAUSE_WIDTH,
             )
             tool_calls += 1

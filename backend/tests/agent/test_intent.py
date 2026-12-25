@@ -72,29 +72,21 @@ def test_a_tutorial_question_is_answered_step_by_step(tmp_path, classic_video_mo
     assert seen[0]["messages"][-1]["content"].startswith("（回答方式）这是过程拆解类问题")
 
 
-def test_a_fraud_question_runs_the_skill_first_and_the_model_answers_from_it(tmp_path, monkeypatch):
-    from modules.agent import skills, tools
-    from modules.agent.tools import ToolResult
+@pytest.mark.parametrize("command", ["反诈识别", "抄作业"])
+@pytest.mark.parametrize("entry", ["classic", "active", "swarm"])
+def test_retired_commands_never_start_the_model_or_tools(command, entry):
+    from modules.agent.active_run import run_active_agent
+    from modules.agent.swarm_run import run_swarm_agent
 
-    async def fake_run(name, job, llm, web=True, papers=True, **kwargs):
-        yield {"type": "progress.update", "step": "反诈识别：查话术"}
-        yield ("result", "反诈识别完成：综合风险高。", "风险高", 1, {"skill": "antifraud", "report": {"summary": "x"}}, False)
-    monkeypatch.setattr(skills, "run", fake_run)
-    seen = []
+    handler = {"classic": run_agent, "active": run_active_agent, "swarm": run_swarm_agent}[entry]
 
-    def handler(request):
-        seen.append(json.loads(request.content))
-        return httpx.Response(200, text=sse({"choices": [{"delta": {"content": "风险高 [推断]。"}, "finish_reason": "stop"}]}))
-    client = ChatClient(LLMConfig("https://api.deepseek.com", "deepseek-flash", "k"), transport=httpx.MockTransport(handler))
+    async def go(question, selected):
+        return [e async for e in handler(None, None, question, command=selected)]
 
-    async def go():
-        return [e async for e in run_agent(make_job(tmp_path), client, "这是不是骗局")]
-    events = asyncio.run(go())
-    started = [e["tool_name"] for e in events if e["type"] == "tool_call.started"]
-    assert "skill.antifraud" in started and "decision.research_intent" not in started
-    first = seen[0]["messages"]
-    assert first[-2]["tool_calls"][0]["function"]["name"] == "check_fraud" and first[-1]["content"] == "反诈识别完成：综合风险高。"
-    assert len(seen) == 1  # answered from the skill, no further rounds forced
+    for question, selected in (("检查附图", command), ("/" + command + " 检查附图", None)):
+        [event] = asyncio.run(go(question, selected))
+        assert event["type"] == "run.error" and event["code"] == "archived_command"
+        assert "已下线" in event["message"]
 
 
 def test_summaries_and_reports_are_about_the_video_not_small_talk():
@@ -128,7 +120,7 @@ def test_route_context_keeps_only_the_latest_three_turns_and_selection():
                                  history=[{"role": "user", "content": "长" * 10000}] * 50)) <= intent.CONTEXT_CHARS
 
 
-@pytest.mark.parametrize("command", ["科普核查", "反诈识别", "论文", "卡点"])
+@pytest.mark.parametrize("command", ["科普核查", "核实", "论文", "卡点"])
 def test_historical_canonical_commands_are_described_rather_than_reissued(command):
     from modules.agent.commands import INSTRUCTIONS, compose_question
     context = intent.context_for("PV", history=[
@@ -149,8 +141,8 @@ def test_clear_content_questions_do_not_inherit_historical_skill_requests(histor
     assert got.kind == "content" and got.skill is None
 
 
-@pytest.mark.parametrize("kind,skill", [("science", "check_science"), ("fraud", "check_fraud")])
-def test_genuine_claim_or_risk_followups_keep_the_classified_skill(kind, skill):
+@pytest.mark.parametrize("kind,skill", [("science", "check_science"), ("fraud", None)])
+def test_risk_followups_keep_their_topic_without_an_archived_skill(kind, skill):
     class Decider:
         async def choice(self, *args, **kwargs):
             from types import SimpleNamespace
@@ -276,7 +268,7 @@ def test_actual_run_does_not_repeat_a_historical_skill_for_new_shot_analysis(tmp
         async def stream(self, messages, usage, **kwargs):
             usage.prompt_tokens, usage.completion_tokens, usage.finish_reason = 100, 10, "stop"
             yield "这一镜采用低角度构图。"
-    history = [{"role": "user", "content": compose_question(command, "逐条查看")},
+    history = [{"role": "user", "command": command, "content": compose_question(command, "逐条查看")},
                {"role": "assistant", "content": "上个任务已完成。"}]
     async def go():
         return [e async for e in run.run_agent(make_job(tmp_path), Client(), "分析这个分镜的构图", history=history, decider=Decider())]

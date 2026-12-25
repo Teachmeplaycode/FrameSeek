@@ -2,6 +2,7 @@
 from __future__ import annotations
 
 import asyncio
+import math
 import os
 import re
 import tempfile
@@ -24,6 +25,7 @@ class GrabResult:
     # forbidden: address refused/expired (refresh it) · timeout · error: anything else
     kind: str = ""
     detail: str = ""
+    source_time: float | None = None
 
 
 # Whole-word status codes only: ffmpeg logs hex addresses such as 0xc50c44000.
@@ -58,23 +60,27 @@ async def _tone_map(stream: Stream, hdr_transfer: str | None) -> str:
 
 
 async def grab_frame(stream: Stream, time_sec: float, out: Path, timeout: float = 40, width: int = FRAME_WIDTH,
-                     hdr_transfer: str | None = None) -> GrabResult:
+                     hdr_transfer: str | None = None, *, capture_time: bool = False) -> GrabResult:
     """hdr_transfer: the video's HDR transfer (modules/media/hdr.py), "" for SDR, None when not known."""
     tone_map = await _tone_map(stream, hdr_transfer)
-    result = await _grab(stream, time_sec, out, timeout, width, tone_map)
+    result = await _grab(stream, time_sec, out, timeout, width, tone_map, capture_time)
     if tone_map and result.kind == "error":  # a picture the filters refuse is still worth having as it is
-        result = await _grab(stream, time_sec, out, timeout, width, "")
+        result = await _grab(stream, time_sec, out, timeout, width, "", capture_time)
     return result
 
 
-async def _grab(stream: Stream, time_sec: float, out: Path, timeout: float, width: int, tone_map: str) -> GrabResult:
+async def _grab(stream: Stream, time_sec: float, out: Path, timeout: float, width: int, tone_map: str, capture_time: bool = False) -> GrabResult:
     tmp = out.with_name(f"{out.stem}.{uuid.uuid4().hex[:8]}.part.jpg")
     *before, i, url = input_args(stream)
     threads = str(ffmpeg_threads())
+    # For precise local rechecks, FFmpeg reports the first decoded frame's
+    # presentation time relative to -ss. Never enable verbose logs on URLs.
+    capture_time = capture_time and "://" not in stream.url
+    filters = ("showinfo," if capture_time else "") + f"scale='min({width},iw)':-2{tone_map}"
     args = [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before,
+        "ffmpeg", "-nostdin", "-hide_banner", "-v", "info" if capture_time else "error", "-y", *before,
         "-ss", f"{max(0.0, time_sec):.3f}", "-threads", threads, i, url,
-        "-frames:v", "1", "-an", "-vf", f"scale='min({width},iw)':-2{tone_map}",
+        "-frames:v", "1", "-an", "-vf", filters,
         "-threads", threads, "-q:v", "2" if width > PAUSE_WIDTH else "4", str(tmp),
     ]
     from modules.runtime.subproc import no_window_kwargs
@@ -100,9 +106,18 @@ async def _grab(stream: Stream, time_sec: float, out: Path, timeout: float, widt
     text = stderr.decode(errors="replace")
     if proc.returncode == 0 and tmp.is_file() and tmp.stat().st_size > 0:
         os.replace(tmp, out)
+        if capture_time:
+            stamp = re.search(r"(?m)^\[Parsed_showinfo_\d+ [^\]]+\]\s+n:\s*0\s+pts:\s*-?\d+\s+"
+                              r"pts_time:(-?\d+(?:\.\d+)?(?:[eE][+-]?\d+)?)", text)
+            if stamp:
+                offset = float(stamp[1])
+                if math.isfinite(offset) and offset >= 0:
+                    return GrabResult(True, source_time=round(max(0.0, time_sec) + offset, 2))
         return GrabResult(True)
     tmp.unlink(missing_ok=True)
     # Keep signed addresses out of logs and messages.
+    if capture_time:
+        return GrabResult(False, "error", "未能解码指定时刻的画面")
     detail = " ".join(w for w in text.split() if "://" not in w)[-300:]
     return GrabResult(False, classify(text), detail or f"ffmpeg 退出码 {proc.returncode}")
 
