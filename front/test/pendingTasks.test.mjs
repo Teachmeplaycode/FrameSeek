@@ -1,6 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { restorePendingTasks, savePendingTasks } from '../src/lib/pendingTasks.js'
+import { retryTasks } from '../src/lib/retryTasks.js'
 
 const sources = [
   { key: 'batch:0', id: 'first', url: 'https://media.invalid/private' },
@@ -95,4 +96,38 @@ test('a restored obsolete pending selection cannot re-enable either retired comm
     savePendingTasks('alice', 'root', { sources, pendingTasks: [{ ...plan, command: old }] })
     assert.equal(sessionStorage.data.size, 0)
   }
+})
+
+test('SOURCE · keep an explicit dismissal across a tab refresh, ignoring malformed values', () => {
+  savePendingTasks('alice', 'root', { sources, pendingTasks: [
+    { ...plan, options: { ...plan.options, skipMatch: true } },
+  ] })
+  const restored = () => restorePendingTasks('alice', 'root', group)[0].options
+  assert.equal(restored().skipMatch, true)
+  const [[key, raw]] = sessionStorage.data
+  const saved = JSON.parse(raw)
+  saved.tasks[0].skipMatch = 'true'
+  sessionStorage.setItem(key, JSON.stringify(saved))
+  assert.equal(restored().skipMatch, undefined)
+})
+
+test('RETRY · screenshot lookup uses a video attachment without creating a command', () => {
+  const text = '请核实这辆车在视频里第几秒出现'
+  const retry = (options, kind = 'video') => retryTasks([
+    { role: 'user', text, images: [image], options },
+    { role: 'assistant', id: 'reply', status: 'done' },
+  ], 'first', [{ id: 'first', kind }]).get('reply')
+  for (const options of [{}, { review: { after: 8 } }]) {
+    const replay = retry(options)
+    assert.equal(replay.lookup, true)
+    assert.equal(replay.command, null)
+    assert.ok(!replay.options.command)
+    assert.equal(replay.options.review, options.review)
+    assert.deepEqual(replay.options.images, [image])
+  }
+  assert.ok(!retry({ skipMatch: true }).lookup)
+  assert.ok(!retry({ command: '总结' }).lookup)
+  assert.equal(retry({ command: '总结' }).command, '总结')
+  assert.ok(!retry({ images: [image, image] }).lookup)
+  assert.ok(!retry({}, 'images').lookup)
 })

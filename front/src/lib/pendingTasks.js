@@ -24,6 +24,7 @@ function draft(task, sources) {
   if (images.some(item => !item)) return null
   return { id, input, command, ids, images, initial: task.initial === true,
     selected: typeof options.command === 'string' ? options.command : null,
+    ...(options.skipMatch === true ? { skipMatch: true } : {}),
     web: options.web === true, papers: options.papers === true, swarm: options.swarm === true }
 }
 
@@ -55,6 +56,7 @@ export function restorePendingTasks(scope, root, sources, apiUrl = path => path)
           !Array.isArray(images) || !images.every(image => known.has(image?.owner) && validId(image?.id))) return []
       const options = { imported: true, web: task.web === true, papers: task.papers === true, swarm: task.swarm === true,
         command: typeof task.selected === 'string' ? task.selected : null,
+        ...(task.skipMatch === true ? { skipMatch: true } : {}),
         images: images.map(({ owner, id }) => ({ id, url: apiUrl('/api/link-jobs/' + owner + '/attachments/' + id + '.jpg') })) }
       return [{ id, input, command, options, keys: ids, linked: true, initial: task.initial === true }]
     })

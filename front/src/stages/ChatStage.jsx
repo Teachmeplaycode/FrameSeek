@@ -25,7 +25,7 @@ import Avatar from '../components/Avatar'
 import { collectCited, collectExtras } from '../lib/extraFrames'
 import { EXPRESSION_COMMAND, QUIZ_COMMAND, quizCommandInput, quizQuestionCount } from '../lib/commands'
 import { chatTask, expressionGoal, videoOnly } from '../lib/taskIntent'
-import { MODEL_HINT, needsVehicleModel, requestScope, wantsScreenshotLookup } from '../lib/requestScope'
+import { MODEL_HINT, needsVehicleModel, requestScope } from '../lib/requestScope'
 import { retryTasks } from '../lib/retryTasks'
 import { investigationFollowUp } from '../lib/investigationFollowUp'
 import { clipIntent, cueLabel, cueRanges, expressionFollowUp, followUp, queryRange, selectClip, timesIn, turnEvidence } from '../lib/clipIntent'
@@ -392,9 +392,9 @@ export default function ChatStage({
         sourceIds: sources?.map((source) => source.id).filter(Boolean) },
     } : !task && importActivity?.autoWatch ? videoImportOverview(sources, currentSwitches) : null
     if (initial) {
-      const planned = chatTask(task, importActivity?.command, { pictures, screenshots: Boolean(initialImages.length), skipMatch: importActivity?.skipMatch })
+      const planned = chatTask(task, importActivity?.command, { pictures, screenshots: initialImages.length, skipMatch: importActivity?.skipMatch })
       if (initialImages.length && evidence.pending) return
-      if (hasTask && (planned.investigation || videoOnly(planned.command) || (initialImages.length && wantsScreenshotLookup(task))) && initial.options.sourceIds?.length > 1) {
+      if (hasTask && (planned.investigation || videoOnly(planned.command) || planned.lookup) && initial.options.sourceIds?.length > 1) {
         seeded.current = conversationKey
         onQueueInitialTask({
           id: 'first', initial: true, linked: true, input: task,
@@ -430,10 +430,10 @@ export default function ChatStage({
     const turnClip = previous ? null : clip
     const turnFrames = !previous ? selected : switches.frameIndices?.length
       ? switches.frameIndices.map(i => frames.find(f => f.index === i)).filter(Boolean) : previous.attachments || []
-    const { command: chosenCommand, question, inferred, links, content, error, investigation } = switches.overview
+    const { command: chosenCommand, question, inferred, links, content, error, investigation, lookup } = switches.overview
       ? { command: null, question: input, inferred: false, links: [] }
       : chatTask(input, switches.command, {
-          pictures, screenshots: Boolean(switches.images?.length), skipMatch: switches.skipMatch,
+          pictures, screenshots: switches.images?.length, skipMatch: switches.skipMatch,
           canImport: onImportLinks && !previous && !switches.imported,
           selection: Boolean(turnClip || turnFrames.length),
         })
@@ -517,7 +517,6 @@ export default function ChatStage({
         setImportError('表情分析使用当前视频，无需再贴链接。')
         return false
       }
-      const lookup = !chosenCommand && !switches.skipMatch && switches.images?.length === 1 && wantsScreenshotLookup(question)
       const linkedTask = investigation || videoOnly(chosenCommand) || lookup ? {
         id: 'linked-' + performance.now(), input: content, command: investigation ? '自主规划' : lookup ? '截图定位' : chosenCommand,
         options: { ...switches, imported: true }, linked: true,
@@ -581,8 +580,7 @@ export default function ChatStage({
       localReply(question, { text: '请先点选当前视频里要对照的截图候选，再查后面的画面。' })
       return accepted()
     }
-    const freshLookup = !pictures && !turnFrames.length && !chosenCommand && !switches.skipMatch
-      && switches.images?.length === 1 && wantsScreenshotLookup(question)
+    const freshLookup = lookup && !turnFrames.length
     if ((freshLookup || switches.review) && evidence.pending) {
       setImportError('正在检查当前视频的截图定位能力，请稍后发送。')
       return false
@@ -885,7 +883,7 @@ export default function ChatStage({
                             onClip={target ? range => finishClip(target, range) : null} />
                         </React.Suspense>
                       }}
-                      retryTask={retryPlan?.command}
+                      retryTask={retryPlan?.lookup ? '截图定位' : retryPlan?.command}
                       onRegenerate={running ? null : m.resume ? () => resumeAnswer(m.id) : retryPlan ? () => retry(retryPlan) : null} />
                   </div>
                   {index === 0 && hasTask ? activityCard : null}

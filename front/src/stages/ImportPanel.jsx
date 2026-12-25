@@ -121,7 +121,8 @@ export default function ImportPanel({ compact = false, active = true, covered = 
   const questionAttachments = hasVideoSource ? pics : []
   const pictures = !hasVideoSource && pics.length > 0
   const planned = resolveTask(links.length && archivedCommand(draft) ? draft : task, command,
-    { pictures, screenshots: Boolean(questionAttachments.length), skipMatch })
+    { pictures, screenshots: questionAttachments.length, skipMatch })
+  const automatic = planned.lookup ? '截图定位' : planned.inferred ? (planned.investigation ? '自主规划' : planned.command) : null
   const { deviceOnly } = requestScope(task)
   useEffect(() => { if (!task.trim() || command) setSkipMatch(false) }, [task, command])
   const tasks = useCommandMenu({
@@ -168,7 +169,7 @@ export default function ImportPanel({ compact = false, active = true, covered = 
     : mode === 'links' ? `解析 ${links.length} 个链接` : '开始解析'
   const hint = links.length > MAX_IMPORT_LINKS ? `一次最多解析 ${MAX_IMPORT_LINKS} 个链接，请移除多余链接`
     : hasVideoSource && pics.length > MAX_QUESTION_IMAGES ? `配合视频提问最多附带 ${MAX_QUESTION_IMAGES} 张截图，请移除多余截图`
-    : planned.inferred ? '自动匹配 · ' + (planned.investigation ? '自主规划' : planned.command)
+    : automatic ? '自动匹配 · ' + automatic
     : skipMatch ? '本轮普通问答'
     : hasVideoSource && pics.length && !task ? '已附带提问截图；不写问题就默认问「我卡在哪一步、下一步怎么做」'
     : mode === 'empty' ? WORKSPACE_CONTENT.sources : ''
@@ -304,9 +305,10 @@ export default function ImportPanel({ compact = false, active = true, covered = 
       // Keep requests pasted alongside a link, but don't turn a platform's share caption into a question.
       const share = pasted.replace(/【[^】]*】(?:\s*[-–—]?\s*哔哩哔哩)?/g, '').trim()
       const words = withoutLinks(share)
+      const limits = requestScope(words)
       // A separate line or words following the URL can be a scope, time, or ordinary question.
       const request = words && (share.startsWith(pastedLinks[0]) || share.includes('\n')
-        || resolveTask(words).inferred || resolveTask(words).command || /^\/|[?？]$/.test(words))
+        || !limits.web || !limits.papers || resolveTask(words).inferred || resolveTask(words).command || /^\/|[?？]$/.test(words))
       // An unavailable task must survive paste so Enter and the send button
       // both show the reason instead of silently importing a bare link.
       const retained = archivedCommand(share) ? (archivedCommand(words) ? words : share) : request && words
@@ -464,8 +466,8 @@ ${url}` : url} data-platform={source?.id || undefined}>
                   }
                 }} />
             </div>
-            <p id="import-link-hint" className={mode === 'empty' && !planned.inferred && !skipMatch ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}
-              {planned.inferred && <button type="button" className="task-dismiss" aria-label="取消自动匹配"
+            <p id="import-link-hint" className={mode === 'empty' && !automatic && !skipMatch ? 'sr-only' : 'term__out home-composer__hint'} aria-live="polite" hidden={!hint}>{hint}
+              {automatic && <button type="button" className="task-dismiss" aria-label="取消自动匹配"
                 onClick={() => { setSkipMatch(true); draftRef.current?.focus() }}>取消匹配</button>}
             </p>
           </div>

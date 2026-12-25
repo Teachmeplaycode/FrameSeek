@@ -76,6 +76,18 @@ test('a photo question cannot launch a video tool, an explicit command remains a
   assert.equal(resolveTask('总结这组图', null, { pictures: true }).command, '总结')
 })
 
+test('words like verify cannot turn a frame lookup with a screenshot into a fact check', () => {
+  const options = { screenshots: true }
+  for (const question of ['请核实这辆车在视频里第几秒出现', '核查这张截图对应哪个时间点', '请在视频中找到这辆车']) {
+    assert.deepEqual(resolveTask(question, null, options), { question, command: null, inferred: false, lookup: true })
+    assert.ok(!resolveTask(question, null, { screenshots: 2 }).lookup)
+    assert.ok(!resolveTask(question, null, { screenshots: 1, skipMatch: true }).lookup)
+    assert.equal(resolveTask(question, '慢放', options).command, '慢放')
+    assert.equal(resolveTask('/时间线 ' + question, null, options).command, '时间线')
+  }
+  assert.equal(resolveTask('请核实这辆车的官方售价，车型为 2024 年款小米 SU7', null, options).command, '核实')
+})
+
 test('the requested deliverable takes precedence over a topic or a cue in the wording', () => {
   const tasks = [
     ['帮我搜一下表情包相关的论文', '论文'],
@@ -122,6 +134,39 @@ test('eleven active tasks can also be requested by name without learning slash s
   assert.equal(resolveTask('请帮我查几篇论文').command, '论文')
   assert.equal(resolveTask('查文献').command, '论文')
   assert.equal(resolveTask('帮我出点题').command, '出题')
+})
+
+test('a description of a feature or an explicitly absent problem is not an order', () => {
+  for (const question of [
+    '我跟着视频做没有卡住，只问一下他现在用的工具是什么？', '刚刚我没卡住，他点了哪一个选项？',
+    '我不卡在这里了，旁边写了什么？', '我发现视频卡住了，网速太慢怎么办？',
+    '表情分析一般会观察哪些面部特征？', '面部表情识别的基本原理是什么？',
+    '论文检索一般需要哪些条件？', '随堂小测怎么制作？', '教我怎样做章节目录',
+    '我没让你总结这段教程', '这篇论文的内容摘要是引言吗？', '慢速播放一秒会用多长时间？',
+    '他说的“对照官方信息查一下”是什么意思？', '你觉得这句话符合科学共识这个表述通顺吗？',
+    '为什么快进用二倍速，慢放用半倍速？', '定格特写是一种什么镜头？',
+    "字幕里有'分析人物表情'这几个字吗？", '『核实这个说法』出现了几次？',
+  ]) assert.deepEqual(resolveTask(question), { question, command: null, inferred: false }, question)
+  assert.equal(resolveTask('我并没有卡住，请总结视频').command, '总结')
+  assert.equal(resolveTask('我没让你分析表情，帮我出两道题').command, '出题')
+})
+
+test('alternate requests are stable in chat and on import, including a cleared match', () => {
+  for (const [command, question] of [
+    ['总结', '能不能把这一课总结成几个要点？'], ['总结', '看完这节课，帮我写一段内容摘要。'],
+    ['时间线', '给我列个视频章节目录，每章写上开始时间'], ['时间线', '分段列出时间范围和每一段的标题'],
+    ['卡点', '我跟着老师操作到 01:29 就卡住了，帮我看下一步'], ['卡点', '我跟不上了，请从这里带我做下一步'],
+    ['卡点', '不知道这一步怎么下手，请指点我下一步。'], ['出题', '给我编一份随堂小测，三道选择题'],
+    ['表情分析', '看看讲解的人脸上眉毛和嘴角有什么变化'], ['科普核查', '检查视频里的说法是否符合科学共识'],
+    ['核实', '这个发布日期说对了吗？能对照官方资料查一下吗？'], ['论文', '推荐两篇这个方向的综述文章，写上发表时间。'],
+    ['细看', '把这一帧右下方放大给我看看'], ['细看', '定格在 01:12，给我一个局部特写'],
+    ['慢放', '用四分之一倍速播放 00:40 到 00:45'], ['慢放', '请用0.5倍速播放第11秒到第17秒'],
+  ]) {
+    assert.deepEqual(resolveTask(question), { command, question, inferred: true }, question)
+    assert.equal(chatTask('https://www.bilibili.com/video/BV1TEST00001\n' + question, null, { canImport: true }).command, command)
+    assert.deepEqual(resolveTask(question, null, { skipMatch: true }), { command: null, question, inferred: false })
+  }
+  assert.equal(quizQuestionCount('编一份随堂测验，两道判断题就好'), 2)
 })
 
 test('retired tools stay unavailable for old drafts, direct requests and inferred topics', () => {

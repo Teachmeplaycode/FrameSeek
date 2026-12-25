@@ -17,7 +17,7 @@ import { samplingSpec } from '../components/SamplingOptions'
 import { loadSampling } from '../stages/ImportPanel'
 import { archivedCommand, ARCHIVED_HINT, EXPRESSION_COMMAND, QUIZ_COMMAND, quizQuestionCount } from '../lib/commands'
 import { resolveTask, videoOnly } from '../lib/taskIntent'
-import { requestScope, wantsScreenshotLookup } from '../lib/requestScope'
+import { requestScope } from '../lib/requestScope'
 import { startClientOcr } from '../lib/clientOcr'
 import { videoLinkKey } from '../lib/links'
 import { holdPage } from '../lib/holdPage'
@@ -498,9 +498,11 @@ export default function useVideoImport({
   const backgroundQuestion = (task, selected, ready, switches) => {
     if ((!task && !selected) || !ready.length) return null
     const pictures = ready[0].kind === 'images'
-    const { command, question, inferred, error, investigation } = resolveTask(task, selected, { pictures, screenshots: Boolean(switches?.images?.length), skipMatch: switches?.skipMatch })
+    const { command, question, inferred, error, investigation, lookup } = resolveTask(task, selected, {
+      pictures, screenshots: switches?.images?.length, skipMatch: switches?.skipMatch,
+    })
     if (error || requestScope(question).deviceOnly) return null
-    if (!switches.skipMatch && !command && switches.images?.length === 1 && wantsScreenshotLookup(question)) return null
+    if (lookup) return null
     if (investigation || command === EXPRESSION_COMMAND || command === 'GIF' || (videoOnly(command) && (pictures || ready.length > 1))) return null
     const sourceIds = ready.map(item => item.id)
     if (command === QUIZ_COMMAND) {

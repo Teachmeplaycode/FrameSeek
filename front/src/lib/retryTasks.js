@@ -26,12 +26,15 @@ export function retryTasks(messages, rootId, sources = [], pictures = false) {
     const overview = !selected && user.text === VIDEO_IMPORT_OVERVIEW
     const source = bySource.get(sourceId)
     const planned = overview ? { command: null } : resolveTask(user.text, selected, {
-      pictures: Boolean(images.length) || (source ? source.kind === 'images' : pictures),
+      pictures: source ? source.kind === 'images' : pictures,
+      screenshots: images.length,
       skipMatch: options.skipMatch,
     })
     if (planned.error) continue
     plans.set(message.id, {
       id: message.id, input: user.text, sourceId, command: planned.command,
+      ...((planned.lookup || options.review) && !options.investigation && !options.frameIndices?.length
+        && !options.skipMatch && !planned.command ? { lookup: true } : {}),
       attachments: user.attachments || [],
       options: { ...options, ...(options.autoOverview ? { autoOverview: false } : {}),
         command: selected, images, overview, sourceIds: [sourceId] },

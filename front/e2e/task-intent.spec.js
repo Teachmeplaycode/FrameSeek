@@ -67,6 +67,82 @@ async function send(page, question) {
   await input.press('Enter')
 }
 
+for (const phrase of ['只在本机上处理', '不要把视频发给云端', '不要访问网络，复述原话']) {
+  test('SCOPE-06 · a pasted permission before a URL is kept · ' + phrase, async ({ page }) => {
+    const api = await setup(page)
+    await paste(home(page), phrase + ' ' + link)
+    await expect(home(page)).toHaveValue(phrase, { timeout: 2000 })
+    await home(page).press('Enter')
+    if (phrase.startsWith('不要访问网络')) {
+      await expect.poll(() => api.runsSent()).toMatchObject([{ question: phrase, web: false, papers: false }])
+      return
+    }
+    await expect(page.getByRole('alert').filter({ hasText: '仅本机' })).toBeVisible()
+    expect(api.requests.filter(r => r.method === 'POST' && /^\/api\/(links|videos|link-jobs|uploads|agent)/.test(r.path))).toEqual([])
+  })
+}
+
+const locateQuestion = '请核实这辆车在视频里第几秒出现'
+test('SOURCE-04 / SCOPE-01 · wait for the selected video and reuse just one attachment', async ({ page }) => {
+  const api = await setup(page)
+  api.source.screenshot_review = true
+  api.batch = {}
+  await home(page).fill([link, link.replace(/1$/, '2'), locateQuestion].join('\n'))
+  await page.locator('.import-slide input[type=file]').setInputFiles('e2e/fixtures/frame.jpg')
+  await home(page).press('Enter')
+  const picker = page.getByRole('group', { name: '选择任务视频' })
+  await expect(picker).toBeVisible()
+  expect(api.runsSent()).toEqual([])
+  await picker.getByRole('button', { name: '教程2' }).click()
+  await expect.poll(() => api.runsSent()).toMatchObject([
+    { session_id: 'multi1', video_id: 'multi2', images: [expect.any(String)], review: {}, web: false, papers: false },
+  ])
+  await expect(picker).toHaveCount(0)
+  expect(api.requests.filter(r => r.method === 'POST' && r.path.endsWith('/attachments'))).toHaveLength(1)
+  expect(api.runsSent()[0].command).toBeUndefined()
+})
+
+for (const mode of ['lookup', 'dismiss', 'select']) {
+  test('SCOPE-01 / ROUTE-25 · import with a screenshot · ' + mode, async ({ page }) => {
+    const api = await setup(page)
+    api.source.screenshot_review = true
+    api.batch = {}
+    const multi = mode !== 'lookup'
+    await home(page).fill([link, multi && link.replace(/1$/, '2'), locateQuestion].filter(Boolean).join('\n'))
+    await page.locator('.import-slide input[type=file]').setInputFiles('e2e/fixtures/frame.jpg')
+    if (mode === 'select') {
+      await menuButton(page).click()
+      await menu(page).getByRole('option', { name: /总结/ }).click()
+      await expect(page.locator('#import-link-hint')).not.toContainText('截图定位')
+    } else {
+      await expect(page.locator('#import-link-hint')).toContainText('自动匹配 · 截图定位', { timeout: 2000 })
+      if (mode === 'dismiss') {
+        await page.getByRole('button', { name: '取消自动匹配' }).click()
+        await expect(page.locator('#import-link-hint')).toContainText('本轮普通问答')
+      }
+    }
+    await home(page).press('Enter')
+    await expect.poll(() => api.runsSent().length, { timeout: 4500 }).toBe(multi ? 2 : 1)
+    await expect(page.getByRole('group', { name: '选择任务视频' })).toHaveCount(0)
+    for (const request of api.runsSent()) {
+      expect(request).toMatchObject({ question: locateQuestion, web: false, papers: false, images: [expect.any(String)] })
+      expect(request.command).toBe(mode === 'select' ? '总结' : undefined)
+      expect(request.review).toEqual(mode === 'lookup' ? {} : undefined)
+      expect(request.skip_match).toBe(mode === 'dismiss' ? true : undefined)
+    }
+    if (mode === 'lookup') {
+      const retry = page.getByRole('button', { name: '重新回答', exact: true }).first()
+      await expect(retry).toHaveAttribute('title', '重新回答 · 截图定位')
+      await retry.click()
+      await expect.poll(() => api.runsSent().length).toBe(2)
+      const second = api.runsSent()[1]
+      expect(second).toMatchObject({ question: locateQuestion, web: false, papers: false, review: {},
+        video_id: api.runsSent()[0].video_id, images: api.runsSent()[0].images })
+      expect(second.command).toBeUndefined()
+    }
+  })
+}
+
 test('home and lobby share all available commands with chat, retaining attached links and existing text', async ({ page }) => {
   const api = await setup(page)
   expect(COMMANDS).toHaveLength(11)

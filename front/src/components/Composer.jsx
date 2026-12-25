@@ -5,7 +5,7 @@ import { extractLinks } from '../lib/links'
 import { fmtTime, frameNo } from '../lib/format'
 import { useCommandMenu } from './CommandMenu'
 import { archivedCommand, EXPRESSION_COMMAND, QUIZ_COMMAND } from '../lib/commands'
-import { requestScope, wantsScreenshotLookup } from '../lib/requestScope'
+import { requestScope } from '../lib/requestScope'
 import { chatTask } from '../lib/taskIntent'
 import '../styles/chat-composer.css'
 import { useEvidence } from '../lib/evidence'
@@ -107,20 +107,19 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
   })
   const { open: menuOpen, selected: selectedCommand } = tasks
   const planned = chatTask(draft, command, {
-    pictures, skipMatch, screenshots: Boolean(images.length), canImport: canImportLinks, selection: Boolean(clip || selected.length),
+    pictures, skipMatch, screenshots: images.length, canImport: canImportLinks, selection: Boolean(clip || selected.length),
   })
   const linksToImport = planned.links.length
   const expressions = planned.command === EXPRESSION_COMMAND && !linksToImport
   const source = useEvidence()
   const maxImages = lookupOnly ? 1 : MAX_IMAGES
-  const lookup = !pictures && !skipMatch && !planned.command && !planned.investigation && !selected.length
-    && images.length === 1 && wantsScreenshotLookup(draft)
+  const lookup = planned.lookup && (!selected.length || linksToImport)
   const continuation = !linksToImport && !pictures && !skipMatch && !planned.command && !selected.length && !clip && !images.length
     && investigationFollowUp(draft, previousInvestigation, attachmentSourceId, attachmentSourceId)
   const planning = planned.investigation || continuation
-  const localMatch = planning ? '自主规划' : !linksToImport && !pictures && !skipMatch && !planned.command && !selected.length && (!clip || lookup)
-    ? lookup && source.screenshot_review ? '截图定位'
-      : !images.length && expressionFollowUp(draft, previousExpression, attachmentSourceId) ? '表情分析'
+  const localMatch = planning ? '自主规划' : lookup && (linksToImport || source.screenshot_review) ? '截图定位'
+    : !linksToImport && !pictures && !skipMatch && !planned.command && !selected.length && !clip
+    ? !images.length && expressionFollowUp(draft, previousExpression, attachmentSourceId) ? '表情分析'
       : !images.length && followUp(draft) ? '片段追问' : null
     : null
   const directExpression = expressions && !selectedCommand && !tasks.manual
@@ -134,7 +133,7 @@ export default function Composer({ sourceControl = null, draft, setDraft, comman
     : planning && (images.length || continuation?.images) ? '仅比对' + planScope + ' · 不调用问答模型'
     : continuation && ['screen', 'speech'].includes(previousInvestigation.investigation.channel) ? '仅查已有文字 · ' + planScope
     : planning ? '只查' + planScope + ' · 使用已配模型'
-    : lookup && !source.pending && !source.screenshot_review ? '当前版本不支持截图补查，发送将使用截图问答'
+    : lookup && !linksToImport && !source.pending && !source.screenshot_review ? '当前版本不支持截图补查，发送将使用截图问答'
     : !videoTask && planned.command !== 'GIF' && ((!limits.web && switches.web) || (!limits.papers && switches.papers))
       ? !limits.web && !limits.papers ? '本轮不外查' : !limits.web ? '本轮不查网页' : '本轮不查论文'
       : ''
