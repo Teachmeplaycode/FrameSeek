@@ -1137,7 +1137,7 @@ async def job_recipe(job_id: str):
     job = get_job(job_id)
     found = recipe.load(job.root)
     if found is None:
-        return {"status": "none", "message": "还没有抄作业：在对话里说「给我最终的节点图」"}
+        return {"status": "none", "message": "此会话没有保存的节点图。「抄作业」命令已下线，已有报告仍可在原对话中查看。"}
     return {"status": "done", "job_id": job.id, "title": job.video.title, "editable": mine(job.id), **found}
 
 

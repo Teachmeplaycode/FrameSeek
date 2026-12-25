@@ -34,6 +34,20 @@ def test_what_the_script_cant_do_is_a_comment_not_a_guess():
     assert "GeometryNodePointRotate" not in text  # a node Blender 5.0 doesn't have is never created
 
 
+def test_optional_canvas_never_advertises_a_retired_command(tmp_path, monkeypatch):
+    import app
+    from modules.config.settings import SETTINGS_FIELDS
+
+    monkeypatch.setenv("RECIPE_ENABLED", "1")
+    job = job_for(tmp_path)
+    monkeypatch.setitem(app.jobs, "job1", job)
+    result = TestClient(app.app).get("/api/link-jobs/job1/recipe").json()
+    assert result["status"] == "none"
+    assert "已下线" in result["message"] and "给我最终的节点图" not in result["message"]
+    hint = SETTINGS_FIELDS["RECIPE_ENABLED"]["hint"]
+    assert "已有" in hint and "已下线" in hint and "技能提取" not in hint
+
+
 def test_the_script_endpoint(tmp_path, monkeypatch):
     import app
 

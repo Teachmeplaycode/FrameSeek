@@ -197,6 +197,9 @@ def test_classification_and_provider_requests_cannot_launch_archived_skills(tmp_
     route = next(e["data"] for e in events if e.get("call_id") == "route" and e["type"] == "tool_call.output")
     if question == "这是不是骗局":
         assert route["kind"] == "fraud"
+    if question.startswith("给我最终的节点图"):
+        assert any("已下线" in str(m["content"]) and "节点图" in str(m["content"])
+                   for m in model_requests[0]["messages"] if m["role"] == "user")
     assert route["skill"] is None
 
 

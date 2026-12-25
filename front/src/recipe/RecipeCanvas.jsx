@@ -106,7 +106,10 @@ export default function RecipeCanvas({ jobId }) {
   useEffect(() => {
     getRecipe(jobId).then((r) => {
       if (r.status !== 'done') {
-        setState({ loading: false, error: r.message || '还没有抄作业', recipe: null })
+        const error = r.status === 'none'
+          ? '此会话没有保存的节点图。「抄作业」命令已下线，已有报告仍可在原对话中查看。'
+          : r.message || '暂时无法读取节点图'
+        setState({ loading: false, error, recipe: null })
         return
       }
       let saved = r.layout || {}

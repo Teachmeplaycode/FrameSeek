@@ -1060,9 +1060,9 @@ async def run_agent(job: FrameJob, client: ChatClient | OllamaClient, question: 
     yield tool("route", "completed", result_count=1)
     if route.note:
         messages.append({"role": "user", "content": f"（回答方式）{route.note}"})
-    if not recipe.enabled() and recipe.WANTS.search(question):  # 抄作业 is off: the steps, not a whole graph
-        messages.append({"role": "user", "content": "（回答方式）整张节点图一次抄出来的功能已关闭。按操作顺序讲：每一步加什么节点、改哪些参数、"
-                                                    "怎么连，带上视频时间戳；看不清的地方说明并给出回看时间，不要编。"})
+    if recipe.WANTS.search(question):  # The optional canvas can only work with existing graphs.
+        messages.append({"role": "user", "content": "（回答方式）对话生成整张节点图的命令已下线。按操作顺序说明每一步加什么节点、改哪些参数、"
+                                                    "怎么连，带上视频时间戳。看不清的地方说明并给出回看时间，不要编。"})
     if skill:
         call = ToolCall("skill0", skill, {})
         tool_calls += 1

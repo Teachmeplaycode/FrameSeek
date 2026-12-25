@@ -30,7 +30,7 @@ export default defineConfig({
   webServer: {
     command: 'npm run dev --silent',
     url: `http://localhost:${PORT}`,
-    // /api never reaches a real backend: the mock answers in the page. 抄作业 is off in builds; its tests still run.
+    // MockApi handles /api in the page. Enable the optional canvas to exercise saved graphs.
     env: { WEB_PORT: String(PORT), API_PORT: '9', VITE_RECIPE: '1' },
     reuseExistingServer: false,
     timeout: 60_000,
