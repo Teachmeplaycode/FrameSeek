@@ -10,6 +10,14 @@ export const fmtClock = (s) => {
   const t = Math.max(0, Math.floor(s || 0))
   return `${String(Math.floor(t / 60)).padStart(2, '0')}:${String(t % 60).padStart(2, '0')}`
 }
+// Match fetchClip's hundredths. Round before splitting minutes to carry 59.999.
+export const clipSeconds = s => Number(s.toFixed(2))
+export const fmtClipSeconds = s => s.toFixed(2).replace(/0$/, '')
+export function fmtClipTime(s) {
+  if (!Number.isFinite(s)) return '--:--.-'
+  const [seconds, fraction] = fmtClipSeconds(Math.max(0, s)).split('.')
+  return `${fmtClock(Number(seconds))}.${fraction}`
+}
 export const fmtBytes = (n) => {
   if (!n && n !== 0) return '—'
   if (n >= 1 << 30) return `${(n / (1 << 30)).toFixed(2)} GB`

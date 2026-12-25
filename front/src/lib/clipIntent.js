@@ -1,6 +1,7 @@
 export { clipIntent } from './clipRequest.js'
 
 import { timesIn, INVALID } from './timeRange.js'
+import { clipSeconds } from './format.js'
 export { timesIn, queryRange } from './timeRange.js'
 
 const LABELS = [['happy', /笑/], ['surprised', /惊讶|吃惊/], ['angry', /怒|生气/],
@@ -70,9 +71,12 @@ export function selectClip(input, { duration, format = 'gif', clip, frames = [],
   const limit = duration || Infinity
   const max = format === 'mp4' ? 60 : 30
   const preview = ([a, b]) => {
-    if (!(a >= 0 && b <= limit && b - a >= 0.3)) return { message: INVALID }
-    if (b - a > max) return { message: '所选片段太长，请把范围缩短到 ' + max + ' 秒以内。' }
-    return { range: [a, b] }
+    if (!Number.isFinite(a) || !Number.isFinite(b) || a < 0 || b > limit) return { message: INVALID }
+    const range = [clipSeconds(a), clipSeconds(b)]
+    const length = clipSeconds(range[1] - range[0])
+    if (length < 0.3) return { message: INVALID }
+    if (length > max) return { message: '所选片段太长，请把范围缩短到 ' + max + ' 秒以内。' }
+    return { range }
   }
   if (/[-−]\s*\d+(?:[.:]\d+)*\s*秒|[-−]\s*\d+:\d+|:[6-9]\d/.test(text)) return { message: INVALID }
   const times = timesIn(text)

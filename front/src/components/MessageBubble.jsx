@@ -10,7 +10,7 @@ import { Replay, ViewFrames } from './StepDetail'
 import MathText from './MathText'
 import SnakeMark from './SnakeMark'
 import { CommandIcon, IconArrowRight, IconBook, IconCheck, IconCopy, IconRefresh } from './Icons'
-import { fmtElapsed, fmtTime, frameNo } from '../lib/format'
+import { fmtClipTime, fmtElapsed, fmtTime, frameNo } from '../lib/format'
 import { host, isVisibleStep, stepKind } from '../lib/steps'
 import EvidenceSummary, { useCiteChips } from './EvidenceSummary'
 import SkillReports, { skillReports } from './SkillReports'
@@ -261,7 +261,7 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
       <div className="bubble bubble--assistant">
         <p role="status">{message.text}</p>
         {message.range && <button type="button" className="chip-btn" onClick={() => onTime(message.range[0])}>
-          回看第 {message.index + 1} 段 · {fmtTime(message.range[0])}–{fmtTime(message.range[1])}
+          回看第 {message.index + 1} 段 · {fmtClipTime(message.range[0])}–{fmtClipTime(message.range[1])}
         </button>}
         {message.range && <ExecutionRecord message={message} onTime={onTime} />}
       </div>

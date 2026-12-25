@@ -1,6 +1,6 @@
 import React, { useEffect, useMemo, useRef, useState } from 'react'
 import { fetchClip, mediaUrl, saveBlob } from '../api/client'
-import { fmtBytes } from '../lib/format'
+import { clipSeconds, fmtBytes, fmtClipSeconds, fmtClipTime } from '../lib/format'
 import { useEvidence } from '../lib/evidence'
 import { REF_URL } from './TimelineSculpture'
 import '../styles/clip-studio.css'
@@ -30,8 +30,6 @@ const fit = (ratio, pic) => {
   return { x: (1 - w) / 2, y: (1 - h) / 2, w, h }
 }
 
-const clock = (t) => `${String(Math.floor(t / 60)).padStart(2, '0')}:${(t % 60).toFixed(1).padStart(4, '0')}`
-
 /** The strip's window: the stretch with room around it (at least 30 s, or 4× the stretch). */
 const windowFor = (start, end, duration) => {
   const span = Math.min(duration, Math.max(30, (end - start) * 4))
@@ -42,10 +40,10 @@ const windowFor = (start, end, duration) => {
 
 export default function ClipStudio({ jobId, title = '', duration = 0, frames = [], range, format: initialFormat = 'gif', blank, onCancel, onActivity }) {
   const playable = useEvidence().state === 'original' // else the keyframes only; the cut itself says why it can't
-  const dur = duration || 0
+  const dur = clipSeconds(duration || 0)
   const [sel, setSel] = useState(() => {
-    const s = Math.max(0, Math.min(range?.[0] ?? 0, dur))
-    return [s, Math.min(dur || s + 3, Math.max(s + MIN, range?.[1] ?? s + 3))]
+    const s = clipSeconds(Math.max(0, Math.min(range?.[0] ?? 0, dur)))
+    return [s, clipSeconds(Math.min(dur || s + 3, Math.max(s + MIN, range?.[1] ?? s + 3)))]
   })
   const [view, setView] = useState(() => windowFor(sel[0], sel[1], dur))
   const [format, setFormat] = useState(initialFormat)
@@ -191,12 +189,12 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     if (d.what === 'start') s = Math.max(0, Math.min(t, en - MIN), en - max)
     else if (d.what === 'end') en = Math.min(dur, Math.max(t, s + MIN), s + max)
     else {
-      const shift = Math.max(-s, Math.min(dur - en, t - d.from))
+      const shift = clipSeconds(Math.max(-s, Math.min(dur - en, t - d.from)))
       s += shift
       en += shift
     }
     edited.current = true
-    setSel([Math.round(s * 10) / 10, Math.round(en * 10) / 10])
+    setSel([clipSeconds(s), clipSeconds(en)])
     setResult(null)
   }
   const onUp = () => {
@@ -205,18 +203,18 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     setView(windowFor(sel[0], sel[1], dur))
   }
   function handleProps(index) {
-    const min = index ? sel[0] + MIN : Math.max(0, sel[1] - MAX[format])
-    const max = index ? Math.min(dur, sel[0] + MAX[format]) : sel[1] - MIN
+    const min = clipSeconds(index ? sel[0] + MIN : Math.max(0, sel[1] - MAX[format]))
+    const max = clipSeconds(index ? Math.min(dur, sel[0] + MAX[format]) : sel[1] - MIN)
     return {
       role: 'slider', tabIndex: 0, 'aria-label': index ? '终点' : '起点',
-      'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': sel[index], 'aria-valuetext': clock(sel[index]),
+      'aria-valuemin': min, 'aria-valuemax': max, 'aria-valuenow': sel[index], 'aria-valuetext': fmtClipTime(sel[index]),
       onKeyDown(event) {
         const step = event.shiftKey ? 1 : .1
         const delta = { ArrowRight: step, ArrowUp: step, ArrowDown: -step, ArrowLeft: -step, PageUp: 1, PageDown: -1 }[event.key]
         if (delta == null && !['Home', 'End'].includes(event.key)) return
         event.preventDefault()
         const next = [...sel]
-        const time = event.key === 'Home' ? min : event.key === 'End' ? max : Math.round((sel[index] + delta) * 10) / 10
+        const time = event.key === 'Home' ? min : event.key === 'End' ? max : clipSeconds(sel[index] + delta)
         next[index] = Math.max(min, Math.min(max, time))
         edited.current = true
         setSel(next)
@@ -226,7 +224,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
     }
   }
 
-  const length = sel[1] - sel[0]
+  const length = clipSeconds(sel[1] - sel[0])
   const tooLong = length > MAX[format]
   const make = async () => {
     if (pending.current || tooLong || length < MIN) return
@@ -257,7 +255,7 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
   // What comes out: frames and pixels as set; under 1 MB they are the most it may have.
   const outcome = format === 'gif'
     ? `${Math.max(1, Math.round((length / speed) * fps))} 帧 · ${width}×${Math.round((width * cropSize[1]) / (cropSize[0] || 1))}`
-    : `预计 ${(length / speed).toFixed(1)} 秒`
+    : `预计 ${fmtClipSeconds(length / speed)} 秒`
 
   return (
     <div className="clip-studio">
@@ -317,9 +315,9 @@ export default function ClipStudio({ jobId, title = '', duration = 0, frames = [
               </div>
             </div>
             <div className="clip-studio__readout">
-              <span>起点 <b>{clock(sel[0])}</b></span>
-              <span>选了 <b>{length.toFixed(1)} 秒</b>{tooLong ? `（请缩短到 ${MAX[format]} 秒以内）` : ''}</span>
-              <span>终点 <b>{clock(sel[1])}</b></span>
+              <span>起点 <b>{fmtClipTime(sel[0])}</b></span>
+              <span>选了 <b>{fmtClipSeconds(length)} 秒</b>{tooLong ? `（请缩短到 ${MAX[format]} 秒以内）` : ''}</span>
+              <span>终点 <b>{fmtClipTime(sel[1])}</b></span>
             </div>
             <div className="clip-studio__aspects" role="radiogroup" aria-label="画面范围">
               {ASPECTS.map(([a, label]) => (

@@ -1,9 +1,27 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
 import { selectClip } from '../src/lib/clipIntent.js'
+import * as format from '../src/lib/format.js'
 
 const clips = [{ label: 'happy', time: 5, end: 7 }, { label: 'neutral', time: 8, end: 9 }, { label: 'happy', time: 12, end: 15 }]
 const choose = (text, options) => selectClip(text, { duration: 45, ...options })
+
+test('CLIP · duration limits apply to the hundredths actually sent for export', () => {
+  assert.deepEqual(choose('2.1秒到2.4秒').range, [2.1, 2.4])
+  assert.deepEqual(choose('00:02.104 到 00:02.396').range, [2.1, 2.4])
+  assert.equal(choose('2.106秒到2.404秒').range, undefined)
+  assert.deepEqual(choose('2.11秒到32.11秒').range, [2.11, 32.11])
+  assert.equal(choose('2.11秒到32.12秒').range, undefined)
+  assert.equal(choose('', { duration: 0, clip: { start: 1, end: Infinity } }).range, undefined)
+})
+
+test('CLIP · match the request precision, including carry to the next minute', () => {
+  assert.equal(format.fmtClipTime(2.11), '00:02.11')
+  assert.equal(format.fmtClipTime(5), '00:05.0')
+  assert.equal(format.fmtClipTime(59.999), '01:00.0')
+  assert.equal(format.fmtClipTime(527 * 60 + 8.01), '527:08.01')
+  assert.equal(format.fmtClipTime(undefined), '--:--.-')
+})
 
 test('CLIP-01/06 · no implicit event or ordinal from an empty source', () => {
   for (const q of ['把他笑的那段做成动图', '把第二个做成 GIF', '分析他的表情，然后把他笑的那段做成 GIF',

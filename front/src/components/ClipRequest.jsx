@@ -1,7 +1,7 @@
 import React, { useRef, useState } from 'react'
 import { mediaUrl } from '../api/client'
 import { selectClip, timesIn } from '../lib/clipIntent'
-import { fmtTime } from '../lib/format'
+import { fmtClipTime } from '../lib/format'
 
 const seconds = value => {
   const raw = value.trim()
@@ -33,7 +33,7 @@ export default function ClipRequest({ jobId, format, duration, prompt, onPreview
         <div className="clip-request__choices">
           {prompt.candidates.map((range, i) => <button key={i} type="button" className="chip-btn"
             aria-pressed={selected === i} data-on={selected === i || undefined} onClick={() => inspect(range, i)}>
-            回看第 {i + 1} 段 · {fmtTime(range[0])}–{fmtTime(range[1])}
+            回看第 {i + 1} 段 · {fmtClipTime(range[0])}–{fmtClipTime(range[1])}
           </button>)}
         </div>
         <video ref={video} src={mediaUrl(jobId)} muted playsInline controls preload="metadata" hidden={selected == null}
