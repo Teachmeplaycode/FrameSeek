@@ -13,6 +13,7 @@ from fastapi import APIRouter, HTTPException, Query, Response
 from pydantic import BaseModel
 
 from modules.chapters import load
+from modules.llm.vision import VISION_CACHE_FILE
 from modules.runtime import log
 from modules.transcript.streaming import gaps_between
 from . import long_overview, response_plan
@@ -66,12 +67,15 @@ def _inputs(job):
     chapters = [long_overview._chapters(record, job.video.duration),
                 bool(record.get("provisional") or record.get("needs_retry"))]
     # Progress sequence numbers and download percentages alone never produce a new version.
-    material = [job.id, job.video.duration, frames, chapters, job.filling,
-                [(getattr(state, "status", None), list(response_plan.rows(state, verbatim=True)))
-                 for state in (job.transcript, job.screentext)],
+    channels = [(getattr(state, "status", None), list(response_plan.rows(state, verbatim=True)))
+                for state in (job.transcript, job.screentext)]
+    material = [job.id, job.video.duration, frames, chapters, job.filling, channels,
                 [coverage.get(k) for k in ("indexed", "transcribed", "silence", "failed")]]
+    visual = [] if any(rows for _, rows in channels) else long_overview.inspections(job)
+    if visual:
+        material.append([(row.start, row.text) for row in visual])
     key = sha256(json.dumps(material, ensure_ascii=False, sort_keys=True).encode()).hexdigest()[:20]
-    return record, key
+    return record, key, visual
 
 
 def _state(message):
@@ -97,9 +101,11 @@ def _uncovered(job):
                         0, job.video.duration)
 
 
-def _priority(before, job, record):
+def _priority(before, job, record, visual):
     """Let a completed import, first usable evidence, repaired audio or first chapter list through."""
     return (before["waiting"]
+            or (visual and not before.get("with_visual"))
+            or len(visual) < before.get("visual_samples", 0)
             or before.get("source_issues", {}) != _source_issues(job)
             or (not before.get("chapters_ready") and long_overview._chapters(record, job.video.duration))
             or ((before.get("speech_missing") or before.get("speech_failed")) and not _uncovered(job)
@@ -118,8 +124,8 @@ def _delay(before, job, now):
     return min(interval, before["published_at"] + interval - now)
 
 
-async def _render(job, record, index_version):
-    raw = long_overview.overview(job, job.video.duration, automatic=True, record=record)
+async def _render(job, record, index_version, visual_rows=()):
+    raw = long_overview.overview(job, job.video.duration, automatic=True, record=record, visual_rows=visual_rows)
     checked = with_evidence(raw, job, IMPORT_OVERVIEW_PROMPT)
     events = [event async for event in checked]
     final = events[-1]
@@ -133,7 +139,9 @@ async def _render(job, record, index_version):
     failed = coverage.get("failed") or []
     uncovered = _uncovered(job)
     source_issues = _source_issues(job)
-    issues = (material["gaps"] or material["with_text"] < material["shards"] or failed or uncovered
+    visual = material.get("with_visual", 0)
+    issues = (material["gaps"] or max(visual, material["with_text"]) < material["shards"]
+              or (visual and job.coverage()["missing"]) or failed or uncovered
               or source_issues
               or not supported or report["blocked"] or evidence.get("failed"))
     phase = "updating" if waiting else "gaps" if issues else "verified"
@@ -164,8 +172,8 @@ class OverviewService:
     async def first(self, job):
         yield {"type": "progress.update", "step": "正在核对首批原片材料", "percent": 5}
         snapshot = _freeze(job)
-        record, key = await asyncio.to_thread(_inputs, snapshot)
-        events = await _render(snapshot, record, key)
+        record, key, visual = await asyncio.to_thread(_inputs, snapshot)
+        events = await _render(snapshot, record, key, visual)
         state = events[-1]["overview"]
         state.update(id=uuid4().hex, version=1, revision=1)
         if state["waiting"]:
@@ -176,7 +184,25 @@ class OverviewService:
     def watch(self, job):
         """Called after the answer commits and on reopen, closing the subscribe-after-read race."""
         job.on_material_change = self.notify
+        job._overview_inspection_stamp = self._inspection_stamp(job)
         self.notify(job)
+
+    @staticmethod
+    def _inspection_stamp(job):
+        try:
+            stat = (job.root / VISION_CACHE_FILE).stat()
+            return stat.st_ino, stat.st_mtime_ns, stat.st_size
+        except OSError:
+            return None
+
+    def check_inspections(self, job):
+        """A follow-up or notes task can supply observations after indexing has finished."""
+        if not hasattr(job, "_overview_inspection_stamp"):
+            return
+        stamp = self._inspection_stamp(job)
+        if stamp != job._overview_inspection_stamp:
+            job._overview_inspection_stamp = stamp
+            self.notify(job)
 
     def notify(self, job):
         if not self.current(job):
@@ -225,7 +251,7 @@ class OverviewService:
                 if remaining > 0:
                     return remaining
             snapshot = _freeze(job)
-            record, key = await asyncio.to_thread(_inputs, snapshot)
+            record, key, visual = await asyncio.to_thread(_inputs, snapshot)
             targets = [m for m in targets if _state(m)["index_version"] != key]
             if not targets:
                 return
@@ -235,14 +261,14 @@ class OverviewService:
             for old in targets:
                 before = _state(old)
                 delay = _delay(before, snapshot, now)
-                if delay > 0 and (waiting or not _priority(before, snapshot, record)):
+                if delay > 0 and (waiting or not _priority(before, snapshot, record, visual)):
                     delays.append(delay)
                 else:
                     due.append(old)
             if not due:
                 return min(delays)
             # Share verification for the same video and input version, never between sources.
-            events = await _render(snapshot, record, key)
+            events = await _render(snapshot, record, key, visual)
             if not self.current(job):
                 return
             for old in due:
@@ -276,6 +302,8 @@ class OverviewService:
             return previous
         if state["enabled"] and not getattr(job, "on_material_change", None):
             self.watch(job)
+        elif state["enabled"]:
+            self.check_inspections(job)
         if since == state["revision"]:
             return {"unchanged": True}
         return {"message": message}

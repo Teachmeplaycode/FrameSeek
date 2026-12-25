@@ -1752,6 +1752,8 @@ async def agent_run(body: AgentRequest, since: Annotated[int, Query(ge=0)] = 0, 
                     store.add_message(session_id, "assistant", "".join(text), status=status, data=data)
                 if auto and status == "done" and final.get("overview"):
                     overview_service.watch(job)
+                elif not auto:
+                    overview_service.check_inspections(job)
             usage = final.get("usage") or {}
             log.event("answer", run_id=run_id, job_id=job.id, platform=job.video.platform, question=body.question[:200], command=body.command,
                       status=status, code=final.get("code"), message=final.get("message") if status == "error" else None,

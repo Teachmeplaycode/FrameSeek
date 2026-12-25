@@ -292,7 +292,8 @@ export default function MessageBubble({ message, onStop, onTime = null, duration
   return (
     <div className="msg msg--assistant" data-streaming={streaming || undefined}>
       <div className={`bubble bubble--assistant${cites ? '' : ' bubble--cites-off'}`}>
-        {message.overview && <OverviewHistory message={message} onChange={onOverviewChange} onTime={onTime} duration={duration} />}
+        {message.overview && <OverviewHistory message={message} onChange={onOverviewChange} onTime={onTime}
+          duration={duration} cites={cites} onCites={setCites} />}
         {message.plan && planProps ? <InvestigationPanel {...planProps} message={message} onTime={onTime}
           onStop={onStop} renderStudio={renderStudio} renderLookup={renderLookup} /> : renderLookup?.()}
         {streaming && !showPending && message.progress?.reconnect &&

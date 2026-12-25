@@ -13,8 +13,10 @@ import re
 import time
 
 from modules.chapters import load, semantic, split
+from modules.llm.vision import VISION_CACHE_FILE
 from . import commands, response_plan
-from .claim_verifier import verify_answer_claims
+from .claim_verifier import DIALOGUE, INFER, _frames, verify_answer_claims
+from .evidence import SPAN, URL
 from .state import clock
 
 WAIT_SECONDS = 30
@@ -41,6 +43,10 @@ def applies(duration, question, command):
 class Excerpt(semantic.Excerpt):
     def quote(self):
         span = clock(self.start)
+        if self.kind == "画面":
+            # Original frame slots are in milliseconds. Preserve the exact seek point.
+            ms = round(self.start * 1000)
+            span = clock(ms // 1000) + f".{ms % 1000:03d}".rstrip("0").rstrip(".")
         if self.merged:
             span += "-" + clock(self.end)
         return f"[{self.kind} {span}] 「{self.text}」"
@@ -58,6 +64,27 @@ def _timed_rows(job, duration):
             if 0 <= a < duration and a <= b and math.isfinite(b):
                 rows.append(Excerpt(a, min(b, duration), _plain(text, 100), label))
     return sorted(rows, key=lambda r: r.start)
+
+
+def inspections(job):
+    """Project prior visual readings onto this video's original frames. Never call a model."""
+    if not (job.root / VISION_CACHE_FILE).is_file():
+        return []
+    duration = job.video.duration
+    readings = {}
+    for frame in _frames(job, [(0, duration)]):
+        text = frame.text.strip()
+        # Do not shorten a sentence, turn displayed links/times into citations, or present
+        # a speculative interpretation or audio as an observation of a still.
+        if (not 0 <= frame.start < duration or not text or len(text) > 240 or not text.isprintable()
+                or not any(c.isalnum() for c in text) or text != _plain(text, 240)
+                or re.search(r"[「」$\\]|推断|或许|似乎|疑似|也许|不确定|无法判断|好像|\b(?:maybe|probably|possibly)\b", text, re.I)
+                or any(pattern.search(text) for pattern in (SPAN, URL, INFER, DIALOGUE))):
+            continue
+        # A repeated slot cannot count twice or decide between conflicting descriptions.
+        if readings.setdefault(frame.start, text) != text:
+            readings[frame.start] = ""
+    return [Excerpt(t, t, text, "画面") for t, text in sorted(readings.items()) if text]
 
 
 def _gaps(rows, start, end):
@@ -96,7 +123,7 @@ def _chapters(record, duration):
     return chapters
 
 
-def _preview(job, shard, rows, chapters, missing, last):
+def _preview(job, shard, rows, chapters, missing, last, visual=False):
     a, b = shard.core_start, job.video.duration if last else shard.core_end
     local = [r for r in rows if a <= r.start < b]
     frames = [s for s in job.in_time_order() if a <= s.time < b and s.status == "ok"
@@ -104,7 +131,7 @@ def _preview(job, shard, rows, chapters, missing, last):
     pictures = [{"src": f"/api/link-jobs/{job.id}/frames/{s.index}.jpg", "time": s.time}
                 for s in (frames if len(frames) <= 2 else [frames[0], frames[-1]])]
     gaps = [(max(a, x), min(b, y)) for x, y in missing if x < b and y > a]
-    sections = [c for c in chapters if a <= c[0] < b]
+    sections = [] if visual else [c for c in chapters if a <= c[0] < b]
     if not sections:
         step = (b - a) / 3
         sections = [(a+i*step, a+(i+1)*step, "", "") for i in range(3)]
@@ -112,6 +139,10 @@ def _preview(job, shard, rows, chapters, missing, last):
     for start, end, title, hint in sections:
         choices = [r for r in local if start <= r.start < end]
         if not choices:
+            continue
+        if visual:
+            # A still cannot be extended into a continuous action or a chapter narrative.
+            lines.append(f"- {choices[0].quote()}")
             continue
         # Chosen among this chapter's own rows only. If none is about the title, say so and show
         # what the chapter does contain, never a neighbour's words or a look-alike quote.
@@ -129,13 +160,14 @@ def _preview(job, shard, rows, chapters, missing, last):
     if gaps:
         ranges = "、".join(f"{clock(x)}–{clock(y)}" for x, y in gaps[:5])
         more = f"等 {len(gaps)} 处" if len(gaps) > 5 else ""
-        lines.append(f"- 转写与画面文字缺口 {ranges}{more}，内容待核实。")
+        label = "画面观察" if visual else "转写与画面文字"
+        lines.append(f"- {label}缺口 {ranges}{more}，内容待核实。")
     elif not local:
-        lines.append("- 本分片没有独立起始的文字记录，内容待核实。")
+        lines.append("- 本分片没有画面描述，内容待核实。" if visual else "- 本分片没有独立起始的文字记录，内容待核实。")
     return "\n".join(lines), pictures, bool(local)
 
 
-async def overview(job, duration, *, automatic=False, record=None):
+async def overview(job, duration, *, automatic=False, record=None, visual_rows=()):
     from .active_run import stream_cot_enabled
     from .run import missing_material
     from .swarm_run import ShardSpec, plan_shards
@@ -161,11 +193,15 @@ async def overview(job, duration, *, automatic=False, record=None):
     chapters = _chapters(record, duration)
     shards = plan_shards(job, duration, chapters=chapters) or [ShardSpec(1, 1, 0, duration, 0, duration)]
     rows = await asyncio.to_thread(_timed_rows, job, duration)
+    visual = automatic and not rows and bool(visual_rows)
+    if visual:
+        rows = visual_rows
     # Apply the threshold once over the whole timeline. Each overlapping
     # preview shows its own portion, and the final count stays deduplicated.
     missing = list(_gaps(rows, 0, duration))
-    yield {"type": "progress.update", "step": "按播放时间核对各分片的转写和画面文字", "percent": 20}
-    results = await asyncio.gather(*(asyncio.to_thread(_preview, job, s, rows, chapters, missing, s.index == s.total)
+    step = "按采样时间核对原帧和已有画面描述" if visual else "按播放时间核对各分片的转写和画面文字"
+    yield {"type": "progress.update", "step": step, "percent": 20}
+    results = await asyncio.gather(*(asyncio.to_thread(_preview, job, s, rows, chapters, missing, s.index == s.total, visual)
                                      for s in shards))
     answer = []
     show = not automatic and stream_cot_enabled()
@@ -177,9 +213,12 @@ async def overview(job, duration, *, automatic=False, record=None):
                    "title": f"分片 {s.index}/{s.total} 预览 · {span}", "delta": body}
             yield {"type": "assistant.observation.completed", "id": key, "status": "done", "frames": frames}
         answer.append(f"**{span}**\n\n{body}")
-    covered = sum(has_text for _, _, has_text in results)
+    covered = sum(has_rows for _, _, has_rows in results)
     heading = f"按播放顺序摘录，{len(shards)} 个分片中有 {covered} 个读到转写或画面文字。"
-    if chapters and rows:
+    if visual:
+        heading = (f"没有可引用的原声或画面文字。{len(shards)} 个分片中有 {covered} 个可回看视觉模型的画面描述。"
+                   "仅摘录采样时刻，不能据此判断帧间内容。")
+    elif chapters and rows:
         label = "临时目录" if record.get("provisional") or record.get("needs_retry") else "章节目录"
         heading += f"{label}仅供导航，引用可点击回看。"
     if missing or covered < len(shards):
@@ -191,10 +230,13 @@ async def overview(job, duration, *, automatic=False, record=None):
     report = await asyncio.to_thread(verify_answer_claims, job, "\n\n".join([heading, *answer]),
                                      path="auto_overview", extractive=True)
     yield {"type": "assistant.message.delta", "delta": report.pop("answer")}
-    material = {"gaps": missing, "with_text": covered, "shards": len(shards)} if automatic else None
+    material = {"gaps": missing, "with_text": 0 if visual else covered, "shards": len(shards)} if automatic else None
+    if visual:
+        material.update(with_visual=covered, visual_samples=len(rows))
+    channel = "画面描述" if visual else "文字"
     yield {"type": "run.completed", "claim_verification": report, "model": "local-extractive", "tool_calls": 0,
            **({"material": material} if material is not None else {}),
            "steps": len(shards), "elapsed_ms": round((time.perf_counter()-started) * 1000),
            "usage": {"known_prompt": 0, "known_completion": 0, "prompt": 0, "completion": 0,
                      "cached": 0, "complete": True},
-           "summary": f"蜂群分片摘录 · {covered}/{len(shards)} 片有文字 · {len(missing)} 处缺口（≥5 分钟） · 本地处理"}
+           "summary": f"蜂群分片摘录 · {covered}/{len(shards)} 片有{channel} · {len(missing)} 处缺口（≥5 分钟） · 本地处理"}

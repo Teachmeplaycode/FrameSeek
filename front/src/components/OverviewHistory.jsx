@@ -7,7 +7,13 @@ import '../styles/overview-history.css'
 const phases = { preview: '首版预览', updating: '索引更新中', gaps: '仍有缺口', verified: '摘录核验完成' }
 
 function Version({ state }) {
-  return <span>第 {state.version} 版 · {phases[state.phase] || '预览'}</span>
+  const label = state.with_visual && state.phase === 'verified' ? '画面摘录已核对' : phases[state.phase]
+  return <span>第 {state.version} 版 · {label || '预览'}</span>
+}
+
+function VisualSource({ state }) {
+  if (!state.with_visual) return null
+  return <p>视觉模型描述了 {state.visual_samples} 个采样时刻。这里只核对描述与原帧的对应关系，帧间内容请点时间回看。</p>
 }
 
 function SourceIssues({ state }) {
@@ -64,6 +70,9 @@ function Previous({ state, onTime, duration }) {
       {error ? <p role="alert">{error}</p> : !snapshot ? <p role="status">读取旧版…</p> : <>
         <p><Version state={snapshot.overview} /> · 索引 {snapshot.overview.index_version.slice(0, 8)}</p>
         <SourceIssues state={snapshot.overview} />
+        <VisualSource state={snapshot.overview} />
+        {(!!snapshot.overview.with_visual || !!state.with_visual) &&
+          <p>有画面描述的分片 {snapshot.overview.with_visual || 0} → {state.with_visual || 0}</p>}
         <p>有文字的分片 {snapshot.overview.with_text} → {state.with_text}，核验通过的摘录 {snapshot.overview.supported} → {state.supported}</p>
         <StreamingText text={snapshot.content} streaming={false} onTime={onTime} duration={duration}
           evidence={{ items: snapshot.items || [] }} />
@@ -72,7 +81,7 @@ function Previous({ state, onTime, duration }) {
   )
 }
 
-export default function OverviewHistory({ message, onChange, onTime, duration }) {
+export default function OverviewHistory({ message, onChange, onTime, duration, cites, onCites }) {
   const state = message.overview
   const [open, setOpen] = useState(false)
   const [working, setWorking] = useState(false)
@@ -146,7 +155,9 @@ export default function OverviewHistory({ message, onChange, onTime, duration })
         <strong><Version state={state} /></strong>
         <span>索引 {state.index_version.slice(0, 8)}</span>
       </div>
-      <p>有文字的分片 {state.with_text}/{state.shards} · 画面采样 {state.frames} 张 · 摘录核验通过 {state.supported}/{state.claims} 条</p>
+      <p>{state.with_visual ? '有画面描述的分片' : '有文字的分片'} {state.with_visual || state.with_text}/{state.shards}
+        {' · '}画面采样 {state.frames} 张 · {state.with_visual ? '原帧匹配' : '摘录核验通过'} {state.supported}/{state.claims} 条</p>
+      <VisualSource state={state} />
       {!!state.waiting.length && state.enabled && <p>等待{state.waiting.join('、')}。可先追问已就绪的内容。</p>}
       <SourceIssues state={state} />
       <SpeechRanges title="语音尚未核实" ranges={state.speech_missing} onTime={onTime} />
@@ -154,6 +165,10 @@ export default function OverviewHistory({ message, onChange, onTime, duration })
       {stopped ? <p>{state.cancelled ? '这条概览已停止更新。' : '已达自动更新上限。'}所有版本均可回看。</p>
         : <p>{state.enabled ? '本地自动更新' : '自动更新已暂停'} · 最多保留 {state.max_versions} 版</p>}
       <div className="overview-history__controls">
+        {onCites && (!!message.evidence?.summary?.total || open) &&
+          <button type="button" aria-pressed={cites} title="同时切换所有回答的时间标签" onClick={() => onCites(!cites)}>
+            {cites ? '隐藏摘录时间' : '显示摘录时间'}
+          </button>}
         {state.version > 1 && <button type="button" aria-expanded={open} onClick={() => setOpen(!open)}>
           {open ? '收起旧版' : '对照旧版'}
         </button>}

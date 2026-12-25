@@ -5,6 +5,7 @@ worker votes, chat history, chapter titles and evidence.save notes are not.
 """
 from __future__ import annotations
 
+import base64
 from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass
 from hashlib import sha256
@@ -170,24 +171,29 @@ def _resolve_job_frame_path(job, ref: str):
 
 def _frames(job, windows, extra_materials: Iterable[Material] = ()):
     """Bind a VisionRouter inspection to the exact bytes of an original or tool-inspected frame."""
-    from .run import encode_jpeg
-
     try:
         cache = json.loads((job.root / VISION_CACHE_FILE).read_text(encoding="utf-8"))
     except (OSError, ValueError):
         cache = {}
     descriptions = {}
     if isinstance(cache, dict):
-        descriptions = {k.rsplit(":", 1)[-1]: v for k, v in cache.items() if isinstance(v, str)}
+        for key, value in cache.items():
+            model, _, digest = key.rpartition(":")
+            if not model or not isinstance(value, str) or not value.strip():
+                continue
+            # A last-write-wins choice between disagreeing models would manufacture agreement.
+            if descriptions.setdefault(digest, value) != value:
+                descriptions[digest] = ""
 
     def _describe(path) -> str:
         if not descriptions:
             return ""
         try:
-            uri = "data:image/jpeg;base64," + encode_jpeg(path)
+            # Bypass the request encoder's stat cache. Restores can preserve size and mtime.
+            uri = b"data:image/jpeg;base64," + base64.b64encode(path.read_bytes())
         except OSError:
             return ""
-        return descriptions.get(sha256(uri.encode()).hexdigest(), "")
+        return descriptions.get(sha256(uri).hexdigest(), "")
 
     seen_refs: set[str] = set()
     for slot in job.slots:
@@ -218,6 +224,8 @@ def _frames(job, windows, extra_materials: Iterable[Material] = ()):
 def _overlap(a, b, start, end):
     # clock() truncates to whole seconds. Never borrow the preceding/following second.
     if a == b:
+        if start == end and abs(start - a) < 1e-6:
+            return True  # decimal clock stamps can lose a fraction of a microsecond in conversion
         return (start < a + 1 if int(a) == a else start <= a) and (end > a or start == end == a)
     return start <= b and (end > a or start == end == a)
 
@@ -533,7 +541,12 @@ def _evaluate(job, fragment, rows, version, claim_id, extractive):
         if conflicts:
             result["material_refs"].extend(m.ref for m in conflicts[:4])
             return finish("contradicted", "negated_in_material")
-        if caption:
+        if extractive and kind == "frame":
+            # A picture quote is one complete, previously recorded reading. Do not borrow a
+            # neighbouring sample in the same second or normalize away a sign or decimal point.
+            matched = [m for m in eligible if m.kind == "raw_frame" and a == b
+                       and m.start == m.end and abs(m.start - a) < 1e-6 and m.text.strip() == phrase][:1]
+        elif caption:
             matched = _edge_caption_rows(caption[1], body, item, eligible, float(job.video.duration or 0))
         elif action:
             matched = _spoken_action_rows(action, eligible)
@@ -605,7 +618,7 @@ def verify_answer_claims(job, answer: str, *, path: str = "followup",
         original = fragment
         if extractive:
             # Only timed verbatim excerpts, not navigation headings or gap notices.
-            quote = re.search(r"(\[(?:原声|画面文字) [^\]]+\]) 「(.*)」", fragment)
+            quote = re.search(r"(\[(?:原声|画面文字|画面) [^\]]+\]) 「(.*)」", fragment)
             if not quote:
                 output.append(fragment)
                 continue

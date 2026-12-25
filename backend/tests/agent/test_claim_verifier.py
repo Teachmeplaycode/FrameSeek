@@ -122,6 +122,27 @@ def test_disabled_ocr_uses_only_inspection_of_the_same_original_frame(job):
     assert verify_answer_claims(job, answer)["blocked"]
 
 
+def test_frame_excerpt_needs_the_complete_unambiguous_description_at_the_exact_time(job):
+    slot = job.slots[0]
+    slot.status, slot.time = "ok", 5.4
+    path = job.frame_path(slot.index)
+    path.write_bytes(b"test frame")
+    url = image_message([("frame", path)])["content"][1]["image_url"]["url"]
+    digest = sha256(url.encode()).hexdigest()
+    cache = {"test-model:" + digest: "温度计显示-1.5度"}
+    file = job.root / VISION_CACHE_FILE
+    file.write_text(json.dumps(cache))
+    answer = "[画面 00:05.4] 「温度计显示-1.5度」"
+    result = verify_answer_claims(job, answer, extractive=True)
+    assert not result["blocked"] and len(result["claims"]) == 1
+    for bad in (answer.replace("-1.5", "1.5"), answer.replace("1.5度", "1"), answer.replace("05.4", "05")):
+        assert verify_answer_claims(job, bad, extractive=True)["blocked"]
+    cache["other:" + digest] = "温度计显示1.5度"
+    file.write_text(json.dumps(cache))
+    assert verify_answer_claims(job, answer, extractive=True)["blocked"]
+    assert verify_answer_claims(job, "温度计显示1.5度 [画面 00:05]")["blocked"]
+
+
 def test_inspection_can_supply_new_evidence_but_never_a_verdict(job):
     text = "蓝色按钮 [画面 00:05]"
     result = verify_answer_claims(job, text, recheck_fn=lambda _: Recheck(

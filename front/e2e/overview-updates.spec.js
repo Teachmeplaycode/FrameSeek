@@ -87,6 +87,49 @@ for (const [mode, width] of [['网页窄屏', 390], ['桌面', 1440]]) {
   })
 }
 
+test('visual excerpts keep their model attribution and clickable timestamps on both versions', async ({ page, browserName }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  const mock = new MockApi(page)
+  const previous = { ...draft, with_text: 0, with_visual: 1, visual_samples: 1, phase: 'gaps', waiting: [] }
+  const current = { ...previous, version: 2, revision: 2, claims: 8, supported: 8,
+    phase: 'verified', frames: 16, visual_samples: 16, with_visual: 4 }
+  const data = saved(current)
+  const marker = '[画面 00:03.5]'
+  data.content = data.events[0].delta = marker + ' 「黑色背景中有一个白色方块」'
+  data.events[1].items = [{ marker, kind: 'frame', start: 3.5, end: 3.5, ok: true }]
+  data.events[1].summary.counts = { frame: 1 }
+  mock.addSession('job1', { title, messages: [
+    { role: 'user', content: VIDEO_IMPORT_OVERVIEW, status: 'done' }, data,
+  ] })
+  mock.sessions[0].detail.video.duration = 3600
+  await mock.install()
+  await page.route('**/api/link-jobs/job1/overviews/local*', route => route.fulfill({
+    json: new URL(route.request().url()).searchParams.has('version')
+      ? { overview: previous, content: data.content, items: data.events[1].items } : { unchanged: true },
+  }))
+  await page.goto('/')
+  await page.locator('.btn--history').click()
+  await page.locator('.history .session-item__open', { hasText: title }).click()
+  const panel = page.getByRole('region', { name: '自动概览版本' })
+  await expect(panel).toContainText('画面摘录已核对')
+  await expect(panel).toContainText('视觉模型')
+  await expect(panel).toContainText('有画面描述的分片 4/4')
+  await expect(panel).toContainText('帧间')
+  await panel.getByRole('button', { name: '对照旧版' }).click()
+  const old = panel.locator('.overview-history__old')
+  await expect(old).toContainText('视觉模型')
+  await expect(old).toContainText('有画面描述的分片 1 → 4')
+  await expect(page.locator('button.ev-chip--frame[data-at="3.5"]')).toHaveCount(2)
+  await panel.getByRole('button', { name: '显示摘录时间' }).click()
+  await expect(old.getByRole('button', { name: '画面 00:03.5' })).toBeVisible()
+  expect(await panel.evaluate(el => el.scrollWidth <= el.clientWidth + 1)).toBe(true)
+  if (process.env.OVERVIEW_SHOTS) await page.screenshot({ path: process.env.OVERVIEW_SHOTS + '/' + browserName + '-visual.png' })
+  await old.getByRole('button', { name: '画面 00:03.5' }).click()
+  const frames = page.getByRole('tabpanel', { name: '画面', exact: true })
+  await expect(frames.locator('[data-index="0"][data-flash]')).toBeVisible()
+  expect(mock.runsSent()).toHaveLength(0)
+})
+
 test('only an automatic import sends the opt-in flag, not a hand-typed follow-up', async ({ page }) => {
   const mock = new MockApi(page)
   await mock.install()
