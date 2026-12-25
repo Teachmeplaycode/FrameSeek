@@ -1,7 +1,10 @@
 import asyncio
+import json
 import shutil
 import subprocess
+from pathlib import Path
 
+import numpy as np
 import pytest
 
 from modules.store import archive
@@ -16,6 +19,9 @@ def test_span_clamps_to_the_video_and_the_format_limit():
     assert clip.span(5, 30, 100, "mp4") == (5, 30)
     assert clip.span(95, 120, 100, "mp4") == (95, 100)  # not past the end
     assert clip.span(20, 10, 100, "mp4") == (10, 20)  # either order
+    assert clip.span(2, -1, 0, "mp4") == (0, 2)  # unknown duration still has a beginning
+    with pytest.raises(clip.ClipError):
+        clip.span(-2, -1, 0, "mp4")
     with pytest.raises(clip.ClipError):
         clip.span(3, 3.1, 100, "gif")  # too short
     with pytest.raises(clip.ClipError):
@@ -29,7 +35,7 @@ def test_names_carry_the_title_and_the_stretch():
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_cuts_a_local_upload_into_gif_and_mp4_and_reuses_them(tmp_path):
     src = tmp_path / "upload.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", "-f", "lavfi", "-i", "sine=frequency=440",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=25", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
                     "-t", "6", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src)], check=True)
     video = ResolvedVideo(LOCAL, "u1", "file", "测试 视频", 6.0, [Stream(str(src), {}, "原文件", 360)])
     job = FrameJob("job1", video, None, tmp_path / "job1", count=2)
@@ -41,6 +47,97 @@ def test_cuts_a_local_upload_into_gif_and_mp4_and_reuses_them(tmp_path):
     assert mp4.media_type == "video/mp4" and mp4.path.stat().st_size > 1000
     before = mp4.path.stat().st_mtime
     assert asyncio.run(clip.make(job, 1, 4, "mp4")).path.stat().st_mtime == before  # the same stretch is not cut again
+
+
+def _numbered_upload(tmp_path, sound, delay=0):
+    """Eight seconds at 24 fps. Eight black/white stripes encode each source frame's index."""
+    path = tmp_path / "frames.mp4"
+    bits = np.unpackbits(np.arange(192, dtype=np.uint8)[:, None], axis=1)
+    frames = np.repeat(np.repeat(bits[:, None, :], 96, axis=1), 20, axis=2)
+    audio = ["-itsoffset", str(delay), "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-c:a", "aac", "-shortest"] if sound else []
+    subprocess.run(["ffmpeg", "-v", "error", "-f", "rawvideo", "-pix_fmt", "gray", "-s", "160x96", "-r", "24",
+                    "-i", "-", *audio, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)],
+                   input=(frames * 255).tobytes(), check=True)
+    video = ResolvedVideo(LOCAL, "u1", "file", "t", 8, [Stream(str(path), {}, "原文件", 96)])
+    return FrameJob("job1", video, None, tmp_path / "job1", count=2)
+
+
+def _source_frames(path):
+    raw = subprocess.check_output(["ffmpeg", "-v", "error", "-i", str(path), "-an", "-vf", "scale=8:1:flags=area",
+                                   "-pix_fmt", "gray", "-f", "rawvideo", "-"])
+    return np.packbits(np.frombuffer(raw, dtype=np.uint8) > 128).tolist()
+
+
+def _tracks(path):
+    data = subprocess.check_output(["ffprobe", "-v", "error", "-of", "json", "-show_entries",
+                                    "stream=codec_type,start_time,duration", str(path)])
+    return {track["codec_type"]: track for track in json.loads(data)["streams"]}
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg and ffprobe")
+@pytest.mark.parametrize("speed", [0.5, 1, 2])
+@pytest.mark.parametrize(("start", "first", "sound"), [(2, 48, False), (2.01, 49, True)])
+def test_speed_changes_playback_time_but_never_the_source_selection(tmp_path, speed, start, first, sound):
+    job = _numbered_upload(tmp_path, sound)
+    for fmt, crop in [("mp4", ""), ("mp4", "0,0.25,1,0.5"), ("gif", "0,0.25,1,0.5")]:
+        look = clip.Look.of(speed=speed, crop=crop, fps=24, width=160)
+        path = asyncio.run(clip.make(job, start, start + 3, fmt, look)).path
+        frames = _source_frames(path)
+        assert first <= min(frames) <= max(frames) < first + 72
+        assert frames[0] <= first + 1 and frames[-1] >= first + 70  # allow one frame of resampling
+        tracks = _tracks(path)
+        assert float(tracks["video"]["duration"]) == pytest.approx(3 / speed, abs=0.05)
+        if sound and fmt == "mp4":
+            assert float(tracks["audio"]["start_time"]) == pytest.approx(0, abs=0.025)
+            assert float(tracks["audio"]["duration"]) == pytest.approx(3 / speed, abs=0.05)
+        else:
+            assert "audio" not in tracks
+
+
+@pytest.mark.skipif(not (shutil.which("ffmpeg") and shutil.which("ffprobe")), reason="needs ffmpeg and ffprobe")
+@pytest.mark.parametrize("speed", [0.5, 2])
+def test_a_late_audio_track_keeps_its_offset_at_the_new_speed(tmp_path, speed):
+    job = _numbered_upload(tmp_path, True, delay=2.5)
+    original = _tracks(tmp_path / "frames.mp4")["audio"]
+    path = asyncio.run(clip.make(job, 2, 5, "mp4", clip.Look.of(speed=speed))).path
+    audio = _tracks(path)["audio"]
+    expected = (float(original["start_time"]) - 2) / speed
+    assert float(audio["start_time"]) == pytest.approx(expected, abs=0.025)  # one AAC packet at 48 kHz
+    assert float(audio["start_time"]) + float(audio["duration"]) == pytest.approx(3 / speed, abs=0.025)
+
+
+@pytest.mark.parametrize("speed", [1, 2])
+def test_only_retimed_exports_bypass_the_old_cache(tmp_path, monkeypatch, speed):
+    video = ResolvedVideo(LOCAL, "u1", "file", "t", 8, [])
+    job = FrameJob("job1", video, None, tmp_path / "job1", count=2)
+    folder = job.root / "clips"
+    folder.mkdir(parents=True)
+    look = clip.Look.of(speed=speed, crop="0,0.25,1,0.5")
+    plain = folder / f"2.00-5.00-s{speed}.mp4"
+    cropped = folder / f"2.00-5.00-s{speed}{clip.crop_key(look.crop)}.mp4"
+    gif = folder / f"2.00-5.00-{look.key()}.gif"
+    for path in (plain, cropped, gif):
+        path.write_bytes(b"old")
+    gif.with_suffix(".txt").write_text("5 160")
+
+    async def cut(job, start, end, speed, out):
+        out.write_bytes(b"new")
+
+    async def run(args, timeout):
+        assert Path(args[args.index("-i") + 1]) != plain
+        Path(args[-1]).write_bytes(b"new")
+        return 0, ""
+
+    monkeypatch.setattr(clip, "_cut", cut)
+    monkeypatch.setattr(clip, "_run", run)
+    for fmt, settings, old in [("mp4", clip.Look.of(speed=speed), plain), ("mp4", look, cropped), ("gif", look, gif)]:
+        result = asyncio.run(clip.make(job, 2, 5, fmt, settings))
+        assert (result.path == old) == (speed == 1)
+        assert old.read_bytes() == b"old"
+        if fmt == "gif":
+            assert (result.fps, result.width) == ((5, 160) if speed == 1 else (12, 480))
+        result.path.write_bytes(b"cached")
+        assert asyncio.run(clip.make(job, 2, 5, fmt, settings)).path.read_bytes() == b"cached"
 
 
 def test_a_deleted_upload_says_so(tmp_path):
@@ -125,7 +222,7 @@ def test_a_crop_is_kept_inside_the_picture():
 @pytest.mark.skipif(shutil.which("ffmpeg") is None, reason="needs ffmpeg")
 def test_a_cropped_gif_and_mp4_are_that_rectangle(tmp_path):
     src = tmp_path / "upload.mp4"
-    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10", "-f", "lavfi", "-i", "sine",
+    subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "lavfi", "-i", "testsrc=size=640x360:rate=10", "-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono",
                     "-t", "3", "-c:v", "libx264", "-pix_fmt", "yuv420p", "-c:a", "aac", "-shortest", str(src)], check=True)
     video = ResolvedVideo(LOCAL, "u1", "file", "t", 3.0, [Stream(str(src), {}, "原文件", 360)])
     job = FrameJob("job1", video, None, tmp_path / "job1", count=2)

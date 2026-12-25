@@ -41,7 +41,7 @@ def make(path, transfer, sound=False):
     luma[:, W // 2:] = WHITE[transfer]
     raw = (luma.tobytes() + bytes([128]) * (W * H // 2)) * 20
     gamut, matrix = ("bt709", "bt709") if transfer == "bt709" else ("bt2020", "bt2020nc")
-    audio = ["-f", "lavfi", "-i", "sine", "-c:a", "aac", "-shortest"] if sound else []
+    audio = ["-f", "lavfi", "-i", "anullsrc=r=48000:cl=mono", "-c:a", "aac", "-shortest"] if sound else []
     subprocess.run(["ffmpeg", "-v", "error", "-y", "-f", "rawvideo", "-pix_fmt", "yuv420p", "-s", f"{W}x{H}", "-r", "10", "-i", "-", *audio,
                     "-c:v", "libx264", "-pix_fmt", "yuv420p", "-x264-params", f"colorprim={gamut}:transfer={transfer}:colormatrix={matrix}",
                     "-color_primaries", gamut, "-color_trc", transfer, "-colorspace", matrix, str(path)], input=raw, check=True)
@@ -237,12 +237,19 @@ def test_frames_of_an_sdr_file_are_the_same_bytes_as_without_any_of_this(tmp_pat
 
 # --- cuts -----------------------------------------------------------------------------------------
 
-def test_an_sdr_cut_is_the_command_it_always_was(tmp_path):
+def test_the_input_selection_precedes_retiming_and_keeps_stream_headers(tmp_path):
     out = tmp_path / "o.mp4"
-    assert clip._cut_args(["-i", "a.mp4"], 1, 3, 2.0, out) == [
-        "ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", "-ss", "1.000", "-i", "a.mp4", "-t", "2.000",
-        "-vf", "scale='min(1280,iw)':-2,setpts=PTS/2.0", "-af", "atempo=2.0", "-c:v", "libx264", "-preset", "veryfast", "-crf", "23",
-        "-pix_fmt", "yuv420p", "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
+    source = ["-headers", "Referer: https://site.example/\r\n", "-i", ADDRESS]
+    for tone_map in ("", hdr.chain(hdr.PQ)):
+        args = clip._cut_args(source, 1, 3, 2.0, out, tone_map)
+        assert args[args.index("-headers"):args.index("-i") + 2] == [
+            *source[:2], "-ss", "1.000", "-t", "2.000", "-i", ADDRESS]
+        assert args.count("-t") == 1
+        assert args[args.index("-vf") + 1].startswith("scale='min(1280,iw)':-2" + tone_map + ",setpts=")
+        assert "atempo=2.0" in args[args.index("-af") + 1]
+        assert ("-color_trc" in args) == bool(tone_map)
+    plain = clip._cut_args(["-i", "a.mp4"], 1, 3, 1.0, out)
+    assert "-af" not in plain and "setpts" not in plain[plain.index("-vf") + 1]
 
 
 @needs_zscale

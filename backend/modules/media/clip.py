@@ -112,8 +112,9 @@ def span(start: float, end: float, duration: float, fmt: str) -> tuple[float, fl
     """The stretch clamped to the video and to the format's limit (a GIF is at most MAX['gif'] s)."""
     if fmt not in MAX:
         raise ClipError(400, "格式只能是 gif 或 mp4")
+    start, end = max(0.0, start), max(0.0, end)
     if duration > 0:
-        start, end = max(0.0, min(start, duration)), max(0.0, min(end, duration))
+        start, end = min(start, duration), min(end, duration)
     if end < start:
         start, end = end, start
     if end - start < 0.3:
@@ -124,9 +125,18 @@ def span(start: float, end: float, duration: float, fmt: str) -> tuple[float, fl
 def _cut_args(source: list[str], start: float, end: float, speed: float, out: Path, tone_map: str = "") -> list[str]:
     """The stretch as an MP4 (sound kept; sped up or slowed down when asked; HDR to SDR with `tone_map`)."""
     *before, i, url = source
-    video = f"scale='min({MP4_WIDTH},iw)':-2{tone_map}" + (f",setpts=PTS/{speed}" if speed != 1 else "")
-    audio = ["-af", f"atempo={speed}"] if speed != 1 else []
-    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", i, url, "-t", f"{end - start:.3f}",
+    video = f"scale='min({MP4_WIDTH},iw)':-2{tone_map}"
+    audio = []
+    if speed != 1:
+        # Set the cadence as well as timestamps. Otherwise ffmpeg can drop frames on
+        # speed-up, or give the last frame its original duration. Keep partial seeks
+        # on the preceding output tick without rounding exact frames down twice.
+        video += f",setpts=ceil(PTS/{speed}),fps='min(120,if(gt(source_fps,0),source_fps,30)*{speed})':round=down"
+        # Flush the tempo filter with a short silent tail, then discard the excess.
+        # atempo retimes samples but leaves the initial delay of a late track alone.
+        audio = ["-af", f"apad=pad_dur=0.1,atempo={speed},asetpts=PTS-STARTPTS+STARTPTS/{speed},atrim=end={(end - start) / speed:.6f}"]
+    # -t belongs to the input: bound both tracks in source time before setpts / atempo.
+    return ["ffmpeg", "-nostdin", "-hide_banner", "-v", "error", "-y", *before, "-ss", f"{start:.3f}", "-t", f"{end - start:.3f}", i, url,
             "-vf", video, *audio, "-c:v", "libx264", "-preset", "veryfast", "-crf", "23", "-pix_fmt", "yuv420p",
             *(hdr.COLOR_TAGS if tone_map else []), "-c:a", "aac", "-b:a", "128k", "-movflags", "+faststart", str(out)]
 
@@ -216,12 +226,14 @@ async def make(job: FrameJob, start: float, end: float, fmt: str, look: Look | N
     folder = job.root / "clips"
     folder.mkdir(parents=True, exist_ok=True)
     name = _name(job.video.title, start, end, fmt)
-    mp4 = folder / f"{start:.2f}-{end:.2f}-s{look.speed:g}.mp4"
+    # Older retimed cuts used an output-time limit. Invalidate their derivatives too.
+    prefix = f"{start:.2f}-{end:.2f}-" + ("v2-" if look.speed != 1 else "")
+    mp4 = folder / f"{prefix}s{look.speed:g}.mp4"
     if not (mp4.is_file() and mp4.stat().st_size > 0):
         await _cut(job, start, end, look.speed, mp4)
     if fmt == "mp4":
         if look.crop is not None:  # the cropped one is made from the stretch's MP4, sound copied
-            cropped = folder / f"{start:.2f}-{end:.2f}-s{look.speed:g}{crop_key(look.crop)}.mp4"
+            cropped = folder / f"{mp4.stem}{crop_key(look.crop)}.mp4"
             if not (cropped.is_file() and cropped.stat().st_size > 0):
                 tmp = cropped.with_suffix(".part.mp4")
                 async with _slots:
@@ -239,7 +251,7 @@ async def make(job: FrameJob, start: float, end: float, fmt: str, look: Look | N
         await _keep(job, mp4)
         _trim(folder, {mp4})
         return Clip(mp4, name, "video/mp4")
-    out = folder / f"{start:.2f}-{end:.2f}-{look.key()}.gif"
+    out = folder / f"{prefix}{look.key()}.gif"
     meta = out.with_suffix(".txt")
     if out.is_file() and out.stat().st_size > 0 and meta.is_file():
         fps, width = (int(x) for x in meta.read_text().split())
