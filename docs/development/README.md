@@ -28,7 +28,7 @@ API_PORT=8011 WEB_PORT=5191 GONGJING_DATA_DIR=/tmp/frameseek-dev ./dev.sh
 
 - **识别依赖**　本机启动器在 Windows 和 Linux 安装 `cloud` 与 `study` 依赖组。Linux 手动启动后端时可用 `uv sync --frozen --python 3.12 --extra cloud --extra study`。无图形界面的服务器请保留锁文件里的 headless OpenCV 配置，参见 [openEuler 部署](../../deploy/huawei/README.md)。
 - **问答与工具**　在「设置」选择主模型、视觉模型和语音转写服务。[配置来源](../../backend/README.md#配置来源)说明哪些选项需要进程环境变量。联网检索、浏览器和论文工具见[工具调用](../../backend/README.md#工具调用)。本机决策模型用 `DECISION` 和 `DECISION_MODEL` 配置，主模型分类回退由 `INTENT_LLM_FALLBACK` 控制。
-- **实验入口**　已有 Blender 节点图的独立画布、脚本导出和联动默认关闭。需要开发验收时，同时设置后端 `RECIPE_ENABLED=1` 和前端启动或构建变量 `VITE_RECIPE=1`。这两个开关不会恢复已下线的「抄作业」命令。阅读原对话里的报告、截图提问和步骤卡均不需要开启画布。
+- **实验入口**　已有 Blender 节点图的独立画布、脚本导出和联动默认关闭。需要开发验收时，同时设置后端 `RECIPE_ENABLED=1` 和前端启动或构建变量 `VITE_RECIPE=1`。前端根据 `/api/health` 的 `recipe_enabled` 和设置保存结果显示操作按钮。未包含画布的客户端只能管理本机服务，不能通过这个开关给当前版本添加画布。这两个开关都不会恢复已下线的「抄作业」命令。阅读原对话里的报告、截图提问和步骤卡均不需要开启画布。
 
 ## 先跑一组小测试
 

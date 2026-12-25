@@ -78,6 +78,8 @@ test('recipe canvas: the Blender script is one click away; add-ons and a low res
   await expect(page.locator('.rc-panel')).toContainText('需要的插件')
   await expect(page.locator('.rc-panel a', { hasText: '出处' })).toHaveAttribute('href', /extensions\.blender\.org/)
   await expect(page.locator('.rc-warn')).toContainText('480p')
+  await expect(page.locator('.rc-warn')).not.toContainText('重新抄作业')
+  await expect(page.locator('.rc-warn')).toContainText('回看原视频')
 })
 
 test('recipe canvas: with Blender connected, apply the graph and 对答案 marks what is missing', async ({ page }) => {

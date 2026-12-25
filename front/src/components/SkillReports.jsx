@@ -1,11 +1,9 @@
-import React from 'react'
+import React, { useContext } from 'react'
+import { RECIPE_ON, RecipeServiceContext } from '../lib/recipeAccess'
+import { savedRisk, savedTrees } from '../lib/steps'
 import FactCheckReport from './FactCheckReport'
 import AntifraudPanel from './AntifraudPanel'
 import RecipeReport from './RecipeReport'
-
-const RISK = { high: '高', medium: '中', low: '低' }
-// Existing graph reports stay readable. The optional canvas never enables a chat command.
-export const RECIPE_ON = import.meta.env.VITE_RECIPE === '1'
 
 // The reports of the skills an answer ran (backend modules/agent/skills.py), as cards under its
 // text: the outcome in the title line, the full report a click away.
@@ -21,12 +19,13 @@ export function skillReports(message) {
 }
 
 export default function SkillReports({ reports, onSeek }) {
+  const recipeService = useContext(RecipeServiceContext)
   if (!reports.length) return null
   return (
     <div className="skill-reports">
       {reports.map(({ id, tool, report }) => {
         if (tool === 'skill.recipe') {
-          const trees = (report.trees || []).filter(t => Array.isArray(t?.nodes) && Array.isArray(t?.links))
+          const trees = savedTrees(report)
           const nodes = trees.reduce((n, t) => n + t.nodes.length, 0)
           const links = trees.reduce((n, t) => n + t.links.length, 0)
           return (
@@ -36,7 +35,7 @@ export default function SkillReports({ reports, onSeek }) {
                 <span className="skill-report__outcome">{nodes} 个节点 · {links} 条连线{report.unsure?.length ? ` · ${report.unsure.length} 处待确认` : ''}</span>
                 <span className="skill-report__open">收起 / 展开</span>
               </summary>
-              <div className="skill-report__body"><RecipeReport report={{ ...report, trees, job_id: RECIPE_ON ? report.job_id : null }} onSeek={onSeek} /></div>
+              <div className="skill-report__body"><RecipeReport report={{ ...report, trees, job_id: RECIPE_ON && recipeService ? report.job_id : null }} onSeek={onSeek} /></div>
             </details>
           )
         }
@@ -44,7 +43,7 @@ export default function SkillReports({ reports, onSeek }) {
         const s = report.summary || {}
         const outcome = science
           ? `${s.total ?? (report.claims || []).length} 条说法 · 错误 ${s.wrong ?? 0} · 部分正确 ${s.partial ?? 0}`
-          : `风险${RISK[report.assessment?.risk || report.score?.level] || '未知'}`
+          : `风险${savedRisk(report)}`
         return (
           <details key={id} className="skill-report" data-skill={science ? 'factcheck' : 'antifraud'}>
             <summary>

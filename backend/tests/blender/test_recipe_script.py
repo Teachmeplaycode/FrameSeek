@@ -84,7 +84,10 @@ def test_recipe_is_off_by_default(tmp_path, monkeypatch):
     monkeypatch.delenv("RECIPE_ENABLED", raising=False)
     monkeypatch.setattr(app.recipe, "enabled", lambda: False)
     client = TestClient(app.app)
+    assert client.get("/api/health").json()["recipe_enabled"] is False
     for method, path in (("get", "/api/link-jobs/abc/recipe"), ("get", "/api/link-jobs/abc/recipe/script"),
                          ("post", "/api/link-jobs/abc/recipe/revise"), ("get", "/api/blender/status")):
         r = getattr(client, method)(path)
         assert r.status_code == 404 and "已关闭" in r.json()["detail"]
+    monkeypatch.setattr(app.recipe, "enabled", lambda: True)
+    assert client.get("/api/health").json()["recipe_enabled"] is True

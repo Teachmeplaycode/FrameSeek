@@ -828,8 +828,7 @@ async def run(job, llm, grab, viewers=None) -> AsyncIterator[dict | tuple]:
 
 
 def enabled() -> bool:
-    """抄作业 (the graph, its script, Blender, AI 修改) is off unless RECIPE_ENABLED=1: copying a whole graph
-    off a video isn't reliable enough yet (2026-10-25); step cards are the main feature. The code stays."""
+    """Enable operations on saved graphs only. Chat has no command for extracting new graphs."""
     from modules.config.settings import settings
     return settings().get("RECIPE_ENABLED") == "1"
 

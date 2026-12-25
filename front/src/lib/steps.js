@@ -27,6 +27,28 @@ export const isVisibleStep = (call) => call.tool === 'vision.describe' || !call.
 
 const RISK = { high: '高', medium: '中', low: '低' }
 
+export function savedRisk(report) {
+  const level = report?.assessment?.risk || report?.score?.level
+  return typeof level === 'string' && Object.hasOwn(RISK, level) ? RISK[level] : '未知'
+}
+
+export function savedTrees(report) {
+  return Array.isArray(report?.trees)
+    ? report.trees.filter(tree => Array.isArray(tree?.nodes) && Array.isArray(tree?.links)) : []
+}
+
+// Only enum labels and counts may leave a saved report for the step timeline.
+export function savedSkillOutcome(tool, report) {
+  if (!report || typeof report !== 'object' || Array.isArray(report)) return ''
+  if (tool === 'skill.antifraud') return '风险' + savedRisk(report)
+  if (tool !== 'skill.recipe') return ''
+  const trees = savedTrees(report)
+  if (!trees.length) return ''
+  const nodes = trees.reduce((sum, tree) => sum + tree.nodes.length, 0)
+  const links = trees.reduce((sum, tree) => sum + tree.links.length, 0)
+  return `${nodes} 个节点 · ${links} 条连线`
+}
+
 /** What kind of step a call is, for its icon: look / listen / read text / web / papers / viewers / skill / think. */
 export function stepKind(call) {
   const t = call.tool || ''
@@ -189,10 +211,10 @@ export function describeStep(call) {
         meta: done ? (d.report ? `${d.report.summary?.total ?? n} 条说法 · 错误 ${d.report.summary?.wrong ?? 0} · 部分正确 ${d.report.summary?.partial ?? 0}` : '未完成') : '' }
     case 'skill.recipe': // backend modules/blender/recipe.py
       return { verb: '抄作业', target: '整理最终节点图、参数和版本差异',
-        meta: done ? (d.report ? `${d.report.trees.reduce((k, t) => k + t.nodes.length, 0)} 个节点 · ${d.report.trees.reduce((k, t) => k + t.links.length, 0)} 条连线` : '未完成') : '' }
+        meta: done ? savedSkillOutcome(call.tool, d.report) : '' }
     case 'skill.antifraud':
       return { verb: '反诈识别', target: '话术、引流、二维码与机构登记',
-        meta: done ? (d.report ? `风险${RISK[d.report.assessment?.risk || d.report.score?.level] || '未知'}` : '未完成') : '' }
+        meta: done ? savedSkillOutcome(call.tool, d.report) : '' }
     case 'chapters.read':
       return { verb: '读取章节目录', target: '全片结构', meta: done ? `${n ?? 0} 章` : '' }
     case 'player.step_forward': {

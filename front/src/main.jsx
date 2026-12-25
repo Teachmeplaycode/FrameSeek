@@ -10,7 +10,7 @@ import './styles/tokens.css'
 import './styles/app.css'
 import './styles/home.css'
 import App from './App'
-import { RECIPE_ON } from './components/SkillReports'
+import { RECIPE_ON } from './lib/recipeAccess'
 import { lazyPart } from './components/lazyPart'
 import './styles/control-feedback.css'
 import './styles/dialog-motion.css'
@@ -52,8 +52,8 @@ class AppErrorBoundary extends Component {
   }
 }
 
-// #/notes/<jobId> opens the note editor in its own tab, #/recipe/<jobId> the 抄作业 node canvas;
-// everything else is the workbench. With 抄作业 off (no VITE_RECIPE=1) the canvas link opens the workbench.
+// #/notes/<jobId> opens the note editor in its own tab, #/recipe/<jobId> a saved node graph;
+// everything else is the workbench. Builds without the optional canvas open the workbench.
 const note = /^#\/notes\/([\w-]+)/.exec(window.location.hash)
 const graph = RECIPE_ON && /^#\/recipe\/([\w-]+)/.exec(window.location.hash)
 createRoot(document.getElementById('root')).render(

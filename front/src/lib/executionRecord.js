@@ -1,4 +1,4 @@
-import { clock, describeStep, isVisibleStep } from './steps.js'
+import { clock, describeStep, isVisibleStep, savedSkillOutcome } from './steps.js'
 import { cueRanges } from './clipIntent.js'
 
 // No raw calls, content, model prompts, request IDs, URLs or file names in the
@@ -29,6 +29,12 @@ export function actionState(call) {
   if (call.status === 'error') return '失败'
   if (call.status === 'running') return '进行中'
   if (call.status !== 'done') return '缺少结果'
+  if (call.tool === 'skill.recipe' || call.tool === 'skill.antifraud') {
+    const report = call.data?.report
+    if (report?.status === 'failed' || report?.status === 'error') return '失败'
+    if (report?.status === 'partial') return '部分完成'
+    if (!savedSkillOutcome(call.tool, report)) return '缺少结果'
+  }
   if (call.tool === 'swarm.worker' && call.data?.chapter_status === 'pending') return '待补材料'
   if (call.data?.outcome === 'partial') return '部分完成'
   if (call.data?.matches?.length === 0 || call.data?.found === false ||
@@ -47,6 +53,10 @@ export function visibleAction(call) {
   }
   const input = call.input?.params || {}
   const data = call.data || {}
+  if (code === 'skill.recipe' || code === 'skill.antifraud') {
+    const { verb, target } = describeStep({ tool: code })
+    return { verb, target, meta: call.status === 'done' ? savedSkillOutcome(code, data.report) : '' }
+  }
   const numeric = obj => Object.fromEntries(['start', 'end', 'timestamp', 'start_sec', 'end_sec', 'to_sec',
     'concurrency', 'shards', 'shard', 'fps', 'total', 'done', 'waited', 'from', 'to', 'p', 'global_frames']
     .filter(k => num(obj[k]) != null).map(k => [k, obj[k]]))

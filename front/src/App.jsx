@@ -8,6 +8,7 @@ import MoreMenu from './components/MoreMenu'
 import { HistoryDrawer } from './components/SessionList'
 import { IconFilm, IconHistory, IconPanel, IconPlus, IconSearch, IconUser } from './components/Icons'
 import { useTheme } from './lib/theme'
+import { RecipeServiceContext } from './lib/recipeAccess'
 import Wordmark from './components/Wordmark'
 import SnakeMark from './components/SnakeMark'
 import useMobileViewport from './lib/useMobileViewport'
@@ -178,6 +179,7 @@ export default function App() {
 
   const taskOwner = healthStatus === 'ready' ? (publicDemo ? member?.user && member.studyScope : 'local') : null
   const [visionEnabled, setVisionEnabled] = useState(true)
+  const [recipeService, setRecipeService] = useState(false)
   const [localLibraryEnabled, setLocalLibraryEnabled] = useState(false)
   const [backup, setBackup] = useState(null)
   const openBackup = file => setBackup({ file, scope: member?.studyScope })
@@ -202,6 +204,7 @@ export default function App() {
       setPublicDemo(Boolean(health?.public))
       setLocalLibraryEnabled(Boolean(!health?.public && health?.local_library_enabled))
       setVisionEnabled(health?.vision !== false)
+      setRecipeService(health?.recipe_enabled === true)
       syncDefaultSwarm(health?.agent_mode)
       const resume = health?.public && resumeStudyView()
       if (health?.public) {
@@ -1240,7 +1243,7 @@ export default function App() {
         {!chatLobby && (inConversation || video && analysis.index) ? (
           <div className="layer layer--chat" hidden={!inConversation} data-player={player && !desktopLayout ? '' : undefined}>
             <EvidenceContext.Provider value={source}>
-              {chatStage}
+              <RecipeServiceContext.Provider value={recipeService}>{chatStage}</RecipeServiceContext.Provider>
               {video?.jobId && stage === 'chat' && !desktopLayout ? (
                 <>
                   {evidenceBadge}
@@ -1414,7 +1417,10 @@ export default function App() {
           onClose={closeSettings}
           publicDemo={publicDemo}
           onModelChange={setVisionEnabled}
-          onSettingsSaved={() => setSettingsVersion((v) => v + 1)}
+          onSettingsSaved={(recipeEnabled) => {
+            if (recipeEnabled != null) setRecipeService(recipeEnabled === '1')
+            setSettingsVersion((v) => v + 1)
+          }}
           themeChoice={themeChoice}
           onCycleTheme={cycleTheme}
           studyNavEnabled={studyNavEnabled}

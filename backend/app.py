@@ -202,9 +202,9 @@ RECIPE_PATHS = re.compile(r"^/api/(link-jobs/[^/]+/recipe(/|$)|blender/)")
 
 @app.middleware("http")
 async def recipe_switch(request: Request, call_next):
-    """抄作业 off (modules/recipe.enabled): its graph, script, Blender and AI 修改 endpoints answer 404."""
+    """The optional canvas service gates saved graphs, scripts and Blender independently of chat."""
     if RECIPE_PATHS.match(request.url.path) and not recipe.enabled():
-        return JSONResponse({"detail": "抄作业（节点图）已关闭：请用步骤卡片跟做"}, status_code=404)
+        return JSONResponse({"detail": "节点图服务已关闭。历史报告仍可在原对话中阅读。"}, status_code=404)
     return await call_next(request)
 
 
@@ -645,7 +645,7 @@ async def health(request: Request, deep: int = 0):
     if visitors.enabled():
         platforms = [p for p in platforms if p in visitors.platforms()]
     payload = {"ok": True, "version": VERSION, "platforms": platforms, "ffmpeg": bool(shutil.which("ffmpeg")),
-               "model": model, "vision": vision_enabled(),
+               "model": model, "vision": vision_enabled(), "recipe_enabled": recipe.enabled(),
                "public": visitors.enabled(), **(member_service.status() if visitors.enabled() else {})}
     if visitors.enabled():
         payload["study_scope"] = public_study.scope()
@@ -1147,7 +1147,7 @@ async def recipe_blender_script(job_id: str):
     job = get_job(job_id)
     found = recipe.load(job.root)
     if found is None:
-        raise HTTPException(404, "还没有抄作业")
+        raise HTTPException(404, "此会话没有保存的节点图")
     return Response(recipe_script.script(found), media_type="text/x-python; charset=utf-8")
 
 
@@ -1181,7 +1181,7 @@ async def recipe_apply(job_id: str, body: BlenderTree):
     local_blender()
     found = recipe.load(get_job(job_id).root)
     if found is None:
-        raise HTTPException(404, "还没有抄作业")
+        raise HTTPException(404, "此会话没有保存的节点图")
     if body.tree is not None:
         found = {**found, "trees": found["trees"][body.tree:body.tree + 1],
                  "layout": {"0": (found.get("layout") or {}).get(str(body.tree)) or {}}}
@@ -1199,7 +1199,7 @@ async def recipe_check(job_id: str, body: BlenderTree):
     local_blender()
     found = recipe.load(get_job(job_id).root)
     if found is None:
-        raise HTTPException(404, "还没有抄作业")
+        raise HTTPException(404, "此会话没有保存的节点图")
     index = body.tree or 0
     if not 0 <= index < len(found["trees"]):
         raise HTTPException(422, "没有这棵节点树")
@@ -1252,7 +1252,7 @@ async def recipe_revise_route(job_id: str, body: RecipeRevision):
     job = own_job(job_id)
     found = recipe.load(job.root)
     if found is None:
-        raise HTTPException(404, "还没有抄作业")
+        raise HTTPException(404, "此会话没有保存的节点图")
     if not 0 <= body.tree < len(found["trees"]):
         raise HTTPException(422, "没有这棵节点树")
     member_service.charge("questions")
@@ -1285,7 +1285,7 @@ async def save_recipe_layout(job_id: str, body: RecipeLayout):
     job = own_job(job_id)
     found = recipe.load(job.root)
     if found is None:
-        raise HTTPException(404, "还没有抄作业")
+        raise HTTPException(404, "此会话没有保存的节点图")
     clean = {str(t): {str(n): [round(float(xy[0]), 1), round(float(xy[1]), 1)] for n, xy in (nodes or {}).items()
                       if isinstance(xy, list | tuple) and len(xy) == 2}
              for t, nodes in body.positions.items() if isinstance(nodes, dict)}

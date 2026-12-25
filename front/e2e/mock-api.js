@@ -226,6 +226,10 @@ const SETTINGS_GROUPS = [
     ] },
     { name: 'DECISION', label: '决策模块', type: 'select', options: [{ value: 'on', label: '开启' }, { value: 'off', label: '关闭' }], hint: '过滤搜索结果、拦截注入。' },
     { name: 'BROWSER', label: '浏览器操作', type: 'select', options: [{ value: 'on', label: '需要时启动' }, { value: 'off', label: '关闭' }], hint: '扫码登录和部分平台解析要用无头浏览器。' },
+    { name: 'RECIPE_ENABLED', label: '已有节点图与 Blender 联动', type: 'select', default: '0',
+      options: [{ value: '0', label: '关闭（默认）' }, { value: '1', label: '开启' }],
+      hint: '开启后可在本机使用已有节点图、脚本导出和 Blender Bridge 联动。「抄作业」对话命令已下线。' },
+    { name: 'RECIPE_MODEL', label: '节点图修改模型', type: 'text' },
   ] },
 ]
 
@@ -384,6 +388,7 @@ export class MockApi {
     const stream = (events) => route.fulfill({ status: 200, contentType: 'text/event-stream', body: sse(events) })
 
     if (path === '/api/health') return json({ ok: true, platforms: this.publicDemo ? ['bilibili', 'local'] : ['bilibili', 'wechat_channels', 'local'], ffmpeg: true, model: 'deepseek-flash', public: this.publicDemo,
+      recipe_enabled: this.settingsValues.RECIPE_ENABLED?.value === '1',
       ...(this.publicDemo ? { user: this.member, oauth: this.oauth } : { agent_mode: this.settingsValues.AGENT_MODE?.value || 'classic', ...(this.routing ? { routing: this.routing } : {}) }) })
     if (path === '/api/auth/register' || path === '/api/auth/login') {
       this.member = { name: body.name, plan: 'free', label: '免费', questions: { used: 0, limit: 10 }, imports: { used: 0, limit: 3 } }

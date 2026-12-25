@@ -127,6 +127,29 @@ test('TRACE · chapter status is visible with zero evidence and untrusted metada
   assert.equal(visibleAction({ ...worker, tool: 'swarm.verify', data: { agree: true } }).meta, '未报告分歧')
 })
 
+test('COMPAT-02 · saved reports show only counts or known levels and keep partial and missing results separate', () => {
+  const graph = { tool: 'skill.recipe', status: 'done', data: { report: {
+    trees: [{ nodes: [{ name: 'private node' }, {}], links: [{}] }, null], goal: 'private goal',
+  } } }
+  const risk = { tool: 'skill.antifraud', status: 'done', data: { report: {
+    assessment: { risk: 'low', notes: 'private notes' },
+  } } }
+  assert.equal(visibleAction(graph).meta, '2 个节点 · 1 条连线')
+  assert.equal(visibleAction(risk).meta, '风险低')
+  assert.equal(actionState(graph), '完成')
+  assert.equal(actionState(risk), '完成')
+  const msg = { status: 'done', hasRun: true, parts: [{ calls: [graph, risk] }] }
+  assert.doesNotMatch(JSON.stringify([visibleAction(graph), visibleAction(risk), executionRecord(msg)]), /private/)
+  risk.data.report.status = 'partial'
+  assert.equal(actionState(risk), '部分完成')
+  risk.data.report.assessment.risk = 'constructor'
+  assert.equal(visibleAction(risk).meta, '风险未知')
+  graph.data.report = { trees: 'private' }
+  assert.equal(actionState(graph), '缺少结果')
+  assert.equal(actionState({ ...risk, data: {} }), '缺少结果')
+  assert.equal(actionState({ ...risk, status: 'error' }), '失败')
+})
+
 test('COMPAT-02 · previous tool events and grouped answers stay read-only, even without old command fields', async () => {
   const { retryTasks } = await import('../src/lib/retryTasks.js')
   for (const [name, tool] of [['反诈识别', 'skill.antifraud'], ['抄作业', 'skill.recipe']]) {
