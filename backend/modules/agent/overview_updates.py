@@ -82,6 +82,12 @@ def _waiting(job):
     return missing_material(job) + (["补充镜头"] if job.filling else [])
 
 
+def _source_issues(job):
+    """A failed producer leaves a gap even if a different channel supplies every quote."""
+    return {kind: state.status for kind, state in (("speech", job.transcript), ("screen", job.screentext))
+            if getattr(state, "status", None) in ("failed", "unavailable")}
+
+
 def _uncovered(job):
     coverage = getattr(job.transcript, "coverage", None)
     if not coverage or "transcribed" not in coverage or "silence" not in coverage:
@@ -94,6 +100,7 @@ def _uncovered(job):
 def _priority(before, job, record):
     """Let a completed import, first usable evidence, repaired audio or first chapter list through."""
     return (before["waiting"]
+            or before.get("source_issues", {}) != _source_issues(job)
             or (not before.get("chapters_ready") and long_overview._chapters(record, job.video.duration))
             or ((before.get("speech_missing") or before.get("speech_failed")) and not _uncovered(job)
                 and not (getattr(job.transcript, "coverage", None) or {}).get("failed"))
@@ -125,13 +132,14 @@ async def _render(job, record, index_version):
     coverage = getattr(job.transcript, "coverage", None) or {}
     failed = coverage.get("failed") or []
     uncovered = _uncovered(job)
+    source_issues = _source_issues(job)
     issues = (material["gaps"] or material["with_text"] < material["shards"] or failed or uncovered
-              or getattr(job.transcript, "status", None) == "failed"
+              or source_issues
               or not supported or report["blocked"] or evidence.get("failed"))
     phase = "updating" if waiting else "gaps" if issues else "verified"
     final["overview"] = {
         "job_id": job.id, "index_version": index_version, "published_at": time.time(),
-        "phase": phase, "waiting": waiting, "enabled": True, "cancelled": False,
+        "phase": phase, "waiting": waiting, "source_issues": source_issues, "enabled": True, "cancelled": False,
         "claims": len(claims), "supported": supported, "frames": job.coverage()["ok"],
         "speech_revision": coverage.get("revision"), "speech_failed": failed,
         "speech_missing": uncovered, "chapters_ready": bool(long_overview._chapters(record, job.video.duration)),

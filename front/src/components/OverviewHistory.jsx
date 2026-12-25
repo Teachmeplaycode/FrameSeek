@@ -10,6 +10,16 @@ function Version({ state }) {
   return <span>第 {state.version} 版 · {phases[state.phase] || '预览'}</span>
 }
 
+function SourceIssues({ state }) {
+  const problems = []
+  for (const [kind, title] of [['speech', '语音转写'], ['screen', '画面文字识别']]) {
+    const status = state.source_issues?.[kind]
+    if (status === 'unavailable') problems.push(title + '不可用')
+    if (status === 'failed') problems.push(title + '失败')
+  }
+  return problems.length ? <p>{problems.join('、')}。本版只核对了已取得的材料。</p> : null
+}
+
 function SpeechRanges({ title, ranges, onTime }) {
   const [limit, setLimit] = useState(12)
   if (!ranges?.length) return null
@@ -53,6 +63,7 @@ function Previous({ state, onTime, duration }) {
       </label>
       {error ? <p role="alert">{error}</p> : !snapshot ? <p role="status">读取旧版…</p> : <>
         <p><Version state={snapshot.overview} /> · 索引 {snapshot.overview.index_version.slice(0, 8)}</p>
+        <SourceIssues state={snapshot.overview} />
         <p>有文字的分片 {snapshot.overview.with_text} → {state.with_text}，核验通过的摘录 {snapshot.overview.supported} → {state.supported}</p>
         <StreamingText text={snapshot.content} streaming={false} onTime={onTime} duration={duration}
           evidence={{ items: snapshot.items || [] }} />
@@ -137,6 +148,7 @@ export default function OverviewHistory({ message, onChange, onTime, duration })
       </div>
       <p>有文字的分片 {state.with_text}/{state.shards} · 画面采样 {state.frames} 张 · 摘录核验通过 {state.supported}/{state.claims} 条</p>
       {!!state.waiting.length && state.enabled && <p>等待{state.waiting.join('、')}。可先追问已就绪的内容。</p>}
+      <SourceIssues state={state} />
       <SpeechRanges title="语音尚未核实" ranges={state.speech_missing} onTime={onTime} />
       <SpeechRanges title="语音转写失败" ranges={state.speech_failed} onTime={onTime} />
       {stopped ? <p>{state.cancelled ? '这条概览已停止更新。' : '已达自动更新上限。'}所有版本均可回看。</p>

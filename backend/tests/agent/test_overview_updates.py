@@ -191,6 +191,33 @@ def test_no_speech_or_terminal_failure_cannot_make_an_unsupported_claim(service)
     assert "[画面文字 " in message["content"] and "[原声 " not in message["content"]
 
 
+@pytest.mark.parametrize("source", ["speech", "screen"])
+@pytest.mark.parametrize("status", ["failed", "unavailable"])
+def test_one_unavailable_channel_remains_a_gap_even_when_the_other_covers_every_shard(service, source, status):
+    app, client = service
+    job = video(app)
+    if source == "speech":
+        job.transcript.status = status
+        job.screentext = ScreenText("done", segments=[
+            Caption(i, i+2, f"字幕第{i}秒", "bottom") for i in range(0, 3600, 90)])
+    else:
+        finish(job)
+        job.screentext = ScreenText(status)
+    state = post(client, job)[-1]["overview"]
+    assert not state["gaps"] and state["with_text"] == state["shards"] and state["supported"]
+    assert state["phase"] == "gaps"
+    assert state["source_issues"] == {source: status}
+    # No audio track and intentionally disabled OCR are valid, different states.
+    if source == "speech":
+        job.transcript.status = "none"
+    else:
+        job.screentext.status = "disabled"
+    client.portal.call(app.overview_service.refresh, job)
+    next_state = client.get(overview_path(state)).json()["message"]["events"][-1]["overview"]
+    assert next_state["phase"] == "verified" and not next_state["source_issues"]
+    assert next_state["version"] == 2
+
+
 def test_unmarked_manual_prompt_short_video_and_selection_take_the_normal_route(isolated_app):
     from modules.agent.overview_updates import automatic
     app = isolated_app
