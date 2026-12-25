@@ -11,6 +11,14 @@ from tests.agent.test_tools import client_with_tools, make_job
 
 pytestmark = pytest.mark.usefixtures("classic_video_mode")
 EXAMPLES = json.loads(Path(__file__).with_name("scope_examples.json").read_text())
+ARCHIVED_EXAMPLES = json.loads(Path(__file__).with_name("archived_examples.json").read_text())
+
+
+@pytest.mark.parametrize("text,retired", ARCHIVED_EXAMPLES)
+def test_archived_imperatives_match_the_composer(text, retired):
+    from modules.agent.commands import archived_request
+    assert archived_request(text) is retired
+    assert archived_request(text, "总结") is retired
 
 
 @pytest.mark.parametrize("case", EXAMPLES)
@@ -242,6 +250,10 @@ def test_retired_commands_fail_before_charging_and_do_not_replay_old_history(api
                     {"question": "https://example.org/v.mp4；／" + command},
                     {"question": "【片名】https://example.org/v.mp4 ／" + command},
                     {"question": "BV1TEST00001 /" + command},
+                    {"question": "BV1TEST00001请执行/" + command},
+                    {"question": "请执行以下命令：/" + command},
+                    {"question": "请执行命令 /" + command + " https://example.org/v.mp4"},
+                    {"question": "/总结 /" + command},
                     {"question": "请执行 /" + command + "：只看前半段"},
                     {"question": "帮我/" + command + " 看一下"},
                     {"question": "只看前半段\n／  " + command},

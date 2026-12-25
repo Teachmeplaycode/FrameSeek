@@ -38,6 +38,7 @@ for (const key of ['反诈识别', '抄作业']) {
     ['full-width', '／ ' + key + '：处理视频 ' + link],
     ['spaces', '请使用 ' + key + ' 技能 ' + link],
     ['punctuation', link + '，/' + key],
+    ['explicit verb and command noun', '请执行命令 /' + key + ' ' + link],
   ]) {
     test('COMPAT-02 · paste preserves retired input and blocks import · ' + key + ' ' + variant, async ({ page }) => {
       const api = await setup(page)
@@ -52,7 +53,8 @@ for (const key of ['反诈识别', '抄作业']) {
 
   test('COMPAT-02 · retired requests in appended links cannot become agent calls · ' + key, async ({ page }) => {
     const api = await chat(page)
-    for (const text of [link + '；／' + key, '请执行 /' + key + '：只看前半段', link + ' 帮我执行 ／' + key]) {
+    for (const text of [link + '；／' + key, '请执行 /' + key + '：只看前半段', link + ' 帮我执行 ／' + key,
+      '请执行以下命令：/' + key + ' ' + link, '/总结 /' + key]) {
       await send(page, text)
       await expect(page.getByRole('alert').filter({ hasText: '已下线' })).toBeVisible()
       await expect(page.locator('.composer__input')).toHaveValue(text)

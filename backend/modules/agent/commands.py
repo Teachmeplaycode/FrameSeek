@@ -48,11 +48,15 @@ ARCHIVED_HINT = '这条命令已下线。可以直接提问或选择其他任务
 # Keep these rules in sync with lib/commands.js. Strip links *before* looking
 # for a slash, so a command-like URL path is never treated as an instruction.
 _ARCHIVED_CONTEXT = re.compile(
-    r"""https?://[^\s，,；;。！？【】「」“”"'<>]+|\b(?:BV[\da-z]{10}|av\d+)\b|"""
+    r"""https?://[^\s，,；;。！？【】「」“”"'<>]+|(?a:\b(?:BV[\da-z]{10}|av\d+)\b)|"""
     r"""【[^】]*】(?:\s*[-–—]?\s*哔哩哔哩)?|“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`""", re.I)
 _ARCHIVED_INPUT = re.compile(
-    r'^(?:请|麻烦)?(?:帮我|帮忙|你)?(?:(执行|调用|使用|运行|启动|打开|用)(?:一下|下)?[：:]?)?'
+    r'^(?:请|麻烦)?(?:帮我|帮忙|你)?(?:(?:直接|立即|现在|再)?(执行|调用|使用|运行|启动|打开|用)'
+    r'(?:一下|一次|下)?(?:(?:(?:以下|下面|这条|这个)的?)?(?:旧|老)?(?:命令|指令|工具|技能))?[：:]?)?'
     r'([/／]?)(反诈识别|抄作业)(?:工具|命令|技能)?(.*)$')
+# Only a second slash can introduce another command. Expression analysis runs locally.
+_COMMAND_CHAIN = re.compile(
+    r'^(?:[/／](?:' + '|'.join(map(re.escape, (*INSTRUCTIONS, '表情分析'))) + r')[：:]?)+(?=[/／])', re.I)
 
 
 def archived_request(question: str, command: str | None = None) -> bool:
@@ -63,7 +67,7 @@ def archived_request(question: str, command: str | None = None) -> bool:
         return False
     text = re.sub(r'[^\S\r\n]', '', _ARCHIVED_CONTEXT.sub(' ', question)).strip()
     for part in re.split(r'[\r\n，,。；;！？!?]', text):
-        match = _ARCHIVED_INPUT.match(part)
+        match = _ARCHIVED_INPUT.match(_COMMAND_CHAIN.sub('', part))
         if match:
             verb, slash, _, tail = match.groups()
             if (slash or tail.startswith(('：', ':')) or (not tail and part == text.rstrip('。！!'))

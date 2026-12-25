@@ -1,5 +1,7 @@
 import test from 'node:test'
 import assert from 'node:assert/strict'
+import { readFileSync } from 'node:fs'
+import { retryTasks } from '../src/lib/retryTasks.js'
 import { COMMANDS, quizQuestionCount } from '../src/lib/commands.js'
 import { chatTask, resolveTask } from '../src/lib/taskIntent.js'
 
@@ -168,6 +170,16 @@ test('alternate requests are stable in chat and on import, including a cleared m
   }
   assert.equal(quizQuestionCount('编一份随堂测验，两道判断题就好'), 2)
 })
+
+const archivedExamples = JSON.parse(readFileSync(new URL('../../backend/tests/agent/archived_examples.json', import.meta.url)))
+for (const [text, retired] of archivedExamples) {
+  test('COMPAT-02 · archived requests and ordinary mentions · ' + text, () => {
+    const messages = [{ role: 'user', text }, { role: 'assistant', id: 'old' }]
+    assert.equal(Boolean(resolveTask(text).error), retired)
+    assert.equal(Boolean(chatTask(text, '总结', { canImport: true }).error), retired)
+    assert.equal(retryTasks(messages, 'source').size, retired ? 0 : 1)
+  })
+}
 
 test('retired tools stay unavailable for old drafts, direct requests and inferred topics', () => {
   assert.equal(COMMANDS.length, 11)

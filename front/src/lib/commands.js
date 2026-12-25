@@ -8,14 +8,14 @@ export const ARCHIVED_HINT = '这条命令已下线。可以直接提问或选�
 // Keep in sync with modules/agent/commands.py. Remove entire URLs, including
 // command-like paths, and quoted speech before checking instruction boundaries.
 const ARCHIVED_CONTEXT = /https?:\/\/[^\s，,；;。！？【】「」“”"'<>]+|\b(?:BV[\da-z]{10}|av\d+)\b|【[^】]*】(?:\s*[-–—]?\s*哔哩哔哩)?|“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`/gi
-const ARCHIVED_INPUT = /^(?:请|麻烦)?(?:帮我|帮忙|你)?(?:(执行|调用|使用|运行|启动|打开|用)(?:一下|下)?[：:]?)?([/／]?)(反诈识别|抄作业)(?:工具|命令|技能)?(.*)$/u
+const ARCHIVED_INPUT = /^(?:请|麻烦)?(?:帮我|帮忙|你)?(?:(?:直接|立即|现在|再)?(执行|调用|使用|运行|启动|打开|用)(?:一下|一次|下)?(?:(?:(?:以下|下面|这条|这个)的?)?(?:旧|老)?(?:命令|指令|工具|技能))?[：:]?)?([/／]?)(反诈识别|抄作业)(?:工具|命令|技能)?(.*)$/u
 export function archivedCommand(input = '', selected = null) {
   const key = typeof selected === 'string' ? selected : selected?.key
   if (key === '反诈识别' || key === '抄作业') return key
   if (typeof input !== 'string') return null
   const text = input.replace(ARCHIVED_CONTEXT, ' ').replace(/[^\S\r\n]/g, '').trim()
   for (const part of text.split(/[\r\n，,。；;！？!?]/)) {
-    const match = ARCHIVED_INPUT.exec(part)
+    const match = ARCHIVED_INPUT.exec(part.replace(COMMAND_CHAIN, ''))
     if (!match) continue
     const [, verb, slash, name, tail] = match
     if (slash || /^[：:]/.test(tail) || (!tail && part === text.replace(/[。！!]+$/, ''))
@@ -38,6 +38,9 @@ export const COMMANDS = [
   { key: '慢放', icon: 'rewind', hint: '慢放复看几秒钟，看清动作', text: '慢放复看 00:00 到 00:02，一帧一帧看清楚这段动作是怎么发生的。' },
   { key: 'GIF', icon: 'clapperboard', hint: '截一段做成 GIF 或 MP4（表情包、存片段）', text: '我要这段的 GIF' },
 ]
+
+// Only strip adjacent slash commands. Keep prose such as “/总结 请解释 /抄作业” intact.
+const COMMAND_CHAIN = new RegExp('^(?:[/／](?:' + COMMANDS.map(c => c.key).join('|') + ')[：:]?)+(?=[/／])', 'iu')
 
 export function commandFor(value) {
   const key = typeof value === 'string' ? value : value?.key
