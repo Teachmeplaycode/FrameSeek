@@ -44,6 +44,8 @@ Silero VAD ONNX 模型（[snakers4/silero-vad](https://github.com/snakers4/siler
 
 VG-GUI-Bench 数据（[Aoraku/VG-GUI-Bench](https://huggingface.co/datasets/Aoraku/VG-GUI-Bench)，数据卡标注 MIT）由评测脚本在运行时下载到本机缓存，不随仓库分发；它基于 [MONDAY](https://huggingface.co/datasets/runamu/MONDAY) 数据集与 YouTube 教程视频，MONDAY 数据卡未标注许可，视频版权归原作者。它们的使用与再分发范围应按来源说明及实际许可分别确认。演示媒体的来源与处理记录见 [媒体说明](docs/media/README.md)。
 
-首页动画取自埃德沃德·迈布里奇（Eadweard Muybridge）1878 年 6 月 19 日拍摄的《奔马》（The Horse in Motion），美国国会图书馆藏（[cph.3a45870](https://hdl.loc.gov/loc.pnp/cph.3a45870)），公有领域。使用的扫描件来自 [维基共享资源](https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg)。裁切、对齐和浮雕处理见 [脚本](front/scripts/home-film.py)，取景框里显示的是降噪、统一底色后的原照片。
+旧版首页动画取自埃德沃德·迈布里奇（Eadweard Muybridge）1878 年 6 月 19 日拍摄的《奔马》（The Horse in Motion），美国国会图书馆藏（[cph.3a45870](https://hdl.loc.gov/loc.pnp/cph.3a45870)），公有领域。使用的扫描件来自 [维基共享资源](https://commons.wikimedia.org/wiki/File:The_Horse_in_Motion_high_res.jpg)。制作动画时对扫描件做了裁切、对齐和浮雕处理。旧版取景框展示的是降噪、统一底色后的原照片。
+
+当前首页的 [ASCII 背景组件](front/src/components/HomeBackdrop.jsx) 调用[场景绘制代码](front/src/lib/asciiField.js)，用 WebGL 2 实时生成字符图案。
 
 本文件列出项目中已明确识别的第三方内容及许可入口，不是所有传递依赖的完整 SBOM。制作安装包或提交材料时，应随实际包含的第三方内容保留相应许可和声明。
