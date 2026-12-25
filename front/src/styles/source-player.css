@@ -1,6 +1,6 @@
 /* The video itself, over the page (components/SourcePlayer.jsx) */
 .source-player {
-  position: absolute; top: var(--sp-12); right: calc(var(--sp-48) + env(safe-area-inset-right, 0px)); z-index: 6;
+  position: absolute; top: var(--sp-12); right: calc(var(--sp-48) + env(safe-area-inset-right, 0px)); z-index: 8;
   display: flex; flex-direction: column; width: min(480px, 42vw); overflow: hidden;
   border-radius: var(--radius-lg); background: var(--bg-float); box-shadow: 0 0 0 1px var(--border-default), var(--shadow-float);
 }
@@ -17,3 +17,20 @@
 .source-player__footer [role='alert'] { color: var(--accent-error); font-size: var(--fs-caption); }
 .source-player__note { flex: 1 1 200px; margin: 0; }
 @media (max-width: 900px) { .source-player { right: var(--sp-12); left: var(--sp-12); width: auto; } }
+@media (max-width: 900px) {
+  .source-player:not([data-expression]) { max-height: calc(100dvh - 100px); overflow: auto; }
+  .source-player__video { max-height: 50dvh; }
+}
+@media (max-width: 760px), (pointer: coarse) {
+  .source-player .source-player__head .icon-btn { min-width: 44px; min-height: 44px; }
+}
+
+@media (max-width: 760px) {
+  /* Mobile conversations scroll in the document. A cited frame must open in the viewport. */
+  .layer--chat[data-player] > .source-player {
+    position: fixed;
+    top: calc(56px + env(safe-area-inset-top, 0px));
+    z-index: 19;
+    max-height: calc(100dvh - 72px - var(--workspace-rail-bottom) - env(safe-area-inset-top, 0px));
+  }
+}

@@ -34,6 +34,10 @@ React Bits 的上述许可带有额外限制，不是标准 MIT；它允许按�
 
 识别模型权重、评测数据集、论文和视频图片等素材不因被本项目使用而获得新的 MIT 授权。
 
+帧寻的表情分析随附 [OpenCV Zoo](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models) 的两份原始权重。YuNet 人脸检测采用 [MIT](front/public/expression/LICENSE-YuNet.txt)。[Progressive Teacher 表情模型目录](https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/facial_expression_recognition) 的 README 声明该目录所有文件采用 Apache-2.0，目录内未另附 LICENSE，仓库根许可与随附的 [Apache-2.0 许可](front/public/ocr/LICENSE-OpenCV.txt) 一致。[浏览器适配代码](front/src/expression/zoo.js) 参考 OpenCV 的 YuNet 解码和 OpenCV Zoo 的五点对齐与分类预处理，按 Apache-2.0 保留来源和改动声明。
+
+表情分析的浏览器测试片段节选自 [《Tears of Steel》](https://mango.blender.org/sharing/)，(CC) Blender Foundation | mango.blender.org，采用 [CC BY 3.0](https://creativecommons.org/licenses/by/3.0/)。两段视频经裁剪拼接、缩放、静音和转码。模型与视频的固定版本、来源、具体改动及校验值见[随附声明](front/public/expression/NOTICE.txt)。
+
 Qwen3-ASR、本机时间戳对齐模型及以下 MLX 量化版本的模型卡标注 Apache-2.0。帧寻从用户准备的模型目录读取权重。 [Qwen3-ASR 0.6B](https://huggingface.co/Qwen/Qwen3-ASR-0.6B) · [Qwen3 ForcedAligner 0.6B](https://huggingface.co/Qwen/Qwen3-ForcedAligner-0.6B) · [MLX ASR](https://huggingface.co/mlx-community/Qwen3-ASR-0.6B-8bit) · [MLX ForcedAligner](https://huggingface.co/mlx-community/Qwen3-ForcedAligner-0.6B-8bit)
 
 Silero VAD ONNX 模型（[snakers4/silero-vad](https://github.com/snakers4/silero-vad)，MIT License）由可选的语音前置切分模块（`backend/modules/transcript/vad.py`）经 ONNX Runtime 加载，不随仓库分发权重。

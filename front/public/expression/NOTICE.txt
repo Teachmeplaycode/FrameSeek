@@ -1,0 +1,35 @@
+FrameSeek on-device expression analysis
+
+Upstream models, unchanged: https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models
+
+face_detection_yunet_2023mar.onnx
+YuNet, Copyright (c) 2020 Shiqi Yu. MIT, see LICENSE-YuNet.txt.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/face_detection_yunet
+SHA-256 8f2383e4dd3cfbb4553ea8718107fc0423210dc964f9f4280604804ed2552fa4
+
+facial_expression_recognition_mobilefacenet_2022july.onnx
+Progressive Teacher / MobileFaceNet, contributed by Jing Jiang and Chengrui Wang.
+The model directory README licenses all files in that directory under Apache 2.0.
+https://github.com/opencv/opencv_zoo/tree/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/facial_expression_recognition
+SHA-256 4f61307602fc089ce20488a31d4e4614e3c9753a7d6c41578c854858b183e1a9
+
+Browser adaptation: front/src/expression/zoo.js uses the detection decoding and
+five-landmark alignment conventions in the following Apache-2.0 sources.
+https://github.com/opencv/opencv/blob/4.x/modules/objdetect/src/face_detect.cpp
+Git blob 5aa5357f9714f7e80fff98ce3097d5f91630d2db
+https://github.com/opencv/opencv_zoo/blob/48b10fa505aeb51fbd127fc60a5c660040e823b7/models/facial_expression_recognition/facial_fer_model.py
+Copyright (C) 2022, Shenzhen Institute of Artificial Intelligence and Robotics for Society, all rights reserved.
+Third party copyrights are property of their respective owners.
+Changes include JS tensor preparation, single-face rejection of ambiguous scenes,
+direct inverse bilinear sampling and a low-confidence abstention rule.
+Apache License 2.0 is reproduced at ../ocr/LICENSE-OpenCV.txt.
+ONNX Runtime Web is distributed under MIT, see ../ocr/LICENSE-ONNXRuntime.txt.
+
+tears-of-steel.mp4
+Tears of Steel, (CC) Blender Foundation | https://mango.blender.org
+Original video: https://download.blender.org/demo/movies/ToS/tears_of_steel_720p.mov
+Attribution terms: https://mango.blender.org/sharing/
+Creative Commons Attribution 3.0 Unported: https://creativecommons.org/licenses/by/3.0/
+Two excerpts (374.000–382.417 and 421.500–425.000 seconds), joined, resized
+to 864 x 360 and re-encoded without audio. No endorsement is implied.
+SHA-256 a52f70d09ff432d69533715cd0102f4fd09d12bf4ea1a62b1719f16b9c347598

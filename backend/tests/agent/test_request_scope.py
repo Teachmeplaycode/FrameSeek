@@ -215,6 +215,16 @@ def test_retired_commands_fail_before_charging_and_do_not_replay_old_history(api
     for options in ({"command": command}, {"command": command, "inferred": True},
                     {"question": "/" + command}, {"question": "／" + command + "：附加要求"},
                     {"question": "https://example.org/v.mp4 /" + command},
+                    {"question": "https://example.org/v.mp4，/" + command},
+                    {"question": "https://example.org/v.mp4；／" + command},
+                    {"question": "【片名】https://example.org/v.mp4 ／" + command},
+                    {"question": "BV1TEST00001 /" + command},
+                    {"question": "请执行 /" + command + "：只看前半段"},
+                    {"question": "帮我/" + command + " 看一下"},
+                    {"question": "只看前半段\n／  " + command},
+                    {"question": "请使用 " + command + " 技能"},
+                    {"question": "请调用" + command + "工具，处理视频"},
+                    {"question": "请调用" + command + "技能 https://example.org/v.mp4"},
                     {"question": "/" + command, "command": "总结", "skip_match": True},
                     {"question": "请使用" + command + "技能"}):
         response = client.post("/api/agent/runs", json={"video_id": job.id, "question": "", **options})
@@ -228,6 +238,18 @@ def test_retired_commands_fail_before_charging_and_do_not_replay_old_history(api
     context = context_for("历史", history=[{"role": "user", "content": "之前的补充", "command": command}])
     assert f"此前所选任务 /{command}" in context and "当时补充：之前的补充" in context
     assert not seen and not charged
+
+
+@pytest.mark.parametrize("command", ["反诈识别", "抄作业"])
+def test_retired_command_references_leave_regular_manual_tasks_available(api, command):
+    client, _, job, seen, charged = api
+    for text in (f"不要执行 /{command}，请复述", f"他说“请执行 /{command}”了吗？",
+                 f"如何使用{command}技能？", "这是不是骗局？", f"解释下「\n／{command}」这句话",
+                 f"https://example.org/v/{command}", f"https://example.org/v?path=/{command}"):
+        response = client.post("/api/agent/runs", json={"video_id": job.id, "question": text, "command": "总结"})
+        assert response.status_code == 200
+        assert seen[-1]["command"] == "总结" and text in seen[-1]["question"]
+    assert len(seen) == len(charged) == 7
 
 
 @pytest.mark.parametrize("suffix", [

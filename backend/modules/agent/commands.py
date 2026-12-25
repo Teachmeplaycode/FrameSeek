@@ -34,15 +34,31 @@ RESEARCH_COMMANDS = {'核实', '论文'}
 ARCHIVED_COMMANDS = frozenset({'抄作业', '反诈识别'})
 ARCHIVED_TOOLS = frozenset({'copy_result', 'check_fraud'})
 ARCHIVED_HINT = '这条命令已下线。可以直接提问或选择其他任务。'
+# Keep these rules in sync with lib/commands.js. Strip links *before* looking
+# for a slash, so a command-like URL path is never treated as an instruction.
+_ARCHIVED_CONTEXT = re.compile(
+    r"""https?://[^\s，,；;。！？【】「」“”"'<>]+|\b(?:BV[\da-z]{10}|av\d+)\b|"""
+    r"""【[^】]*】(?:\s*[-–—]?\s*哔哩哔哩)?|“[^”]*”|「[^」]*」|‘[^’]*’|"[^"]*"|'[^']*'|`[^`]*`""", re.I)
 _ARCHIVED_INPUT = re.compile(
-    r'^(?:https?://\S+\s+)*(?:[/／]\s*(?:反诈识别|抄作业)|'
-    r'(?:请|帮我|请帮我)?(?:调用|使用|启动|用)?(?:反诈识别|抄作业)(?:工具|命令|技能)?[。！!]?$)', re.I)
+    r'^(?:请|麻烦)?(?:帮我|帮忙|你)?(?:(执行|调用|使用|运行|启动|打开|用)(?:一下|下)?[：:]?)?'
+    r'([/／]?)(反诈识别|抄作业)(?:工具|命令|技能)?(.*)$')
 
 
 def archived_request(question: str, command: str | None = None) -> bool:
     """A quoted mention or ordinary question about a risk is still an ordinary question."""
-    return ((isinstance(command, str) and command in ARCHIVED_COMMANDS)
-            or (isinstance(question, str) and bool(_ARCHIVED_INPUT.match(question.strip()))))
+    if isinstance(command, str) and command in ARCHIVED_COMMANDS:
+        return True
+    if not isinstance(question, str):
+        return False
+    text = re.sub(r'[^\S\r\n]', '', _ARCHIVED_CONTEXT.sub(' ', question)).strip()
+    for part in re.split(r'[\r\n，,。；;！？!?]', text):
+        match = _ARCHIVED_INPUT.match(part)
+        if match:
+            verb, slash, _, tail = match.groups()
+            if (slash or tail.startswith(('：', ':')) or (not tail and part == text.rstrip('。！!'))
+                    or (verb and (not tail or tail.startswith(('处理', '分析', '检查', '核对', '看'))))):
+                return True
+    return False
 
 
 def command_label(command) -> str:

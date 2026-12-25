@@ -49,6 +49,7 @@ import {
   Rewind,
   RotateCw,
   ScanEye,
+  ScanFace,
   Search,
   SearchCheck,
   Settings,
@@ -139,6 +140,7 @@ export const IconWorkflow = wrap(Workflow)
 export const IconSearchCheck = wrap(SearchCheck)
 export const IconGraduationCap = wrap(GraduationCap)
 export const IconScanEye = wrap(ScanEye)
+export const IconScanFace = wrap(ScanFace)
 export const IconRewind = wrap(Rewind)
 export const IconClapperboard = wrap(Clapperboard)
 export const IconHome = wrap(House)
@@ -180,6 +182,7 @@ const COMMAND_ICONS = {
   'search-check': IconSearchCheck,
   'graduation-cap': IconGraduationCap,
   'scan-eye': IconScanEye,
+  'scan-face': IconScanFace,
   rewind: IconRewind,
   clapperboard: IconClapperboard,
 }
